@@ -1537,6 +1537,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         for name, expected in manifest["engines"].items():
             if core.inspect_engine(engines / name, name) != expected: raise BuildError("packaged engine inventory mismatch: " + name)
         report["zeroModelWeights"] = core.check_zero_weights(built)
+        core.check_media_payload(built)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(built)], check=True)
         signature = subprocess.check_output(["codesign", "-dvv", str(built)], stderr=subprocess.STDOUT).decode()
         if ("Authority=Apple Development:" not in signature or "Signature=adhoc" in signature or
@@ -1554,6 +1555,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         try:
             report["publicationCopy"] = _copy_prepared_app(core, built, staged_app, run_root, timeout, report["stages"])
             _reject_test_artifacts(staged_app)
+            core.check_media_payload(staged_app)
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged_app)], check=True)
             if (staged_app / "Contents/Info.plist").read_bytes() != (built / "Contents/Info.plist").read_bytes():
                 raise BuildError("copied candidate identity differs")

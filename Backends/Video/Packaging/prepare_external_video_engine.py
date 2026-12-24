@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -20,9 +21,17 @@ sys.path.insert(0, str(AUDIO))
 import prepare_engine as core
 import package_audio_app as signing
 
-_native_spec = importlib.util.spec_from_file_location("native_notice_contract", Path(__file__).with_name("native_notice_contract.py"))
-_native_contract = importlib.util.module_from_spec(_native_spec)
-_native_spec.loader.exec_module(_native_contract)
+
+def _local_module(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+    if spec is None or spec.loader is None:
+        raise core.PackagingError(f"Missing packaging helper: {name}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_native_contract = _local_module("native_notice_contract")
 
 
 def command(argv):
@@ -119,7 +128,7 @@ def verify_relocated_dependencies(staging):
         if "@executable_path" in value:
             if staging / "python" in loader.parents:
                 executable = staging / "python/bin/python3"
-            elif loader.parent == staging / "native" and loader.name in ("h3", "ffmpeg", "ffprobe"):
+            elif loader.parent == staging / "native" and loader.name == "h3":
                 executable = loader
             else:
                 raise core.PackagingError(f"Ambiguous executable-relative dependency: {loader.name}: {value}")
@@ -154,99 +163,65 @@ def verify_relocated_dependencies(staging):
         raise core.PackagingError("Unresolved prepared dependencies: " + "; ".join(unresolved[:50]))
 
 
-def install_weight_free_vmaf(staging, supplied):
-    """Replace only this unpublished copy of the fixed scoring dependency."""
-    target = staging / "native/libs/libvmaf.3.dylib"
-    if not target.exists(): return
-    if supplied is None: raise core.PackagingError("FFmpeg libvmaf requires --vmaf-no-models built with built_in_models=false")
-    folder = core._absolute_directory(str(supplied), "fixed no-model VMAF build")
-    core._reject_overlap(staging, [folder])
-    record = json.loads((folder / "PROVENANCE.json").read_text())
-    source = folder / "libvmaf.3.dylib"
-    if (record.get("version") != "3.2.0" or record.get("builtInModels") is not False or
-        record.get("sourceSHA256") != "a28f93f3b4fa65601be324587072e32a6a704a304ba7b1aec9b70b3f709bc1dc" or
-        source.is_symlink() or core._sha256(source) != record.get("librarySHA256") or
-        core._sha256(folder / "LICENSE") != "a6fdb51d02b9dfe198e55534bb8047fe6d756eda117f4ff83de98f92c1952710" or
-        b'svm_type nu_svr' in source.read_bytes()):
-        raise core.PackagingError("no-model VMAF provenance differs")
-    old = set(command(['/usr/bin/nm', '-gjU', target]).splitlines())
-    new = set(command(['/usr/bin/nm', '-gjU', source]).splitlines())
-    if not {s for s in old if s.startswith('_vmaf_')} <= new:
-        raise core.PackagingError("VMAF public symbols would be removed")
-    if command(['/usr/bin/lipo', '-archs', source]).strip() != 'arm64':
-        raise core.PackagingError("VMAF architecture differs")
-    load = command(['/usr/bin/otool', '-l', source])
-    if ('name @loader_path/libvmaf.3.dylib ' not in load or 'compatibility version 3.0.0' not in load or
-        'minos 26.0' not in load):
-        raise core.PackagingError("VMAF ABI or deployment identity differs")
-    with tempfile.TemporaryDirectory(prefix='.vmaf-', dir=target.parent) as scratch:
-        checked = Path(scratch) / target.name
-        copy_file(source, checked)
-        if core._sha256(checked) != record['librarySHA256']:
-            raise core.PackagingError("VMAF source changed after verification")
-        os.replace(checked, target)
-    copy_file(folder / 'LICENSE', staging / 'Licenses/libvmaf-BSD-2-Clause-Patent.txt')
-    copy_file(folder / 'PROVENANCE.json', staging / 'Licenses/libvmaf-no-models.json')
-    return record
-
-
 def install_native_notices(staging, libraries):
-    source = Path(__file__).resolve().parent / 'Licenses/native'
-    records = json.loads((source / 'SOURCES.json').read_text())
-    ffmpeg = json.loads((source.parent / 'ffmpeg-9.0.1-SOURCE.json').read_text())
+    source = Path(__file__).resolve().parent / "Licenses/native"
+    records = json.loads((source / "SOURCES.json").read_text())
     try:
-        _native_contract.validate_native_libraries(libraries, records, ffmpeg)
+        selected = _native_contract.validate_native_libraries(libraries, records)
     except (ValueError, KeyError, TypeError) as error:
         raise core.PackagingError(str(error)) from error
-    observed = {row['name']: row['sourceSHA256'] for row in libraries}
-    for record in records:
-        relevant = [row for row in record['binaries'] if row['name'] in observed]
-        if not relevant: continue
-        if any(observed[row['name']] != row['sourceSHA256'] for row in relevant):
-            raise core.PackagingError('native notice source identity differs: ' + record['component'])
-        for notice in record['notices']:
-            path = source / notice['path']
-            if path.is_symlink() or '..' in Path(notice['path']).parts or core._sha256(path) != notice['sha256']:
-                raise core.PackagingError('native notice differs')
-            copy_file(path, staging / 'Licenses/native' / notice['path'])
-    copy_file(source / 'SOURCES.json', staging / 'Licenses/native/SOURCES.json')
+    target = staging / "Licenses/native"
+    target.mkdir(parents=True)
+    for record in selected:
+        for notice in record["notices"]:
+            path = target / notice["path"]
+            copy_file(source / notice["path"], path)
+            if core._sha256(path) != notice["sha256"]:
+                raise core.PackagingError("native notice differs")
+    with (target / "SOURCES.json").open("x") as stream:
+        json.dump(selected, stream, indent=2)
+        stream.write("\n")
 
 
-def install_ffmpeg_source_materials(staging, ffmpeg, ffprobe, archive):
-    """Pin the actual tools, recipe and corresponding source before packaging.
-
-    The source archive remains an explicit companion delivery, never inference
-    data. This validates facts; it does not decide Store licensing compatibility.
-    """
-    folder = Path(__file__).resolve().parent / 'Licenses'
-    record = json.loads((folder / 'ffmpeg-9.0.1-SOURCE.json').read_text())
-    if archive is None or Path(archive).is_symlink() or core._sha256(Path(archive)) != record['sourceSHA256']:
-        raise core.PackagingError('FFmpeg requires the exact corresponding source archive')
-    recipe = folder / record['buildRecipe']['path']
-    if recipe.is_symlink() or core._sha256(recipe) != record['buildRecipe']['sha256']:
-        raise core.PackagingError('FFmpeg build recipe differs')
-    notice = folder / record['buildRecipe']['license']['path']
-    if notice.is_symlink() or not notice.is_file() or core._sha256(notice) != record['buildRecipe']['license']['sha256']:
-        raise core.PackagingError('FFmpeg recipe license differs')
-    for name, path in [('ffmpeg', Path(ffmpeg)), ('ffprobe', Path(ffprobe))]:
-        expected = record['inputTools'][name]
-        for candidate in [path, staging / 'native' / name]:
-            if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != expected['byteCount'] or core._sha256(candidate) != expected['sha256']:
-                raise core.PackagingError('FFmpeg input/copied tool identity differs: ' + name)
-    copy_file(recipe, staging / 'Licenses' / recipe.name)
-    copy_file(notice, staging / 'Licenses' / notice.name)
-    copy_file(folder / 'ffmpeg-9.0.1-SOURCE.json', staging / 'Licenses/ffmpeg-9.0.1-SOURCE.json')
-    return record
+def install_h3_notices(staging, h3):
+    for relative, digest in _native_contract.H3_NOTICES.items():
+        original = "LICENSE" if relative.endswith("MIT.txt") else "THIRD_PARTY_NOTICES.md"
+        copy_file(h3 / original, staging / relative)
+        if core._sha256(staging / relative) != digest:
+            raise core.PackagingError(f"H3 notice differs: {relative}")
 
 
-def verify_ltx_source(archive, site, video):
+LTX_BASE_PATCHES = ("ltx-reject-token-truncation.json", "ltx25-gemma4-streaming.json",
+                    "ltx23-gemma3-streaming.json")
+LTX_RAW_PATCHES = (*LTX_BASE_PATCHES, "ltx-raw.json")
+LTX_STUB = "ltx_core_mlx/utils/ffmpeg.py"
+LTX_STUB_SHA256 = "b5d8d6096cc3d533319e91b9a3c16ce5a46cb62c13c726e3bd7355ba0ddf8a36"
+LTX_METADATA = "ltx_core_mlx/utils/media_info.py"
+LTX_IMPORTERS = ("ltx_pipelines_mlx/iclora_utils.py", "ltx_pipelines_mlx/lipdub.py",
+                 "ltx_pipelines_mlx/retake.py")
+
+
+def metadata_import(original):
+    source = b"from ltx_core_mlx.utils.ffmpeg import probe_video_info"
+    target = b"from ltx_core_mlx.utils.media_info import probe_video_info"
+    if original.count(source) != 1:
+        raise core.PackagingError("Unexpected LTX metadata import")
+    return original.replace(source, target)
+
+
+def verify_ltx_source(archive, site, video, *, raw=False, relocated=False):
     if core._sha256(archive) != "99a789280172bfc51c4e4b455e29f55c8b467ac2305131bcf9fe5750a3b03d0e":
         raise core.PackagingError("Pinned LTX source archive differs")
     expected, before = {}, {}
-    for name in ("ltx-reject-token-truncation.json", "ltx25-gemma4-streaming.json", "ltx23-gemma3-streaming.json"):
+    for name in (LTX_RAW_PATCHES if raw else LTX_BASE_PATCHES):
         patches = json.loads((video / "Adapters/Patches" / name).read_text())
+        if name == "ltx-raw.json" and not patches["files"]:
+            raise core.PackagingError("Empty raw LTX patch record")
         for entry in patches["files"]:
             relative = entry["path"].split("/src/", 1)[1]
+            if not all(re.fullmatch("[a-f0-9]{64}", entry[key])
+                       for key in ("before_sha256", "after_sha256")):
+                raise core.PackagingError("Invalid LTX patch digest")
             if relative in expected and expected[relative] != entry["before_sha256"]:
                 raise core.PackagingError("Ordered LTX patch baseline differs")
             before.setdefault(relative, entry["before_sha256"])
@@ -263,15 +238,28 @@ def verify_ltx_source(archive, site, video):
             if any(part in ("..", ".") for part in Path(relative).parts):
                 raise core.PackagingError("Unsafe LTX source archive name")
             source = bundle.extractfile(member)
-            original_digest = hashlib.sha256(source.read()).hexdigest()
+            original = source.read()
+            original_digest = hashlib.sha256(original).hexdigest()
             if relative in before and before[relative] != original_digest:
                 raise core.PackagingError(f"LTX patch baseline differs from pinned archive: {relative}")
-            digest = expected.get(relative) or original_digest
-            if digest != core._sha256(site / relative):
+            digest = expected.get(relative, original_digest)
+            target = site / relative
+            if relocated and relative == LTX_STUB:
+                target = site / LTX_METADATA
+            if relocated and relative in LTX_IMPORTERS:
+                if relative in expected:
+                    raise core.PackagingError("LTX metadata importer overlaps an upstream patch")
+                digest = hashlib.sha256(metadata_import(original)).hexdigest()
+            if target.is_symlink() or digest != core._sha256(target):
                 raise core.PackagingError(f"Installed LTX differs from pinned source/patch: {relative}")
             checked.add(relative)
     if not set(expected).issubset(checked) or len(checked) < 50:
         raise core.PackagingError("Incomplete installed LTX source verification")
+    if relocated:
+        if not raw or LTX_STUB not in expected or LTX_METADATA in checked or not set(LTX_IMPORTERS) <= checked:
+            raise core.PackagingError("Incomplete LTX metadata relocation")
+        checked.remove(LTX_STUB)
+        checked.add(LTX_METADATA)
     actual = {str(p.relative_to(site)) for name in ("ltx_core_mlx", "ltx_pipelines_mlx")
               for p in (site / name).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     if actual != checked:
@@ -279,22 +267,77 @@ def verify_ltx_source(archive, site, video):
                                   repr(sorted(actual.symmetric_difference(checked))[:20]))
     return len(checked)
 
+
+def install_raw_ltx(archive, site, video, raw_patches):
+    verify_ltx_source(archive, site, video)
+    raw_patches.apply_ltx(site, video)
+    return verify_ltx_source(archive, site, video, raw=True)
+
+
+def relocate_ltx_metadata(site):
+    """Relocate only the verified, tool-free metadata stub and its three imports."""
+    old = site / LTX_STUB
+    new = site / LTX_METADATA
+    if old.is_symlink() or core._sha256(old) != LTX_STUB_SHA256 or os.path.lexists(new):
+        raise core.PackagingError("Unexpected LTX metadata module")
+    records = []
+    for name in LTX_IMPORTERS:
+        path = site / name
+        if path.is_symlink() or not path.is_file():
+            raise core.PackagingError(f"Unexpected LTX metadata import: {name}")
+        original = path.read_bytes()
+        data = metadata_import(original)
+        path.write_bytes(data)
+        records.append({"path": name, "before_sha256": hashlib.sha256(original).hexdigest(),
+                        "after_sha256": hashlib.sha256(data).hexdigest()})
+    old.rename(new)
+    return {"source": LTX_STUB, "destination": LTX_METADATA, "sha256": LTX_STUB_SHA256, "imports": records}
+
+
+def copy_adapters(video, provider):
+    # Retain the source identities and license, never the diffs' removed code.
+    source = video / "Adapters"
+    shutil.copytree(source, provider, ignore=shutil.ignore_patterns(
+        "*.patch", "*.pyc", "*.pyo", *core.SKIPPED_NAMES))
+    for name in (*LTX_RAW_PATCHES, "h3-raw.json", "LTX-MIT-LICENSE.txt"):
+        path = Path("Patches") / name
+        if core._sha256(source / path) != core._sha256(provider / path):
+            raise core.PackagingError(f"Copied patch material differs: {name}")
+
+
+def python_executable(python):
+    standalone = python / "bin/python3.12"
+    if os.path.lexists(standalone):
+        return standalone
+    # A previously prepared engine names the same interpreter python3. Bind
+    # reuse to its complete inventory, never a host interpreter on PATH.
+    if python.name != "python" or python.parent.name != "ExternalVideoEngine.dengine":
+        raise core.PackagingError("Missing standalone Python 3.12")
+    core._validate_tree(python.parent, "prior external video engine")
+    manifest, files = signing._manifest_files(python.parent)
+    if (manifest.get("kind") != "d-external-video-engine" or manifest.get("pythonABI") != "3.12"
+            or manifest.get("pythonExecutable") != "python/bin/python3" or "python/bin/python3" not in files):
+        raise core.PackagingError("Unexpected prior external video engine interpreter")
+    return python / "bin/python3"
+
+
 def prepare(args):
+    raw_patches = _local_module("raw_patches")
     python = core._absolute_directory(args.python_root, "standalone Python")
     site = core._absolute_directory(args.site_packages, "fixed LTX environment")
     h3 = core._absolute_directory(args.h3_source, "fixed H3 source/build")
     video = Path(__file__).resolve().parents[1]
-    ffmpeg = Path(args.ffmpeg).resolve(strict=True)
-    ffprobe = Path(args.ffprobe).resolve(strict=True)
     output = core._absolute_output(args.output)
-    core._reject_overlap(output, [python, site, h3, video, ffmpeg.parent, ffprobe.parent])
+    executable = python_executable(python)
+    core._reject_overlap(output, [python if executable.name == "python3.12" else python.parent, site, h3, video])
     for root in [site, video / "Adapters"]:
         core._validate_tree(root, "input", skip=True)
     for name, version in {"mlx": "0.32.2", "ltx_core_mlx": "0.15.12",
                           "ltx_pipelines_mlx": "0.15.12", "transformers": "5.3.0"}.items():
         if not (site / f"{name}-{version}.dist-info/METADATA").is_file():
             raise core.PackagingError(f"Missing pinned distribution {name} {version}")
-    ltx_checked = verify_ltx_source(Path(args.ltx_source_archive), site, video)
+    ltx_archive = Path(args.ltx_source_archive)
+    verify_ltx_source(ltx_archive, site, video)
     archive = Path(args.h3_source_archive)
     if core._sha256(archive) != "ce6365e2c309a34d58e075261fbdcba3f64b588b802d0cf2f667f7d312efef18":
         raise core.PackagingError("Pinned H3 source archive differs")
@@ -314,7 +357,7 @@ def prepare(args):
         raise core.PackagingError("H3 shader differs")
     staging = Path(tempfile.mkdtemp(prefix=".d-external-video-", dir=output.parent))
     try:
-        copy_file(python / "bin/python3.12", staging / "python/bin/python3")
+        copy_file(executable, staging / "python/bin/python3")
         core._copy_tree(python / "lib/python3.12", staging / "python/lib/python3.12", exclude_site_packages=True)
         for name in ["libtcl9.0.dylib", "libtcl9tk9.0.dylib"]:
             copy_file(python / "lib" / name, staging / "python/lib" / name)
@@ -322,38 +365,34 @@ def prepare(args):
         core._copy_tree(site, target_site)
         core._install_dependency_licenses(target_site)
         # Bind provenance to the actual shipped copy, not a prior input snapshot.
-        ltx_checked = verify_ltx_source(Path(args.ltx_source_archive), target_site, video)
+        install_raw_ltx(ltx_archive, target_site, video, raw_patches)
+        relocation = relocate_ltx_metadata(target_site)
         for record in target_site.rglob("direct_url.json"):
             record.unlink()  # Only installation provenance in this new copy, never a source file.
-        core._copy_tree(video / "Adapters", staging / "provider")
+        copy_adapters(video, staging / "provider")
         copy_file(video.parent / "Audio/Python/d_audio_access.py", staging / "provider/d_audio_access.py")
         core._copy_tree(video / "Adapters/Resources", staging / "model-manifests")
-        for name, source in [("h3", h3 / "h3"), ("h3_shaders.metal", h3 / "h3_shaders.metal"),
-                             ("ffmpeg", ffmpeg), ("ffprobe", ffprobe)]:
-            copy_file(source, staging / "native" / name)
-        copy_file(h3 / "LICENSE", staging / "Licenses/h3-MIT.txt")
-        for name in ["LICENSE.md", "COPYING.GPLv2", "COPYING.GPLv3", "COPYING.LGPLv2.1", "COPYING.LGPLv3"]:
-            copy_file(ffmpeg.parent.parent / name, staging / "Licenses" / ("ffmpeg-" + name))
-        ffmpeg_origin = install_ffmpeg_source_materials(staging, ffmpeg, ffprobe, getattr(args, "ffmpeg_source_archive", None))
+        native = staging / "native"
+        native.mkdir()
+        raw_patches.build_h3(archive, video, native / "h3")
+        binary = native / "h3"
+        if (binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK)
+                or not signing._is_executable_mach_o(binary)):
+            raise core.PackagingError("Missing native H3 executable")
+        copy_file(h3 / "h3_shaders.metal", native / "h3_shaders.metal")
+        install_h3_notices(staging, h3)
         libraries = relocate_tools(staging)
         install_native_notices(staging, libraries)
-        vmaf = install_weight_free_vmaf(staging, getattr(args, 'vmaf_no_models', None))
-        if vmaf is not None:
-            for library in libraries:
-                if library['name'] == 'libvmaf.3.dylib':
-                    library['replacedSourceSHA256'] = library['sourceSHA256']
-                    library['sourceSHA256'] = vmaf['librarySHA256']
-                    library['sourceBuild'] = 'Licenses/libvmaf-no-models.json'
         verify_relocated_dependencies(staging)
+        ltx_checked = verify_ltx_source(ltx_archive, target_site, video, raw=True, relocated=True)
         (staging / "runtime-origin.json").write_text(json.dumps({
             "schemaVersion": 1, "h3Commit": "8974cc055ea9c02fcd14cc27dfda3e1027c05153",
             "ltxCommit": "1724ca673d59f023a8a95efee06e5d36d61c2765",
             "ltxSourceFilesVerified": ltx_checked,
-            "ltxPatches": ["ltx-reject-token-truncation.json", "ltx25-gemma4-streaming.json", "ltx23-gemma3-streaming.json"],
+            "ltxPatches": list(LTX_RAW_PATCHES), "h3Patches": ["h3-raw.json"],
+            "ltxMetadataRelocation": relocation,
             "nativeLibraries": libraries, "weightsBundled": False,
-            "ffmpegSource": "Licenses/ffmpeg-9.0.1-SOURCE.json",
-            "ffmpegSourceArchiveSHA256": ffmpeg_origin["sourceSHA256"],
-            "nativeRelocation": "Copied tools and dependencies are rewritten to bundle-relative loader paths; external build rpaths are removed. VMAF replacement is recorded separately.",
+            "nativeRelocation": "Bundle-relative loader paths, external build rpaths removed.",
             "distributionReview": "development-only; not a release clearance",
         }, indent=2) + "\n")
         core._validate_tree(staging, "prepared engine", skip=False)
@@ -365,15 +404,7 @@ def prepare(args):
         # newly prepared copy with the already approved development identity.
         # Xcode later copies the verified engine and signs the enclosing App normally.
         signing._sign_engine(staging, args.identity, args.team)
-        if vmaf is not None:
-            # Bind the independent source-build record to the final signed bytes.
-            origin_path = staging / "runtime-origin.json"
-            origin = json.loads(origin_path.read_text())
-            origin["vmafNoModels"] = {**vmaf,
-                "signedSHA256": core._sha256(staging / "native/libs/libvmaf.3.dylib")}
-            origin_path.write_text(json.dumps(origin, indent=2) + "\n")
-            manifest["files"] = core._manifest(staging)["files"]
-            (staging / "engine.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        _native_contract.check_media_payload(staging)
         core._publish_exclusive(staging, output)
     finally:
         if staging.exists():
@@ -382,10 +413,8 @@ def prepare(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ["python-root", "site-packages", "h3-source", "h3-source-archive", "ltx-source-archive", "ffmpeg", "ffprobe", "output", "identity", "team"]:
+    for option in ["python-root", "site-packages", "h3-source", "h3-source-archive", "ltx-source-archive", "output", "identity", "team"]:
         parser.add_argument("--" + option, required=True)
-    parser.add_argument('--ffmpeg-source-archive', type=Path, required=True, help='exact FFmpeg source archive retained with distribution evidence')
-    parser.add_argument('--vmaf-no-models', type=Path, help='fixed build_vmaf_without_models.py output, required if FFmpeg links libvmaf')
     try:
         prepare(parser.parse_args())
     except (OSError, ValueError, subprocess.SubprocessError, core.PackagingError) as error:

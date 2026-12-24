@@ -84,12 +84,13 @@ ENGINE_CONTRACTS["ExternalVideoEngine.dengine"] = {
     "required": (
         "python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
         "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal",
-        "native/ffmpeg", "native/ffprobe", "provider/Resources/h3-fl2va-bf16.json",
+        "provider/Resources/h3-fl2va-bf16.json",
         "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",
         "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
-        "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch",
+        "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
         "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
-        "provider/Patches/ltx23-gemma3-streaming.patch",
+        "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
+        "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md",
     ),
 }
 
@@ -461,12 +462,26 @@ def inspect_engine(root: Path, name: str) -> dict[str, Any]:
     return inventory
 
 
-def validate_external_native_notices(root: Path, actual: dict[str, dict[str, Any]]) -> None:
-    # Reuse the inventory already hashed by inspect_engine; never walk/hash it again.
+def _native_contract():
     helper = Path(__file__).resolve().parents[1] / "Backends/Video/Packaging/native_notice_contract.py"
     spec = importlib.util.spec_from_file_location("d_native_notice_contract", helper)
+    if spec is None or spec.loader is None:
+        raise ResourceError("native dependency validator missing")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def check_media_payload(root: Path) -> None:
+    try:
+        _native_contract().check_media_payload(root)
+    except (ValueError, OSError) as error:
+        raise ResourceError(str(error)) from error
+
+
+def validate_external_native_notices(root: Path, actual: dict[str, dict[str, Any]]) -> None:
+    # Reuse the inventory already hashed by inspect_engine; never walk/hash it again.
+    module = _native_contract()
     def record(path):
         if path not in actual:
             raise ResourceError("native provenance file missing: " + path)
@@ -474,12 +489,11 @@ def validate_external_native_notices(root: Path, actual: dict[str, dict[str, Any
     try:
         origin = record("runtime-origin.json")
         records = record("Licenses/native/SOURCES.json")
-        ffmpeg = record("Licenses/ffmpeg-9.0.1-SOURCE.json")
-        libraries = origin["nativeLibraries"]
-        replaced = any(row.get("sourceBuild") is not None or row.get("replacedSourceSHA256") is not None for row in libraries)
-        replacement = record("Licenses/libvmaf-no-models.json") if replaced else None
-        module.validate_native_libraries(libraries, records, ffmpeg,
-            files={path: entry["sha256"] for path, entry in actual.items()}, replacement=replacement, origin=origin)
+        files = {path: entry["sha256"] for path, entry in actual.items()}
+        module.validate_native_libraries(origin["nativeLibraries"], records, files=files)
+        for path, digest in module.H3_NOTICES.items():
+            if files.get(path) != digest:
+                raise ValueError("H3 notice identity differs: " + path)
     except (ValueError, KeyError, TypeError) as error:
         raise ResourceError("native provenance differs: " + str(error)) from error
 
@@ -642,6 +656,7 @@ def validate_prepared(root: Path, expected_config_digest: str | None = None) -> 
         if actual != recorded:
             raise ResourceError(f"prepared engine inventory differs from its resource manifest: {name}")
     check_zero_weights(root)
+    check_media_payload(root)
     check_helper_sandboxes(engine_root)
     return manifest
 

@@ -24,6 +24,7 @@ for directory in (Path(__file__).resolve().parent, AUDIO_PACKAGING):
 import package_audio_app  # type: ignore[import-not-found]  # noqa: E402
 import prepare_engine  # type: ignore[import-not-found]  # noqa: E402
 import prepare_video_engine  # noqa: E402
+import native_notice_contract  # noqa: E402
 
 
 PackagingError = prepare_engine.PackagingError
@@ -269,6 +270,11 @@ def package(args: argparse.Namespace) -> dict[str, Any]:
         _validate_video_engine(copied_engine)
         if _audio_snapshots(copied_resources) != audio_before:
             raise PackagingError("existing bundled audio engine bytes or modes changed")
+
+        try:
+            native_notice_contract.check_media_payload(copied_app)
+        except ValueError as error:
+            raise PackagingError(str(error)) from error
 
         result = {
             "status": "packaged",

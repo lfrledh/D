@@ -102,7 +102,7 @@ class LTXPlanTests(unittest.TestCase):
         streamed = self.plan(_request(stream=True))
         self.assertEqual(streamed["argv"], eager["argv"] + ["--low-ram"])
         self.assertEqual(streamed["environment"], eager["environment"])
-        self.assertEqual(streamed["provenance"]["weight_loading"], "transformer-block-streaming")
+        self.assertEqual(streamed["provenance"]["weight_loading"], "gemma3-sharded-layer-streaming+staged-connectors+transformer-block-streaming")
         self.assertEqual(eager["provenance"]["weight_loading"], "eager")
         self.assertEqual(streamed["provenance"]["request"]["seed"], 2**32 - 1)
         (self.model / "text_encoder.safetensors").write_bytes(b"fixture")
@@ -120,7 +120,7 @@ class LTXPlanTests(unittest.TestCase):
         streamed = self.plan(_request(stream=True), first_frame=first)
         position = eager["argv"].index("--image")
         self.assertEqual(eager["argv"][position:position + 5],
-                         ["--image", str(first), "0", "1.0", "33"])
+                         ["--image", str(first), "0", "1.0", "0"])
         self.assertEqual(streamed["argv"], eager["argv"] + ["--low-ram"])
         self.assertEqual(eager["provenance"]["frame_conditions"]["first_frame"], str(first))
         with self.assertRaisesRegex(ValueError, "last-frame"):

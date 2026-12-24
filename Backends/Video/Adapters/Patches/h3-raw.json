@@ -1,0 +1,66 @@
+{
+  "upstream": "https://github.com/antirez/h3.c",
+  "commit": "8974cc055ea9c02fcd14cc27dfda3e1027c05153",
+  "license": "MIT",
+  "archive_sha256": "ce6365e2c309a34d58e075261fbdcba3f64b588b802d0cf2f667f7d312efef18",
+  "apply_after": [],
+  "scope": "D-MEDIA-01: make h3, FL2VA prepared RGB24 anchors, direct and 17+5 tiled RGB24 streaming, interleaved stereo f32le at 32 kHz. Preserve terminal and float RGB parity tests with test-only linkage and sinks.",
+  "patch_sha256": "7db68038f91b2e623eb8d3dec3b8d54c1695f62ad94c2947dfb9f863bb04f738",
+  "files": [
+    {
+      "path": "Makefile",
+      "before_sha256": "666af550aff09b61ed07eb9140e5dbcfe59f16fee0b63577d0d11698e649db3e",
+      "after_sha256": "df337da1fc07fb1aa4eb79de8ab67693e9f0f0cb38d31504acd0bbb037cfac07"
+    },
+    {
+      "path": "main.c",
+      "before_sha256": "173d0e2682b956db0e1b2e8079f922e5a7a2790c1011a885897c2fb3384c6065",
+      "after_sha256": "3407c6151975f78521bd97116236f52d77e6ed3a0a79adbc13c45c516d2e5bbc"
+    },
+    {
+      "path": "h3_cli.c",
+      "before_sha256": "4e9ab0f636cf0334d09bc3377902ad4a4670521a7163ce9fd6a32424686ede14",
+      "after_sha256": "d77ed8a1de9c57f7f0c1041d7f041af55a774785df99be0ff9afcc368f2141a7"
+    },
+    {
+      "path": "h3_terminal.c",
+      "before_sha256": "d4a49423f6c543f81aae3ff1f66a8fef029d20dcc004dd07185401c45d963eef",
+      "after_sha256": "b49333a989ffc092cd6168da1107b07c0344b015d0ebea31d37ac03acb57025d"
+    },
+    {
+      "path": "h3_ffmpeg.h",
+      "before_sha256": "87c55a6914b5994e8ba0975a25e695f64bbba0fc8b22ff880d2eb6673b787405",
+      "after_sha256": "84ea3909ffef017f3d0bf35733d80ec788cd051ddf613901ff1d013a4ab34aac"
+    },
+    {
+      "path": "h3_ffmpeg.c",
+      "before_sha256": "bd7c902d1b2ddfd6f7da47d5027f2e0a8b21640fb3067e2c880b4ee7402e691a",
+      "after_sha256": "3fc3f45a117137613ab439d72791b8c1b183720be444178a29049c5e06cce5c6"
+    },
+    {
+      "path": "h3_video_vae.h",
+      "before_sha256": "341402e15fb2e1dac67e621a48e0414c1c2e286e39f76a703b01b82aff437c8b",
+      "after_sha256": "5ca9fa540a27175147bba905df20b384203ae67eecb65588090df3016763d869"
+    },
+    {
+      "path": "h3_video_vae.c",
+      "before_sha256": "62d2638d0bddfd0e6a477826e5b949a3419d9665c55e969e6c7688dff7bc2c87",
+      "after_sha256": "e32c5090edb798ee3dd40729f88549999b790b3ab5572ea8cb15bd96605d1292"
+    },
+    {
+      "path": "h3.c",
+      "before_sha256": "38e1fb2a1ec668dc849fc8f1395f681094267505ad7ea8e3b3b082a70184259f",
+      "after_sha256": "b4e233f8e955e6b73671d04cb5206bbedba3bbbe1f64b5c174ca5e6c5297d767"
+    },
+    {
+      "path": "tests/test_real_video_vae.c",
+      "before_sha256": "ec26b617144dc3ff6a319a54e749ff20a30af32e4e88c660c1dfa92600b437c4",
+      "after_sha256": "7e9bd930afd05bfc8639d8c4651863dc477e85ea26b468f5537172483e2c4062"
+    },
+    {
+      "path": "tests/test_semantic_vae.c",
+      "before_sha256": "4457594c6a5cd74a8fcf4ead933906206b14eca607757f0e7f53f877c6577efa",
+      "after_sha256": "5e7279681ff2f9b6a90dc0540795c1f25442935613d35c5fa1c4ec2a9d4d17ca"
+    }
+  ]
+}

@@ -1,0 +1,1122 @@
+--- a/packages/ltx-core-mlx/src/ltx_core_mlx/utils/ffmpeg.py
++++ b/packages/ltx-core-mlx/src/ltx_core_mlx/utils/ffmpeg.py
+@@ -1,41 +1,6 @@
+-"""FFmpeg discovery and video probing utilities."""
++"""Legacy public metadata type. D does not probe media in this engine."""
+ 
+-from __future__ import annotations
+-
+-import json
+-import shutil
+-import subprocess
+ from dataclasses import dataclass
+-
+-
+-def find_ffmpeg() -> str:
+-    """Find the ffmpeg binary path.
+-
+-    Returns:
+-        Path to ffmpeg executable.
+-
+-    Raises:
+-        RuntimeError: If ffmpeg is not found on PATH.
+-    """
+-    path = shutil.which("ffmpeg")
+-    if path is None:
+-        raise RuntimeError("ffmpeg not found on PATH. Install it with: brew install ffmpeg")
+-    return path
+-
+-
+-def find_ffprobe() -> str:
+-    """Find the ffprobe binary path.
+-
+-    Returns:
+-        Path to ffprobe executable.
+-
+-    Raises:
+-        RuntimeError: If ffprobe is not found on PATH.
+-    """
+-    path = shutil.which("ffprobe")
+-    if path is None:
+-        raise RuntimeError("ffprobe not found on PATH. Install it with: brew install ffmpeg")
+-    return path
+ 
+ 
+ @dataclass
+@@ -51,63 +16,4 @@
+ 
+ 
+ def probe_video_info(video_path: str) -> VideoInfo:
+-    """Probe a video file for stream metadata.
+-
+-    Args:
+-        video_path: Path to the video file.
+-
+-    Returns:
+-        VideoInfo with width, height, num_frames, fps, duration, has_audio.
+-
+-    Raises:
+-        RuntimeError: If probing fails.
+-    """
+-    ffprobe = find_ffprobe()
+-    cmd = [
+-        ffprobe,
+-        "-v",
+-        "quiet",
+-        "-print_format",
+-        "json",
+-        "-show_format",
+-        "-show_streams",
+-        video_path,
+-    ]
+-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+-    if result.returncode != 0:
+-        raise RuntimeError(f"ffprobe failed: {result.stderr}")
+-
+-    data = json.loads(result.stdout)
+-    streams = data.get("streams", [])
+-
+-    video_stream: dict | None = None
+-    audio_found = False
+-    for s in streams:
+-        if s.get("codec_type") == "video" and video_stream is None:
+-            video_stream = s
+-        elif s.get("codec_type") == "audio":
+-            audio_found = True
+-
+-    if video_stream is None:
+-        raise RuntimeError(f"No video stream found in {video_path}")
+-
+-    # Parse fps from r_frame_rate (e.g. "24/1")
+-    r_rate = video_stream.get("r_frame_rate", "24/1")
+-    num, den = r_rate.split("/")
+-    fps = float(num) / float(den)
+-
+-    num_frames = int(video_stream.get("nb_frames", 0))
+-    duration = float(data.get("format", {}).get("duration", 0))
+-
+-    # Fallback: estimate frames from duration
+-    if num_frames == 0 and duration > 0:
+-        num_frames = int(duration * fps)
+-
+-    return VideoInfo(
+-        width=int(video_stream["width"]),
+-        height=int(video_stream["height"]),
+-        num_frames=num_frames,
+-        fps=fps,
+-        duration=duration,
+-        has_audio=audio_found,
+-    )
++    raise NotImplementedError("Video probing is unsupported in the raw engine")
+--- a/packages/ltx-core-mlx/src/ltx_core_mlx/utils/audio.py
++++ b/packages/ltx-core-mlx/src/ltx_core_mlx/utils/audio.py
+@@ -1,16 +1,11 @@
+-"""Audio loading utilities using ffmpeg."""
++"""Audio input contract."""
+ 
+ from __future__ import annotations
+ 
+-import subprocess
+ from dataclasses import dataclass
+ from pathlib import Path
+ 
+ import mlx.core as mx
+-import numpy as np
+-
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
+-
+ 
+ @dataclass
+ class AudioData:
+@@ -27,61 +22,4 @@
+     max_duration: float | None = None,
+     mono: bool = False,
+ ) -> AudioData | None:
+-    """Load audio from a file using ffmpeg.
+-
+-    Args:
+-        path: Path to audio/video file.
+-        target_sample_rate: Target sample rate in Hz.
+-        start_time: Start time in seconds.
+-        max_duration: Maximum duration in seconds. None = read to end.
+-        mono: If True, downmix to mono.
+-
+-    Returns:
+-        AudioData with waveform (1, channels, samples), or None if no audio.
+-    """
+-    ffmpeg = find_ffmpeg()
+-    path = str(path)
+-
+-    cmd = [ffmpeg]
+-    if start_time > 0:
+-        cmd.extend(["-ss", str(start_time)])
+-    cmd.extend(["-i", path])
+-    if max_duration is not None:
+-        cmd.extend(["-t", str(max_duration)])
+-
+-    channels = 1 if mono else 2
+-    cmd.extend(
+-        [
+-            "-f",
+-            "f32le",
+-            "-acodec",
+-            "pcm_f32le",
+-            "-ac",
+-            str(channels),
+-            "-ar",
+-            str(target_sample_rate),
+-            "-vn",
+-            "-",
+-        ]
+-    )
+-
+-    try:
+-        result = subprocess.run(cmd, capture_output=True, timeout=60)
+-    except subprocess.TimeoutExpired:
+-        return None
+-
+-    if result.returncode != 0:
+-        return None
+-
+-    raw = result.stdout
+-    if not raw:
+-        return None
+-
+-    samples = np.frombuffer(raw, dtype=np.float32)
+-    if channels > 1:
+-        samples = samples.reshape(-1, channels).T  # (channels, samples)
+-    else:
+-        samples = samples.reshape(1, -1)  # (1, samples)
+-
+-    waveform = mx.array(samples)[None, :, :]  # (1, channels, samples)
+-    return AudioData(waveform=waveform, sample_rate=target_sample_rate)
++    raise NotImplementedError("External audio decoding is unsupported in the raw engine")
+--- a/packages/ltx-core-mlx/src/ltx_core_mlx/utils/image.py
++++ b/packages/ltx-core-mlx/src/ltx_core_mlx/utils/image.py
+@@ -6,23 +6,14 @@
+ to ``media_io.load_image_and_preprocess`` so the actual logic isn't
+ duplicated. Pipelines and new code should import from
+ :mod:`ltx_pipelines_mlx.utils.media_io` directly to match upstream paths.
+-
+-This module also keeps :func:`load_video_frames`, the multi-frame ffmpeg
+-loader for video conditioning. Audio-side decode is in
+-:mod:`ltx_core_mlx.utils.audio`; ffmpeg discovery in
+-:mod:`ltx_core_mlx.utils.ffmpeg`.
+ """
+ 
+ from __future__ import annotations
+ 
+-import subprocess
+ 
+ import mlx.core as mx
+ import numpy as np
+ from PIL import Image
+-
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
+-
+ 
+ def prepare_image_for_encoding(
+     image: Image.Image | str,
+@@ -64,7 +55,7 @@
+     if image.mode != "RGB":
+         image = image.convert("RGB")
+     arr = np.asarray(image, dtype=np.uint8)
+-    if crf and crf > 0:
++    if crf != 0:
+         arr = preprocess(arr, crf=crf)
+     cropped = resize_and_center_crop(arr, height, width)
+ 
+@@ -80,44 +71,4 @@
+     width: int,
+     num_frames: int,
+ ) -> mx.array:
+-    """Load video frames via ffmpeg as a tensor for VAE encoding.
+-
+-    Args:
+-        video_path: Path to the video file.
+-        height: Frame height in pixels.
+-        width: Frame width in pixels.
+-        num_frames: Number of frames to read.
+-
+-    Returns:
+-        Video tensor of shape (1, 3, F, H, W) in [-1, 1] range, bfloat16.
+-
+-    Raises:
+-        RuntimeError: If ffmpeg fails to read the video.
+-    """
+-    ffmpeg = find_ffmpeg()
+-    cmd = [
+-        ffmpeg,
+-        "-i",
+-        video_path,
+-        "-vframes",
+-        str(num_frames),
+-        "-s",
+-        f"{width}x{height}",
+-        "-pix_fmt",
+-        "rgb24",
+-        "-f",
+-        "rawvideo",
+-        "-",
+-    ]
+-
+-    result = subprocess.run(cmd, capture_output=True, timeout=120)
+-    if result.returncode != 0:
+-        raise RuntimeError(f"ffmpeg failed to read video: {result.stderr.decode()}")
+-
+-    raw = result.stdout
+-    frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, height, width, 3)
+-    # Normalize to [-1, 1]
+-    frames = frames.astype(np.float32) / 255.0 * 2.0 - 1.0
+-    # FHWC -> BCFHW: (F, H, W, 3) -> (3, F, H, W) -> (1, 3, F, H, W)
+-    tensor = mx.array(frames).transpose(3, 0, 1, 2)[None, ...]
+-    return tensor.astype(mx.bfloat16)
++    raise NotImplementedError("Video conditioning is unsupported in the raw engine")
+--- a/packages/ltx-core-mlx/src/ltx_core_mlx/utils/video.py
++++ b/packages/ltx-core-mlx/src/ltx_core_mlx/utils/video.py
+@@ -1,13 +1,46 @@
+-"""Video loading utilities using ffmpeg subprocess."""
++"""Raw media files owned by a single D run."""
+ 
+ from __future__ import annotations
+ 
+-import subprocess
++import os
++import sys
++from contextlib import contextmanager
++from pathlib import Path
++from typing import BinaryIO, Iterator
+ 
+ import mlx.core as mx
+-import numpy as np
+ 
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
++
++def check_raw_path(path: str, name: str) -> None:
++    target = Path(path)
++    if target.name != name or not target.parent.samefile("."):
++        raise ValueError(f"Expected {name} in the run directory")
++
++
++@contextmanager
++def raw_output(path: str, name: str) -> Iterator[BinaryIO]:
++    check_raw_path(path, name)
++    if name not in ("frames.rgb", "audio.pcm") or sys.byteorder != "little":
++        raise ValueError("Invalid raw output format")
++    # Only open a fixed basename relative to the job cwd, never a supplied parent.
++    with open(name, "xb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW, 0o600)) as stream:
++        owned = os.fstat(stream.fileno())
++        try:
++            yield stream
++            stream.flush()
++            os.fsync(stream.fileno())
++            if stream.tell() == 0 or stream.tell() != os.fstat(stream.fileno()).st_size:
++                raise OSError("Incomplete raw output")
++            if not os.path.samestat(owned, os.lstat(name)):
++                raise OSError("Raw output replaced")
++            stream.close()
++        except BaseException:
++            try:
++                if os.path.samestat(owned, os.lstat(name)):
++                    os.unlink(name)
++            except FileNotFoundError:
++                pass
++            raise
+ 
+ 
+ def load_video_frames_normalized(
+@@ -17,69 +50,7 @@
+     max_frames: int,
+     fps: float | None = None,
+ ) -> mx.array:
+-    """Load video frames from a file using ffmpeg.
+-
+-    Decodes the video, rescales to (height, width), and returns normalised
+-    frames in [0, 1] as a (1, 3, F, H, W) bfloat16 tensor.
+-
+-    For VAE encoding ([-1, 1] range), use :func:`load_video_for_encoding` instead.
+-
+-    Args:
+-        path: Path to the video file.
+-        height: Target frame height.
+-        width: Target frame width.
+-        max_frames: Maximum number of frames to decode.
+-        fps: If given, resample the video to this frame rate before extracting
+-            frames. When ``None`` the native frame rate is used.
+-
+-    Returns:
+-        mx.array of shape (1, 3, F, H, W) in [0, 1] range, bfloat16.
+-
+-    Raises:
+-        RuntimeError: If ffmpeg decoding fails.
+-    """
+-    ffmpeg = find_ffmpeg()
+-
+-    # Build the video filter chain.
+-    vf_parts: list[str] = []
+-    if fps is not None:
+-        vf_parts.append(f"fps={fps}")
+-    vf_parts.append(f"scale={width}:{height}")
+-    vf_filter = ",".join(vf_parts)
+-
+-    cmd = [
+-        ffmpeg,
+-        "-i",
+-        path,
+-        "-vf",
+-        vf_filter,
+-        "-frames:v",
+-        str(max_frames),
+-        "-pix_fmt",
+-        "rgb24",
+-        "-f",
+-        "rawvideo",
+-        "pipe:1",
+-    ]
+-
+-    result = subprocess.run(cmd, capture_output=True, check=False)
+-    if result.returncode != 0:
+-        raise RuntimeError(f"ffmpeg decoding failed: {result.stderr.decode()}")
+-
+-    raw = result.stdout
+-    frame_bytes = height * width * 3
+-    num_frames = len(raw) // frame_bytes
+-    if num_frames == 0:
+-        raise RuntimeError(f"No frames decoded from {path}")
+-
+-    # (F, H, W, 3) uint8 -> float32 [0, 1]
+-    arr = np.frombuffer(raw[: num_frames * frame_bytes], dtype=np.uint8)
+-    arr = arr.reshape(num_frames, height, width, 3).astype(np.float32) / 255.0
+-
+-    # (F, H, W, 3) -> (F, 3, H, W) -> (1, 3, F, H, W)
+-    tensor = mx.array(arr).transpose(0, 3, 1, 2)  # (F, 3, H, W)
+-    tensor = tensor.transpose(1, 0, 2, 3)[None, ...]  # (1, 3, F, H, W)
+-    return tensor.astype(mx.bfloat16)
++    raise NotImplementedError("Video conditioning is unsupported in the raw engine")
+ 
+ 
+ def load_video_for_encoding(
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/media_io.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/media_io.py
+@@ -1,31 +1,8 @@
+-"""Image / video / audio I/O — mirrors upstream ``ltx_pipelines.utils.media_io``.
+-
+-Ports the public API surface of upstream's ``media_io.py`` so pipelines can
+-import the same names from the same path. The implementation uses ffmpeg
+-subprocess pipes (instead of upstream's PyAV) — same I/O behavior, no extra
+-runtime dependency.
+-
+-Public names match upstream verbatim:
+-
+-- ``DEFAULT_IMAGE_CRF`` — default H.264 CRF for I2V image preprocessing.
+-- ``decode_image`` — load an image file as ``numpy.ndarray`` (HWC, uint8).
+-- ``encode_single_frame`` — encode one RGB frame to H.264 mp4 bytes.
+-- ``decode_single_frame`` — decode the first frame of a buffer back to RGB.
+-- ``preprocess`` — round-trip an image through libx264 at a given CRF.
+-- ``resize_and_center_crop`` — aspect-preserving resize + center crop.
+-- ``to_vae_range`` / ``from_vae_range`` — ``[0, 1] ↔ [-1, 1]`` shifts.
+-- ``load_image_and_preprocess`` — full I2V image pipeline (decode → CRF
+-  round-trip → resize/crop → normalize → MLX tensor).
+-
+-The legacy alias ``prepare_image_for_encoding`` (kept in
+-:mod:`ltx_core_mlx.utils.image`) now delegates here so call sites that
+-haven't migrated to the upstream-named API keep working.
+-"""
++"""D supplies a prepared PNG. Retain the original resize, crop and normalization."""
+ 
+ from __future__ import annotations
+ 
+ import math
+-import subprocess
+ from io import BytesIO
+ from pathlib import Path
+ 
+@@ -33,14 +10,7 @@
+ import numpy as np
+ from PIL import Image
+ 
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
+-
+-# Upstream-verbatim default. Used by ``ImageConditioningInput.crf`` and by
+-# ``load_image_and_preprocess``. Round-tripping the input image through
+-# libx264 at this CRF brings it close to the LTX-2 training distribution
+-# (which is built from real video frames carrying H.264 compression
+-# artefacts), preventing the model from over-reacting to pristine
+-# PNG/JPEG textures during I2V conditioning.
++# Preserve the upstream default. D must explicitly pass zero for prepared images.
+ DEFAULT_IMAGE_CRF = 33
+ 
+ 
+@@ -60,7 +30,8 @@
+     Mirrors upstream's signature; uses PIL under the hood (upstream uses
+     cv2 / pyav). RGB-converts so the array is always ``HWC, uint8``.
+     """
+-    img = Image.open(image_path).convert("RGB")
++    with Image.open(image_path, formats=("PNG",)) as source:
++        img = source.convert("RGB")
+     return np.asarray(img, dtype=np.uint8)
+ 
+ 
+@@ -69,158 +40,17 @@
+     image_array: np.ndarray,
+     crf: float,
+ ) -> None:
+-    """Encode a single RGB frame to a 1-frame H.264 mp4.
+-
+-    Mirrors upstream's PyAV-based implementation using an ffmpeg subprocess
+-    pipeline. Output goes to ``output_file`` (``BytesIO`` for in-memory or a
+-    path string for disk). Even-pixel padding is handled internally; the
+-    caller must crop back if the original dimensions were odd.
+-
+-    Args:
+-        output_file: Destination — either a ``BytesIO`` (preferred, in-memory)
+-            or a filesystem path string.
+-        image_array: ``HxWx3`` uint8 array.
+-        crf: H.264 CRF (0 = lossless, higher = more compression). Upstream
+-            default is 33.
+-    """
+-    if image_array.dtype != np.uint8:
+-        image_array = image_array.astype(np.uint8)
+-    if image_array.ndim != 3 or image_array.shape[2] != 3:
+-        raise ValueError(f"encode_single_frame expects HxWx3 RGB, got {image_array.shape}")
+-
+-    height, width, _ = image_array.shape
+-    pad_w = width + (width & 1)
+-    pad_h = height + (height & 1)
+-    if (pad_w, pad_h) != (width, height):
+-        padded = np.zeros((pad_h, pad_w, 3), dtype=np.uint8)
+-        padded[:height, :width, :] = image_array
+-        image_array = padded
+-
+-    raw = image_array.tobytes()
+-    ffmpeg = find_ffmpeg()
+-    cmd = [
+-        ffmpeg,
+-        "-y",
+-        "-f",
+-        "rawvideo",
+-        "-pix_fmt",
+-        "rgb24",
+-        "-s",
+-        f"{pad_w}x{pad_h}",
+-        "-r",
+-        "1",
+-        "-i",
+-        "pipe:0",
+-        "-c:v",
+-        "libx264",
+-        "-preset",
+-        "veryfast",
+-        "-crf",
+-        str(int(crf)),
+-        "-frames:v",
+-        "1",
+-    ]
+-
+-    if isinstance(output_file, BytesIO):
+-        cmd += ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov", "pipe:1"]
+-        proc = subprocess.run(cmd, input=raw, capture_output=True, timeout=60)
+-        if proc.returncode != 0:
+-            raise RuntimeError(f"ffmpeg encode_single_frame failed: {proc.stderr.decode(errors='ignore')}")
+-        output_file.write(proc.stdout)
+-    else:
+-        cmd += [str(output_file)]
+-        proc = subprocess.run(cmd, input=raw, capture_output=True, timeout=60)
+-        if proc.returncode != 0:
+-            raise RuntimeError(f"ffmpeg encode_single_frame failed: {proc.stderr.decode(errors='ignore')}")
++    raise NotImplementedError("Image compression must be performed by D")
+ 
+ 
+ def decode_single_frame(video_file: BytesIO | str) -> np.ndarray:
+-    """Decode the first frame of a video buffer/file back to ``HxWx3`` RGB.
+-
+-    Companion to :func:`encode_single_frame`. Returns the original odd-pixel
+-    dimensions are NOT inferred here — caller is responsible for cropping
+-    back if it padded for encoding.
+-    """
+-    ffmpeg = find_ffmpeg()
+-    if isinstance(video_file, BytesIO):
+-        in_data = video_file.getvalue()
+-        in_arg = "pipe:0"
+-    else:
+-        in_data = None
+-        in_arg = str(video_file)
+-
+-    # Probe size by asking ffmpeg for raw RGB; we read frame data then deduce shape.
+-    # For pipe input we need to ask ffprobe-equivalent first; simpler: do a probe.
+-    if in_data is not None:
+-        # Probe via ffmpeg -i (writes metadata to stderr). Workaround: use
+-        # ffprobe through a temp file would be cleaner; here we trust the
+-        # caller and infer dimensions from the encoded raw buffer length
+-        # after a first decode pass.
+-        cmd_probe = [ffmpeg, "-i", in_arg, "-f", "null", "-"]
+-        probe = subprocess.run(cmd_probe, input=in_data, capture_output=True, timeout=30)
+-        # Parse "Stream ... NxM" from stderr.
+-        size = _parse_size_from_stderr(probe.stderr.decode(errors="ignore"))
+-    else:
+-        cmd_probe = [ffmpeg, "-i", in_arg, "-f", "null", "-"]
+-        probe = subprocess.run(cmd_probe, capture_output=True, timeout=30)
+-        size = _parse_size_from_stderr(probe.stderr.decode(errors="ignore"))
+-
+-    if size is None:
+-        raise RuntimeError("decode_single_frame: could not determine frame size from ffmpeg probe")
+-    width, height = size
+-
+-    cmd = [
+-        ffmpeg,
+-        "-i",
+-        in_arg,
+-        "-frames:v",
+-        "1",
+-        "-pix_fmt",
+-        "rgb24",
+-        "-f",
+-        "rawvideo",
+-        "pipe:1",
+-    ]
+-    proc = subprocess.run(cmd, input=in_data, capture_output=True, timeout=60)
+-    if proc.returncode != 0:
+-        raise RuntimeError(f"ffmpeg decode_single_frame failed: {proc.stderr.decode(errors='ignore')}")
+-
+-    arr = np.frombuffer(proc.stdout, dtype=np.uint8)
+-    return arr.reshape(height, width, 3).copy()
+-
+-
+-def _parse_size_from_stderr(stderr: str) -> tuple[int, int] | None:
+-    """Extract (width, height) from ffmpeg's ``-i ...`` stderr summary."""
+-    import re
+-
+-    # e.g. "Stream #0:0(und): Video: h264 ..., yuv420p, 1280x720, ..."
+-    m = re.search(r",\s*(\d{2,5})x(\d{2,5})", stderr)
+-    if m:
+-        return int(m.group(1)), int(m.group(2))
+-    return None
++    raise NotImplementedError("Video decoding is unsupported in the raw engine")
+ 
+ 
+ def preprocess(image: np.ndarray, crf: float = DEFAULT_IMAGE_CRF) -> np.ndarray:
+-    """Round-trip an ``HxWx3`` uint8 RGB array through libx264 at the given CRF.
+-
+-    Mirrors upstream verbatim: encode → decode → return decoded RGB.
+-    ``crf == 0`` is a passthrough.
+-    """
+-    if crf == 0:
+-        return image
+-    h, w, _ = image.shape
+-    pad_w = w + (w & 1)
+-    pad_h = h + (h & 1)
+-
+-    with BytesIO() as buf:
+-        encode_single_frame(buf, image, crf)
+-        encoded_bytes = buf.getvalue()
+-    decoded = decode_single_frame(BytesIO(encoded_bytes))
+-
+-    # Crop back to original odd dimensions if padding was applied.
+-    if (pad_w, pad_h) != (w, h):
+-        decoded = decoded[:h, :w, :]
+-    return decoded
++    if crf != 0:
++        raise NotImplementedError("Expected a prepared image with CRF 0")
++    return image
+ 
+ 
+ def resize_and_center_crop(
+@@ -255,7 +85,7 @@
+ 
+     Pipeline (upstream verbatim):
+         1. :func:`decode_image` — load PNG/JPEG → HxWx3 uint8.
+-        2. :func:`preprocess` — H.264 round-trip at ``crf``.
++        2. :func:`preprocess` — require preprocessed input at ``crf``.
+         3. :func:`resize_and_center_crop` — fit to target H/W.
+         4. ``[0, 1] → [-1, 1]`` (:func:`to_vae_range`) + HWC→BCHW + bfloat16.
+ 
+@@ -269,7 +99,7 @@
+     if isinstance(image_path, Path):
+         image_path = str(image_path)
+     arr = decode_image(image_path)
+-    if crf and crf > 0:
++    if crf != 0:
+         arr = preprocess(arr, crf=crf)
+     image = resize_and_center_crop(arr, height, width)
+ 
+--- a/packages/ltx-core-mlx/src/ltx_core_mlx/model/video_vae/video_vae.py
++++ b/packages/ltx-core-mlx/src/ltx_core_mlx/model/video_vae/video_vae.py
+@@ -27,8 +27,6 @@
+ import contextlib
+ import logging
+ import os
+-import subprocess
+-import tempfile
+ from collections.abc import Iterator
+ from concurrent.futures import Future, ThreadPoolExecutor
+ from typing import Any
+@@ -56,7 +54,7 @@
+     prepare_tiles_for_decoding,
+     prepare_tiles_for_encoding,
+ )
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
++from ltx_core_mlx.utils.video import raw_output
+ from ltx_core_mlx.utils.memory import aggressive_cleanup
+ 
+ logger: logging.Logger = logging.getLogger(__name__)
+@@ -313,111 +311,22 @@
+     return groups
+ 
+ 
+-# Bytes of ffmpeg stderr surfaced in the error when it exits non-zero.
+-_FFMPEG_STDERR_TAIL = 4096
+-
+-
+ @contextlib.contextmanager
+-def _ffmpeg_sink(cmd: list[str]) -> Iterator[subprocess.Popen[bytes]]:
+-    """Run an ffmpeg command that consumes raw frames on stdin.
+-
+-    stderr goes to an unnamed temporary file rather than a pipe: a pipe that
+-    nobody reads fills at the OS buffer limit (64 KB on macOS), after which
+-    ffmpeg blocks on stderr, stops draining stdin, and ``wait()`` never
+-    returns (#92). The file is read back only when ffmpeg exits non-zero,
+-    so a failing encode raises with ffmpeg's own diagnostics instead of
+-    silently producing a truncated or missing file.
+-
+-    On exit, stdin is closed and the process reaped regardless of how the
+-    body ended. An exception raised by the body propagates unchanged --
+-    ffmpeg's resulting exit status is a consequence, not the cause.
+-
+-    Args:
+-        cmd: Full ffmpeg argv, reading video from ``-`` / ``pipe:0``.
+-
+-    Yields:
+-        The running process; write frames to ``proc.stdin``.
+-
+-    Raises:
+-        RuntimeError: If the body completed but ffmpeg exited non-zero.
+-    """
+-    with tempfile.TemporaryFile() as stderr_file:
+-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=stderr_file)
+-        assert proc.stdin is not None
+-        try:
+-            yield proc
+-        finally:
+-            if not proc.stdin.closed:
+-                # ffmpeg may already have exited, and closing flushes
+-                # buffered bytes into a dead pipe.
+-                with contextlib.suppress(BrokenPipeError):
+-                    proc.stdin.close()
+-            proc.wait()
+-        if proc.returncode != 0:
+-            stderr_file.seek(0, os.SEEK_END)
+-            stderr_file.seek(max(0, stderr_file.tell() - _FFMPEG_STDERR_TAIL))
+-            tail = stderr_file.read().decode("utf-8", errors="replace").strip()
+-            raise RuntimeError(f"ffmpeg exited with status {proc.returncode}:\n{tail}")
+-
+-
+-def build_ffmpeg_command(
+-    ffmpeg: str,
+-    out_w: int,
+-    out_h: int,
+-    frame_rate: float,
+-    audio_path: str | None,
+-    output_path: str,
+-) -> list[str]:
+-    """Build the ffmpeg argv that consumes raw RGB24 frames on stdin and muxes to ``output_path``.
+-
+-    Args:
+-        ffmpeg: Path to the ffmpeg binary.
+-        out_w: Output frame width in pixels.
+-        out_h: Output frame height in pixels.
+-        frame_rate: Output frames per second.
+-        audio_path: Optional audio file to mux alongside the video stream.
+-        output_path: Destination video file path.
+-
+-    Returns:
+-        Full ffmpeg argv, reading raw video frames from ``-`` / ``pipe:0``.
+-    """
+-    cmd = [
+-        ffmpeg,
+-        "-y",
+-        "-f",
+-        "rawvideo",
+-        "-vcodec",
+-        "rawvideo",
+-        "-s",
+-        f"{out_w}x{out_h}",
+-        "-pix_fmt",
+-        "rgb24",
+-        "-r",
+-        str(frame_rate),
+-        "-i",
+-        "-",
+-    ]
+-    if audio_path:
+-        # Do not use -shortest: the reference muxes both streams in full
+-        # (ltx_pipelines.utils.media_io writes all video chunks + the entire
+-        # audio waveform, no truncation). Reconstructed audio can be slightly
+-        # shorter than the video, and -shortest would truncate tail frames on
+-        # extend/retake.
+-        cmd.extend(["-i", audio_path, "-c:a", "aac"])
+-    cmd.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", output_path])
+-    return cmd
+-
+-
+-def stream_chunks_to_ffmpeg(chunks: Iterator[mx.array], proc: subprocess.Popen[bytes]) -> None:
+-    """Push uint8 RGB frames from ``chunks`` into ``proc.stdin``.
+-
+-    Args:
+-        chunks: Iterator of video chunks ``(B, 3, T, H, W)`` in ``[-1, 1]``.
+-        proc: Running ffmpeg process (see :func:`_ffmpeg_sink`); frames are
+-            written to ``proc.stdin``.
+-    """
+-    assert proc.stdin is not None
+-    frame_writer = _OrderedFrameWriter(proc.stdin, overlap=_media_write_overlap_enabled())
++def raw_frames(path: str, latent: mx.array) -> Iterator[Any]:
++    # The two supported VAEs share the same temporal and spatial scales.
++    batch, _, t, h, w = latent.shape
++    if batch != 1 or min(t, h, w) < 1:
++        raise ValueError("Expected one video latent")
++    expected = ((t - 1) * 8 + 1) * (h * 32) * (w * 32) * 3
++    with raw_output(path, "frames.rgb") as stream:
++        yield stream
++        if stream.tell() != expected:
++            raise OSError("Unexpected RGB24 byte count")
++
++
++def stream_rgb(chunks: Iterator[mx.array], stream: Any) -> None:
++    """Drain evaluated RGB24 frames in decode order with bounded write overlap."""
++    frame_writer = _OrderedFrameWriter(stream, overlap=_media_write_overlap_enabled())
+     try:
+         for chunk in chunks:  # (B, 3, T, H, W)
+             num_frames = chunk.shape[2]
+@@ -434,16 +343,7 @@
+             del chunk
+             aggressive_cleanup()
+         frame_writer.finish()
+-    except BrokenPipeError:
+-        logger.warning(
+-            "ffmpeg pipe closed after %d frames; output may be truncated",
+-            frame_writer.completed,
+-        )
+     finally:
+-        # The writer must drain before _ffmpeg_sink closes stdin and reaps
+-        # ffmpeg: a write error other than a closed pipe (a stalled stream
+-        # raises OSError) propagates from here, and the sink's own finally
+-        # still tears the process down.
+         frame_writer.shutdown()
+ 
+ 
+@@ -451,7 +351,7 @@
+     """Video VAE Decoder with streaming frame output.
+ 
+     Decodes latent (B, C, F', H', W') to pixels, streaming frames
+-    to ffmpeg for memory efficiency.
++    to RGB24 for memory efficiency.
+ 
+     Architecture matches the weight file exactly:
+         conv_in -> up_blocks (alternating ResStage / DepthToSpaceUpsample) -> conv_out
+@@ -738,7 +638,7 @@
+         audio_path: str | None = None,
+         seed: int = 0,
+     ) -> None:
+-        """Decode latent and stream frames to ffmpeg.
++        """Decode latent and stream frames to RGB24.
+ 
+         Automatically applies temporal, then spatial, tiling when the estimated
+         peak of a full-volume decode exceeds the memory budget
+@@ -754,33 +654,27 @@
+             latent: (B, C, F, H, W) latent.
+             output_path: Path to output video file.
+             frame_rate: Output frames per second.
+-            audio_path: Optional audio file to mux.
++            audio_path: External audio muxing is unsupported.
+             seed: Unused by the deterministic conv decoder; accepted so callers
+                 can pass it uniformly across video-decoder backends (the
+                 diffusion decoder uses it to seed its noise draw).
+         """
+         del seed
+-        ffmpeg = find_ffmpeg()
++        if audio_path is not None:
++            raise NotImplementedError("Audio must be written separately")
+         tiling = _compute_decode_tiling(latent.shape, frame_rate=frame_rate)
+         if tiling is not None:
+             logger.info("vae-decode tiled: %s", describe_decode_tiling(tiling))
+ 
+-        # Estimate output dimensions from latent
+-        _, _, _F_lat, H_lat, W_lat = latent.shape
+-        out_H = H_lat * 32
+-        out_W = W_lat * 32
+-
+-        cmd = build_ffmpeg_command(ffmpeg, out_W, out_H, frame_rate, audio_path, output_path)
+-
+         try:
+-            with decode_cache_limit(), _ffmpeg_sink(cmd) as proc:
+-                self._stream_frames(latent, tiling, proc)
++            with decode_cache_limit(), raw_frames(output_path, latent) as stream:
++                self._stream_frames(latent, tiling, stream)
+         finally:
+             aggressive_cleanup()
+ 
+-    def _stream_frames(self, latent: mx.array, tiling: TilingConfig | None, proc: subprocess.Popen[bytes]) -> None:
+-        """Decode ``latent`` tile by tile and push uint8 RGB frames into ``proc.stdin``."""
+-        stream_chunks_to_ffmpeg(self.tiled_decode(latent, tiling), proc)
++    def _stream_frames(self, latent: mx.array, tiling: TilingConfig | None, stream: Any) -> None:
++        """Decode ``latent`` tile by tile and push uint8 RGB frames to the raw stream."""
++        stream_rgb(self.tiled_decode(latent, tiling), stream)
+ 
+ 
+ class VideoEncoder(nn.Module):
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/blocks.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/blocks.py
+@@ -12,7 +12,7 @@
+ video_emb, audio_emb = prompt_enc(prompt)  # loads, encodes, frees
+ 
+ video_dec = VideoDecoder(model_dir)
+-video_dec.decode_and_stream(video_latent, "out.mp4", audio_path="audio.wav")
++video_dec.decode_and_stream(video_latent, "frames.rgb")
+ ```
+ 
+ The :class:`BasePipeline` inheritance tree (:class:`TI2VidTwoStagesPipeline`,
+@@ -67,18 +67,16 @@
+ from ltx_core_mlx.model.video_vae.video_vae import VideoEncoder as _VideoVAEEncoder
+ from ltx_core_mlx.model.video_vae.video_vae import (
+     _compute_decode_tiling,
+-    _ffmpeg_sink,
+-    build_ffmpeg_command,
++    raw_frames,
+     decode_budget_bytes,
+     decode_cache_limit,
+     describe_decode_tiling,
+     estimate_decode_peak_bytes,
+-    stream_chunks_to_ffmpeg,
++    stream_rgb,
+ )
+ from ltx_core_mlx.text_encoders.gemma.encoders.base_encoder import GemmaLanguageModel
+ from ltx_core_mlx.text_encoders.gemma.encoders.encoder_configurator import select_text_encoder
+ from ltx_core_mlx.text_encoders.gemma.feature_extractor import GemmaFeaturesExtractorV2
+-from ltx_core_mlx.utils.ffmpeg import find_ffmpeg
+ from ltx_core_mlx.utils.memory import aggressive_cleanup
+ from ltx_core_mlx.utils.weights import load_split_safetensors, remap_audio_vae_keys
+ from ltx_pipelines_mlx.utils.types import AutoDuration
+@@ -396,7 +394,7 @@
+ 
+ 
+ class _DiffusionVideoDecoder:
+-    """Streams a (tiled) diffusion-decoder decode to ffmpeg through the shared plumbing.
++    """Streams a (tiled) diffusion-decoder decode to RGB24 through the shared plumbing.
+ 
+     Wraps an :class:`~ltx_core_mlx.model.video_vae.diffusion_decoder.NADiffusionDecoder`
+     and exposes the same ``decode_and_stream`` surface as the conv
+@@ -493,7 +491,7 @@
+         seed: int = 0,
+         keyframes: DecodeKeyframes | None = None,
+     ) -> str:
+-        """Stream-decode ``video_latent`` into ``output_path`` with optional audio mux."""
++        """Stream-decode ``video_latent`` into ``output_path``."""
+         planes = keyframes.num_planes if keyframes is not None else 0
+         tiling = self.resolve_tiling(tuple(video_latent.shape), keyframe_planes=planes)
+         if self.verbose:
+@@ -508,14 +506,13 @@
+                 file=sys.stderr,
+                 flush=True,
+             )
+-        _, _, _f, h, w = video_latent.shape
+-        sh, sw = self._decoder.spatial_scale
+-        cmd = build_ffmpeg_command(find_ffmpeg(), w * sw, h * sh, frame_rate, audio_path, output_path)
++        if audio_path is not None:
++            raise NotImplementedError("Audio must be written separately")
+         if self.verbose:
+             mx.reset_peak_memory()
+-        with decode_cache_limit(), _ffmpeg_sink(cmd) as proc:
+-            stream_chunks_to_ffmpeg(
+-                self._decoder.tiled_decode(video_latent, tiling, seed=seed, keyframes=keyframes), proc
++        with decode_cache_limit(), raw_frames(output_path, video_latent) as stream:
++            stream_rgb(
++                self._decoder.tiled_decode(video_latent, tiling, seed=seed, keyframes=keyframes), stream
+             )
+         if self.verbose:
+             print(
+@@ -525,11 +522,7 @@
+ 
+ 
+ class VideoDecoder:
+-    """Owns the video VAE decoder lifecycle + ffmpeg streaming muxing.
+-
+-    Mirrors upstream ``utils.blocks.VideoDecoder`` (streaming decode +
+-    audio mux). Use :meth:`decode_and_stream` to decode a latent and
+-    mux with an audio file in one shot.
++    """Owns the video VAE decoder lifecycle and raw RGB output.
+ 
+     Args:
+         model_dir: Path to model weights or HuggingFace repo ID.
+@@ -587,7 +580,7 @@
+         seed: int = 0,
+         keyframes: DecodeKeyframes | None = None,
+     ) -> str:
+-        """Stream-decode the latent into an mp4 with optional audio mux.
++        """Stream-decode the latent into a raw RGB24 file.
+ 
+         ``seed`` is forwarded to the loaded decoder; the conv decoder ignores
+         it (deterministic), the diffusion decoder uses it to seed its noise draw.
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/_orchestration.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/_orchestration.py
+@@ -3,7 +3,7 @@
+ These functions own the multi-component flows that don't belong to a
+ single :mod:`utils.blocks` block — loading transformers (with LoRA
+ fusion + optional block streaming), the audio + video decode-and-mux
+-sequence, and waveform-to-WAV serialization.
++sequence, and waveform-to-PCM serialization.
+ 
+ Every function takes its dependencies as arguments rather than
+ ``self``, so pipelines can call them via composition (no
+@@ -13,15 +13,16 @@
+ from __future__ import annotations
+ 
+ import sys
+-import wave
++import os
+ from pathlib import Path
+-from typing import TYPE_CHECKING
++from typing import TYPE_CHECKING, BinaryIO
+ 
+ import mlx.core as mx
+ from huggingface_hub import snapshot_download
+ 
+ from ltx_core_mlx.model.transformer.model import LTXModel, LTXModelConfig
+ from ltx_core_mlx.utils.memory import aggressive_cleanup
++from ltx_core_mlx.utils.video import check_raw_path, raw_output
+ from ltx_core_mlx.utils.weights import (
+     apply_quantization,
+     load_split_safetensors,
+@@ -146,23 +147,21 @@
+ 
+ 
+ def save_waveform(waveform: mx.array, path: str, sample_rate: int = 48000) -> None:
+-    """Save a ``(B, C, T)`` or ``(B, T)`` waveform to a 16-bit PCM WAV file."""
+-    wav = waveform[0]
+-    if wav.ndim == 2:
+-        num_channels = wav.shape[0]
+-        wav = wav.T
+-    else:
+-        num_channels = 1
+-        wav = wav[:, None]
+-
++    """Write the original 48 kHz stereo i16 samples without a container."""
++    with raw_output(path, "audio.pcm") as stream:
++        _write_pcm(waveform, stream, sample_rate)
++
++
++def _write_pcm(waveform: mx.array, stream: BinaryIO, sample_rate: int) -> None:
++    from ltx_core_mlx.model.video_vae.video_vae import _write_all
++
++    if sample_rate != 48000 or waveform.ndim != 3 or waveform.shape[:2] != (1, 2):
++        raise ValueError("Expected one 48 kHz stereo waveform")
++    wav = waveform[0].T
+     wav_int16 = mx.contiguous((mx.clip(wav.astype(mx.float32), -1.0, 1.0) * 32767).astype(mx.int16))
+     mx.eval(wav_int16)
+ 
+-    with wave.open(path, "w") as wf:
+-        wf.setnchannels(num_channels)
+-        wf.setsampwidth(2)
+-        wf.setframerate(sample_rate)
+-        wf.writeframes(memoryview(wav_int16))
++    _write_all(memoryview(wav_int16), stream)
+ 
+ 
+ def decode_and_save_video(
+@@ -178,7 +177,7 @@
+     seed: int = 0,
+     keyframes: DecodeKeyframes | None = None,
+ ) -> str:
+-    """Decode audio+video latents and mux to mp4 via ffmpeg.
++    """Decode audio+video latents and write raw RGB and optional PCM.
+ 
+     Args:
+         video_decoder: :class:`VideoDecoder` block (loads vae_decoder lazily).
+@@ -186,14 +185,14 @@
+             Never touched when ``generate_audio`` is ``False``.
+         video_latent: Encoded video latent.
+         audio_latent: Encoded audio latent.
+-        output_path: Destination mp4 path.
++        output_path: Destination frames.rgb path.
+         frame_rate: Output frame rate.
+         low_memory: When ``True`` aggressively releases intermediate
+             buffers between audio and video decode.
+         generate_audio: When ``False`` (``--no-audio``, #126) skip the audio
+-            decode entirely and write an mp4 with no audio track. The video
++            decode entirely and write only frames.rgb. The video
+             stream is identical either way: the DiT already produced the
+-            audio latent jointly, only its decode + mux is skipped.
++            audio latent jointly, only its decode is skipped.
+         seed: Forwarded to ``video_decoder.decode_and_stream`` only when
+             non-zero, so callers (and stand-in test doubles) that pre-date
+             the diffusion decoder's seeded noise draw keep working
+@@ -203,7 +202,9 @@
+             keyframe-aware decode keep working unchanged. The conv decoder
+             warns and ignores it.
+     """
+-    import tempfile
++    check_raw_path(output_path, "frames.rgb")
++    if os.path.lexists("frames.rgb") or os.path.lexists("audio.pcm"):
++        raise FileExistsError("Raw output already exists")
+ 
+     decode_kwargs = {"seed": seed} if seed else {}
+     if keyframes is not None:
+@@ -220,15 +221,13 @@
+     if low_memory:
+         aggressive_cleanup()
+ 
+-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as _tmp:
+-        audio_path = _tmp.name
+-    save_waveform(waveform, audio_path, sample_rate=48000)
+-
+-    video_decoder.decode_and_stream(
+-        video_latent, output_path, frame_rate=frame_rate, audio_path=audio_path, **decode_kwargs
+-    )
+-
+-    Path(audio_path).unlink(missing_ok=True)
++    with raw_output("audio.pcm", "audio.pcm") as stream:
++        _write_pcm(waveform, stream, 48000)
++        stream.flush()
++        video_decoder.decode_and_stream(
++            video_latent, output_path, frame_rate=frame_rate, audio_path=None, **decode_kwargs
++        )
++
+     aggressive_cleanup()
+ 
+     return output_path
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/cli.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/cli.py
+@@ -38,7 +38,7 @@
+ def _add_base_args(parser: argparse.ArgumentParser) -> None:
+     """Add base arguments shared by all subcommands (prompt, output, model, seed)."""
+     parser.add_argument("--prompt", "-p", required=True, help="Text prompt")
+-    parser.add_argument("--output", "-o", required=True, help="Output video path (.mp4)")
++    parser.add_argument("--output", "-o", required=True, help="Run directory frames.rgb path")
+     parser.add_argument(
+         "--model", "-m", default=DEFAULT_MODEL, help=f"Model weights (HF repo or path, default: {DEFAULT_MODEL})"
+     )
+@@ -1032,7 +1032,7 @@
+     slc.add_argument(
+         "--caption-template", default=None, help="If set, write this text to a .txt next to each clip for editing"
+     )
+-    slc.add_argument("--crf", type=int, default=18, help="x264 quality, lower = better (default: 18)")
++    slc.add_argument("--crf", type=int, default=18, help="Encoding quality, lower = better (default: 18)")
+ 
+     return parser
+ 
+@@ -1045,6 +1045,17 @@
+     if args.command is None:
+         parser.print_help()
+         sys.exit(1)
++
++    if args.command in {"a2v", "retake", "extend", "ic-lora", "lipdub", "hdr-ic-lora", "slice", "preprocess"}:
++        parser.error("External media decoding or encoding is unsupported in the raw engine")
++    if getattr(args, "stepwise_image_output_dir", None):
++        parser.error("Stepwise media export is unsupported in the raw engine")
++    if args.command == "generate":
++        from ltx_core_mlx.utils.video import check_raw_path
++
++        check_raw_path(args.output, "frames.rgb")
++        if any(image.crf != 0 for image in args.images or ()):
++            parser.error("Expected prepared PNG input with CRF 0")
+ 
+     # Resolve seed=-1 to a random value
+     if hasattr(args, "seed") and args.seed < 0:

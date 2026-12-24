@@ -50,30 +50,12 @@ class AppVideoDriverTests(unittest.TestCase):
         os.environ["TMPDIR"] = str(self.task / "tmp")
         os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", LTX2_GEMMA_MAX_LENGTH="1024")
         self.addCleanup(self._restore_env)
-        self.ffprobe = self._program("tools/ffprobe", '''
-            #!/usr/bin/env python3
-            import json, pathlib, sys
-            data = pathlib.Path(sys.argv[-1]).read_bytes()
-            h3 = data.startswith(b'SIM-H3')
-            frames = 22 if h3 else 9
-            rate = '32000' if h3 else '48000'
-            duration = '11/12' if h3 else '3/8'
-            print(json.dumps({'streams': [
-                {'codec_type':'video','codec_name':'h264','width':32,'height':32,
-                 'nb_read_frames':str(frames),'avg_frame_rate':'24/1','duration':duration,'start_time':'0'},
-                {'codec_type':'audio','codec_name':'aac','sample_rate':rate,'channels':2,
-                 'duration':duration,'start_time':'0'}]}))
-        ''')
-        self.ffmpeg = self._program("tools/ffmpeg", '''
-            #!/usr/bin/env python3
-            import sys
-            print('simulated decode diagnostic', file=sys.stderr)
-        ''')
         self.h3_engine = self._program("engine/h3", '''
             #!/usr/bin/env python3
             import json, os, pathlib, sys
             args = dict(item[2:].split('=',1) for item in sys.argv[1:] if item.startswith('--') and '=' in item)
-            pathlib.Path(args['output']).write_bytes(b'SIM-H3 candidate')
+            pathlib.Path(args['output']).write_bytes(bytes(32 * 32 * 22 * 3))
+            pathlib.Path('audio.pcm').write_bytes(bytes(29600 * 8))
             pathlib.Path('engine-observation.json').write_text(json.dumps({
                 'pgid':os.getpgid(0),'parent_pgid':os.getpgid(os.getppid()),
                 'seed':args['seed'],'tmpdir':os.environ['TMPDIR'], 'argv':sys.argv[1:],
@@ -126,7 +108,6 @@ class AppVideoDriverTests(unittest.TestCase):
 
     def _args(self, *, h3=True):
         return types.SimpleNamespace(request=str(self.task / "request.json"), pack=str(self.pack),
-            ffmpeg=str(self.ffmpeg), ffprobe=str(self.ffprobe),
             h3_engine=str(self.h3_engine) if h3 else None,
             h3_shader=str(self.shader) if h3 else None,
             access_manifest=None, access_run_id=None, engine_timeout_seconds=7200)
@@ -154,6 +135,10 @@ class AppVideoDriverTests(unittest.TestCase):
         return (mock.patch.object(h3_admission, "admit_h3_fl2va", return_value={"simulated": True}),
                 mock.patch.object(h3_job, "SHADER_SHA256", hashlib.sha256(self.shader.read_bytes()).hexdigest()))
 
+    def _ltx_raw(self):
+        (self.task / "frames.rgb").write_bytes(bytes(32 * 32 * 9 * 3))
+        (self.task / "audio.pcm").write_bytes(bytes(18000 * 4))
+
     def _result(self):
         return json.loads((self.task / "result.json").read_text())
 
@@ -164,7 +149,11 @@ class AppVideoDriverTests(unittest.TestCase):
                + chunk(b"IDAT", zlib.compress(b"\0\xff\0\0\xff")) + chunk(b"IEND", b""))
         path = self.task / (name or role + "-frame.png")
         path.write_bytes(png)
+        h3 = self.profile == driver.H3
+        prepared = bytes(32 * 32 * 3) if h3 else png
+        (self.task / (role + "-prepared." + ("rgb" if h3 else "png"))).write_bytes(prepared)
         value = {"file": role + "-frame.png", "width": 1, "height": 1,
+                 "prepared_sha256": hashlib.sha256(prepared).hexdigest(),
                  "byte_count": len(png), "content_sha256": hashlib.sha256(png).hexdigest()}
         self.request[role + "_frame"] = value
         self._write_wire()
@@ -177,11 +166,13 @@ class AppVideoDriverTests(unittest.TestCase):
         with admission, shader:
             self.assertEqual(driver.run(self._args()), 0)
         observed = json.loads((self.task / "engine-observation.json").read_text())
-        self.assertIn(f"--first-frame={first}", observed["argv"])
-        self.assertIn(f"--last-frame={last}", observed["argv"])
+        self.assertIn(f"--first-frame={self.task / 'first-prepared.rgb'}", observed["argv"])
+        self.assertIn(f"--last-frame={self.task / 'last-prepared.rgb'}", observed["argv"])
         self.assertIn("--ssd-streaming", observed["argv"])
         self.assertEqual(self._result()["frame_conditions"], {
             "first_frame_sha256": first_value["content_sha256"],
+            "first_prepared_frame_sha256": first_value["prepared_sha256"],
+            "last_prepared_frame_sha256": last_value["prepared_sha256"],
             "last_frame_sha256": last_value["content_sha256"]})
 
     def test_ltx_first_private_frame_reaches_actual_cli_and_last_is_rejected(self):
@@ -198,7 +189,7 @@ class AppVideoDriverTests(unittest.TestCase):
             print("FIRST_BLOCK_EVALUATED", flush=True)
             self.assertIn("D_LTX_GEMMA4_FIRST_BLOCK_EVALUATED\n",
                           (self.task / "engine.stdout").read_text())
-            (self.task / "candidate.mp4").write_bytes(b"SIM-LTX candidate")
+            self._ltx_raw()
             return 0
         cli.main = main
         with mock.patch.dict(sys.modules, {"ltx_pipelines_mlx": module, "ltx_pipelines_mlx.cli": cli}), \
@@ -206,8 +197,8 @@ class AppVideoDriverTests(unittest.TestCase):
              mock.patch.object(ltx_job, "_confirm_tokenizer_patch", return_value="simulated patch"):
             self.assertEqual(driver.run(self._args(h3=False)), 0)
         index = called.index("--image")
-        self.assertEqual(called[index:index + 5], ["--image", str(first), "0", "1.0", "33"])
-        self.assertEqual(self._result()["frame_conditions"], {"first_frame_sha256": value["content_sha256"]})
+        self.assertEqual(called[index:index + 5], ["--image", str(self.task / "first-prepared.png"), "0", "1.0", "0"])
+        self.assertEqual(self._result()["frame_conditions"], {"first_prepared_frame_sha256": value["prepared_sha256"], "first_frame_sha256": value["content_sha256"]})
 
     def test_ltx_log_is_bounded_but_does_not_truncate_forwarded_output(self):
         output, log = io.StringIO(), io.BytesIO()
@@ -248,7 +239,7 @@ class AppVideoDriverTests(unittest.TestCase):
             return result
         with admission, shader, mock.patch.object(driver, "_run_child", side_effect=replaced):
             self.assertEqual(driver.run(self._args()), 2)
-        self.assertFalse(self._result()["media_verified"])
+        self.assertNotIn("video_sha256", self._result())
         self.assertIn("changed", self._result()["error"]["message"])
 
     def test_h3_success_frozen_seed_inherited_group_and_plain_diagnostic(self):
@@ -260,12 +251,12 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertEqual(observed["seed"], str(2**53 + 17))
         self.assertEqual(observed["pgid"], observed["parent_pgid"])
         self.assertEqual(observed["tmpdir"], str(self.task / "tmp"))
-        self.assertEqual(observed["h3"], {"H3_DIT_F32_FINAL": "1", "H3_FFMPEG": str(self.ffmpeg),
-            "H3_FFPROBE": str(self.ffprobe), "H3_PROFILE": "1", "H3_NAX": "0", "H3_CPU_SAMPLER": "1"})
+        self.assertEqual(observed["h3"], {"H3_DIT_F32_FINAL": "1", "H3_PROFILE": "1", "H3_NAX": "0", "H3_CPU_SAMPLER": "1"})
         self.assertEqual(record["source_request"]["seed"], 2**53 + 17)
-        self.assertTrue(record["media_verified"])
+        self.assertNotIn("media_verified", record)
+        self.assertEqual(record["audio_samples"], 29600)
         self.assertFalse(record["published"])
-        self.assertEqual(record["media"]["audio_sample_rate"], 32000)
+        self.assertEqual(record["audio_sample_rate"], 32000)
         self.assertIn("plain H3 diagnostic", (self.task / "engine.stdout").read_text())
         self.assertNotIn("mlx", sys.modules)
 
@@ -280,7 +271,7 @@ class AppVideoDriverTests(unittest.TestCase):
                 with mock.patch.object(h3_admission, "admit_h3_fl2va") as admit:
                     self.assertEqual(driver.run(self._args()), 2)
                     admit.assert_not_called()
-                self.assertFalse((self.task / "candidate.mp4").exists())
+                self.assertFalse((self.task / "frames.rgb").exists())
                 self.request[field] = self._request(driver.H3)[field]
 
     def test_ltx_inprocess_full_and_q8_keep_separate_identity(self):
@@ -296,7 +287,7 @@ class AppVideoDriverTests(unittest.TestCase):
                 def main():
                     called.append(tuple(sys.argv))
                     self.assertEqual(sys.argv[1], "generate")
-                    (self.task / "candidate.mp4").write_bytes(b"SIM-LTX candidate")
+                    self._ltx_raw()
                     print("plain in-process LTX diagnostic")
                     raise SystemExit(0)
                 cli.main = main
@@ -313,15 +304,12 @@ class AppVideoDriverTests(unittest.TestCase):
                 self.assertIn("plain in-process LTX diagnostic", output.getvalue())
                 self.assertEqual(admit.call_args.args[0], profile)
                 self.assertEqual(self._result()["profile"], profile)
-                self.assertEqual(self._result()["media"]["audio_sample_rate"], 48000)
+                self.assertEqual(self._result()["audio_sample_rate"], 48000)
                 self.assertNotIn("mlx", sys.modules)
-                (self.task / "candidate.mp4").unlink()
+                (self.task / "frames.rgb").unlink()
+                (self.task / "audio.pcm").unlink()
                 (self.task / "result.json").unlink()
                 (self.task / "engine.stdout").unlink()
-                (self.task / "probe-log.stdout").unlink()
-                (self.task / "probe-log.stderr").unlink()
-                (self.task / "decode-log.stdout").unlink()
-                (self.task / "decode-log.stderr").unlink()
 
     def test_ltx25_routes_pack_local_gemma4_after_admission(self):
         import ltx_admission, ltx_job
@@ -337,7 +325,7 @@ class AppVideoDriverTests(unittest.TestCase):
         cli = types.ModuleType('ltx_pipelines_mlx.cli')
         def main():
             calls.append(tuple(sys.argv))
-            (self.task / 'candidate.mp4').write_bytes(b'SIM-LTX candidate')
+            self._ltx_raw()
             return 0
         cli.main = main
         with mock.patch.dict(sys.modules, {'ltx_pipelines_mlx': module, 'ltx_pipelines_mlx.cli': cli}), \
@@ -351,11 +339,11 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertIn('--gemma=' + str(self.pack / 'model'), calls[0])
         self.assertIn('--negative-prompt=avoid blur', calls[0])
         image = calls[0].index('--image')
-        self.assertEqual(calls[0][image:image + 5], ('--image', str(first), '0', '1.0', '33'))
+        self.assertEqual(calls[0][image:image + 5], ('--image', str(self.task / 'first-prepared.png'), '0', '1.0', '0'))
         self.assertIn('--low-ram', calls[0])
         self.assertEqual(self._result()['frame_conditions'],
-                         {'first_frame_sha256': first_value['content_sha256']})
-        self.assertTrue(self._result()['media_verified'])
+                         {'first_prepared_frame_sha256': first_value['prepared_sha256'], 'first_frame_sha256': first_value['content_sha256']})
+        self.assertEqual(self._result()['audio_samples'], 18000)
 
     def test_mismatch_unknown_profile_and_duplicate_keys(self):
         self.profile = driver.LTX_TEST
@@ -377,7 +365,7 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertIn("duplicate JSON key", self._result()["error"]["message"])
 
     def test_existing_outputs_and_symlink_are_preserved(self):
-        candidate = self.task / "candidate.mp4"
+        candidate = self.task / "frames.rgb"
         candidate.write_bytes(b"ORIGINAL")
         self.assertEqual(driver.run(self._args()), 2)
         self.assertEqual(candidate.read_bytes(), b"ORIGINAL")
@@ -395,29 +383,23 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertEqual(driver.run(self._args()), 2)
         self.assertFalse(report.exists())
 
-    def test_decode_failure_and_input_mutation_do_not_verify(self):
+    def test_invalid_pcm_and_input_mutation_do_not_verify(self):
         admission, shader = self._h3_patches()
-        self.ffmpeg.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(7)\n")
-        self.ffmpeg.chmod(0o700)
+        self.h3_engine.write_text(self.h3_engine.read_text().replace("29600", "0"))
         with admission, shader:
             self.assertEqual(driver.run(self._args()), 2)
-        self.assertFalse(self._result()["media_verified"])
-        self.assertTrue((self.task / "candidate.mp4").exists())
-        for name in ("candidate.mp4", "result.json", "h3_shaders.metal", "engine.stdout", "engine.stderr",
-                     "probe-log.stdout", "probe-log.stderr", "decode-log.stdout", "decode-log.stderr",
+        self.assertNotIn("video_sha256", self._result())
+        self.assertTrue((self.task / "frames.rgb").exists())
+        for name in ("frames.rgb", "audio.pcm", "result.json", "h3_shaders.metal", "engine.stdout", "engine.stderr",
                      "engine-observation.json"):
             (self.task / name).unlink(missing_ok=True)
-        self.ffmpeg = self._program("tools/ffmpeg", '''
-            #!/usr/bin/env python3
-            import sys
-            print('simulated full decode', file=sys.stderr)
-        ''')
         # A simulated engine mutates the parent-issued request after creation.
         self.h3_engine = self._program("engine/h3", '''
             #!/usr/bin/env python3
             import pathlib, sys
             args = dict(item[2:].split('=',1) for item in sys.argv[1:] if item.startswith('--') and '=' in item)
-            pathlib.Path(args['output']).write_bytes(b'SIM-H3 candidate')
+            pathlib.Path(args['output']).write_bytes(bytes(32 * 32 * 22 * 3))
+            pathlib.Path('audio.pcm').write_bytes(bytes(29600 * 8))
             p = pathlib.Path('request.json')
             p.write_bytes(p.read_bytes() + b' ')
         ''')
@@ -425,7 +407,7 @@ class AppVideoDriverTests(unittest.TestCase):
         with admission, shader:
             self.assertEqual(driver.run(self._args()), 2)
         self.assertIn("changed during execution", self._result()["error"]["message"])
-        self.assertFalse(self._result()["media_verified"])
+        self.assertNotIn("video_sha256", self._result())
 
     def test_engine_failure_records_unverified_without_candidate(self):
         self.h3_engine = self._program("engine/h3", '''
@@ -437,8 +419,8 @@ class AppVideoDriverTests(unittest.TestCase):
         admission, shader = self._h3_patches()
         with admission, shader:
             self.assertEqual(driver.run(self._args()), 2)
-        self.assertFalse(self._result()["media_verified"])
-        self.assertFalse((self.task / "candidate.mp4").exists())
+        self.assertNotIn("video_sha256", self._result())
+        self.assertFalse((self.task / "frames.rgb").exists())
         self.assertIn("simulated engine failure", (self.task / "engine.stderr").read_text())
 
     def test_access_scope_is_exact_and_precedes_read(self):
@@ -523,7 +505,8 @@ class AppVideoDriverTests(unittest.TestCase):
             #!/usr/bin/env python3
             import pathlib, sys
             args = dict(item[2:].split('=',1) for item in sys.argv[1:] if item.startswith('--') and '=' in item)
-            pathlib.Path(args['output']).write_bytes(b'SIM-H3 candidate')
+            pathlib.Path(args['output']).write_bytes(bytes(32 * 32 * 22 * 3))
+            pathlib.Path('audio.pcm').write_bytes(bytes(29600 * 8))
             pack = pathlib.Path(args['model-dir']).parent
             manifest = pack / 'D-VIDEO-PACK.json'
             manifest.write_bytes(manifest.read_bytes() + b' ')
@@ -532,7 +515,7 @@ class AppVideoDriverTests(unittest.TestCase):
         with admission, shader:
             self.assertEqual(driver.run(self._args()), 2)
         self.assertIn("changed during execution", self._result()["error"]["message"])
-        self.assertFalse(self._result()["media_verified"])
+        self.assertNotIn("video_sha256", self._result())
         self.assertEqual(self._result()["source_request"]["seed"], 2**53 + 17)
         # A task nested below the pack is never a private output location.
         nested = self.pack / "task"
@@ -543,15 +526,8 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertEqual(driver.run(args), 2)
         self.assertFalse((nested / "result.json").exists())
 
-    def _assert_malformed_probe_reports_inside_scope(self, video_change, audio_change, root_change=lambda value: value):
-        video = {"codec_type": "video", "codec_name": "h264", "width": 32, "height": 32,
-                 "nb_read_frames": "22", "avg_frame_rate": "24/1", "duration": "11/12", "start_time": "0"}
-        audio = {"codec_type": "audio", "codec_name": "aac", "sample_rate": "32000",
-                 "channels": 2, "duration": "11/12", "start_time": "0"}
-        video_change(video)
-        audio_change(audio)
-        probe = json.dumps(root_change({"streams": [video, audio]}))
-        self.ffprobe = self._program("tools/ffprobe", "#!/usr/bin/env python3\nprint(" + repr(probe) + ")\n")
+    def test_missing_pcm_fails_inside_access_scope(self):
+        self.h3_engine.write_text(self.h3_engine.read_text().replace("'audio.pcm'", "'absent.pcm'"))
         access = self.root / "access.json"
         access.write_bytes(b"simulated bootstrap")
         args = self._args()
@@ -565,7 +541,7 @@ class AppVideoDriverTests(unittest.TestCase):
                 yield
             finally:
                 report = self.task / "result.json"
-                state["report_at_release"] = report.exists() and not json.loads(report.read_text())["media_verified"]
+                state["report_at_release"] = report.exists() and "error" in json.loads(report.read_text())
                 state["active"] = False
         module = types.ModuleType("d_audio_access")
         module.acquire_file_access = acquire
@@ -581,22 +557,6 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertTrue(state["report_at_release"], "failure report must be written before access release")
         self.assertEqual(self._result()["schema"], driver.RESULT_SCHEMA)
         self.assertLess((self.task / "result.json").stat().st_size, 2 * 1024 * 1024)
-
-    def test_missing_probe_frame_count_is_bounded_failure_in_scope(self):
-        self._assert_malformed_probe_reports_inside_scope(lambda v: v.pop("nb_read_frames"), lambda a: None)
-
-    def test_missing_probe_duration_is_bounded_failure_in_scope(self):
-        self._assert_malformed_probe_reports_inside_scope(lambda v: v.pop("duration"), lambda a: None)
-
-    def test_zero_denominator_fps_is_bounded_failure_in_scope(self):
-        self._assert_malformed_probe_reports_inside_scope(lambda v: v.update(avg_frame_rate="0/0"), lambda a: None)
-
-    def test_probe_type_error_is_bounded_failure_in_scope(self):
-        self._assert_malformed_probe_reports_inside_scope(lambda v: v.update(duration=None), lambda a: None)
-
-    def test_probe_attribute_error_is_bounded_failure_in_scope(self):
-        self._assert_malformed_probe_reports_inside_scope(lambda v: None, lambda a: None,
-                                                          root_change=lambda value: [value])
 
     def test_access_acquisition_failure_writes_no_report(self):
         access = self.root / "access.json"
@@ -639,7 +599,7 @@ class AppVideoDriverTests(unittest.TestCase):
             access.assert_not_called()
         self.assertEqual((nested / "request.json").read_bytes(), source)
         self.assertEqual((self.pack / driver.MANIFEST_NAME).read_bytes(), manifest)
-        self.assertFalse((nested / "candidate.mp4").exists())
+        self.assertFalse((nested / "frames.rgb").exists())
         self.assertFalse((nested / "result.json").exists())
 
 

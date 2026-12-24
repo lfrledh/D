@@ -1,0 +1,60 @@
+{
+  "upstream": "https://github.com/dgrauet/ltx-2-mlx",
+  "commit": "1724ca673d59f023a8a95efee06e5d36d61c2765",
+  "license": "MIT",
+  "archive_sha256": "99a789280172bfc51c4e4b455e29f55c8b467ac2305131bcf9fe5750a3b03d0e",
+  "apply_after": [
+    "ltx-reject-token-truncation.json",
+    "ltx25-gemma4-streaming.json",
+    "ltx23-gemma3-streaming.json"
+  ],
+  "scope": "D-MEDIA-01: prepared PNG with explicit CRF 0, streaming RGB24 (conv and diffusion), optional interleaved stereo s16le at 48 kHz.",
+  "patch_sha256": "fadb7aaec1c4dae3dda3295fc14db51c6dff40b0e6fc027354872732c2ad8e25",
+  "files": [
+    {
+      "path": "packages/ltx-core-mlx/src/ltx_core_mlx/utils/ffmpeg.py",
+      "before_sha256": "f3ce8ce2774e3aa0b73f194b8faa6b7470aae674954f85b8d412a1642eb58ca7",
+      "after_sha256": "b5d8d6096cc3d533319e91b9a3c16ce5a46cb62c13c726e3bd7355ba0ddf8a36"
+    },
+    {
+      "path": "packages/ltx-core-mlx/src/ltx_core_mlx/utils/audio.py",
+      "before_sha256": "2943f5dc0c00df12618d1022283e327d733de1bc5ce9acbdad6e2f63fe9047fb",
+      "after_sha256": "67c2dec0ff607cfae145eff66f13983cf5af026f13a229e6932df2b0d3bd6900"
+    },
+    {
+      "path": "packages/ltx-core-mlx/src/ltx_core_mlx/utils/image.py",
+      "before_sha256": "7e2bba0a8381bdc842d6dda107f598084190b9c01fc9bfbdb5eceb24dc3c3838",
+      "after_sha256": "3c465b0f814a64582beaac0b253a42a2f63eddd2c819edbc4e751a74f39231fa"
+    },
+    {
+      "path": "packages/ltx-core-mlx/src/ltx_core_mlx/utils/video.py",
+      "before_sha256": "2fc183fceb9ebaac90f55c16881c07cee202202fde3d0927b6bf405d4aa05c63",
+      "after_sha256": "e289f39ceb57f5772fc5f38086a6eb7b5a7b4b7459455fa42556536cc48df819"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/media_io.py",
+      "before_sha256": "85d0f3a5a2a136e9e43228646a9e15b5bd2cc16431a750154adf6d9dd65cd6bd",
+      "after_sha256": "415e830cfe11f1f521507522083ae0ac7aaef4a490b95a54abbb88376a8643ac"
+    },
+    {
+      "path": "packages/ltx-core-mlx/src/ltx_core_mlx/model/video_vae/video_vae.py",
+      "before_sha256": "871d0c1daac3dff6f7b4b2ef181dd5d433f0795f70c641d2a6728cd2b911e4af",
+      "after_sha256": "8dcf51bb21e11bba3d188c40acb3c06df5339c668c8af34bfb3d976c6075860c"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/blocks.py",
+      "before_sha256": "65aedcd9aee32cc2355a897189e5ee521757c00a8ebae9b2b7315b665ee5701a",
+      "after_sha256": "f742ebe035074e6d3012527bb3509cacfae265286498d8a6d482a480b4ed8874"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/_orchestration.py",
+      "before_sha256": "aef99dc321c8abacc25d79db5dcb600a31f05cc4d5e3880ebdb7738fd9067437",
+      "after_sha256": "27a71964c28baa3f00eb74747afb281fb46b046a565a4e3080404789551ab78c"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/cli.py",
+      "before_sha256": "05befd15f983b131a0163140787e163a25665278c8e249a9a56f34f0132e43ee",
+      "after_sha256": "dd37782d34c26cc45a2545f2435a57eb1290030b8c38f7c509bde48322628302"
+    }
+  ]
+}

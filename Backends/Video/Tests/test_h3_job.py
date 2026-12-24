@@ -47,8 +47,6 @@ class H3JobTests(unittest.TestCase):
         for directory in (self.runtime, self.tools, self.shaders, self.model / "FL2VA"):
             directory.mkdir(parents=True)
         self.engine = self.runtime / "h3 fake"
-        self.ffprobe = self.tools / "ffprobe"
-        self.ffmpeg = self.tools / "ffmpeg"
         self.shader = self.shaders / "h3_shaders.metal"
         self.shader.write_bytes(b"fixed simulated shader")
         self.resource = self.model / "FL2VA/weights.safetensors"
@@ -72,14 +70,9 @@ pathlib.Path("engine-observation.json").write_text(json.dumps({"argv": sys.argv[
 if mode == "sleep":
     pathlib.Path("child-pid").write_text(str(os.getpid()))
     time.sleep(30)
-pathlib.Path(args["--output"]).write_bytes(b"simulated candidate")
+pathlib.Path(args["--output"]).write_bytes(bytes(64 * 64 * 22 * 3))
+pathlib.Path("audio.pcm").write_bytes(bytes(100 if mode == "wrong-audio" else 29600 * 8))
 if mode == "fail": sys.exit(7)
-''')
-        self._executable(self.ffprobe, '''import pathlib, sys
-sys.stdout.write((pathlib.Path(__file__).parent / "probe.json").read_text())
-''')
-        self._executable(self.ffmpeg, '''import pathlib, sys
-sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
 ''')
         self.request = {"schema_version": 1, "profile": PROFILE,
                         "prompt": "山 / hello ; $(no shell)", "negative_prompt": "",
@@ -87,21 +80,11 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
                         "steps": 2, "seed": 42, "stream_weights": True}
         self.request_path = self.root / "request.json"
         self.request_path.write_text(json.dumps(self.request))
-        self.probe = {"streams": [
-            {"codec_type": "video", "codec_name": "h264", "width": 64, "height": 64,
-             "nb_read_frames": "22", "avg_frame_rate": "24/1", "duration": "0.91666667", "start_time": "0"},
-            {"codec_type": "audio", "codec_name": "aac", "sample_rate": "32000", "channels": 2,
-             "duration": "0.91666667", "start_time": "0"},
-        ]}
-        self._probe()
         self.run_directory = self.root / "private run 空格"
 
     def _executable(self, path, body):
         path.write_text("#!" + sys.executable + "\n" + body)
         path.chmod(0o700)
-
-    def _probe(self):
-        (self.tools / "probe.json").write_text(json.dumps(self.probe))
 
     def command(self, shader_hash="production"):
         return [sys.executable, "-B", "-c", _CLI,
@@ -109,7 +92,6 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
                 "--request", str(self.request_path), "--engine", str(self.engine),
                 "--shader", str(self.shader), "--model", str(self.model),
                 "--run-directory", str(self.run_directory),
-                "--ffmpeg", str(self.ffmpeg), "--ffprobe", str(self.ffprobe),
                 "--timeout", "8"]
 
     def cli(self, *, timeout=20):
@@ -123,13 +105,13 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
                                        capture_output=True, text=True, timeout=20)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         record = json.loads((self.run_directory / "result.json").read_text())
-        self.assertEqual(record["schema"], "d.h3.private-candidate.v1")
-        self.assertTrue(record["media_verified"])
+        self.assertEqual(record["schema"], "d.h3.private-raw.v2")
+        self.assertNotIn("media_verified", record)
         self.assertFalse(record["published"])
         self.assertFalse(record["engine_source_verified"])
         self.assertEqual(record["engine_sha256"], hashlib.sha256(self.engine.read_bytes()).hexdigest())
-        self.assertEqual(record["candidate_file"], "candidate.mp4")
-        self.assertEqual(record["sha256"], hashlib.sha256(b"simulated candidate").hexdigest())
+        self.assertEqual(record["video_file"], "frames.rgb")
+        self.assertEqual(record["video_sha256"], hashlib.sha256(bytes(64 * 64 * 22 * 3)).hexdigest())
         self.assertEqual((self.run_directory / "h3_shaders.metal").read_bytes(), self.shader.read_bytes())
         observation = json.loads((self.run_directory / "engine-observation.json").read_text())
         self.assertEqual(observation["env"]["H3_DIT_F32_FINAL"], "1")
@@ -142,7 +124,7 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
         second = subprocess.run(self.command(digest), cwd=self.root, env=os.environ.copy(),
                                 capture_output=True, text=True, timeout=20)
         self.assertEqual(second.returncode, 2)
-        self.assertEqual((self.run_directory / "candidate.mp4").read_bytes(), b"simulated candidate")
+        self.assertEqual((self.run_directory / "frames.rgb").read_bytes(), bytes(64 * 64 * 22 * 3))
 
     def test_admission_mutation_cannot_change_frozen_plan_or_result(self):
         original = self.request.copy()
@@ -160,7 +142,6 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
                 patch.object(m, "admit_h3_fl2va", side_effect=mutating_admission):
             result = m.execute(self.request, engine=self.engine, shader=self.shader,
                                model=self.model, run_directory=self.run_directory,
-                               ffmpeg=self.ffmpeg, ffprobe=self.ffprobe,
                                timeout_seconds=8, cancel_event=threading.Event())
         argv = json.loads((self.run_directory / "engine-observation.json").read_text())["argv"]
         saved = json.loads((self.run_directory / "result.json").read_text())
@@ -182,7 +163,6 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
                     with self.assertRaises(ValueError):
                         m.execute(invalid, engine=self.engine, shader=self.shader,
                                   model=self.model, run_directory=self.run_directory,
-                                  ffmpeg=self.ffmpeg, ffprobe=self.ffprobe,
                                   timeout_seconds=8, cancel_event=threading.Event())
                     admission.assert_not_called()
 
@@ -193,13 +173,11 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
         event = threading.Event()
         with self.assertRaises(ValueError):
             m.execute(self.request, engine=self.engine, shader=self.shader, model=self.model,
-                      run_directory=self.model / "nested-run", ffmpeg=self.ffmpeg,
-                      ffprobe=self.ffprobe, timeout_seconds=8, cancel_event=event)
+                      run_directory=self.model / "nested-run", timeout_seconds=8, cancel_event=event)
         self.assertFalse((self.model / "nested-run").exists())
         with self.assertRaises(ValueError):
             m.execute(self.request, engine=self.engine, shader=self.shader, model=self.model,
-                      run_directory=self.runtime / "nested-run", ffmpeg=self.ffmpeg,
-                      ffprobe=self.ffprobe, timeout_seconds=8, cancel_event=event)
+                      run_directory=self.runtime / "nested-run", timeout_seconds=8, cancel_event=event)
 
     def test_cli_request_limit_and_invalid_request_keep_existing_resources(self):
         original = self.resource.read_bytes()
@@ -218,42 +196,29 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
         record = json.loads((self.run_directory / "result.json").read_text())
         self.assertEqual(record["error"]["type"], "ValueError")
         self.assertIsNone(record["engine_process"])
-        self.assertFalse((self.run_directory / "candidate.mp4").exists())
+        self.assertFalse((self.run_directory / "frames.rgb").exists())
         self.assertEqual(self.resource.read_bytes(), original)
 
-    def test_wrong_audio_process_failure_and_decode_failure_preserve_records(self):
+    def test_wrong_audio_and_process_failure_preserve_records(self):
         digest = hashlib.sha256(self.shader.read_bytes()).hexdigest()
         with patch.object(m, "SHADER_SHA256", digest), patch.object(h3_admission, "_inventory", side_effect=lambda: json.loads(self.manifest.read_bytes())):
-            self.probe["streams"][1]["sample_rate"] = "48000"
-            self._probe()
-            with self.assertRaisesRegex(ValueError, "32000"):
+            (self.runtime / "mode").write_text("wrong-audio")
+            with self.assertRaisesRegex(ValueError, "PCM"):
                 m.execute(self.request, engine=self.engine, shader=self.shader, model=self.model,
-                          run_directory=self.run_directory, ffmpeg=self.ffmpeg, ffprobe=self.ffprobe,
+                          run_directory=self.run_directory,
                           timeout_seconds=8, cancel_event=threading.Event())
             record = json.loads((self.run_directory / "result.json").read_text())
-            self.assertFalse(record["media_verified"])
+            self.assertNotIn("video_sha256", record)
             self.assertEqual(record["error"]["type"], "ValueError")
-            self.assertEqual(record["media"]["audio_sample_rate"], 48000)
-            self.assertTrue((self.run_directory / "probe-log/stdout.log").exists())
-            self.assertTrue((self.run_directory / "candidate.mp4").exists())
+            self.assertTrue((self.run_directory / "frames.rgb").exists())
             self.run_directory = self.root / "failed process"
             (self.runtime / "mode").write_text("fail")
             failed = m.execute(self.request, engine=self.engine, shader=self.shader, model=self.model,
-                               run_directory=self.run_directory, ffmpeg=self.ffmpeg, ffprobe=self.ffprobe,
+                               run_directory=self.run_directory,
                                timeout_seconds=8, cancel_event=threading.Event())
             self.assertEqual(failed["engine_process"]["status"], "failed")
-            self.assertFalse(failed["media_verified"])
-            self.assertTrue((self.run_directory / "candidate.mp4").exists())
-            self.run_directory = self.root / "failed decode"
-            (self.runtime / "mode").unlink()
-            self.probe["streams"][1]["sample_rate"] = "32000"
-            self._probe()
-            (self.tools / "fail-decode").write_text("yes")
-            with self.assertRaisesRegex(ValueError, "decode"):
-                m.execute(self.request, engine=self.engine, shader=self.shader, model=self.model,
-                          run_directory=self.run_directory, ffmpeg=self.ffmpeg, ffprobe=self.ffprobe,
-                          timeout_seconds=8, cancel_event=threading.Event())
-            self.assertFalse(json.loads((self.run_directory / "result.json").read_text())["media_verified"])
+            self.assertNotIn("video_sha256", failed)
+            self.assertTrue((self.run_directory / "frames.rgb").exists())
 
     def test_cli_signal_cancels_owned_engine_without_success(self):
         (self.runtime / "mode").write_text("sleep")
@@ -271,9 +236,9 @@ sys.exit(9 if (pathlib.Path(__file__).parent / "fail-decode").exists() else 0)
             stdout, stderr = process.communicate(timeout=15)
             self.assertEqual(process.returncode, 2, stderr.decode())
             record = json.loads((self.run_directory / "result.json").read_text())
-            self.assertFalse(record["media_verified"])
+            self.assertNotIn("video_sha256", record)
             self.assertEqual(record["engine_process"]["status"], "cancelled")
-            self.assertFalse((self.run_directory / "candidate.mp4").exists())
+            self.assertFalse((self.run_directory / "frames.rgb").exists())
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(marker.read_text()), 0)
         finally:

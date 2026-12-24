@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -48,16 +49,19 @@ CONTRACTS = {
     ),
 }
 
-GEMMA3_FILES = ("provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
-                "provider/Patches/ltx23-gemma3-streaming.patch")
-
+EXTERNAL_FILES = (
+    "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
+    "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
+    "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
+    "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md",
+)
 CONTRACTS["ExternalVideoEngine.dengine"] = (
     "d-external-video-engine", "provider/app_video_driver.py", "native",
     ("python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
      "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal",
-     "native/ffmpeg", "native/ffprobe", "provider/Resources/h3-fl2va-bf16.json",
+     "provider/Resources/h3-fl2va-bf16.json",
      "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json", "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
-     "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch", *GEMMA3_FILES),
+     *EXTERNAL_FILES),
 )
 
 CONTRACTS["ACEMusicEngine.dengine"] = (
@@ -126,27 +130,13 @@ def write_engine(parent: Path, name: str) -> Path:
     (root / vendor).mkdir(parents=True, exist_ok=True)
     (root / "python/bin/python3").chmod(0o755)
     if name == "ExternalVideoEngine.dengine":
-        # This tiny static fixture has no shared libraries; the full 19-library
-        # and VMAF-origin cases are exercised by the shared contract tests.
-        licenses = root / "Licenses/native"; licenses.mkdir(parents=True)
+        licenses = root / "Licenses/native"
+        licenses.mkdir(parents=True)
         (licenses / "SOURCES.json").write_text("[]")
-        source = REPOSITORY / "Backends/Video/Packaging/Licenses/ffmpeg-9.0.1-SOURCE.json"
-        (root / "Licenses/ffmpeg-9.0.1-SOURCE.json").write_bytes(source.read_bytes())
-        ffmpeg = json.loads(source.read_text())
-        cache_licenses = source.parent
-        for item in [ffmpeg['buildRecipe'], ffmpeg['buildRecipe']['license']] + ffmpeg['notices']:
-            # FFmpeg license bodies live alongside source records in the checkout.
-            supplied = cache_licenses / item['path']
-            if supplied.is_file():
-                (root / 'Licenses' / item['path']).write_bytes(supplied.read_bytes())
-            else:
-                data = ('fixture:' + item['path']).encode()
-                (root / 'Licenses' / item['path']).write_bytes(data)
-                item['sha256'] = hashlib.sha256(data).hexdigest()
-        (root / "Licenses/ffmpeg-9.0.1-SOURCE.json").write_text(json.dumps(ffmpeg))
-        (root / "runtime-origin.json").write_text(json.dumps({"nativeLibraries": [],
-            "ffmpegSource": "Licenses/ffmpeg-9.0.1-SOURCE.json",
-            "ffmpegSourceArchiveSHA256": ffmpeg['sourceSHA256']}))
+        for relative in EXTERNAL_FILES:
+            if relative.startswith("Licenses/"):
+                (root / relative).write_bytes((REPOSITORY / "Backends/Video/Packaging" / relative).read_bytes())
+        (root / "runtime-origin.json").write_text(json.dumps({"nativeLibraries": []}))
     rewrite_engine_manifest(root, name)
     return root
 
@@ -351,11 +341,11 @@ class DevelopmentResourceTests(unittest.TestCase):
         self.assert_failure(rejected)
         self.assertFalse((self.root / "must not exist").exists())
 
-    def test_external_video_requires_each_gemma3_file(self) -> None:
+    def test_external_video_requires_patch_records_gemma3_and_notices(self) -> None:
         name = "ExternalVideoEngine.dengine"
         external = write_engine(self.inputs, name)
         self.write_config({**{key: str(value) for key, value in self.engines.items()}, name: str(external)})
-        for relative in GEMMA3_FILES:
+        for relative in EXTERNAL_FILES:
             with self.subTest(missing=relative):
                 path = external / relative
                 original = path.read_bytes()
@@ -613,6 +603,89 @@ class DevelopmentResourceTests(unittest.TestCase):
         report = self.assert_failure(result)
         self.assertIn("NUL", str(report["error"]))
         self.assertFalse(output.exists())
+
+
+class MediaPayloadTests(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("resource_media_fixture", PREPARE)
+        self.core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.core)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.nested = self.root / "Contents/Frameworks/helper.bundle/Contents/Resources"
+        self.nested.mkdir(parents=True)
+
+    @staticmethod
+    def macho(dependency, command=0xC):
+        name = (dependency.encode() + b"\0")
+        name += b"\0" * (-len(name) % 8)
+        size = 24 + len(name)
+        header = struct.pack("<8I", 0xFEEDFACF, 0x100000C, 0, 6, 1, size, 0, 0)
+        return header + struct.pack("<6I", command, size, 24, 0, 0, 0) + name
+
+    def test_nested_paths_are_checked_even_without_executable_bits(self):
+        for name in ("ffprobe", "FFmpeg-9.0.1", "libx264.165.dylib", "x265-4.2",
+                     "libswscale.10.dylib", "libavutil.61.dylib", "old.patch"):
+            with self.subTest(name=name):
+                path = self.nested / name
+                path.write_bytes(b"fixture")
+                with self.assertRaises(self.core.ResourceError):
+                    self.core.check_media_payload(self.root)
+                path.unlink()
+        (self.nested / "ffplay").mkdir()
+        with self.assertRaisesRegex(self.core.ResourceError, "forbidden media"):
+            self.core.check_media_payload(self.root)
+
+    def test_renamed_tools_load_commands_and_universal_slices(self):
+        path = self.nested / "renamed.data"
+        first = self.macho("@loader_path/.dylibs/libavif.16.3.0.dylib")
+        second = self.macho("@rpath/libavcodec.63.dylib", 0x80000018)
+        fat = struct.pack(">2I", 0xCAFEBABE, 2)
+        fat += struct.pack(">5I", 0x1000007, 3, 48, len(first), 3)
+        fat += struct.pack(">5I", 0x100000C, 0, 48 + len(first), len(second), 3)
+        for data in [self.macho("@loader_path/../hidden/libavformat.63.dylib"),
+                     self.macho("@loader_path/LIBX265.216.dylib", 0xD),
+                     fat + first + second,
+                     first.ljust(1024 * 1024, b"\0") + b"ffprobe version 9.0",
+                     first + b"x264_encoder_open_165\0"]:
+            with self.subTest(size=len(data)):
+                path.write_bytes(data)
+                with self.assertRaisesRegex(self.core.ResourceError, "Mach-O"):
+                    self.core.check_media_payload(self.root)
+
+    def test_pillow_avif_and_own_python_libraries_remain_valid(self):
+        (self.nested / "libavif.16.3.0.dylib").write_bytes(self.macho("@loader_path/libavif.16.3.0.dylib", 0xD))
+        (self.nested / "_avif.so").write_bytes(self.macho("@loader_path/.dylibs/libavif.16.3.0.dylib"))
+        (self.nested / "libtiff.dylib").write_bytes(self.macho("@loader_path/liblzma.5.dylib"))
+        self.core.check_media_payload(self.root)
+
+    def test_prepared_resource_gate_rechecks_all_engines_after_manifest_validation(self):
+        resources = self.root / "prepared"
+        engines = {name: write_engine(resources / "Engines", name)
+                   for name in (*ENGINE_NAMES, "ExternalVideoEngine.dengine")}
+        def refresh():
+            inventory = {name: self.core.inspect_engine(path, name) for name, path in engines.items()}
+            manifest = self.core._resource_manifest("b" * 64, inventory)
+            (resources / self.core.RESOURCE_MANIFEST).write_text(json.dumps(manifest))
+        refresh()
+        self.core.validate_prepared(resources)
+        name = "AudioEngine.dengine"
+        (engines[name] / "vendor/renamed").write_bytes(self.macho("@rpath/libavfilter.12.dylib"))
+        rewrite_engine_manifest(engines[name], name)
+        refresh()
+        with self.assertRaisesRegex(self.core.ResourceError, "Mach-O"):
+            self.core.validate_prepared(resources)
+
+    def test_h3_attribution_is_bound_even_if_manifest_is_rewritten(self):
+        name = "ExternalVideoEngine.dengine"
+        engine = write_engine(self.nested, name)
+        self.core.inspect_engine(engine, name)
+        (engine / "Licenses/h3-THIRD_PARTY_NOTICES.md").write_text("changed")
+        rewrite_engine_manifest(engine, name)
+        with self.assertRaisesRegex(self.core.ResourceError, "H3 notice identity"):
+            self.core.inspect_engine(engine, name)
 
 
 class CapacityAndCloneTests(unittest.TestCase):

@@ -22,7 +22,7 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 - 请求的帧率是有理数 p/q；N帧容器时长=Nq/p。采样器固定 UniPC order2/bh2；几何、参数和精度不随开发机偷偷改变。
 - M4/16GiB不是能力上限。调用方明确给内存预算；运行时报告预算拒绝或实际加载/计算失败。更大模型需要独立适配/授权，不能仅改文件夹名。
 - MLX的`memoryLimitBytes`是计算调度指导值，可能超过并使用可用swap，不是RSS或物理内存硬上限。准入估计与真实峰值分别记录；不能把预算检查通过当成不会OOM。
-- 软件编码/独立完整解码后才发布；不覆盖旧文件。RGB8明确解释为full-range Rec.709，压缩不是无损。目录身份路径在不支持的文件系统上明确失败，无危险普通路径回退。
+- Apple 硬件优先、不可用时软件编码/独立完整解码后才发布；不覆盖旧文件。RGB8明确解释为full-range Rec.709，压缩不是无损。目录身份路径在不支持的文件系统上明确失败，无危险普通路径回退。
 
 ## 目录与准备
 
@@ -64,7 +64,7 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 
 - 基础运行时：`scripts/test-foundation.sh`；工作台草稿/候选/迁移/媒体/取消/导出回归：`scripts/test-workbench.sh`。
 - `Backends/MLX/Tests/DMLXBackendTests/VideoBackendTests.swift`：CPU契约、受控子进程与合成媒体。音频进程提取同时复验AudioBackendTests/MRT2BackendTests。不是实际模型生成。
-- `Backends/Video/Tests/VideoMediaChecks.swift`：软件H.264、完整解码、时间/色彩/文件身份/取消/失败。编译仅需该文件及VideoFrameSequence/VideoArtifactWriter，使用独立输出/模块缓存。
+- `Backends/Video/Tests/VideoMediaChecks.swift`：Apple H.264、完整解码、时间/色彩/文件身份/取消/失败。编译仅需该文件及VideoFrameSequence/VideoAudioSequence/VideoArtifactWriter，使用独立输出/模块缓存。
 - `test_video_prepare.py`、`test_video_runner_contract.py`：CPU转换/不可变输入/分词器/参数。`D_VIDEO_PYTHON`指Python代码目录、`D_VIDEO_TOKENIZER`指固定分词器目录；临时文件用D_TEST_TEMP_DIR。
 - `test_wan_vae_reference.py`、`test_wan_numerics.py`：固定官方源码与小Torch/MLX CPU共享输入；显式D_WAN_VENDOR和D_WAN_REFERENCE_ROOT，禁GPU。官方CPU SDPA fallback不证明CUDA FlashAttention逐位相同。
 - 真实生成必须额外记录固定revision、实际请求/精度、完整进程退出、内存/耗时、全部帧解码和人类/维护者看图；CPU mock不能替代。没有承诺跨框架或跨设备逐像素相同。
@@ -84,14 +84,16 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 
 实现目录为`Adapters/`，Swift所有者为`DMLXBackend.ExternalVideoBackend`；App装配使用同一个DRuntime与重推理许可，不在节点中另启调度器。模型身份与量化/文字编码配方由`ExternalVideoExecutionProfile`和固定`Resources/`清单给出。实际验收状态只看`docs/CURRENT_ACTIONS.zh-CN.md`及D-VIDEO-MODELS-01，不因存在节点就推断已验证。
 
-- H3公开FL2VA Base为CFG蒸馏，原始BF16/50层；节点当前只接文字条件，未接参考帧。没有虚构公开非蒸馏版。
-- LTX2.3 dev BF16与Q8/Gemma Q4测试配方身份分离；LTX2.5配方已声明，但固定资源清单/真实验证未完成前明确拒绝登记为就绪。
+- H3公开FL2VA Base为CFG蒸馏，原始BF16/50层；接受文字以及支持的首尾帧条件，D 将首帧拉伸、尾帧等比放大并居中裁切。没有虚构公开非蒸馏版。
+- LTX2.3 dev BF16与Q8/Gemma Q4测试配方身份分离；LTX2.5 使用独立的内置文字编码器。首帧由 D 做一次 H.264 有损往返后以 PNG 交给引擎。
 - `streamWeights`冻结到请求，对应H3 DiT预取、LTX diffusion block低内存加载；它不量化、不减少层数，不保证文字塔/解码器也被流式化。关闭后按常驻估算准入，用户可显式调预算，16GiB不是产品上限。
 - 输出为H264/AAC MP4；H3为32kHz双声道，LTX为48kHz双声道。读取、完整解码、保存重开/导出检查与生成分别验收。旧Wan仍保持无声契约。
 
 ### 一次准备，普通Xcode构建复用
 
-`Packaging/prepare_external_video_engine.py --help`给出全部显式输入：已有独立Python、固定LTX依赖、固定H3源码/二进制/档案、LTX源码档案、FFmpeg/ffprobe、`--ffmpeg-source-archive`指定的固定9.0.1官方源码档案（校验SHA-256）、全新输出目录及既有开发identity/team。不下载、不读取私钥、不改全局环境或普通App。先核对固定源码及补丁，将依赖重定位到新副本，再逐个签名/校验复制的原生文件，最后形成清单。源目录和此前引擎不动；不能只用外层App的`codesign --deep`推断Resources里所有动态库可加载。
+`Packaging/prepare_external_video_engine.py --help` 列出显式输入。提供独立 Python 3.12 或已校验的同版旧引擎解释器、尚未应用 raw 补丁的固定 LTX 环境、H3 源码、两个原始 tar、全新输出目录和开发签名参数。打包时在临时目录重编译 H3，在 LTX 副本上追加第 4 个补丁后重新核对源码。来源、顺序和逐文件摘要在 `Adapters/Patches`。不修改输入，不下载。FFmpeg 仅留在开发环境对照。
+
+`d.external-video.app-result.v2` 绑定原请求、资源清单和 RGB24、交错双声道 PCM 的摘要。H3 用 32 kHz F32LE，LTX 用 48 kHz S16LE。普通请求要求声音，独立静音输出不造空声轨。D 用 Apple 编码器写 MP4 并核对全部画面和声音，检查结果单列在 `inspection.json`。验证期间的临时数据受本次任务管理。历史项目不重写。
 
 在`prepare-development-resources.py`配置的`engines`中增加可选`ExternalVideoEngine.dengine`，指向上述输出；仍须保留原有四个引擎。将生成资源目录写入忽略的`Development/Development.local.xcconfig`，现有D Nodes scheme正常构建会核验、复制资源并照原方案签名。模型权重不进入这个视频引擎或App。
 
@@ -104,5 +106,3 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 - `ExternalVideoRealModelTests`：显式环境选已有profile/pack/engine，正式Runtime生成→准入取消→恢复；不下载、不声称GUI通过。
 - UI包`WorkflowExternalVideoRecipeTests`/`WorkflowExternalVideoServicesTests`：参数和应用服务边界；AV/Store测试另验保存。
 - 真实开发App的登记、节点选择、流式两态、取消/切项目、预览与鼠标操作仍须单独验。较大模型/配置未实测时如实标明，不由小配置结果外推。
-
-ExternalVideo packaging also requires `--ffmpeg-source-archive /absolute/path/to/ffmpeg-9.0.1.tar.xz`. The exact archive SHA256 is recorded in `Packaging/Licenses/ffmpeg-9.0.1-SOURCE.json`. Keep it with the corresponding source delivery materials. The packager checks both original tools and copied tools before relocation; fixed provenance does not itself settle Store distribution obligations.

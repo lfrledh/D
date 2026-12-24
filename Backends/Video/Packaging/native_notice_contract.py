@@ -1,9 +1,81 @@
-"""Bounded native-library provenance checks shared by preparation and reuse.
-
-The caller already owns hashing/copying. This module only compares those facts;
-it does not discover host libraries, change licenses, or rebuild dependencies.
-"""
+"""Read-only native dependency and provenance checks for engines and Apps."""
+import hashlib
+import json
+import os
+from pathlib import Path
 import re
+import stat
+
+
+H3_NOTICES = {
+    "Licenses/h3-MIT.txt": "663e51edcd9a3a8f858018ce6924ad2895a24c269c26c39ad75325bcd0f7e5bc",
+    "Licenses/h3-THIRD_PARTY_NOTICES.md": "a0d77db7d2aca0eda811ab3c386cc32b3143f2c2609a042cf4642954f0f6fb09",
+}
+# The Xcode verification phase can read this file and the prepared bundle,
+# not the checkout's license tree. Pin each permitted record independently.
+_REGISTERED = {
+    "openssl@3/3.6.3": "d506254298f361be2d05d3f94f4b144b9c164dc51dfd65cc79d723d3287d1a86",
+    "xz/5.8.3": "0a7bc02b000f3d5338772d57332cb365db19f92d1983c026217911ef2aa22e06",
+}
+_MACH_MAGICS = {
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+}
+# List the actual library families. Pillow ships libavif independently.
+_FORBIDDEN = (
+    "ffmpeg", "ffprobe", "ffplay", "x264", "x265", "libavcodec", "libavdevice",
+    "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale",
+    "libpostproc", "libavresample", "libvmaf",
+)
+_NATIVE_MARKERS = tuple(name.encode("ascii") for name in _FORBIDDEN if not name.startswith("x")) + (
+    b"libx264", b"libx265", b"/x264", b"/x265", b"\0x264", b"\0x265",
+    b"x264_encoder_", b"x265_encoder_", b"x264 - core", b"x265 [info]",
+    b"avcodec_version", b"avformat_version",
+)
+
+
+def _check_binary(stream, relative):
+    # All slices store load commands (including weak imports, IDs and rpaths)
+    # as literal strings. Inspect those and tool/symbol markers even when a
+    # binary has been renamed, moved, or stripped of its executable bit.
+    if stream.read(4) not in _MACH_MAGICS:
+        return
+    overlap = max(map(len, _NATIVE_MARKERS)) - 1
+    tail = b""
+    while block := stream.read(1024 * 1024):
+        data = tail + block.lower()
+        for marker in _NATIVE_MARKERS:
+            if marker in data:
+                name = marker.lstrip(b"\0").decode("ascii")
+                raise ValueError(f"forbidden Mach-O dependency or tool in {relative}: {name}")
+        tail = data[-overlap:]
+
+
+def check_media_payload(root):
+    """Reject media tools anywhere in the supplied tree, without executing them."""
+    def unreadable(error):
+        raise error
+
+    for directory, dirs, files in os.walk(root, onerror=unreadable, followlinks=False):
+        for name in dirs + files:
+            path = Path(directory) / name
+            relative = path.relative_to(root)
+            info = path.lstat()
+            mode = info.st_mode
+            link = os.readlink(path) if stat.S_ISLNK(mode) else ""
+            folded = (name + "\0" + link).casefold()
+            if any(item in folded for item in _FORBIDDEN):
+                raise ValueError(f"forbidden media payload: {relative}")
+            if name.casefold().endswith(".patch"):
+                raise ValueError(f"source patch in product: {relative}")
+            if stat.S_ISREG(mode):
+                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+                    opened = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+                        raise ValueError(f"media payload changed while opening: {relative}")
+                    _check_binary(stream, relative)
+            elif not (stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+                raise ValueError(f"unexpected special file: {relative}")
 
 
 def _index(rows, label):
@@ -24,70 +96,33 @@ def _index(rows, label):
     return result
 
 
-def validate_native_libraries(libraries, records, ffmpeg, *, files=None, replacement=None, origin=None):
-    """Require exact registered origins, including FFmpeg's own shared libraries.
-
-    ``files`` is the already verified path -> digest inventory, when inspecting a
-    prepared engine. VMAF is the sole supported, explicitly recorded replacement.
-    """
+def validate_native_libraries(libraries, records, *, files=None):
+    """Match every relocated dependency to the approved input and its notices."""
     observed = _index(libraries, 'native library')
     if not isinstance(records, list) or len(records) > 128:
         raise ValueError('native notice registry is invalid')
-    if not isinstance(ffmpeg, dict) or ffmpeg.get('component') != 'FFmpeg':
-        raise ValueError('FFmpeg source registration is invalid')
-    own = _index(ffmpeg.get('inputLibraries'), 'FFmpeg library')
-    if not own:
-        raise ValueError('FFmpeg library registration is empty')
-    external = _index([row for record in records for row in record['binaries']], 'registered library')
-    if own.keys() & external.keys():
-        raise ValueError('duplicate FFmpeg/external library registration')
-    registered = {**own, **external}
+    for record in records:
+        digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+        if digest != _REGISTERED.get(record["component"]):
+            raise ValueError("native notice registry identity differs")
+    registered = _index([row for record in records for row in record['binaries']], 'registered library')
     missing = sorted(observed.keys() - registered.keys())
     if missing:
         raise ValueError('native notice is not registered: ' + ', '.join(missing))
+    for name, row in observed.items():
+        if row != registered[name]:
+            raise ValueError('native notice source identity differs: ' + name)
     if files is not None:
-        if (not isinstance(origin, dict)
-                or origin.get('ffmpegSource') != 'Licenses/ffmpeg-9.0.1-SOURCE.json'
-                or origin.get('ffmpegSourceArchiveSHA256') != ffmpeg.get('sourceSHA256')):
-            raise ValueError('FFmpeg recorded source identity differs')
-        for item in [ffmpeg['buildRecipe'], ffmpeg['buildRecipe']['license']] + ffmpeg['notices']:
-            path = item['path']
-            if (not isinstance(path, str) or path.startswith('/') or '..' in path.split('/')
-                    or files.get('Licenses/' + path) != item['sha256']):
-                raise ValueError('FFmpeg source notice identity differs')
         actual = {path.removeprefix('native/libs/') for path in files if path.startswith('native/libs/')}
         if actual != observed.keys():
             raise ValueError('native library inventory differs from recorded origins')
-    for name, row in observed.items():
-        expected = registered[name]['sourceSHA256']
-        replaced = 'sourceBuild' in row or 'replacedSourceSHA256' in row
-        if replaced:
-            source = next((record for record in records if any(item['name'] == name for item in record['binaries'])), None)
-            if (name != 'libvmaf.3.dylib' or row.get('sourceBuild') != 'Licenses/libvmaf-no-models.json'
-                    or row.get('replacedSourceSHA256') != expected or not isinstance(replacement, dict)
-                    or row['sourceSHA256'] != replacement.get('librarySHA256') or source is None
-                    or source.get('upstreamRecipe') != [replacement.get('sourceURL'), replacement.get('sourceSHA256')]
-                    or source.get('component') != 'libvmaf/' + str(replacement.get('version'))
-                    or replacement.get('builtInModels') is not False
-                    or '-Dbuilt_in_models=false' not in replacement.get('flags', [])
-                    or replacement.get('licenseSHA256') not in [notice['sha256'] for notice in source['notices']]):
-                raise ValueError('native VMAF replacement source identity differs')
-            if files is not None:
-                signed = origin.get('vmafNoModels')
-                fields = ['version', 'sourceURL', 'sourceSHA256', 'librarySHA256',
-                          'builtInModels', 'flags', 'licenseSHA256']
-                if not isinstance(signed, dict) or any(signed.get(key) != replacement.get(key) for key in fields):
-                    raise ValueError('native VMAF replacement records differ')
-                if files.get('native/libs/' + name) != signed.get('signedSHA256'):
-                    raise ValueError('native VMAF signed identity differs')
-        elif row['sourceSHA256'] != expected:
-            raise ValueError('native notice source identity differs: ' + name)
-    if files is not None:
-        for record in records:
-            if not any(row['name'] in observed for row in record['binaries']):
-                continue
-            for notice in record['notices']:
-                path = notice['path']
-                if (not isinstance(path, str) or path.startswith('/') or '..' in path.split('/')
-                        or files.get('Licenses/native/' + path) != notice['sha256']):
-                    raise ValueError('native notice file identity differs')
+    selected = [record for record in records if any(row['name'] in observed for row in record['binaries'])]
+    if files is not None and selected != records:
+        raise ValueError("unreferenced native notice registration")
+    for record in selected:
+        for notice in record['notices']:
+            path = notice['path']
+            if (not isinstance(path, str) or path.startswith('/') or '..' in path.split('/')
+                    or (files is not None and files.get('Licenses/native/' + path) != notice['sha256'])):
+                raise ValueError('native notice file identity differs')
+    return selected

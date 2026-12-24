@@ -190,7 +190,7 @@ def build_plan(request, *, engine, model, output, text_encoder=None,
         f"--stg-scale={checked['stg_scale']}",
     ]
     if image_path is not None:
-        argv.extend(["--image", str(image_path), "0", "1.0", "33"])
+        argv.extend(["--image", str(image_path), "0", "1.0", "0"])
     if checked["stream_weights"]:
         argv.append("--low-ram")
 
@@ -219,7 +219,7 @@ def build_plan(request, *, engine, model, output, text_encoder=None,
         "quantized_test_profile": checked["profile"].endswith("-test-v1"),
         "request": checked,
         "frame_conditions": {"first_frame": str(image_path) if image_path else None,
-                             "first_transform": "one-stage-first-frame:0:1.0:33" if image_path else None},
+                             "first_transform": "apple-intra:one-stage-first-frame:0:1.0:0" if image_path else None},
         "plan_only": True,
         "resources_and_precision_verified": False,
     }

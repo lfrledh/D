@@ -1,0 +1,2145 @@
+--- a/Makefile
++++ b/Makefile
+@@ -12,10 +12,10 @@
+ 	h3_dit_schedule.c h3_dit.c
+ 
+ LIB_C += h3_video_vae.c h3_video_encoder.c h3_audio_vae.c h3_ffmpeg.c \
+-	h3_terminal.c h3_vision_encoder.c h3_multimodal.c
++	h3_vision_encoder.c h3_multimodal.c
+ LIB_M := h3_metal.m h3_gpu.m h3_tokenizer.m
+ LIB_OBJ := $(LIB_C:.c=.o) $(LIB_M:.m=.o)
+-CLI_OBJ := main.o h3_cli.o linenoise.o
++CLI_OBJ := main.o
+ 
+ .PHONY: all test parity real-parity clean
+ 
+@@ -27,7 +27,7 @@
+ libh3.a: $(LIB_OBJ)
+ 	$(AR) rcs $@ $^
+ 
+-h3_tests: tests/test_h3.o $(LIB_OBJ)
++h3_tests: tests/test_h3.o h3_terminal.o $(LIB_OBJ)
+ 	$(CC) -o $@ $^ $(LDLIBS)
+ 
+ h3_metal_tests: tests/test_metal.o $(LIB_OBJ)
+@@ -49,9 +49,6 @@
+ 	$(CC) -o $@ $^ $(LDLIBS)
+ 
+ h3_real_audio_encoder_test: tests/test_real_audio_encoder.o $(LIB_OBJ)
+-	$(CC) -o $@ $^ $(LDLIBS)
+-
+-h3_av_mux_test: tests/test_av_mux.o $(LIB_OBJ)
+ 	$(CC) -o $@ $^ $(LDLIBS)
+ 
+ h3_real_video_encoder_test: tests/test_real_video_encoder.o $(LIB_OBJ)
+@@ -99,7 +96,6 @@
+ 
+ test: h3_tests h3_metal_tests h3_bf16_tests h3_tokenizer_tests h3_text_tests \
+ 	h3_audio_gpu_tests h3_real_audio_vae_test h3_real_audio_encoder_test \
+-	h3_av_mux_test \
+ 	h3_real_video_encoder_test h3_real_qwen_vision_test \
+ 	h3_real_multimodal_text_test h3_real_ref_video_text_test
+ 
+@@ -134,11 +130,7 @@
+ 	else \
+ 		echo "skip: released audio encoder weights/fixture are not installed"; \
+ 	fi
+-	@if command -v ffmpeg >/dev/null 2>&1; then \
+-		./h3_av_mux_test; \
+-	else \
+-		echo "skip: FFmpeg is not installed"; \
+-	fi
++	@echo "container mux test unsupported in raw mode"
+ 	@if test -f MiniMax-H3/FL2VA/video_vae/source/model.safetensors && \
+ 	         test -f misc/fixtures/h3_real_video_encoder_256.safetensors; then \
+ 		./h3_real_video_encoder_test; \
+@@ -206,7 +198,6 @@
+ 	rm -f h3 h3_tests h3_metal_tests h3_bf16_tests h3_tokenizer_tests \
+ 		h3_text_tests h3_real_prompt_test h3_real_dit_block_test \
+ 		h3_audio_gpu_tests h3_real_audio_vae_test h3_real_audio_encoder_test \
+-		h3_av_mux_test \
+ 		h3_real_video_encoder_test h3_real_qwen_vision_test \
+ 		h3_real_multimodal_text_test h3_real_ref_video_text_test \
+ 		h3_real_dit_schedule_test h3_real_dit_test h3_semantic_dit_test \
+--- a/main.c
++++ b/main.c
+@@ -1,7 +1,5 @@
+ #include "h3.h"
+-#include "h3_cli.h"
+ #include "h3_host.h"
+-#include "h3_terminal.h"
+ 
+ #include <errno.h>
+ #include <getopt.h>
+@@ -14,13 +12,12 @@
+ 
+ static void usage(const char *program) {
+     fprintf(stderr,
+-        "Usage: %s -d MODEL_DIR [options]              # interactive\n"
+-        "       %s -d MODEL_DIR -p PROMPT [-o OUTPUT] [options]\n"
++        "Usage: %s -d MODEL_DIR -p PROMPT -o frames.rgb [options]\n"
+         "       %s -d MODEL_DIR --info\n\n"
+         "Options:\n"
+         "  -d, --model-dir PATH   MiniMax-H3 local directory\n"
+         "  -p, --prompt TEXT      Raw H3 prompt\n"
+-        "  -o, --output PATH      Output MP4 (default: outputs/h3.mp4)\n"
++        "  -o, --output PATH      Run directory frames.rgb path\n"
+         "      --width N          Output width (default: 864)\n"
+         "      --height N         Output height (default: 480)\n"
+         "      --render-width N   Lower internal model width (optional)\n"
+@@ -46,21 +43,12 @@
+         "      --use-slower-dynamic-fc1-k  Use runtime-bound FC1 K loop\n"
+         "      --use-slower-grouped-quantizer  Force 256-thread FC2 quantizer\n"
+         "      --seed N           Random seed (default: 42)\n"
+-        "      --first-frame PATH First-frame conditioning image\n"
+-        "      --last-frame PATH  Last-frame conditioning image\n"
+-        "      --ref-image PATH    Append an ordered Ref2VA image\n"
+-        "      --ref-image-size S  Image sizing: match (default) or max\n"
+-        "      --ref-video PATH    Append video, including embedded audio\n"
+-        "      --ref-silent-video PATH  Append video without its audio\n"
+-        "      --ref-video-audio VIDEO AUDIO  Append video + soundtrack\n"
+-        "      --ref-audio PATH    Append an ordered standalone audio clip\n"
+-        "      --frames-dir PATH  Write generated frames as PPM files\n"
+-        "      --show             Display a frame after every denoising step (M5)\n"
+-        "      --zoom N           Terminal image zoom (default: 2 for Retina)\n"
++        "      --first-frame PATH First-frame prepared RGB24\n"
++        "      --last-frame PATH  Last-frame prepared RGB24\n"
+         "      --profile          Print per-phase Metal timing and allocation data\n"
+         "      --info             Inspect model/device without mapping weights\n"
+         "  -h, --help             Show this help\n",
+-        program, program, program);
++        program, program);
+ }
+ 
+ static int parse_int(const char *value, const char *label) {
+@@ -147,10 +135,6 @@
+     int active;
+     int completed;
+     int total;
+-    h3_terminal_protocol terminal;
+-    int display_failed;
+-    const char *frames_dir;
+-    int frame_write_failed;
+ } cli_state;
+ 
+ static int cli_progress(const char *phase, int completed, int total,
+@@ -168,63 +152,6 @@
+     fprintf(stderr, "\r%-25s %4d/%-4d", phase, completed, total);
+     if (!state->active) fputc('\n', stderr);
+     fflush(stderr);
+-    return 0;
+-}
+-
+-static int cli_frame(const h3_frame *frame, void *opaque) {
+-    cli_state *state = opaque;
+-    int preview = frame->denoise_step >= 0;
+-    if (!preview && state->frames_dir && !state->frame_write_failed) {
+-        char path[1024];
+-        int length = snprintf(path, sizeof(path), "%s/frame-%04d.ppm",
+-                              state->frames_dir, frame->frame_index);
+-        FILE *output = length > 0 && (size_t)length < sizeof(path) ?
+-            fopen(path, "wb") : NULL;
+-        if (!output ||
+-            fprintf(output, "P6\n%d %d\n255\n", frame->width,
+-                    frame->height) < 0) {
+-            fprintf(stderr, "h3: cannot write frame %d to %s\n",
+-                    frame->frame_index, state->frames_dir);
+-            if (output) fclose(output);
+-            state->frame_write_failed = 1;
+-        } else {
+-            size_t row_bytes = (size_t)frame->width * 3;
+-            for (int row = 0; row < frame->height; row++) {
+-                if (fwrite(frame->rgb + (size_t)row * frame->stride, 1,
+-                           row_bytes, output) != row_bytes) {
+-                    state->frame_write_failed = 1;
+-                    break;
+-                }
+-            }
+-            if (fclose(output) != 0) state->frame_write_failed = 1;
+-            if (state->frame_write_failed)
+-                fprintf(stderr, "h3: incomplete frame %d in %s\n",
+-                        frame->frame_index, state->frames_dir);
+-        }
+-    }
+-    if (state->frame_write_failed) return 1;
+-    if (state->display_failed || state->terminal == H3_TERM_NONE) return 0;
+-    if (state->active) {
+-        fputc('\n', stderr);
+-        state->active = 0;
+-    }
+-    if (preview)
+-        fprintf(stderr,
+-                "h3: denoise preview %d/%d, video frame %d/%d via %s\n",
+-                frame->denoise_step + 1, frame->denoise_steps,
+-                frame->frame_index + 1, frame->frame_count,
+-                h3_terminal_protocol_name(state->terminal));
+-    else
+-        fprintf(stderr, "h3: frame %d/%d via %s\n", frame->frame_index + 1,
+-                frame->frame_count,
+-                h3_terminal_protocol_name(state->terminal));
+-    char error[256];
+-    if (!h3_terminal_display_rgb24(state->terminal, frame->rgb,
+-                                   frame->width, frame->height, frame->stride,
+-                                   error, sizeof(error))) {
+-        fprintf(stderr, "h3: terminal display disabled: %s\n", error);
+-        state->display_failed = 1;
+-    }
+     return 0;
+ }
+ 
+@@ -309,17 +236,15 @@
+     };
+     const char *model_dir = NULL;
+     const char *prompt = NULL;
+-    const char *output = "outputs/h3.mp4";
++    const char *output = NULL;
+     h3_params params = H3_PARAMS_DEFAULT;
+     h3_reference references[12];
+     size_t reference_count = 0;
+-    cli_state cli = {{0}, 0, -1, -1, H3_TERM_NONE, 0, NULL, 0};
+-    int show = 0;
++    cli_state cli = {{0}, 0, -1, -1};
+     int profile = 0;
+     int info = 0;
+     int frames_given = 0;
+     int seconds_given = 0;
+-    int seed_given = 0;
+     int option;
+     while ((option = getopt_long(argc, argv, "d:p:o:h", options, NULL)) != -1) {
+         switch (option) {
+@@ -393,7 +318,6 @@
+                 break;
+             case OPT_SEED:
+                 params.seed = parse_u64(optarg, "seed");
+-                seed_given = 1;
+                 break;
+             case OPT_FIRST: params.first_frame = optarg; break;
+             case OPT_LAST: params.last_frame = optarg; break;
+@@ -451,14 +375,11 @@
+                 reference->path = optarg;
+                 break;
+             }
+-            case OPT_FRAMES_DIR: cli.frames_dir = optarg; break;
+-            case OPT_SHOW: show = 1; break;
++            case OPT_FRAMES_DIR:
++            case OPT_SHOW:
+             case OPT_ZOOM:
+-                if (!h3_terminal_set_zoom(parse_int(optarg, "zoom"))) {
+-                    fprintf(stderr, "h3: --zoom must be at least 1\n");
+-                    return 2;
+-                }
+-                break;
++                fprintf(stderr, "h3: preview export unsupported in raw mode\n");
++                return 2;
+             case OPT_PROFILE: profile = 1; break;
+             case OPT_INFO: info = 1; break;
+             default: usage(argv[0]); return 2;
+@@ -480,11 +401,10 @@
+     }
+     params.references = references;
+     params.reference_count = reference_count;
+-    if (cli.frames_dir && mkdir(cli.frames_dir, 0755) != 0 &&
+-        errno != EEXIST) {
+-        fprintf(stderr, "h3: cannot create frames directory %s: %s\n",
+-                cli.frames_dir, strerror(errno));
+-        return 1;
++    if ((!prompt && !info) || reference_count || (prompt && !output)) {
++        fprintf(stderr, "h3: raw mode requires explicit output and prompt; "
++                        "interactive and Ref2VA inputs unsupported\n");
++        return 2;
+     }
+     if (profile) setenv("H3_PROFILE", "1", 1);
+     h3_ctx *ctx = h3_load_dir(model_dir);
+@@ -497,19 +417,6 @@
+         params.output_path = output;
+         params.on_progress = cli_progress;
+         params.callback_opaque = &cli;
+-        if (cli.frames_dir) params.on_frame = cli_frame;
+-        if (show) {
+-            cli.terminal = h3_terminal_detect();
+-            if (cli.terminal == H3_TERM_NONE) {
+-                fprintf(stderr, "h3: warning: --show needs Kitty, Ghostty, "
+-                        "iTerm2, WezTerm, or Konsole\n");
+-            } else {
+-                fprintf(stderr, "h3: graphical output uses %s\n",
+-                        h3_terminal_protocol_name(cli.terminal));
+-                params.on_frame = cli_frame;
+-                params.preview_denoise = 1;
+-            }
+-        }
+         h3_result *result = h3_generate(ctx, prompt, &params);
+         if (!result) {
+             if (cli.active) fputc('\n', stderr);
+@@ -519,12 +426,6 @@
+         }
+         h3_result_free(result);
+         if (output && *output) fprintf(stderr, "h3: wrote %s\n", output);
+-        if (cli.frames_dir)
+-            fprintf(stderr, "h3: wrote frames to %s\n", cli.frames_dir);
+-    } else if (!info) {
+-        int cli_status = h3_cli_run(ctx, model_dir, &params, show, seed_given);
+-        h3_free(ctx);
+-        return cli_status;
+     }
+     h3_free(ctx);
+     return 0;
+--- a/h3_cli.c
++++ b/h3_cli.c
+@@ -1,6 +1,5 @@
+ #include "h3_cli.h"
+ 
+-#include "h3_ffmpeg.h"
+ #include "h3_host.h"
+ #include "h3_terminal.h"
+ #include "linenoise.h"
+@@ -9,7 +8,6 @@
+ #include <errno.h>
+ #include <inttypes.h>
+ #include <math.h>
+-#include <spawn.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -227,11 +225,8 @@
+ }
+ 
+ static int validate_anchor(const char *path) {
+-    int width, height;
+-    char error[512];
+-    if (h3_ffprobe_visual_size(path, &width, &height, error, sizeof(error)))
+-        return 1;
+-    fprintf(stderr, "h3: %s\n", error);
++    (void)path;
++    fprintf(stderr, "h3: interactive inputs unsupported in raw mode\n");
+     return 0;
+ }
+ 
+@@ -412,14 +407,6 @@
+     if (fclose(input) != 0) ok = 0;
+     if (fclose(output) != 0) ok = 0;
+     return ok;
+-}
+-
+-static void open_video(const char *path) {
+-    pid_t process;
+-    char *arguments[] = {"open", (char *)path, NULL};
+-    int status = posix_spawnp(&process, "open", NULL, NULL, arguments, environ);
+-    if (status != 0)
+-        fprintf(stderr, "h3: cannot open %s: %s\n", path, strerror(status));
+ }
+ 
+ static int generate(h3_cli_state *state, const char *prompt) {
+@@ -461,7 +448,6 @@
+     free(state->last_prompt);
+     state->last_prompt = strdup(prompt);
+     printf("Done -> %s [%.2fs]\n", output, elapsed);
+-    if (state->open_output) open_video(output);
+     return 1;
+ }
+ 
+--- a/h3_terminal.c
++++ b/h3_terminal.c
+@@ -4,7 +4,6 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <limits.h>
+-#include <spawn.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -162,127 +161,15 @@
+     return 1;
+ }
+ 
+-static int write_all(int descriptor, const void *data, size_t length) {
+-    const uint8_t *cursor = data;
+-    while (length) {
+-        ssize_t count = write(descriptor, cursor, length);
+-        if (count < 0 && errno == EINTR) continue;
+-        if (count <= 0) return 0;
+-        cursor += (size_t)count;
+-        length -= (size_t)count;
+-    }
+-    return 1;
+-}
+-
+-static int encode_png(const uint8_t *pixels, size_t size,
+-                      int width, int height, char *path,
+-                      char *error, size_t error_size) {
+-    char raw_path[] = "/tmp/h3-terminal-rgb-XXXXXX";
+-    int raw = mkstemp(raw_path);
+-    if (raw < 0) {
+-        fail(error, error_size, "cannot create terminal RGB temporary file: %s",
+-             strerror(errno));
+-        return 0;
+-    }
+-    int ok = write_all(raw, pixels, size);
+-    int close_error = close(raw);
+-    if (!ok || close_error) {
+-        fail(error, error_size, "cannot write terminal RGB temporary file: %s",
+-             strerror(errno));
+-        unlink(raw_path);
+-        return 0;
+-    }
+-    int output = mkstemps(path, 4);
+-    if (output < 0) {
+-        fail(error, error_size, "cannot create terminal PNG temporary file: %s",
+-             strerror(errno));
+-        unlink(raw_path);
+-        return 0;
+-    }
+-    close(output);
+-    char dimensions[64];
+-    snprintf(dimensions, sizeof(dimensions), "%dx%d", width, height);
+-    char *arguments[] = {
+-        "ffmpeg", "-v", "error", "-y", "-f", "rawvideo",
+-        "-pixel_format", "rgb24", "-video_size", dimensions,
+-        "-i", raw_path, "-frames:v", "1", path, NULL
+-    };
+-    pid_t child = 0;
+-    int spawn_error = posix_spawnp(&child, "ffmpeg", NULL, NULL,
+-                                   arguments, environ);
+-    int status = 0;
+-    pid_t waited = -1;
+-    if (!spawn_error) {
+-        do {
+-            waited = waitpid(child, &status, 0);
+-        } while (waited < 0 && errno == EINTR);
+-    }
+-    unlink(raw_path);
+-    if (spawn_error || waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status)) {
+-        fail(error, error_size, "FFmpeg cannot encode terminal PNG%s%s",
+-             spawn_error ? ": " : "", spawn_error ? strerror(spawn_error) : "");
+-        unlink(path);
+-        return 0;
+-    }
+-    return 1;
+-}
+-
+-static uint8_t *read_file(const char *path, size_t *size,
+-                          char *error, size_t error_size) {
+-    FILE *file = fopen(path, "rb");
+-    if (!file || fseek(file, 0, SEEK_END)) goto failure;
+-    long end = ftell(file);
+-    if (end < 1 || fseek(file, 0, SEEK_SET)) goto failure;
+-    uint8_t *data = malloc((size_t)end);
+-    if (!data) {
+-        fail(error, error_size, "out of memory reading terminal PNG");
+-        fclose(file);
+-        return NULL;
+-    }
+-    if (fread(data, 1, (size_t)end, file) != (size_t)end) {
+-        free(data);
+-        goto failure;
+-    }
+-    fclose(file);
+-    *size = (size_t)end;
+-    return data;
+-failure:
+-    fail(error, error_size, "cannot read terminal PNG: %s", strerror(errno));
+-    if (file) fclose(file);
+-    return NULL;
+-}
+-
+ static int iterm2_display(const uint8_t *pixels, size_t size,
+                           int width, int height,
+                           char *error, size_t error_size) {
+-    int display_width = 0, display_height = 0;
+-    if (!h3_terminal_display_dimensions(width, height,
+-                                        &display_width, &display_height)) {
+-        fail(error, error_size, "invalid iTerm2 display dimensions");
+-        return 0;
+-    }
+-    char path[] = "/tmp/h3-terminal-XXXXXX.png";
+-    if (!encode_png(pixels, size, width, height, path, error, error_size))
+-        return 0;
+-    size_t png_size = 0;
+-    uint8_t *png = read_file(path, &png_size, error, error_size);
+-    unlink(path);
+-    if (!png) return 0;
+-    size_t encoded_length = 0;
+-    char *encoded = base64_encode(png, png_size, &encoded_length);
+-    free(png);
+-    if (!encoded) {
+-        fail(error, error_size, "out of memory encoding iTerm2 frame");
+-        return 0;
+-    }
+-    fprintf(stdout, "\033]1337;File=inline=1;width=%dpx;height=%dpx:",
+-            display_width, display_height);
+-    int ok = fwrite(encoded, 1, encoded_length, stdout) == encoded_length;
+-    fputs("\a\n", stdout);
+-    fflush(stdout);
+-    free(encoded);
+-    if (!ok) fail(error, error_size, "cannot write iTerm2 frame");
+-    return ok;
++    (void)pixels;
++    (void)size;
++    (void)width;
++    (void)height;
++    fail(error, error_size, "terminal PNG unsupported in raw mode");
++    return 0;
+ }
+ 
+ int h3_terminal_display_rgb24(h3_terminal_protocol protocol,
+--- a/h3_ffmpeg.h
++++ b/h3_ffmpeg.h
+@@ -1,49 +1,23 @@
+-#ifndef H3_FFMPEG_H
+-#define H3_FFMPEG_H
++#ifndef H3_RAW_H
++#define H3_RAW_H
+ 
+-#include <stddef.h>
+-#include <stdint.h>
++#include "h3_audio_vae.h"
+ 
+-typedef enum {
+-    H3_IMAGE_FIT_STRETCH = 0,
+-    H3_IMAGE_FIT_COVER = 1
+-} h3_image_fit;
++#include <sys/stat.h>
+ 
+-/* Inspect the first visual stream without decoding it. H3_FFPROBE may select
+- * an explicit ffprobe-compatible executable. */
+-int h3_ffprobe_visual_size(const char *path, int *width, int *height,
+-                           char *error, size_t error_size);
++typedef struct {
++    int fd;
++    const char *name;
++    struct stat identity;
++} h3_raw_file;
+ 
+-/* Decode one visual stream through FFmpeg. The caller owns channel-major F32
+- * [3,height,width] RGB in [0,1]. */
+-int h3_ffmpeg_read_image_f32(const char *path, int width, int height,
+-                             h3_image_fit fit, float **pixels,
+-                             char *error, size_t error_size);
+-
+-/* Decode a 24 fps visual stream to channel-major F32 [3,T,H,W] in [0,1].
+- * The returned frame count is trimmed down to the released 5+17k cadence. */
+-int h3_ffmpeg_read_video_f32(const char *path, int width, int height,
+-                             int max_frames, float **pixels, int *frames,
+-                             char *error, size_t error_size);
+-
+-/* Decode the first audio stream as channel-major stereo F32 at 32 kHz.
+- * max_samples bounds allocation. truncate_at_limit is used for a video's
+- * soundtrack; standalone clips report an error instead of silently trimming. */
+-int h3_ffmpeg_read_audio_f32(const char *path, int max_samples,
+-                             int truncate_at_limit,
+-                             float **pcm, int *samples,
+-                             char *error, size_t error_size);
+-
+-int h3_ffmpeg_write_rgb24(const char *path, const uint8_t *frames,
+-                          int frame_count, int width, int height, int fps,
+-                          char *error, size_t error_size);
+-
+-/* Encode RGB24 video and channel-major F32 PCM through two concurrent pipes.
+- * No intermediate uncompressed media file is created. */
+-int h3_ffmpeg_write_av_rgb24_f32(const char *path, const uint8_t *frames,
+-                                 int frame_count, int width, int height,
+-                                 int fps, const float *pcm, int samples,
+-                                 int channels, int sample_rate,
+-                                 char *error, size_t error_size);
++int h3_run_path(const char *path, const char *name);
++int h3_read_anchor(const char *path, const char *name, int width, int height,
++                   float **pixels, char *error, size_t error_size);
++int h3_raw_create(h3_raw_file *file, const char *name);
++int h3_raw_write(h3_raw_file *file, const void *data, size_t count);
++int h3_raw_audio(h3_raw_file *file, const h3_audio_waveform *wave, int audio_t);
++int h3_raw_finish(h3_raw_file *file, size_t expected);
++void h3_raw_discard(h3_raw_file *file);
+ 
+ #endif
+--- a/h3_ffmpeg.c
++++ b/h3_ffmpeg.c
+@@ -1,255 +1,64 @@
+ #include "h3_ffmpeg.h"
+ 
+ #include <errno.h>
+-#include <pthread.h>
+-#include <signal.h>
+-#include <spawn.h>
+-#include <stdarg.h>
++#include <fcntl.h>
++#include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <sys/stat.h>
+-#include <sys/wait.h>
+ #include <unistd.h>
+ 
+-extern char **environ;
++_Static_assert(sizeof(float) == 4 && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
++               "raw audio requires little-endian float32");
+ 
+-static const char *ffmpeg_program(void) {
+-    const char *override = getenv("H3_FFMPEG");
+-    return override && *override ? override : "ffmpeg";
++static int same_file(const struct stat *a, const struct stat *b) {
++    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+ }
+ 
+-static const char *ffprobe_program(void) {
+-    const char *override = getenv("H3_FFPROBE");
+-    return override && *override ? override : "ffprobe";
++/* The job sets cwd to the private run directory. Open only fixed basenames. */
++int h3_run_path(const char *path, const char *name) {
++    if (!path || !*path) return 0;
++    const char *slash = strrchr(path, '/');
++    if (!slash) return strcmp(path, name) == 0;
++    if (strcmp(slash + 1, name)) return 0;
++    char *parent = strndup(path, (size_t)(slash + 1 - path));
++    struct stat dir, here;
++    int ok = parent && stat(parent, &dir) == 0 && stat(".", &here) == 0 &&
++             same_file(&dir, &here);
++    free(parent);
++    return ok;
+ }
+ 
+-static void fail(char *error, size_t error_size, const char *format, ...) {
+-    if (!error || !error_size) return;
+-    va_list arguments;
+-    va_start(arguments, format);
+-    vsnprintf(error, error_size, format, arguments);
+-    va_end(arguments);
+-}
+-
+-static int make_parents(const char *path, char *error, size_t error_size) {
+-    char *copy = strdup(path);
+-    if (!copy) {
+-        fail(error, error_size, "out of memory resolving output directory");
+-        return 0;
+-    }
+-    for (char *cursor = copy + 1; *cursor; cursor++) {
+-        if (*cursor != '/') continue;
+-        *cursor = '\0';
+-        if (mkdir(copy, 0755) != 0 && errno != EEXIST) {
+-            fail(error, error_size, "cannot create output directory %s: %s",
+-                 copy, strerror(errno));
+-            free(copy);
+-            return 0;
+-        }
+-        *cursor = '/';
+-    }
+-    free(copy);
+-    return 1;
+-}
+-
+-static int write_all(int descriptor, const uint8_t *data, size_t bytes,
+-                     char *error, size_t error_size) {
+-    while (bytes) {
+-        ssize_t written = write(descriptor, data,
+-                                bytes > (size_t)SSIZE_MAX ?
+-                                (size_t)SSIZE_MAX : bytes);
+-        if (written < 0 && errno == EINTR) continue;
+-        if (written <= 0) {
+-            fail(error, error_size, "cannot stream RGB frames to FFmpeg: %s",
+-                 written < 0 ? strerror(errno) : "short write");
+-            return 0;
+-        }
+-        data += (size_t)written;
+-        bytes -= (size_t)written;
+-    }
+-    return 1;
+-}
+-
+-int h3_ffprobe_visual_size(const char *path, int *width, int *height,
+-                           char *error, size_t error_size) {
+-    if (error && error_size) error[0] = '\0';
+-    if (width) *width = 0;
+-    if (height) *height = 0;
+-    if (!path || !*path || !width || !height) {
+-        fail(error, error_size, "invalid FFprobe visual-size arguments");
+-        return 0;
+-    }
+-    int stream[2];
+-    if (pipe(stream) != 0) {
+-        fail(error, error_size, "cannot create FFprobe pipe: %s",
+-             strerror(errno));
+-        return 0;
+-    }
+-    char *arguments[] = {
+-        "ffprobe", "-v", "error", "-select_streams", "v:0",
+-        "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x",
+-        (char *)path, NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, stream[1], STDOUT_FILENO);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[0]);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[1]);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffprobe_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(stream[1]);
+-    if (code) {
+-        close(stream[0]);
+-        fail(error, error_size, "cannot start FFprobe: %s", strerror(code));
+-        return 0;
+-    }
+-    char output[128];
+-    size_t received = 0;
+-    int overflow = 0;
+-    while (1) {
+-        char byte;
+-        ssize_t amount = read(stream[0], &byte, 1);
+-        if (amount < 0 && errno == EINTR) continue;
+-        if (amount <= 0) break;
+-        if (received + 1 < sizeof(output)) output[received++] = byte;
+-        else overflow = 1;
+-    }
+-    close(stream[0]);
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        fail(error, error_size, "cannot wait for FFprobe: %s", strerror(errno));
+-        return 0;
+-    }
+-    output[received] = '\0';
+-    int parsed_width = 0, parsed_height = 0, consumed = 0;
+-    if (overflow || !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+-        sscanf(output, "%dx%d%n", &parsed_width, &parsed_height, &consumed) != 2) {
+-        fail(error, error_size, "FFprobe could not inspect visual stream %s",
+-             path);
+-        return 0;
+-    }
+-    for (char *cursor = output + consumed; *cursor; cursor++) {
+-        if (*cursor != ' ' && *cursor != '\t' && *cursor != '\r' &&
+-            *cursor != '\n') {
+-            fail(error, error_size, "FFprobe returned an invalid visual size");
+-            return 0;
+-        }
+-    }
+-    if (parsed_width < 1 || parsed_height < 1) {
+-        fail(error, error_size, "visual stream has invalid dimensions %dx%d",
+-             parsed_width, parsed_height);
+-        return 0;
+-    }
+-    *width = parsed_width;
+-    *height = parsed_height;
+-    return 1;
+-}
+-
+-int h3_ffmpeg_read_image_f32(const char *path, int width, int height,
+-                             h3_image_fit fit, float **pixels,
+-                             char *error, size_t error_size) {
+-    if (error && error_size) error[0] = '\0';
+-    if (pixels) *pixels = NULL;
+-    if (!path || !*path || !pixels || width < 1 || height < 1 ||
+-        (fit != H3_IMAGE_FIT_STRETCH && fit != H3_IMAGE_FIT_COVER)) {
+-        fail(error, error_size, "invalid FFmpeg image input arguments");
+-        return 0;
+-    }
+-    if ((size_t)width > SIZE_MAX / (size_t)height) {
+-        fail(error, error_size, "decoded image size overflows");
++int h3_read_anchor(const char *path, const char *name, int width, int height,
++                   float **pixels, char *error, size_t error_size) {
++    *pixels = NULL;
++    if (!h3_run_path(path, name) || width <= 0 || height <= 0 ||
++        (size_t)width > SIZE_MAX / (size_t)height / 3 / sizeof(float)) {
++        snprintf(error, error_size, "invalid raw anchor %s", name);
+         return 0;
+     }
+     size_t area = (size_t)width * (size_t)height;
+-    if (area > SIZE_MAX / 3 ||
+-        area * 3 > SIZE_MAX / sizeof(float)) {
+-        fail(error, error_size, "decoded image size overflows");
+-        return 0;
++    size_t bytes = area * 3;
++    int fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
++    struct stat st;
++    uint8_t *rgb = malloc(bytes);
++    float *channel_major = malloc(bytes * sizeof(float));
++    int ok = fd >= 0 && rgb && channel_major && fstat(fd, &st) == 0 &&
++             S_ISREG(st.st_mode) && st.st_size == (off_t)bytes;
++    size_t pos = 0;
++    while (ok && pos < bytes) {
++        ssize_t n = read(fd, rgb + pos, bytes - pos);
++        if (n < 0 && errno == EINTR) continue;
++        if (n <= 0) ok = 0;
++        else pos += (size_t)n;
+     }
+-    size_t bytes = area * 3;
+-    uint8_t *rgb = malloc(bytes);
+-    float *channel_major = malloc(bytes * sizeof(*channel_major));
+-    if (!rgb || !channel_major) {
++    uint8_t extra;
++    if (ok && read(fd, &extra, 1) != 0) ok = 0;
++    if (fd >= 0 && close(fd) != 0) ok = 0;
++    if (!ok) {
+         free(rgb);
+         free(channel_major);
+-        fail(error, error_size, "out of memory decoding input image");
+-        return 0;
+-    }
+-    char filter[256];
+-    if (fit == H3_IMAGE_FIT_STRETCH) {
+-        snprintf(filter, sizeof(filter), "scale=%d:%d:flags=lanczos",
+-                 width, height);
+-    } else {
+-        snprintf(filter, sizeof(filter),
+-                 "scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,"
+-                 "crop=%d:%d", width, height, width, height);
+-    }
+-    int stream[2];
+-    if (pipe(stream) != 0) {
+-        free(rgb);
+-        free(channel_major);
+-        fail(error, error_size, "cannot create FFmpeg image pipe: %s",
+-             strerror(errno));
+-        return 0;
+-    }
+-    char *arguments[] = {
+-        "ffmpeg", "-v", "error", "-i", (char *)path,
+-        "-frames:v", "1", "-vf", filter,
+-        "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1", NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, stream[1], STDOUT_FILENO);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[0]);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[1]);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffmpeg_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(stream[1]);
+-    if (code) {
+-        close(stream[0]);
+-        free(rgb);
+-        free(channel_major);
+-        fail(error, error_size, "cannot start FFmpeg: %s", strerror(code));
+-        return 0;
+-    }
+-    size_t received = 0;
+-    while (received < bytes) {
+-        ssize_t amount = read(stream[0], rgb + received, bytes - received);
+-        if (amount < 0 && errno == EINTR) continue;
+-        if (amount <= 0) break;
+-        received += (size_t)amount;
+-    }
+-    uint8_t extra;
+-    ssize_t trailing;
+-    do trailing = read(stream[0], &extra, 1);
+-    while (trailing < 0 && errno == EINTR);
+-    close(stream[0]);
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        free(rgb);
+-        free(channel_major);
+-        fail(error, error_size, "cannot wait for FFmpeg: %s", strerror(errno));
+-        return 0;
+-    }
+-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+-        received != bytes || trailing != 0) {
+-        free(rgb);
+-        free(channel_major);
+-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+-            fail(error, error_size, "FFmpeg could not decode image %s (status %d)",
+-                 path, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+-        else
+-            fail(error, error_size,
+-                 "FFmpeg decoded %zu bytes for %dx%d image, expected %zu",
+-                 received + (trailing > 0 ? 1u : 0u), width, height, bytes);
++        snprintf(error, error_size, "expected %zu bytes of RGB24 in %s", bytes, name);
+         return 0;
+     }
+     const float scale = 1.0f / 255.0f;
+@@ -263,493 +72,58 @@
+     return 1;
+ }
+ 
+-int h3_ffmpeg_read_video_f32(const char *path, int width, int height,
+-                             int max_frames, float **pixels, int *frames,
+-                             char *error, size_t error_size) {
+-    if (error && error_size) error[0] = '\0';
+-    if (pixels) *pixels = NULL;
+-    if (frames) *frames = 0;
+-    if (!path || !*path || !pixels || !frames || width < 1 || height < 1 ||
+-        max_frames < 5 || (size_t)width > SIZE_MAX / (size_t)height) {
+-        fail(error, error_size, "invalid FFmpeg video input arguments");
+-        return 0;
+-    }
+-    size_t area = (size_t)width * (size_t)height;
+-    if (area > SIZE_MAX / 3) {
+-        fail(error, error_size, "decoded video frame size overflows");
+-        return 0;
+-    }
+-    size_t frame_bytes = area * 3;
+-    if ((size_t)max_frames > SIZE_MAX / frame_bytes) {
+-        fail(error, error_size, "decoded video size overflows");
+-        return 0;
+-    }
+-    size_t capacity = (size_t)max_frames * frame_bytes;
+-    uint8_t *rgb = malloc(capacity);
+-    if (!rgb) {
+-        fail(error, error_size, "out of memory decoding input video");
+-        return 0;
+-    }
+-    char filter[256], frame_limit[32];
+-    snprintf(filter, sizeof(filter),
+-             "fps=24,scale=%d:%d:flags=lanczos,setsar=1", width, height);
+-    snprintf(frame_limit, sizeof(frame_limit), "%d", max_frames);
+-    int stream[2];
+-    if (pipe(stream) != 0) {
+-        free(rgb);
+-        fail(error, error_size, "cannot create FFmpeg video pipe: %s",
+-             strerror(errno));
+-        return 0;
+-    }
+-    char *arguments[] = {
+-        "ffmpeg", "-v", "error", "-i", (char *)path,
+-        "-map", "0:v:0", "-an", "-vf", filter,
+-        "-frames:v", frame_limit, "-f", "rawvideo", "-pix_fmt", "rgb24",
+-        "pipe:1", NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, stream[1], STDOUT_FILENO);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[0]);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[1]);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffmpeg_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(stream[1]);
+-    if (code) {
+-        close(stream[0]);
+-        free(rgb);
+-        fail(error, error_size, "cannot start FFmpeg: %s", strerror(code));
+-        return 0;
+-    }
+-    size_t received = 0;
+-    while (received < capacity) {
+-        ssize_t amount = read(stream[0], rgb + received, capacity - received);
+-        if (amount < 0 && errno == EINTR) continue;
+-        if (amount <= 0) break;
+-        received += (size_t)amount;
+-    }
+-    uint8_t extra;
+-    ssize_t trailing;
+-    do trailing = read(stream[0], &extra, 1);
+-    while (trailing < 0 && errno == EINTR);
+-    close(stream[0]);
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        free(rgb);
+-        fail(error, error_size, "cannot wait for FFmpeg: %s", strerror(errno));
+-        return 0;
+-    }
+-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || trailing != 0 ||
+-        received % frame_bytes) {
+-        free(rgb);
+-        fail(error, error_size, "FFmpeg could not decode bounded video %s",
+-             path);
+-        return 0;
+-    }
+-    int frame_count = (int)(received / frame_bytes);
+-    if (frame_count < 5) {
+-        free(rgb);
+-        fail(error, error_size,
+-             "reference videos require at least 5 decoded frames");
+-        return 0;
+-    }
+-    while (frame_count % 17 != 5) frame_count--;
+-    if ((size_t)frame_count > SIZE_MAX / 3 / area ||
+-        (size_t)frame_count * 3 * area > SIZE_MAX / sizeof(float)) {
+-        free(rgb);
+-        fail(error, error_size, "converted video size overflows");
+-        return 0;
+-    }
+-    size_t values = (size_t)frame_count * 3 * area;
+-    float *channel_major = malloc(values * sizeof(*channel_major));
+-    if (!channel_major) {
+-        free(rgb);
+-        fail(error, error_size, "out of memory converting input video");
+-        return 0;
+-    }
+-    const float scale = 1.0f / 255.0f;
+-    for (int time = 0; time < frame_count; time++)
+-        for (size_t pixel = 0; pixel < area; pixel++)
+-            for (size_t channel = 0; channel < 3; channel++) {
+-                size_t source = ((size_t)time * area + pixel) * 3 + channel;
+-                size_t destination = (channel * (size_t)frame_count +
+-                                      (size_t)time) * area + pixel;
+-                channel_major[destination] = (float)rgb[source] * scale;
+-            }
+-    free(rgb);
+-    *pixels = channel_major;
+-    *frames = frame_count;
++int h3_raw_create(h3_raw_file *file, const char *name) {
++    file->fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++    if (file->fd < 0 || fstat(file->fd, &file->identity) != 0) return 0;
++    file->name = name;
+     return 1;
+ }
+ 
+-int h3_ffmpeg_read_audio_f32(const char *path, int max_samples,
+-                             int truncate_at_limit,
+-                             float **pcm, int *samples,
+-                             char *error, size_t error_size) {
+-    enum { AUDIO_RATE = 32000, AUDIO_CHANNELS = 2, MIN_SAMPLES = 64000 };
+-    if (error && error_size) error[0] = '\0';
+-    if (pcm) *pcm = NULL;
+-    if (samples) *samples = 0;
+-    if (!path || !*path || !pcm || !samples || max_samples < MIN_SAMPLES ||
+-        max_samples > AUDIO_RATE * 15 ||
+-        (truncate_at_limit != 0 && truncate_at_limit != 1)) {
+-        fail(error, error_size, "invalid FFmpeg audio input arguments");
+-        return 0;
++int h3_raw_write(h3_raw_file *file, const void *data, size_t count) {
++    const uint8_t *p = data;
++    while (count) {
++        ssize_t n = write(file->fd, p, count);
++        if (n < 0 && errno == EINTR) continue;
++        if (n <= 0) return 0;
++        p += (size_t)n;
++        count -= (size_t)n;
+     }
+-    size_t elements = (size_t)max_samples * AUDIO_CHANNELS;
+-    if (elements > SIZE_MAX / sizeof(float)) {
+-        fail(error, error_size, "decoded audio size overflows");
+-        return 0;
+-    }
+-    float *interleaved = malloc(elements * sizeof(*interleaved));
+-    if (!interleaved) {
+-        fail(error, error_size, "out of memory decoding reference audio");
+-        return 0;
+-    }
+-    char duration[64];
+-    double seconds = (double)max_samples / (double)AUDIO_RATE;
+-    if (!truncate_at_limit) seconds += 1.0 / (double)AUDIO_RATE;
+-    snprintf(duration, sizeof(duration), "%.9f", seconds);
+-    int stream[2];
+-    if (pipe(stream) != 0) {
+-        free(interleaved);
+-        fail(error, error_size, "cannot create FFmpeg audio pipe: %s",
+-             strerror(errno));
+-        return 0;
+-    }
+-    char *arguments[] = {
+-        "ffmpeg", "-v", "error", "-i", (char *)path,
+-        "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "32000",
+-        "-t", duration, "-f", "f32le", "pipe:1", NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, stream[1], STDOUT_FILENO);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[0]);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[1]);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffmpeg_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(stream[1]);
+-    if (code) {
+-        close(stream[0]);
+-        free(interleaved);
+-        fail(error, error_size, "cannot start FFmpeg: %s", strerror(code));
+-        return 0;
+-    }
+-    size_t capacity = elements * sizeof(*interleaved);
+-    size_t received = 0;
+-    while (received < capacity) {
+-        ssize_t amount = read(stream[0], (uint8_t *)interleaved + received,
+-                              capacity - received);
+-        if (amount < 0 && errno == EINTR) continue;
+-        if (amount <= 0) break;
+-        received += (size_t)amount;
+-    }
+-    uint8_t extra;
+-    ssize_t trailing;
+-    do trailing = read(stream[0], &extra, 1);
+-    while (trailing < 0 && errno == EINTR);
+-    close(stream[0]);
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        free(interleaved);
+-        fail(error, error_size, "cannot wait for FFmpeg: %s", strerror(errno));
+-        return 0;
+-    }
+-    size_t frame_bytes = AUDIO_CHANNELS * sizeof(float);
+-    if (!truncate_at_limit && trailing > 0) {
+-        free(interleaved);
+-        fail(error, error_size,
+-             "reference audio exceeds the 15 second total limit");
+-        return 0;
+-    }
+-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+-        received % frame_bytes) {
+-        free(interleaved);
+-        fail(error, error_size,
+-             "FFmpeg could not decode a stereo soundtrack from %s", path);
+-        return 0;
+-    }
+-    int sample_count = (int)(received / frame_bytes);
+-    if (sample_count < MIN_SAMPLES) {
+-        free(interleaved);
+-        fail(error, error_size,
+-             "reference audio requires at least 2 seconds at 32 kHz");
+-        return 0;
+-    }
+-    size_t output_elements = (size_t)sample_count * AUDIO_CHANNELS;
+-    float *channel_major = malloc(output_elements * sizeof(*channel_major));
+-    if (!channel_major) {
+-        free(interleaved);
+-        fail(error, error_size, "out of memory converting reference audio");
+-        return 0;
+-    }
+-    for (int sample = 0; sample < sample_count; sample++)
+-        for (int channel = 0; channel < AUDIO_CHANNELS; channel++)
+-            channel_major[(size_t)channel * (size_t)sample_count +
+-                          (size_t)sample] =
+-                interleaved[(size_t)sample * AUDIO_CHANNELS +
+-                            (size_t)channel];
+-    free(interleaved);
+-    *pcm = channel_major;
+-    *samples = sample_count;
+     return 1;
+ }
+ 
+-int h3_ffmpeg_write_rgb24(const char *path, const uint8_t *frames,
+-                          int frame_count, int width, int height, int fps,
+-                          char *error, size_t error_size) {
+-    if (error && error_size) error[0] = '\0';
+-    if (!path || !*path || !frames || frame_count < 1 || width < 2 ||
+-        height < 2 || fps < 1 || width % 2 || height % 2) {
+-        fail(error, error_size, "invalid FFmpeg RGB output arguments");
++int h3_raw_audio(h3_raw_file *file, const h3_audio_waveform *wave, int audio_t) {
++    if (!wave->pcm || wave->channels != 2 || wave->sample_rate != 32000 ||
++        wave->samples <= 0 || wave->samples != (int64_t)audio_t * 800) {
++        errno = EINVAL;
+         return 0;
+     }
+-    size_t pixels = (size_t)width * (size_t)height;
+-    if (pixels > SIZE_MAX / 3 ||
+-        (size_t)frame_count > SIZE_MAX / (pixels * 3)) {
+-        fail(error, error_size, "RGB video size overflows");
+-        return 0;
++    float block[2048];
++    for (int i = 0; i < wave->samples;) {
++        int count = wave->samples - i;
++        if (count > 1024) count = 1024;
++        for (int j = 0; j < count; j++) {
++            block[2*j] = wave->pcm[i+j];
++            block[2*j+1] = wave->pcm[(size_t)wave->samples + (size_t)(i+j)];
++        }
++        if (!h3_raw_write(file, block, (size_t)count * 2 * sizeof(float))) return 0;
++        i += count;
+     }
+-    if (!make_parents(path, error, error_size)) return 0;
+-    int stream[2];
+-    if (pipe(stream) != 0) {
+-        fail(error, error_size, "cannot create FFmpeg pipe: %s", strerror(errno));
+-        return 0;
+-    }
+-    char size[64], rate[32];
+-    snprintf(size, sizeof(size), "%dx%d", width, height);
+-    snprintf(rate, sizeof(rate), "%d", fps);
+-    char *arguments[] = {
+-        "ffmpeg", "-y", "-loglevel", "error",
+-        "-f", "rawvideo", "-pixel_format", "rgb24",
+-        "-video_size", size, "-framerate", rate,
+-        "-i", "pipe:0", "-an", "-c:v", "libx264",
+-        "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+-        "-movflags", "+faststart", (char *)path, NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(&actions, stream[0], STDIN_FILENO);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[0]);
+-    if (!code) code = posix_spawn_file_actions_addclose(&actions, stream[1]);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffmpeg_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(stream[0]);
+-    if (code) {
+-        close(stream[1]);
+-        fail(error, error_size, "cannot start FFmpeg: %s", strerror(code));
+-        return 0;
+-    }
+-    struct sigaction ignore, previous;
+-    memset(&ignore, 0, sizeof(ignore));
+-    ignore.sa_handler = SIG_IGN;
+-    sigemptyset(&ignore.sa_mask);
+-    sigaction(SIGPIPE, &ignore, &previous);
+-    int ok = write_all(stream[1], frames,
+-                       (size_t)frame_count * pixels * 3,
+-                       error, error_size);
+-    close(stream[1]);
+-    sigaction(SIGPIPE, &previous, NULL);
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        if (ok) fail(error, error_size, "cannot wait for FFmpeg: %s",
+-                     strerror(errno));
+-        return 0;
+-    }
+-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+-        if (ok) fail(error, error_size, "FFmpeg exited with status %d",
+-                     WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+-        return 0;
+-    }
++    return h3_raw_finish(file, (size_t)wave->samples * 2 * sizeof(float));
++}
++
++int h3_raw_finish(h3_raw_file *file, size_t expected) {
++    struct stat st;
++    int ok = fsync(file->fd) == 0 && fstat(file->fd, &st) == 0 &&
++             st.st_size == (off_t)expected && lstat(file->name, &st) == 0 &&
++             same_file(&file->identity, &st);
++    if (close(file->fd) != 0) ok = 0;
++    file->fd = -1;
+     return ok;
+ }
+ 
+-typedef struct {
+-    int descriptor;
+-    const uint8_t *data;
+-    size_t bytes;
+-    int error;
+-} stream_writer;
+-
+-static void *stream_thread(void *opaque) {
+-    stream_writer *writer = opaque;
+-    const uint8_t *data = writer->data;
+-    size_t remaining = writer->bytes;
+-    while (remaining) {
+-        size_t request = remaining > (size_t)SSIZE_MAX ?
+-                         (size_t)SSIZE_MAX : remaining;
+-        ssize_t written = write(writer->descriptor, data, request);
+-        if (written < 0 && errno == EINTR) continue;
+-        if (written <= 0) {
+-            writer->error = written < 0 ? errno : EIO;
+-            break;
+-        }
+-        data += (size_t)written;
+-        remaining -= (size_t)written;
+-    }
+-    close(writer->descriptor);
+-    writer->descriptor = -1;
+-    return NULL;
++void h3_raw_discard(h3_raw_file *file) {
++    if (file->fd >= 0) close(file->fd);
++    struct stat st;
++    if (file->name && lstat(file->name, &st) == 0 && same_file(&file->identity, &st))
++        unlink(file->name);
+ }
+-
+-static int close_action(posix_spawn_file_actions_t *actions, int descriptor,
+-                        int keep_a, int keep_b) {
+-    return descriptor == keep_a || descriptor == keep_b ? 0 :
+-           posix_spawn_file_actions_addclose(actions, descriptor);
+-}
+-
+-int h3_ffmpeg_write_av_rgb24_f32(const char *path, const uint8_t *frames,
+-                                 int frame_count, int width, int height,
+-                                 int fps, const float *pcm, int samples,
+-                                 int channels, int sample_rate,
+-                                 char *error, size_t error_size) {
+-    if (error && error_size) error[0] = '\0';
+-    if (!path || !*path || !frames || frame_count < 1 || width < 2 ||
+-        height < 2 || fps < 1 || width % 2 || height % 2 || !pcm ||
+-        samples < 1 || channels < 1 || sample_rate < 1) {
+-        fail(error, error_size, "invalid FFmpeg A/V output arguments");
+-        return 0;
+-    }
+-    size_t pixels = (size_t)width * (size_t)height;
+-    if (pixels > SIZE_MAX / 3 ||
+-        (size_t)frame_count > SIZE_MAX / (pixels * 3) ||
+-        (size_t)samples > SIZE_MAX / (size_t)channels ||
+-        (size_t)samples * (size_t)channels > SIZE_MAX / sizeof(float)) {
+-        fail(error, error_size, "A/V stream size overflows");
+-        return 0;
+-    }
+-    if (!make_parents(path, error, error_size)) return 0;
+-    size_t pcm_elements = (size_t)samples * (size_t)channels;
+-    float *interleaved = malloc(pcm_elements * sizeof(*interleaved));
+-    if (!interleaved) {
+-        fail(error, error_size, "out of memory interleaving generated PCM");
+-        return 0;
+-    }
+-    for (int sample = 0; sample < samples; sample++)
+-        for (int channel = 0; channel < channels; channel++)
+-            interleaved[(size_t)sample * (size_t)channels + (size_t)channel] =
+-                pcm[(size_t)channel * (size_t)samples + (size_t)sample];
+-
+-    int video_pipe[2] = {-1, -1}, audio_pipe[2] = {-1, -1};
+-    if (pipe(video_pipe) != 0 || pipe(audio_pipe) != 0) {
+-        fail(error, error_size, "cannot create FFmpeg A/V pipes: %s",
+-             strerror(errno));
+-        if (video_pipe[0] >= 0) close(video_pipe[0]);
+-        if (video_pipe[1] >= 0) close(video_pipe[1]);
+-        if (audio_pipe[0] >= 0) close(audio_pipe[0]);
+-        if (audio_pipe[1] >= 0) close(audio_pipe[1]);
+-        free(interleaved);
+-        return 0;
+-    }
+-    int audio_target = video_pipe[0];
+-    if (video_pipe[1] > audio_target) audio_target = video_pipe[1];
+-    if (audio_pipe[0] > audio_target) audio_target = audio_pipe[0];
+-    if (audio_pipe[1] > audio_target) audio_target = audio_pipe[1];
+-    audio_target++;
+-    char size[64], rate[32], audio_rate[32], audio_channels[32], audio_input[32];
+-    snprintf(size, sizeof(size), "%dx%d", width, height);
+-    snprintf(rate, sizeof(rate), "%d", fps);
+-    snprintf(audio_rate, sizeof(audio_rate), "%d", sample_rate);
+-    snprintf(audio_channels, sizeof(audio_channels), "%d", channels);
+-    snprintf(audio_input, sizeof(audio_input), "pipe:%d", audio_target);
+-    char *arguments[] = {
+-        "ffmpeg", "-y", "-loglevel", "error",
+-        "-f", "rawvideo", "-pixel_format", "rgb24",
+-        "-video_size", size, "-framerate", rate,
+-        "-i", "pipe:0",
+-        "-f", "f32le", "-ar", audio_rate, "-ac", audio_channels,
+-        "-i", audio_input,
+-        "-map", "0:v:0", "-map", "1:a:0",
+-        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+-        "-movflags", "+faststart", (char *)path, NULL
+-    };
+-    posix_spawn_file_actions_t actions;
+-    int code = posix_spawn_file_actions_init(&actions);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, video_pipe[0], STDIN_FILENO);
+-    if (!code) code = posix_spawn_file_actions_adddup2(
+-        &actions, audio_pipe[0], audio_target);
+-    int descriptors[] = {video_pipe[0], video_pipe[1],
+-                         audio_pipe[0], audio_pipe[1]};
+-    for (size_t index = 0; !code && index < sizeof(descriptors) / sizeof(*descriptors);
+-         index++)
+-        code = close_action(&actions, descriptors[index], STDIN_FILENO,
+-                            audio_target);
+-    pid_t child = -1;
+-    if (!code) code = posix_spawnp(&child, ffmpeg_program(), &actions, NULL,
+-                                    arguments, environ);
+-    posix_spawn_file_actions_destroy(&actions);
+-    close(video_pipe[0]);
+-    close(audio_pipe[0]);
+-    if (code) {
+-        close(video_pipe[1]);
+-        close(audio_pipe[1]);
+-        free(interleaved);
+-        fail(error, error_size, "cannot start FFmpeg: %s", strerror(code));
+-        return 0;
+-    }
+-
+-    struct sigaction ignore, previous;
+-    memset(&ignore, 0, sizeof(ignore));
+-    ignore.sa_handler = SIG_IGN;
+-    sigemptyset(&ignore.sa_mask);
+-    sigaction(SIGPIPE, &ignore, &previous);
+-    stream_writer video = {
+-        video_pipe[1], frames, (size_t)frame_count * pixels * 3, 0
+-    };
+-    stream_writer audio = {
+-        audio_pipe[1], (const uint8_t *)interleaved,
+-        pcm_elements * sizeof(*interleaved), 0
+-    };
+-    pthread_t video_thread, audio_thread;
+-    int video_code = pthread_create(&video_thread, NULL, stream_thread, &video);
+-    int audio_code = pthread_create(&audio_thread, NULL, stream_thread, &audio);
+-    if (video_code) {
+-        close(video.descriptor);
+-        video.descriptor = -1;
+-    }
+-    if (audio_code) {
+-        close(audio.descriptor);
+-        audio.descriptor = -1;
+-    }
+-    if (!video_code) pthread_join(video_thread, NULL);
+-    if (!audio_code) pthread_join(audio_thread, NULL);
+-    sigaction(SIGPIPE, &previous, NULL);
+-    free(interleaved);
+-
+-    int status = 0;
+-    while (waitpid(child, &status, 0) < 0) {
+-        if (errno == EINTR) continue;
+-        fail(error, error_size, "cannot wait for FFmpeg: %s", strerror(errno));
+-        return 0;
+-    }
+-    if (video_code || audio_code) {
+-        fail(error, error_size, "cannot start FFmpeg stream thread: %s",
+-             strerror(video_code ? video_code : audio_code));
+-        return 0;
+-    }
+-    if (video.error || audio.error) {
+-        fail(error, error_size, "cannot stream generated A/V to FFmpeg: %s",
+-             strerror(video.error ? video.error : audio.error));
+-        return 0;
+-    }
+-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+-        fail(error, error_size, "FFmpeg exited with status %d",
+-             WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+-        return 0;
+-    }
+-    return 1;
+-}
+--- a/h3_video_vae.h
++++ b/h3_video_vae.h
+@@ -32,9 +32,17 @@
+                         const float *normalized_latent, int latent_time,
+                         h3_video_frames *output, int *output_frame_index,
+                         char *error, size_t error_size);
++/* Final decodes stream RGB and return only shape/statistics in output.
++ * Preview remains a single owned frame. */
++typedef struct {
++    int (*emit)(void *opaque, const float *rgb, int count, int width,
++                int height, char *error, size_t error_size);
++    void *opaque;
++} h3_rgb_sink;
++
+ int h3_video_vae_decoder_decode(h3_video_vae_decoder *decoder,
+                         const float *normalized_latent, int latent_time,
+-                        h3_video_frames *output,
++                        h3_rgb_sink sink, h3_video_frames *output,
+                         char *error, size_t error_size);
+ void h3_video_vae_decoder_free(h3_video_vae_decoder *decoder);
+ 
+@@ -46,7 +54,7 @@
+                         const float *normalized_latent, int latent_time,
+                         int latent_height, int latent_width,
+                         h3_video_vae_progress progress, void *progress_opaque,
+-                        h3_video_frames *output,
++                        h3_rgb_sink sink, h3_video_frames *output,
+                         char *error, size_t error_size);
+ void h3_video_frames_free(h3_video_frames *frames);
+ 
+--- a/h3_video_vae.c
++++ b/h3_video_vae.c
+@@ -976,11 +976,11 @@
+ 
+ int h3_video_vae_decoder_decode(h3_video_vae_decoder *decoder,
+                         const float *normalized_latent, int latent_time,
+-                        h3_video_frames *output,
++                        h3_rgb_sink sink, h3_video_frames *output,
+                         char *error, size_t error_size) {
+     if (output) memset(output, 0, sizeof(*output));
+     if (error && error_size) error[0] = '\0';
+-    if (!decoder || !normalized_latent || !output ||
++    if (!decoder || !normalized_latent || !output || !sink.emit ||
+         latent_time < CHUNK_LATENT_TIME || (latent_time - 2) % 5) {
+         fail(error, error_size, "invalid resident video VAE decode arguments");
+         return 0;
+@@ -990,13 +990,9 @@
+     int pixel_h = decoder->latent_h * SPATIAL_RATIO;
+     int pixel_w = decoder->latent_w * SPATIAL_RATIO;
+     size_t frame_elements = (size_t)pixel_h * (size_t)pixel_w * 3;
+-    size_t output_elements = (size_t)output_frames * frame_elements;
+-    float *final_rgb = malloc(output_elements * sizeof(*final_rgb));
+     float *temporal_overlap = malloc(5 * frame_elements *
+                                      sizeof(*temporal_overlap));
+-    if (!final_rgb || !temporal_overlap) {
+-        free(final_rgb);
+-        free(temporal_overlap);
++    if (!temporal_overlap) {
+         fail(error, error_size, "out of memory retaining decoded video frames");
+         return 0;
+     }
+@@ -1014,23 +1010,20 @@
+                 decoded.rgb[base + index] = temporal_overlap[base + index] *
+                     (1.0f - alpha) + decoded.rgb[base + index] * alpha;
+         }
+-        memcpy(final_rgb + (size_t)chunk * 17 * frame_elements,
+-               decoded.rgb, 17 * frame_elements * sizeof(*final_rgb));
++        ok = sink.emit(sink.opaque, decoded.rgb, 17, pixel_w, pixel_h,
++                       error, error_size);
+         memcpy(temporal_overlap, decoded.rgb + 17 * frame_elements,
+                5 * frame_elements * sizeof(*temporal_overlap));
+         h3_video_frames_free(&decoded);
+     }
++    if (ok) ok = sink.emit(sink.opaque, temporal_overlap, 5, pixel_w, pixel_h,
++                           error, error_size);
+     if (ok) {
+-        memcpy(final_rgb + (size_t)chunks * 17 * frame_elements,
+-               temporal_overlap, 5 * frame_elements * sizeof(*final_rgb));
+         output->frames = output_frames;
+         output->height = pixel_h;
+         output->width = pixel_w;
+-        output->rgb = final_rgb;
+-        final_rgb = NULL;
+         ok = h3_gpu_get_stats(decoder->vae.gpu, &output->gpu_stats);
+     }
+-    free(final_rgb);
+     free(temporal_overlap);
+     if (!ok) h3_video_frames_free(output);
+     return ok;
+@@ -1051,7 +1044,7 @@
+                           const float *latent_mean, const float *latent_std,
+                           int tile_pixels,
+                           h3_video_vae_progress progress, void *progress_opaque,
+-                          h3_video_frames *output, char *error,
++                          h3_rgb_sink sink, h3_video_frames *output, char *error,
+                           size_t error_size) {
+     tile_axis y_axis, x_axis;
+     memset(&y_axis, 0, sizeof(y_axis));
+@@ -1093,11 +1086,9 @@
+     int pixel_h = latent_height * SPATIAL_RATIO;
+     int pixel_w = latent_width * SPATIAL_RATIO;
+     size_t frame_elements = (size_t)pixel_h * (size_t)pixel_w * 3;
+-    size_t output_elements = (size_t)output_frames * frame_elements;
+-    float *final_rgb = ok ? malloc(output_elements * sizeof(*final_rgb)) : NULL;
+     float *temporal_overlap = ok ? malloc(5 * frame_elements *
+                                           sizeof(*temporal_overlap)) : NULL;
+-    if (ok && (!final_rgb || !temporal_overlap)) {
++    if (ok && !temporal_overlap) {
+         fail(error, error_size, "out of memory retaining decoded video frames");
+         ok = 0;
+     }
+@@ -1152,23 +1143,20 @@
+                 decoded.rgb[base + index] = temporal_overlap[base + index] *
+                     (1.0f - alpha) + decoded.rgb[base + index] * alpha;
+         }
+-        memcpy(final_rgb + (size_t)chunk * 17 * frame_elements,
+-               decoded.rgb, 17 * frame_elements * sizeof(*final_rgb));
++        ok = sink.emit(sink.opaque, decoded.rgb, 17, pixel_w, pixel_h,
++                       error, error_size);
+         memcpy(temporal_overlap, decoded.rgb + 17 * frame_elements,
+                5 * frame_elements * sizeof(*temporal_overlap));
+         h3_video_frames_free(&decoded);
+     }
++    if (ok) ok = sink.emit(sink.opaque, temporal_overlap, 5, pixel_w, pixel_h,
++                           error, error_size);
+     if (ok) {
+-        memcpy(final_rgb + (size_t)chunks * 17 * frame_elements,
+-               temporal_overlap, 5 * frame_elements * sizeof(*final_rgb));
+         output->frames = output_frames;
+         output->height = pixel_h;
+         output->width = pixel_w;
+-        output->rgb = final_rgb;
+-        final_rgb = NULL;
+         ok = h3_gpu_get_stats(vae.gpu, &output->gpu_stats);
+     }
+-    free(final_rgb);
+     free(temporal_overlap);
+     cleanup(&vae);
+     tile_axis_free(&y_axis); tile_axis_free(&x_axis);
+@@ -1186,12 +1174,12 @@
+                         const float *normalized_latent, int latent_time,
+                         int latent_height, int latent_width,
+                         h3_video_vae_progress progress, void *progress_opaque,
+-                        h3_video_frames *output,
++                        h3_rgb_sink sink, h3_video_frames *output,
+                         char *error, size_t error_size) {
+     if (output) memset(output, 0, sizeof(*output));
+     if (error && error_size) error[0] = '\0';
+     if (!weight_directory || !shader_source_path || !normalized_latent ||
+-        !output || latent_time < 2 ||
++        !output || !sink.emit || latent_time < 2 ||
+         (latent_time != 2 && (latent_time < CHUNK_LATENT_TIME ||
+                               (latent_time - 2) % 5)) ||
+         latent_height < 1 || latent_width < 1 ||
+@@ -1229,7 +1217,7 @@
+                                 normalized_latent, latent_time, latent_height,
+                                 latent_width, latent_mean, latent_std,
+                                 tile_pixels, progress,
+-                                progress_opaque, output, error, error_size);
++                                progress_opaque, sink, output, error, error_size);
+         if (!ok) h3_video_frames_free(output);
+         return ok;
+     }
+@@ -1246,6 +1234,12 @@
+         allocate_activations(&vae, error, error_size) &&
+         run_decoder(&vae, progress, progress_opaque, error, error_size) &&
+         unpack_frames(&vae, output, error, error_size);
++    if (ok) {
++        ok = sink.emit(sink.opaque, output->rgb, output->frames,
++                       output->width, output->height, error, error_size);
++        free(output->rgb);
++        output->rgb = NULL;
++    }
+     if (!ok) h3_video_frames_free(output);
+     cleanup(&vae);
+     return ok;
+--- a/h3.c
++++ b/h3.c
+@@ -675,11 +675,6 @@
+     h3_progress_emit(opaque, "audio VAE", completed, total);
+ }
+ 
+-static void h3_audio_encoder_progress_bridge(int completed, int total,
+-                                             void *opaque) {
+-    h3_progress_emit(opaque, "audio VAE encoder", completed, total);
+-}
+-
+ static void h3_video_encoder_progress_bridge(int completed, int total,
+                                              void *opaque) {
+     h3_progress_emit(opaque, "video VAE encoder", completed, total);
+@@ -845,6 +840,64 @@
+     return pair;
+ }
+ 
++typedef struct {
++    h3_raw_file video;
++    h3_generation_progress *progress;
++    int total;
++    int written;
++} h3_frame_writer;
++
++static int h3_emit_frames(void *opaque, const float *rgb, int count,
++                          int width, int height, char *error, size_t error_size) {
++    h3_frame_writer *writer = opaque;
++    const h3_params *params = writer->progress->params;
++    size_t stride = (size_t)width * (size_t)height * 3;
++    size_t bytes = (size_t)params->width * (size_t)params->height * 3;
++    if (!rgb || count <= 0 || count > writer->total - writer->written) {
++        snprintf(error, error_size, "unexpected decoded frame count");
++        return 0;
++    }
++    for (int i = 0; i < count; i++) {
++        if (writer->progress->cancelled) {
++            snprintf(error, error_size, "generation cancelled");
++            return 0;
++        }
++        uint8_t *pixels = h3_rgb_f32_to_u8(rgb + (size_t)i * stride, stride);
++        if (!pixels) {
++            snprintf(error, error_size, "out of memory converting RGB frame");
++            return 0;
++        }
++        if (width != params->width || height != params->height) {
++            uint8_t *resized = NULL;
++            int ok = h3_resize_rgb24_high_quality(pixels, 1, width, height,
++                                                  params->width, params->height,
++                                                  &resized);
++            free(pixels);
++            if (!ok) {
++                snprintf(error, error_size, "cannot resize generated frame");
++                return 0;
++            }
++            pixels = resized;
++        }
++        h3_frame frame = {params->width, params->height, params->width * 3,
++                          pixels, writer->written, writer->total, -1, 0};
++        if (params->on_frame && params->on_frame(&frame, params->callback_opaque)) {
++            free(pixels);
++            snprintf(error, error_size, "cancelled delivering frame %d", writer->written);
++            return 0;
++        }
++        int ok = h3_raw_write(&writer->video, pixels, bytes);
++        free(pixels);
++        if (!ok) {
++            snprintf(error, error_size, "cannot write RGB frame %d: %s",
++                     writer->written, strerror(errno));
++            return 0;
++        }
++        writer->written++;
++    }
++    return 1;
++}
++
+ h3_result *h3_generate(h3_ctx *ctx, const char *prompt,
+                        const h3_params *params) {
+     if (!ctx) return NULL;
+@@ -864,8 +917,12 @@
+         return NULL;
+     }
+     int ref2va = params->reference_count != 0;
+-    if (ref2va && !ctx->model.ref2va_transformer.files) {
+-        h3_set_error(ctx, "ordered references require the Ref2VA checkpoint");
++    if (ref2va) {
++        h3_set_error(ctx, "Ref2VA media unsupported in raw mode");
++        return NULL;
++    }
++    if (!h3_run_path(params->output_path, "frames.rgb")) {
++        h3_set_error(ctx, "expected frames.rgb in the run directory");
+         return NULL;
+     }
+     h3_generation_progress progress = {ctx, params, 0};
+@@ -909,7 +966,9 @@
+     memset(&frames, 0, sizeof(frames));
+     h3_audio_waveform waveform;
+     memset(&waveform, 0, sizeof(waveform));
+-    uint8_t *rgb8 = NULL;
++    h3_raw_file pcm = {.fd = -1};
++    h3_frame_writer writer = {{.fd = -1}, &progress, temporal.frame_count, 0};
++    h3_rgb_sink sink = {h3_emit_frames, &writer};
+     h3_result *result = NULL;
+     char *conditioning_key = NULL;
+     char *prepared_key = NULL;
+@@ -1023,209 +1082,12 @@
+     }
+     h3_progress_emit(&progress, "tokenizer", 1, 1);
+     if (progress.cancelled) goto cleanup;
+-    if (ref2va) {
+-        for (size_t index = 0; index < params->reference_count; index++) {
+-            const h3_reference *reference = &params->references[index];
+-            if (reference->kind == H3_REFERENCE_AUDIO) {
+-                presentations[index].kind = H3_PRESENTATION_AUDIO;
+-                layout_references[index] = (h3_layout_ref){
+-                    H3_LAYOUT_REF_AUDIO, 0, 0, 0, 0};
+-                continue;
+-            }
+-            int source_width, source_height, media_width, media_height;
+-            if (!h3_ffprobe_visual_size(reference->path,
+-                                        &source_width, &source_height,
+-                                        detail, sizeof(detail))) {
+-                h3_set_error(ctx, "%s", detail);
+-                goto cleanup;
+-            }
+-            if (reference->kind == H3_REFERENCE_IMAGE) {
+-                if (!h3_reference_image_canvas(
+-                        source_width, source_height,
+-                        render_width, render_height,
+-                        params->reference_image_size == H3_REFERENCE_IMAGE_MAX ?
+-                        2048 : 0, &media_width, &media_height)) {
+-                    h3_set_error(ctx,
+-                        "cannot resolve reference image %zu canvas", index + 1);
+-                    goto cleanup;
+-                }
+-                if (!h3_ffmpeg_read_image_f32(
+-                        reference->path, media_width, media_height,
+-                        H3_IMAGE_FIT_STRETCH, &condition_pixels[visual_count],
+-                        detail, sizeof(detail))) {
+-                    h3_set_error(ctx, "%s", detail);
+-                    goto cleanup;
+-                }
+-                condition_frames[visual_count] = 1;
+-                presentations[index].kind = H3_PRESENTATION_IMAGE;
+-                presentations[index].vision_count = 1;
+-                vision_output_count++;
+-            } else {
+-                if (!h3_reference_video_canvas(
+-                        source_width, source_height,
+-                        &media_width, &media_height)) {
+-                    h3_set_error(ctx,
+-                        "cannot resolve reference video %zu canvas", index + 1);
+-                    goto cleanup;
+-                }
+-                if (!h3_ffmpeg_read_video_f32(
+-                        reference->path, media_width, media_height,
+-                        temporal.frame_count, &condition_pixels[visual_count],
+-                        &condition_frames[visual_count],
+-                        detail, sizeof(detail))) {
+-                    h3_set_error(ctx, "%s", detail);
+-                    goto cleanup;
+-                }
+-                size_t samples = ((size_t)condition_frames[visual_count] + 11) / 12;
+-                size_t blocks = (samples + 1) / 2;
+-                if (vision_output_count > SIZE_MAX - blocks) {
+-                    h3_set_error(ctx, "reference video vision count overflows");
+-                    goto cleanup;
+-                }
+-                presentation_timestamps[index] = malloc(
+-                    blocks * sizeof(*presentation_timestamps[index]));
+-                if (!presentation_timestamps[index]) {
+-                    h3_set_error(ctx,
+-                        "out of memory allocating reference video timestamps");
+-                    goto cleanup;
+-                }
+-                for (size_t block = 0; block < blocks; block++) {
+-                    size_t first = 2 * block;
+-                    size_t second = first + 1 < samples ? first + 1 : first;
+-                    presentation_timestamps[index][block] =
+-                        ((double)first + (double)second) / 4.0;
+-                }
+-                presentations[index].kind = H3_PRESENTATION_VIDEO;
+-                presentations[index].vision_count = blocks;
+-                presentations[index].timestamps = presentation_timestamps[index];
+-                vision_output_count += blocks;
+-            }
+-            condition_widths[visual_count] = media_width;
+-            condition_heights[visual_count] = media_height;
+-            visual_reference_indices[visual_count] = index;
+-            reference_visual_indices[index] = visual_count;
+-            int ref_latent_w, ref_latent_h;
+-            h3_latent_canvas(media_width, media_height,
+-                             &ref_latent_w, &ref_latent_h);
+-            layout_references[index] = (h3_layout_ref){
+-                reference->kind == H3_REFERENCE_IMAGE ?
+-                    H3_LAYOUT_REF_IMAGE : H3_LAYOUT_REF_VIDEO,
+-                h3_video_encoder_latent_t(condition_frames[visual_count]),
+-                ref_latent_h, ref_latent_w, 0};
+-            visual_count++;
+-        }
+-
+-        size_t total_audio_samples = 0;
+-        for (size_t index = 0; index < params->reference_count; index++) {
+-            const h3_reference *reference = &params->references[index];
+-            const char *audio_path = NULL;
+-            int truncate = 0;
+-            int max_samples = 32000 * 15;
+-            if (reference->kind == H3_REFERENCE_AUDIO) {
+-                audio_path = reference->path;
+-            } else if (reference->kind == H3_REFERENCE_VIDEO_AUDIO) {
+-                audio_path = reference->audio_path;
+-                truncate = 1;
+-            } else if (reference->kind == H3_REFERENCE_VIDEO &&
+-                       reference->include_embedded_audio) {
+-                audio_path = reference->path;
+-                truncate = 1;
+-            }
+-            if (!audio_path) continue;
+-            if (truncate) {
+-                size_t visual = reference_visual_indices[index];
+-                if (visual == SIZE_MAX) {
+-                    h3_set_error(ctx,
+-                        "video soundtrack %zu has no decoded video", index + 1);
+-                    goto cleanup;
+-                }
+-                max_samples = (int)llround(
+-                    (double)condition_frames[visual] * 32000.0 / H3_FPS);
+-                if (max_samples < 64000) {
+-                    h3_set_error(ctx,
+-                        "video soundtrack %zu requires at least 2 seconds; "
+-                        "request at least 56 output frames", index + 1);
+-                    goto cleanup;
+-                }
+-            }
+-            float *pcm = NULL;
+-            int samples = 0;
+-            if (!h3_ffmpeg_read_audio_f32(
+-                    audio_path, max_samples, truncate, &pcm, &samples,
+-                    detail, sizeof(detail))) {
+-                free(pcm);
+-                h3_set_error(ctx, "%s", detail);
+-                goto cleanup;
+-            }
+-            if ((size_t)samples > (size_t)32000 * 15 - total_audio_samples) {
+-                free(pcm);
+-                h3_set_error(ctx,
+-                    "ordered reference audio exceeds 15 seconds in total");
+-                goto cleanup;
+-            }
+-            h3_audio_latent latent;
+-            memset(&latent, 0, sizeof(latent));
+-            if (!h3_audio_vae_encode(
+-                    audio_vae_path, "h3_shaders.metal", pcm, samples,
+-                    h3_audio_encoder_progress_bridge, &progress, &latent,
+-                    detail, sizeof(detail))) {
+-                free(pcm);
+-                h3_audio_latent_free(&latent);
+-                h3_set_error(ctx, "%s", detail);
+-                goto cleanup;
+-            }
+-            free(pcm);
+-            if (latent.channels != 32 || latent.stereo != 2 ||
+-                latent.length < 1 ||
+-                (size_t)latent.length > SIZE_MAX / 2 / 32) {
+-                h3_audio_latent_free(&latent);
+-                h3_set_error(ctx,
+-                    "reference audio encoder produced invalid geometry");
+-                goto cleanup;
+-            }
+-            size_t elements = (size_t)latent.length * 2 * 32;
+-            if (condition_audio_elements > SIZE_MAX - elements ||
+-                condition_audio_elements + elements >
+-                    SIZE_MAX / sizeof(*condition_audio_rows)) {
+-                h3_audio_latent_free(&latent);
+-                h3_set_error(ctx, "reference audio row count overflows");
+-                goto cleanup;
+-            }
+-            float *grown = realloc(
+-                condition_audio_rows,
+-                (condition_audio_elements + elements) * sizeof(*grown));
+-            if (!grown) {
+-                h3_audio_latent_free(&latent);
+-                h3_set_error(ctx,
+-                    "out of memory packing reference audio conditions");
+-                goto cleanup;
+-            }
+-            condition_audio_rows = grown;
+-            float *rows = condition_audio_rows + condition_audio_elements;
+-            for (int stereo = 0; stereo < 2; stereo++)
+-                for (int time = 0; time < latent.length; time++)
+-                    for (int channel = 0; channel < 32; channel++) {
+-                        size_t source = ((size_t)channel * 2 +
+-                                         (size_t)stereo) * latent.length +
+-                                        (size_t)time;
+-                        size_t destination = ((size_t)stereo * latent.length +
+-                                              (size_t)time) * 32 +
+-                                             (size_t)channel;
+-                        rows[destination] = latent.values[source];
+-                    }
+-            condition_audio_elements += elements;
+-            total_audio_samples += (size_t)samples;
+-            layout_references[index].audio_t = latent.length;
+-            presentations[index].has_audio = 1;
+-            h3_audio_latent_free(&latent);
+-            if (progress.cancelled) goto cleanup;
+-        }
+-    } else {
++    {
+         if (params->first_frame) {
+             keyframes[keyframe_count++] = 0;
+-            if (!h3_ffmpeg_read_image_f32(
+-                    params->first_frame, render_width, render_height,
+-                    H3_IMAGE_FIT_STRETCH, &condition_pixels[visual_count],
++            if (!h3_read_anchor(
++                    params->first_frame, "first-prepared.rgb",
++                    render_width, render_height, &condition_pixels[visual_count],
+                     detail, sizeof(detail))) {
+                 h3_set_error(ctx, "%s", detail);
+                 goto cleanup;
+@@ -1237,9 +1099,9 @@
+         }
+         if (params->last_frame) {
+             keyframes[keyframe_count++] = temporal.frame_count - 1;
+-            if (!h3_ffmpeg_read_image_f32(
+-                    params->last_frame, render_width, render_height,
+-                    H3_IMAGE_FIT_COVER, &condition_pixels[visual_count],
++            if (!h3_read_anchor(
++                    params->last_frame, "last-prepared.rgb",
++                    render_width, render_height, &condition_pixels[visual_count],
+                     detail, sizeof(detail))) {
+                 h3_set_error(ctx, "%s", detail);
+                 goto cleanup;
+@@ -1614,14 +1476,20 @@
+             goto cleanup;
+         }
+     }
++    if (!h3_raw_create(&writer.video, "frames.rgb") ||
++        !h3_raw_create(&pcm, "audio.pcm") ||
++        !h3_raw_audio(&pcm, &waveform, temporal.audio_t)) {
++        h3_set_error(ctx, "cannot create raw media or write stereo PCM: %s", strerror(errno));
++        goto cleanup;
++    }
+     int video_ok = preview_decoder ?
+         h3_video_vae_decoder_decode(
+-            preview_decoder, video, temporal.video_t, &frames,
++            preview_decoder, video, temporal.video_t, sink, &frames,
+             detail, sizeof(detail)) :
+         h3_video_vae_decode(
+             vae_path, "h3_shaders.metal", video,
+             temporal.video_t, latent_h, latent_w,
+-            h3_vae_progress_bridge, &progress, &frames,
++            h3_vae_progress_bridge, &progress, sink, &frames,
+             detail, sizeof(detail));
+     if (!video_ok) {
+         h3_set_error(ctx, "%s", detail);
+@@ -1630,52 +1498,13 @@
+     free(video);
+     video = NULL;
+     if (progress.cancelled) goto cleanup;
+-    size_t rgb_count = (size_t)frames.frames * (size_t)frames.height *
+-                       (size_t)frames.width * 3;
+-    rgb8 = h3_rgb_f32_to_u8(frames.rgb, rgb_count);
+-    if (!rgb8) {
+-        h3_set_error(ctx, "out of memory converting generated RGB frames");
++    int output_width = params->width;
++    int output_height = params->height;
++    size_t bytes = (size_t)output_width * (size_t)output_height * 3;
++    if (writer.written != temporal.frame_count || writer.written != frames.frames ||
++        !h3_raw_finish(&writer.video, (size_t)writer.written * bytes)) {
++        h3_set_error(ctx, "incomplete raw video");
+         goto cleanup;
+-    }
+-    int output_width = frames.width;
+-    int output_height = frames.height;
+-    if (output_width != params->width || output_height != params->height) {
+-        uint8_t *resized = NULL;
+-        if (!h3_resize_rgb24_high_quality(
+-                rgb8, frames.frames, output_width, output_height,
+-                params->width, params->height, &resized)) {
+-            h3_set_error(ctx, "cannot resize generated RGB frames");
+-            goto cleanup;
+-        }
+-        free(rgb8);
+-        rgb8 = resized;
+-        output_width = params->width;
+-        output_height = params->height;
+-    }
+-    if (params->on_frame) {
+-        size_t frame_bytes = (size_t)output_width * (size_t)output_height * 3;
+-        for (int index = 0; index < frames.frames; index++) {
+-            h3_frame frame = {output_width, output_height, output_width * 3,
+-                              rgb8 + (size_t)index * frame_bytes,
+-                              index, frames.frames, -1, 0};
+-            if (params->on_frame(&frame, params->callback_opaque)) {
+-                h3_set_error(ctx, "generation cancelled while delivering frame %d",
+-                             index);
+-                goto cleanup;
+-            }
+-        }
+-    }
+-    if (params->output_path && *params->output_path) {
+-        h3_progress_emit(&progress, "FFmpeg", 0, frames.frames);
+-        if (!h3_ffmpeg_write_av_rgb24_f32(
+-                params->output_path, rgb8, frames.frames, output_width,
+-                output_height, H3_FPS, waveform.pcm, waveform.samples,
+-                waveform.channels, waveform.sample_rate,
+-                detail, sizeof(detail))) {
+-            h3_set_error(ctx, "%s", detail);
+-            goto cleanup;
+-        }
+-        h3_progress_emit(&progress, "FFmpeg", frames.frames, frames.frames);
+     }
+     result = calloc(1, sizeof(*result));
+     if (!result) {
+@@ -1720,7 +1549,11 @@
+     h3_layout_free(&layout);
+     if (!dit_is_cached) h3_dit_free(dit);
+     if (!decoder_is_cached) h3_video_vae_decoder_free(preview_decoder);
+-    free(video); free(audio); free(rgb8);
++    free(video); free(audio);
++    if (!result) {
++        h3_raw_discard(&writer.video);
++        h3_raw_discard(&pcm);
++    }
+     h3_video_frames_free(&frames);
+     h3_audio_waveform_free(&waveform);
+     return result;
+--- a/tests/test_real_video_vae.c
++++ b/tests/test_real_video_vae.c
+@@ -10,6 +10,24 @@
+ static void die(const char *message) {
+     fprintf(stderr, "FAIL tests/test_real_video_vae.c: %s\n", message);
+     exit(1);
++}
++
++typedef struct {
++    int used;
++    float rgb[5 * 32 * 32 * 3];
++} fixture_rgb;
++
++static int collect_rgb(void *opaque, const float *rgb, int count, int width,
++                       int height, char *error, size_t error_size) {
++    fixture_rgb *dst = opaque;
++    if (!rgb || width != 32 || height != 32 || count < 1 || count > 5 - dst->used) {
++        snprintf(error, error_size, "unexpected visual decoder RGB block");
++        return 0;
++    }
++    memcpy(dst->rgb + dst->used * 32 * 32 * 3, rgb,
++           (size_t)count * 32 * 32 * 3 * sizeof(*rgb));
++    dst->used += count;
++    return 1;
+ }
+ 
+ static float bf16_to_f32(uint16_t value) {
+@@ -57,10 +75,13 @@
+         latent[index] = bf16_to_f32(latent_bf[index]);
+     char weights[1024];
+     snprintf(weights, sizeof(weights), "%s/FL2VA/video_vae/source", model_root);
++    fixture_rgb capture = {0};
++    h3_rgb_sink sink = {collect_rgb, &capture};
+     h3_video_frames got;
+     if (!h3_video_vae_decode(weights, "h3_shaders.metal", latent, 2, 2, 2,
+-                             progress, NULL, &got, error, sizeof(error)))
++                             progress, NULL, sink, &got, error, sizeof(error)))
+         die(error);
++    if (got.rgb || capture.used != 5) die("incomplete or retained RGB stream");
+     if (got.frames != 5 || got.height != 32 || got.width != 32)
+         die("native visual decoder returned the wrong shape");
+     double maximum = 0.0, scale = 0.0, square_error = 0.0, square_value = 0.0;
+@@ -72,7 +93,7 @@
+                                      (size_t)x) * 3 + (size_t)channel;
+                     size_t mlx = ((((size_t)channel * 5 + (size_t)frame) * 32 +
+                                   (size_t)y) * 32 + (size_t)x);
+-                    double delta = (double)got.rgb[native] - want[mlx];
++                    double delta = (double)capture.rgb[native] - want[mlx];
+                     if (fabs(delta) > maximum) maximum = fabs(delta);
+                     if (fabs(want[mlx]) > scale) scale = fabs(want[mlx]);
+                     square_error += delta * delta;
+--- a/tests/test_semantic_vae.c
++++ b/tests/test_semantic_vae.c
+@@ -20,6 +20,41 @@
+ static void die(const char *message) {
+     fprintf(stderr, "FAIL tests/test_semantic_vae.c: %s\n", message);
+     exit(1);
++}
++
++/* Only these parity tests need to retain all emitted float frames. */
++typedef struct {
++    int frames, width, used;
++    float *rgb;
++} fixture_rgb;
++
++static int collect_rgb(void *opaque, const float *rgb, int count, int width,
++                       int height, char *error, size_t error_size) {
++    fixture_rgb *dst = opaque;
++    if (!rgb || width != dst->width || height != HEIGHT ||
++        count < 1 || count > dst->frames - dst->used) {
++        snprintf(error, error_size, "unexpected semantic VAE RGB block");
++        return 0;
++    }
++    size_t stride = (size_t)width * HEIGHT * 3;
++    memcpy(dst->rgb + dst->used * stride, rgb, count * stride * sizeof(*rgb));
++    dst->used += count;
++    return 1;
++}
++
++static h3_rgb_sink fixture_sink(fixture_rgb *dst, int frames, int width) {
++    *dst = (fixture_rgb){.frames = frames, .width = width};
++    dst->rgb = malloc((size_t)frames * width * HEIGHT * 3 * sizeof(*dst->rgb));
++    if (!dst->rgb) die("out of memory collecting semantic VAE frames");
++    return (h3_rgb_sink){collect_rgb, dst};
++}
++
++static void finish_capture(fixture_rgb *src, h3_video_frames *output) {
++    if (output->rgb || src->used != src->frames || output->frames != src->frames ||
++        output->width != src->width || output->height != HEIGHT)
++        die("unexpected semantic VAE stream length, shape or ownership");
++    output->rgb = src->rgb;  /* Released by h3_video_frames_free. */
++    src->rgb = NULL;
+ }
+ 
+ static float *load_f32(const h3_st_header *header, const char *name,
+@@ -57,10 +92,13 @@
+     float *latent = load_f32(&fixture, "x.latent", TEST_LATENTS);
+     char weights[1024];
+     snprintf(weights, sizeof(weights), "%s/FL2VA/video_vae/source", model_root);
++    fixture_rgb capture;
+     h3_video_frames ordinary;
+     if (!h3_video_vae_decode(weights, "h3_shaders.metal", latent,
+                              TEST_T, LATENT_H, LATENT_W, progress, NULL,
++                             fixture_sink(&capture, TEST_FRAMES, WIDTH),
+                              &ordinary, error, sizeof(error))) die(error);
++    finish_capture(&capture, &ordinary);
+     h3_video_vae_decoder *decoder = h3_video_vae_decoder_load(
+         weights, "h3_shaders.metal", LATENT_H, LATENT_W,
+         progress, NULL, error, sizeof(error));
+@@ -83,8 +121,9 @@
+     h3_video_frames_free(&preview);
+     h3_video_frames resident;
+     if (!h3_video_vae_decoder_decode(
+-            decoder, latent, TEST_T, &resident,
+-            error, sizeof(error))) die(error);
++            decoder, latent, TEST_T, fixture_sink(&capture, TEST_FRAMES, WIDTH),
++            &resident, error, sizeof(error))) die(error);
++    finish_capture(&capture, &resident);
+     if (resident.frames != ordinary.frames ||
+         resident.height != ordinary.height ||
+         resident.width != ordinary.width ||
+@@ -115,10 +154,13 @@
+     float *want = load_f32(&fixture, "x.frames", FRAME_COUNT);
+     char weights[1024];
+     snprintf(weights, sizeof(weights), "%s/FL2VA/video_vae/source", model_root);
++    fixture_rgb capture;
+     h3_video_frames got;
+     if (!h3_video_vae_decode(weights, "h3_shaders.metal", latent,
+                              LATENT_T, LATENT_H, LATENT_W, progress, NULL,
++                             fixture_sink(&capture, FRAMES, WIDTH),
+                              &got, error, sizeof(error))) die(error);
++    finish_capture(&capture, &got);
+     if (got.frames != FRAMES || got.height != HEIGHT || got.width != WIDTH)
+         die("semantic VAE returned the wrong shape");
+     double maximum = 0.0, scale = 0.0, square_error = 0.0, square_value = 0.0;
+@@ -168,7 +210,9 @@
+                     }
+         if (!h3_video_vae_decode(weights, "h3_shaders.metal", tiled_latent,
+                                  LATENT_T, LATENT_H, TILED_W, progress, NULL,
++                                 fixture_sink(&capture, FRAMES, 288),
+                                  &got, error, sizeof(error))) die(error);
++        finish_capture(&capture, &got);
+         if (got.frames != FRAMES || got.height != HEIGHT || got.width != 288)
+             die("tiled VAE smoke test returned the wrong shape");
+         size_t tiled_pixels = (size_t)got.frames * (size_t)got.height *
+@@ -226,7 +270,9 @@
+                                        CHUNKED_PIXELS);
+         if (!h3_video_vae_decode(weights, "h3_shaders.metal", chunked_latent,
+                                  CHUNKED_T, LATENT_H, LATENT_W, progress, NULL,
++                                 fixture_sink(&capture, CHUNKED_FRAMES, WIDTH),
+                                  &got, error, sizeof(error))) die(error);
++        finish_capture(&capture, &got);
+         if (got.frames != CHUNKED_FRAMES || got.height != HEIGHT ||
+             got.width != WIDTH) die("chunked VAE returned the wrong shape");
+         double chunked_error = 0.0, chunked_value = 0.0;

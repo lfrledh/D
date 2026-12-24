@@ -25,7 +25,7 @@ import uuid
 
 
 MANIFEST_NAME = "D-VIDEO-PACK.json"
-RESULT_SCHEMA = "d.external-video.app-result.v1"
+RESULT_SCHEMA = "d.external-video.app-result.v2"
 H3 = "minimax-h3-fl2va-bf16-full-v1"
 LTX_FULL = "ltx-2.3-dev-bf16-full-v1"
 LTX_TEST = "ltx-2.3-dev-q8-gemma3-q4-test-v1"
@@ -39,7 +39,7 @@ REVISIONS = {
 WIRE_FIELDS = frozenset(("schema_version", "profile", "prompt", "negative_prompt", "width",
                          "height", "frames", "steps", "fps", "seed", "stream_weights",
                          "cfg_scale", "stg_scale"))
-FRAME_FIELDS = frozenset(("file", "width", "height", "byte_count", "content_sha256"))
+FRAME_FIELDS = frozenset(("file", "width", "height", "byte_count", "content_sha256", "prepared_sha256"))
 FRAME_LIMIT = 64 * 1024 * 1024
 MAX_LOG = 4 * 1024 * 1024
 
@@ -178,6 +178,8 @@ def _wire(raw: bytes) -> dict:
             _integer(frame["width"], field + " width", 1, 2**31 - 1)
             _integer(frame["height"], field + " height", 1, 2**31 - 1)
             _integer(frame["byte_count"], field + " byte_count", 1, FRAME_LIMIT)
+            if type(frame["prepared_sha256"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", frame["prepared_sha256"]):
+                raise ValueError("Invalid prepared frame digest")
             if type(frame["content_sha256"]) is not str or re.fullmatch(r"[0-9a-f]{64}", frame["content_sha256"]) is None:
                 raise ValueError(f"{field} must have a lowercase SHA-256")
     if profile != H3 and "last_frame" in request:
@@ -210,6 +212,20 @@ def _frame_snapshots(request: dict, run: Path) -> dict[str, tuple[Path, tuple[by
                 len(raw) != expected["byte_count"] or digest != expected["content_sha256"]):
             raise ValueError(f"{field} bytes or PNG geometry differ from frozen wire")
         frames[role] = (path, (raw, identity, digest))
+        h3 = request["profile"] == H3
+        name = role + "-prepared." + ("rgb" if h3 else "png")
+        prepared = _physical(run / name, field, kind="file")
+        named = prepared.lstat()
+        if named.st_nlink != 1 or (named.st_dev, named.st_ino) in file_ids:
+            raise ValueError("Prepared frame must be independent")
+        file_ids.add((named.st_dev, named.st_ino))
+        snapshot = _read_snapshot(prepared, FRAME_LIMIT)
+        data = snapshot[0]
+        if (snapshot[2] != expected["prepared_sha256"] or
+                (h3 and len(data) != request["width"] * request["height"] * 3) or
+                (not h3 and data[:24] != raw[:24])):
+            raise ValueError("Prepared frame differs from frozen request")
+        frames[role + "_prepared"] = (prepared, snapshot)
     return frames
 
 
@@ -258,7 +274,7 @@ def _file_access(args, run: Path, pack: Path):
 
 
 def _assert_free(run: Path) -> None:
-    for name in ("candidate.mp4", "result.json", "h3_shaders.metal"):
+    for name in ("frames.rgb", "audio.pcm", "result.json", "h3_shaders.metal"):
         if os.path.lexists(run / name):
             raise ValueError(f"Private output already exists: {name}")
 
@@ -364,25 +380,11 @@ def _h3_request(request: dict) -> dict:
                                            "width", "height", "frames", "steps", "seed", "stream_weights")} | {"fps": 24}
 
 
-def _verify_media(output: Path, request: dict, *, ffmpeg: Path, ffprobe: Path, run: Path, profile: str) -> dict:
-    from ltx_job import verify_candidate
-    import threading
-    def child(argv, label, timeout):
-        return _run_child(argv, label, min(timeout, 180), run)
-    verified = verify_candidate(output, request, ffmpeg=ffmpeg, ffprobe=ffprobe,
-                                run=child, cancel_event=threading.Event())
-    media = verified["media"]
-    expected_rate = 32000 if profile == H3 else 48000
-    if media["audio_codec"] != "aac" or media["audio_sample_rate"] != expected_rate or media["audio_channels"] != 2:
-        raise ValueError(f"Candidate must contain AAC {expected_rate} Hz stereo audio")
-    return verified
-
-
-def _execute(request: dict, *, pack: Path, run: Path, ffmpeg: Path, ffprobe: Path,
+def _execute(request: dict, *, pack: Path, run: Path,
              h3_engine: Path | None, h3_shader: Path | None, frames: dict,
              engine_timeout_seconds: float) -> tuple[dict, dict]:
     profile = request["profile"]
-    output = run / "candidate.mp4"
+    output = run / "frames.rgb"
     _assert_free(run)
     model = _physical(pack / "model", "model", kind="directory")
     if profile == H3:
@@ -391,11 +393,10 @@ def _execute(request: dict, *, pack: Path, run: Path, ffmpeg: Path, ffprobe: Pat
         from h3_admission import admit_h3_fl2va
         from h3_plan import build_plan, UPSTREAM_REVISION
         from h3_job import _digest, _copy_shader, SHADER_SHA256
-        import threading
         mapped = _h3_request(request)
         plan = build_plan(mapped, engine=str(h3_engine), model=str(model), output=str(output),
-                          first_frame=str(frames["first"][0]) if "first" in frames else None,
-                          last_frame=str(frames["last"][0]) if "last" in frames else None)
+                          first_frame=str(frames["first_prepared"][0]) if "first" in frames else None,
+                          last_frame=str(frames["last_prepared"][0]) if "last" in frames else None)
         admission = admit_h3_fl2va(model)
         engine_digest = _digest(h3_engine, cancelled=lambda: False)
         if _digest(h3_shader, cancelled=lambda: False) != SHADER_SHA256:
@@ -405,7 +406,7 @@ def _execute(request: dict, *, pack: Path, run: Path, ffmpeg: Path, ffprobe: Pat
         for key in list(environment):
             if key.startswith("H3_"):
                 del environment[key]
-        environment.update(H3_DIT_F32_FINAL="1", H3_FFMPEG=str(ffmpeg), H3_FFPROBE=str(ffprobe),
+        environment.update(H3_DIT_F32_FINAL="1",
                            H3_PROFILE="1", H3_NAX="0", H3_CPU_SAMPLER="1")
         _unchanged_frames(frames)
         process = _run_child(plan["argv"], "engine", engine_timeout_seconds, run, environment)
@@ -426,7 +427,7 @@ def _execute(request: dict, *, pack: Path, run: Path, ffmpeg: Path, ffprobe: Pat
                  admit_ltx23(profile, model=model, text_encoder=text_encoder))
     plan_request = {key: value for key, value in request.items() if key in WIRE_FIELDS}
     plan = build_plan(plan_request, engine=sys.executable, model=model, text_encoder=text_encoder, output=output,
-                      first_frame=str(frames["first"][0]) if "first" in frames else None)
+                      first_frame=str(frames["first_prepared"][0]) if "first" in frames else None)
     upstream = _confirm_tokenizer_patch(Path(sys.executable),
         streaming_gemma4=profile == LTX_25 and plan_request["stream_weights"],
         streaming_gemma3=profile != LTX_25 and plan_request["stream_weights"])
@@ -464,19 +465,15 @@ def run(args) -> int:
             raise ValueError("request must be the private task request.json")
         run_dir = _lexical(request_path.parent, "task directory")
         pack = _lexical(args.pack, "pack")
-        ffmpeg = _lexical(args.ffmpeg, "ffmpeg")
-        ffprobe = _lexical(args.ffprobe, "ffprobe")
         h3_engine = _lexical(args.h3_engine, "H3 engine") if args.h3_engine else None
         h3_shader = _lexical(args.h3_shader, "H3 shader") if args.h3_shader else None
         if bool(h3_engine) != bool(h3_shader):
             raise ValueError("H3 engine and shader must be paired")
-        if ffmpeg.parent != ffprobe.parent:
-            raise ValueError("FFmpeg tools must share a fixed directory")
         executable = _lexical(sys.executable, "Python executable")
         provider = _lexical(Path(__file__).absolute().parent, "video provider")
         prefix = _lexical(sys.prefix, "Python prefix")
         base_prefix = _lexical(sys.base_prefix, "Python base prefix")
-        protected = [pack, ffmpeg.parent, ffprobe.parent, provider,
+        protected = [pack, provider,
                      executable.parent.parent, prefix, base_prefix]
         if h3_engine:
             protected += [h3_engine.parent, h3_shader.parent]
@@ -486,7 +483,7 @@ def run(args) -> int:
         print(f"Video App driver rejected input: {type(error).__name__}: {str(error)[:2048]}",
               file=sys.stderr, flush=True)
         return 2
-    record = {"schema": RESULT_SCHEMA, "media_verified": False, "published": False}
+    record = {"schema": RESULT_SCHEMA, "published": False}
     try:
         with _file_access(args, run_dir, pack):
             safe_to_write = False
@@ -494,8 +491,6 @@ def run(args) -> int:
                 request_path = _physical(request_path, "request", kind="file")
                 run_dir = _physical(run_dir, "task directory", kind="directory")
                 pack = _physical(pack, "pack", kind="directory")
-                ffmpeg = _physical(ffmpeg, "ffmpeg", kind="file", executable=True)
-                ffprobe = _physical(ffprobe, "ffprobe", kind="file", executable=True)
                 if h3_engine:
                     h3_engine = _physical(h3_engine, "H3 engine", kind="file", executable=True)
                     h3_shader = _physical(h3_shader, "H3 shader", kind="file")
@@ -540,18 +535,18 @@ def run(args) -> int:
                 os.chdir(run_dir)
                 try:
                     try:
-                        admission, source = _execute(request, pack=pack, run=run_dir, ffmpeg=ffmpeg,
-                                                     ffprobe=ffprobe, h3_engine=h3_engine, h3_shader=h3_shader,
+                        admission, source = _execute(request, pack=pack, run=run_dir,
+                                                     h3_engine=h3_engine, h3_shader=h3_shader,
                                                      frames=frames, engine_timeout_seconds=engine_timeout)
                         record.update(admission=admission, source=source)
-                        verified = _verify_media(run_dir / "candidate.mp4", request, ffmpeg=ffmpeg,
-                                                 ffprobe=ffprobe, run=run_dir, profile=request["profile"])
+                        from ltx_job import raw_outputs
+                        outputs = raw_outputs(run_dir, request, h3=request["profile"] == H3,
+                                              cancelled=lambda: False)
                     finally:
                         _unchanged_frames(frames)
                         _unchanged(request_path, request_snapshot, 1024 * 1024)
                         _unchanged(manifest_path, manifest_snapshot, 16 * 1024)
-                    record.update(candidate_file="candidate.mp4", sha256=verified["sha256"],
-                                  media=verified["media"], media_verified=True)
+                    record.update(outputs)
                     _write_result(run_dir / "result.json", record)
                     return 0
                 finally:
@@ -561,7 +556,7 @@ def run(args) -> int:
                 # engine and probes. Unsafe or unknown output roots get no write.
                 failure = {key: record[key] for key in ("schema", "run_id", "request_sha256",
                     "manifest_sha256", "profile", "source_request") if key in record}
-                failure.update(media_verified=False, published=False,
+                failure.update(published=False,
                     error={"type": type(error).__name__, "message": str(error)[:2048]})
                 if safe_to_write and not os.path.lexists(run_dir / "result.json"):
                     _write_result(run_dir / "result.json", failure)
@@ -578,7 +573,7 @@ def run(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("request", "pack", "ffmpeg", "ffprobe"):
+    for name in ("request", "pack"):
         parser.add_argument("--" + name, required=True)
     for name in ("h3-engine", "h3-shader", "access-manifest", "access-run-id"):
         parser.add_argument("--" + name)
