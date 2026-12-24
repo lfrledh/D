@@ -17,6 +17,7 @@ import SwiftUI
     private let fullSize: Bool
     private let transparent: Bool
     private let visibility: NSWindow.TitleVisibility
+    private weak var hiddenDocumentIcon: NSButton?
     private let separator: NSTitlebarSeparatorStyle
     private let opaque: Bool
     private let background: NSColor
@@ -76,6 +77,12 @@ import SwiftUI
         if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
         if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
         if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+        // AppKit can install the document proxy after the project URL arrives.
+        // Keep representedURL and the window menu intact under custom chrome.
+        if let icon = window.standardWindowButton(.documentIconButton), !icon.isHidden {
+            hiddenDocumentIcon = icon
+            icon.isHidden = true
+        }
         if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
         if !window.isOpaque { window.isOpaque = true }
     }
@@ -223,6 +230,9 @@ import SwiftUI
         if window.isOpaque { window.isOpaque = opaque }
         if window.titlebarSeparatorStyle == .none { window.titlebarSeparatorStyle = separator }
         if window.titleVisibility == .hidden { window.titleVisibility = visibility }
+        if let icon = hiddenDocumentIcon, icon === window.standardWindowButton(.documentIconButton) {
+            icon.isHidden = false
+        }
         if window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = transparent }
         if !fullSize { window.styleMask.remove(.fullSizeContentView) }
         invalidate()
