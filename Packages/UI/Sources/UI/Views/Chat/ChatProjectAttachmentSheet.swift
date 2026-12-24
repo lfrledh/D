@@ -99,7 +99,8 @@ struct ChatProjectAttachmentSheet: View {
                         Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
                     }
                 }.tag(choice.id)
-            }.accessibilityIdentifier("chat-project-attachments")
+                .workbenchListRow(selected: selected == choice.id)
+            }.workbenchListStyle().accessibilityIdentifier("chat-project-attachments")
             if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled) }
             Button(workflowText(copyLanguage, "chat.projectAttachmentSheet.addToDraft")) {
                 guard task == nil, let choice = choices.first(where: { $0.id == selected }) else { return }

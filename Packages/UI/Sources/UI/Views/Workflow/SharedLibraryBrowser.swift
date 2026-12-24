@@ -1286,8 +1286,11 @@ public struct SharedLibraryBrowser: View {
                     .scrollPosition(navigationScroll).accessibilityIdentifier("shared-library-results")
             } else {
                 List(selection: $state.selectedKeys) {
-                    ForEach(visible) { entry in entryRow(entry, compact: false).tag(entry.id) }
-                }.listStyle(.plain).contentMargins(.bottom, 16, for: .scrollContent).scrollPosition(navigationScroll).accessibilityIdentifier("shared-library-results")
+                    ForEach(visible) { entry in
+                        entryRow(entry, compact: false).tag(entry.id)
+                            .workbenchListRow(selected: selectedKeys.contains(entry.id))
+                    }
+                }.workbenchListStyle().contentMargins(.bottom, 16, for: .scrollContent).scrollPosition(navigationScroll).accessibilityIdentifier("shared-library-results")
             }
             if !selectingQuickModel { searchFooter }
         }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 16)
@@ -1554,7 +1557,7 @@ public struct SharedLibraryBrowser: View {
 
     @ViewBuilder private func entryRow(_ entry: SharedLibraryBrowserEntry, compact: Bool) -> some View {
         let addIssue = insertionIssue(entry)
-        let row = HStack(alignment: .top, spacing: 7) {
+        let content = HStack(alignment: .top, spacing: 7) {
             if entry.item.kind == .asset, let readPreview, entry.item.contentKind == .image || entry.item.contentKind == .video {
                 WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) })
                     .frame(width: 84, height: 62)
@@ -1616,7 +1619,14 @@ public struct SharedLibraryBrowser: View {
             }
         }
         .padding(6)
-        .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, shape: .block))
+        let row = Group {
+            if compact {
+                content.modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, shape: .block))
+            } else {
+                // The List paints selection and hover across the entry and its tag buttons.
+                content.modifier(WorkflowLibraryRowFeedback(selected: false, focused: entryKeyboardFocus == entry.id, tracksHover: false))
+            }
+        }
         .onTapGesture {
             focusedKey = entry.id
             if compact { entryKeyboardFocus = entry.id }
@@ -2001,8 +2011,11 @@ public struct SharedLibraryBrowser: View {
                 }
             }
             List(selection: $selectedTagID) {
-                ForEach(tags) { tag in Text(tag.name).tag(tag.id) }
-            }
+                ForEach(tags) { tag in
+                    Text(tag.name).tag(tag.id)
+                        .workbenchListRow(selected: selectedTagID == tag.id)
+                }
+            }.workbenchListStyle()
             HStack {
                 TextField(word("rename", "重命名"), text: renameBinding(
                     selectedTagID.map { .tag($0) },
@@ -2046,8 +2059,10 @@ public struct SharedLibraryBrowser: View {
             List(selection: $selectedFolderID) {
                 ForEach(folderTree) { folder in
                     Text(String(repeating: "  ", count: folderDepth(folder.id)) + folder.name).tag(folder.id)
+                        .workbenchListRow(selected: selectedFolderID == folder.id)
                 }
             }
+            .workbenchListStyle()
             .onChange(of: selectedFolderID) { _, id in
                 parentID = id.flatMap { store.metadata.folders[$0]?.parentID }
             }
@@ -2110,8 +2125,11 @@ public struct SharedLibraryBrowser: View {
                 }
             }
             List(selection: $selectedQueryID) {
-                ForEach(saved) { item in Text(item.name).tag(item.id) }
-            }
+                ForEach(saved) { item in
+                    Text(item.name).tag(item.id)
+                        .workbenchListRow(selected: selectedQueryID == item.id)
+                }
+            }.workbenchListStyle()
             HStack {
                 TextField(word("rename", "重命名"), text: renameBinding(
                     selectedQueryID.map { .saved($0) },

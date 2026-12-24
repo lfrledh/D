@@ -217,7 +217,8 @@ struct ProjectFilesView: View {
                             Text(ProjectFilesPresentation.selectedStatus(item).map(status) ?? word("unknown"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }.tag(item.asset.id)
-                    }.frame(minWidth: 220).disabled(busy)
+                        .workbenchListRow(selected: selectedAssetID == item.asset.id)
+                    }.workbenchListStyle().frame(minWidth: 220).disabled(busy)
                     ScrollView { if let selected { inspector(selected) } else { Text(word("choose")) } }
                         .frame(minWidth: 370, maxWidth: .infinity)
                 }.frame(height: 260)

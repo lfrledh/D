@@ -392,6 +392,7 @@ public struct ModelLibraryView: View {
                         Text((model.presentationEntry(for: resource.record)?.repository ?? "") + " · " + shortLocation(resource)).font(.caption).lineLimit(1).truncationMode(.middle)
                     }.padding(.vertical, 7).tag(resource.id).contentShape(Rectangle())
                         .onTapGesture { model.selectedResource = resource.id; narrowDetail = true }
+                        .workbenchListRow(selected: model.selectedResource == resource.id)
                 }
                 if model.resourceFilter == "all", !configurations.isEmpty {
                     Section(text("configured", "已有配置 · 只读")) {
@@ -422,10 +423,12 @@ public struct ModelLibraryView: View {
                                     Button(text("useTarget", "用于：") + (model.currentSelectionTitle ?? text("targetUnavailable", "目标已改变，请重新选择"))) { Task { await action(item) } }.disabled(model.currentSelectionTitle == nil)
                                 }
                             }.padding(.vertical, 6)
+                            .workbenchListRow(selected: false)
                         }
                     }
+                    .listSectionSeparator(.hidden)
                 }
-            }.listStyle(.inset).focusEffectDisabled().scrollPosition($model.resourceListScroll).accessibilityIdentifier("model-manager-resources")
+            }.workbenchListStyle().focusEffectDisabled().scrollPosition($model.resourceListScroll).accessibilityIdentifier("model-manager-resources")
                 .overlay {
                     if resources.isEmpty && (model.resourceFilter != "all" || configurations.isEmpty) {
                         VStack(spacing: 12) {
