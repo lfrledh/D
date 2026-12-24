@@ -8069,6 +8069,7 @@
     "workflow.progress.quick.text": "Generating text",
     "workflow.progress.quick.videoSteps": "Generating video · {completed}/{total}",
     "workflow.progress.quick.imageSteps": "Generating image · {completed}/{total}",
-    "workflow.progress.quick.audioSteps": "Generating audio · {completed}/{total}"
+    "workflow.progress.quick.audioSteps": "Generating audio · {completed}/{total}",
+    "language.menuRestart": "Menu names provided by macOS change after you reopen D."
   }
 }

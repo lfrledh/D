@@ -27,6 +27,9 @@ public struct LanguageSettingsView: View {
                 }
             } header: {
                 Text(store.text("language.section.display", fallback: "显示"))
+            } footer: {
+                Text(workflowText(store, "language.menuRestart"))
+                    .accessibilityIdentifier("language-menu-restart")
             }
 
             Section {

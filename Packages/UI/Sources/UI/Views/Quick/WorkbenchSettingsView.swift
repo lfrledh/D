@@ -28,6 +28,14 @@ public enum WorkbenchBuildInfo {
     }
 }
 
+extension View {
+    @MainActor func workbenchNoticesSheet(isPresented: Binding<Bool>, language: UILanguageStore?) -> some View {
+        workbenchSheet(isPresented: isPresented, title: workflowText(language, "notices.title")) {
+            WorkbenchThirdPartyNotices().environment(\.dLanguageStore, language)
+        }
+    }
+}
+
 /// Application preferences have one owner; project actions use the captured
 /// destination shown here and are dispatched only after this sheet dismisses.
 public struct WorkbenchSettingsView: View {
@@ -42,6 +50,7 @@ public struct WorkbenchSettingsView: View {
     let chat: ChatController?
     let isChatContextValid: @MainActor () -> Bool
     @State private var featureHelp = WorkbenchHelpStore()
+    @State private var noticesVisible = false
     @State private var selected: Section = .appearance
     @State private var visited: Set<Section> = [.appearance]
     @Environment(\.colorScheme) private var colorScheme
@@ -87,6 +96,10 @@ public struct WorkbenchSettingsView: View {
                     case .about:
                         WorkbenchSheetForm {
                             Text("D").workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
+                            Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.version")))
+                                .textSelection(.enabled).accessibilityIdentifier("settings-about-version")
+                            Button(workflowText(language, "notices.title")) { noticesVisible = true }
+                                .accessibilityIdentifier("settings-third-party-notices")
                             Button(workflowText(language, "tips.settings")) { tips?.presented = true }
                                 .disabled(tips == nil).accessibilityIdentifier("settings-tips")
                         }
@@ -256,6 +269,7 @@ public struct WorkbenchSettingsView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .preference(key: WorkbenchSettingsSheetPreference.self, value: true)
             .environment(\.workbenchHelpStore, featureHelp)
+            .workbenchNoticesSheet(isPresented: $noticesVisible, language: language)
             .workbenchSheet(item: $featureHelp.presentation, title: workflowText(nil, "childPanel.name.help")) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
             .workbenchTheme(paintsCanvas: false)
             .environment(\.dLanguageStore, language)

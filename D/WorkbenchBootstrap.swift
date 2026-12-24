@@ -181,26 +181,32 @@ final class WorkbenchBootstrap {
                 try WorkbenchReviewAdmission.validateStorage(review)
             }
             let settings: UserDefaults
+            let settingsDomain: String?
             let libraryDirectory: URL
             switch context {
             case .review(let review):
-                guard reviewLease != nil, let isolated = UserDefaults(suiteName: "D.UITests.\(review.session.uuidString)") else {
+                let suite = "D.UITests.\(review.session.uuidString)"
+                guard reviewLease != nil, let isolated = UserDefaults(suiteName: suite) else {
                     throw WorkbenchLaunchContext.Rejected(reason: "Isolated settings unavailable.")
                 }
                 settings = isolated
+                settingsDomain = suite
                 libraryDirectory = review.root.appendingPathComponent("ModelLibrary", isDirectory: true)
                 NSLog("D_REVIEW_SERVICES_ADMITTED session=%@ pid=%d", review.session.uuidString, ProcessInfo.processInfo.processIdentifier)
             case .ordinary, .uiTest:
                 let support = try FileManager.default.url(for: .applicationSupportDirectory,
                     in: .userDomainMask, appropriateFor: nil, create: true)
                 if case .uiTest(let id) = context {
-                    guard let isolated = UserDefaults(suiteName: "D.UITests.\(id.uuidString)") else {
+                    let suite = "D.UITests.\(id.uuidString)"
+                    guard let isolated = UserDefaults(suiteName: suite) else {
                         throw WorkbenchLaunchContext.Rejected(reason: "Isolated test settings unavailable.")
                     }
                     settings = isolated
+                    settingsDomain = suite
                     libraryDirectory = support.appendingPathComponent("D/UITests/\(id.uuidString)/ModelLibrary", isDirectory: true)
                 } else {
                     settings = UserDefaults.standard
+                    settingsDomain = Bundle.main.bundleIdentifier
                     libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
                 }
             }
@@ -210,7 +216,7 @@ final class WorkbenchBootstrap {
             // Both must finish before a workspace can start a temporary session.
             async let temporaryRecovery = Self.temporaryRecoveryPending(ordinary: ordinary)
             languageStore = UILanguageStore(settings: settings, directory: libraryDirectory.deletingLastPathComponent()
-                .appendingPathComponent("LanguagePacks", isDirectory: true))
+                .appendingPathComponent("LanguagePacks", isDirectory: true), appLanguageDomain: settingsDomain)
             nodeTags = ModelNodeTagStore(settings: settings)
             lowMemoryDecisions = LowMemoryDecisionStore(settings: settings)
             if tips == nil {

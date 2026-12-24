@@ -1193,7 +1193,7 @@ public struct DualWorkbenchView: View {
             WorkbenchFeatureGuide(presentation: presentation, store: featureHelp)
                 .environment(\.dLanguageStore, language)
         }
-        .workbenchSheet(isPresented: $noticesVisible, title: workflowText(language, "notices.title")) { WorkbenchThirdPartyNotices().environment(\.dLanguageStore, language) }
+        .workbenchNoticesSheet(isPresented: $noticesVisible, language: language)
         .environment(\.workbenchSidebars, sidebarState)
         .environment(\.workbenchMenuContext, menuContext)
         .environment(\.openWorkbenchSettings, { section in presentSettings(section: section) })

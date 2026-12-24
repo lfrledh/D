@@ -68,6 +68,8 @@ public struct UILanguageDiagnostic: Equatable, Sendable {
 public final class UILanguageStore {
     public static let systemIdentifier = "system"
     static let selectionDefaultsKey = "D.UILanguage.Selection"
+    private static let appLanguagesKey = "AppleLanguages"
+    private static let ownedLanguagesKey = "D.UILanguage.OwnedAppleLanguages"
 
     public private(set) var selection: String
     public private(set) var diagnostics: [UILanguageDiagnostic] = []
@@ -76,6 +78,7 @@ public final class UILanguageStore {
     var presentationRevision: UInt64 { contentRevision }
 
     @ObservationIgnored private let settings: UserDefaults?
+    @ObservationIgnored private let appLanguageDomain: String?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private let preferredLanguages: [String]
     @ObservationIgnored private var builtIns: [String: LanguagePack] = [:]
@@ -125,19 +128,25 @@ public final class UILanguageStore {
         return [UILanguage(id: Self.systemIdentifier, displayName: systemName)] + packs
     }
 
+    /// Pass the persistent domain of `settings` to opt into per-app menu localization.
     public convenience init(
         settings: UserDefaults? = nil,
         directory: URL? = nil,
-        preferredLanguages: [String] = Locale.preferredLanguages
+        preferredLanguages: [String]? = nil,
+        appLanguageDomain: String? = nil
     ) {
-        self.init(settings: settings, directory: directory, preferredLanguages: preferredLanguages,
-                  builtInData: Self.bundledData, builtInResources: Self.bundledResources())
+        let preferred = preferredLanguages ?? Self.systemLanguages(settings: settings, domain: appLanguageDomain)
+        self.init(settings: settings, directory: directory, preferredLanguages: preferred,
+                  builtInData: Self.bundledData, builtInResources: Self.bundledResources(),
+                  appLanguageDomain: appLanguageDomain)
     }
 
     init(settings: UserDefaults?, directory: URL?, preferredLanguages: [String],
-         builtInData: (String) throws -> Data, builtInResources: [String] = ["en", "zh-Hans"]
+         builtInData: (String) throws -> Data, builtInResources: [String] = ["en", "zh-Hans"],
+         appLanguageDomain: String? = nil
     ) {
         self.settings = settings
+        self.appLanguageDomain = appLanguageDomain
         self.directory = directory
         self.preferredLanguages = preferredLanguages
         self.selection = settings?.string(forKey: Self.selectionDefaultsKey) ?? Self.systemIdentifier
@@ -151,6 +160,7 @@ public final class UILanguageStore {
                 selection = Self.systemIdentifier
             }
         }
+        syncAppLanguage(onLaunch: true)
     }
 
     public func select(_ identifier: String) throws {
@@ -164,6 +174,52 @@ public final class UILanguageStore {
         }
         selection = selected
         settings?.set(selected, forKey: Self.selectionDefaultsKey)
+        syncAppLanguage(onLaunch: false)
+    }
+
+    private static func ownsAppLanguages(in domain: [String: Any]) -> Bool {
+        guard let owned = domain[ownedLanguagesKey] as? [String], owned.count == 1 else { return false }
+        return domain[appLanguagesKey] as? [String] == owned
+    }
+
+    private static func systemLanguages(settings: UserDefaults?, domain: String?) -> [String] {
+        // After relaunch Locale can include our override. Bypass only that value,
+        // keeping any independently configured macOS app language in effect.
+        if let settings, let domain, domain == Bundle.main.bundleIdentifier,
+           let local = settings.persistentDomain(forName: domain), ownsAppLanguages(in: local),
+           let global = settings.persistentDomain(forName: UserDefaults.globalDomain)?[appLanguagesKey] as? [String] {
+            return global
+        }
+        return Locale.preferredLanguages
+    }
+
+    private func syncAppLanguage(onLaunch: Bool) {
+        guard let settings, let appLanguageDomain, appLanguageDomain != UserDefaults.globalDomain else { return }
+        // Merged defaults include system languages and temporary launch arguments.
+        // Only migrate a persisted selection, and only compare against this app/suite.
+        let domain = settings.persistentDomain(forName: appLanguageDomain) ?? [:]
+        if onLaunch, domain[Self.selectionDefaultsKey] as? String != settings.string(forKey: Self.selectionDefaultsKey) {
+            return
+        }
+        let current = domain[Self.appLanguagesKey]
+        let marker = domain[Self.ownedLanguagesKey]
+        let owned = marker as? [String]
+        let matches = Self.ownsAppLanguages(in: domain)
+        if selection == Self.systemIdentifier {
+            if matches { settings.removeObject(forKey: Self.appLanguagesKey) }
+            if marker != nil { settings.removeObject(forKey: Self.ownedLanguagesKey) }
+            return
+        }
+
+        // An empty marker records lost ownership, including an external removal.
+        // Never replay the saved selection over that change on a later launch.
+        if !matches && (current != nil || (onLaunch && marker != nil)) {
+            if owned != [] { settings.set([String](), forKey: Self.ownedLanguagesKey) }
+            return
+        }
+        if matches && owned == [selection] { return }
+        settings.set([selection], forKey: Self.appLanguagesKey)
+        settings.set([selection], forKey: Self.ownedLanguagesKey)
     }
 
     public func text(

@@ -238,6 +238,90 @@ struct UILocalizationTests {
         #expect(store.text("workflow.action.cancel", fallback: "fallback") == "Cancel")
     }
 
+    @Test func menuRestartHintAndAboutUseBothBuiltInPacks() throws {
+        let store = UILanguageStore(preferredLanguages: ["en"])
+        for (locale, hint, notices, version) in [
+            ("en", "Menu names provided by macOS change after you reopen D.", "Third-Party Notices", "Version {version} ({build})"),
+            ("zh-Hans", "菜单栏里由系统提供的名称，重新打开 D 后生效。", "第三方声明", "版本 {version}（{build}）")
+        ] {
+            try store.select(locale)
+            #expect(workflowText(store, "language.menuRestart") == hint)
+            #expect(workflowText(store, "notices.title") == notices)
+            let pattern = workflowText(store, "build.version")
+            #expect(pattern == version)
+            #expect(!WorkbenchBuildInfo.formatted(pattern).contains("{"))
+        }
+    }
+
+    @Test func appLanguagesTrackValidSelectionsAndWithdrawAfterReopen() throws {
+        let suite = "D.UILocalization.Menu.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        func languages() -> [String]? {
+            settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String]
+        }
+        let store = UILanguageStore(settings: settings, preferredLanguages: ["zh-CN"], appLanguageDomain: suite)
+        #expect(languages() == nil)
+        let imported = try store.importPack(data: pack(locale: "fr-CA", displayName: "Français", strings: [:]))
+        try store.select(imported)
+        #expect(languages() == ["fr-CA"])
+        try store.select("zh-hans")
+        #expect(languages() == ["zh-Hans"])
+        try store.select("en")
+        expectFailure { try store.select("missing") }
+        #expect(languages() == ["en"])
+        let reopened = UILanguageStore(settings: try #require(UserDefaults(suiteName: suite)),
+                                       preferredLanguages: ["zh-CN"], appLanguageDomain: suite)
+        #expect(reopened.effectiveLanguageIdentifier == "en")
+        try reopened.select(UILanguageStore.systemIdentifier)
+        #expect(languages() == nil)
+        #expect(reopened.effectiveLanguageIdentifier == "zh-Hans")
+    }
+
+    @Test func preexistingAppLanguagesAreNeverAdoptedEvenWhenEqual() throws {
+        let suite = "D.UILocalization.External.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        settings.set(["en"], forKey: "AppleLanguages")
+        let store = UILanguageStore(settings: settings, preferredLanguages: ["zh-CN"], appLanguageDomain: suite)
+        for choice in ["en", "zh-Hans", UILanguageStore.systemIdentifier] {
+            try store.select(choice)
+            #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])
+        }
+    }
+
+    @Test func externalChangeRevokesOwnershipBeforeAnotherSelectionOrWithdrawal() throws {
+        let suite = "D.UILocalization.Changed.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let store = UILanguageStore(settings: settings, preferredLanguages: ["en"], appLanguageDomain: suite)
+        try store.select("en")
+        settings.set(["en", "fr"], forKey: "AppleLanguages")
+        try store.select("zh-Hans")
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en", "fr"])
+        settings.set(["en"], forKey: "AppleLanguages")
+        try store.select(UILanguageStore.systemIdentifier)
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])
+    }
+
+    @Test func savedLanguageMigratesOnceAndExternalRemovalSurvivesRelaunches() throws {
+        let suite = "D.UILocalization.Migration.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        settings.set("en", forKey: UILanguageStore.selectionDefaultsKey)
+        @MainActor func launch() -> UILanguageStore {
+            UILanguageStore(settings: settings, preferredLanguages: ["zh-CN"], appLanguageDomain: suite)
+        }
+        _ = launch()
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])
+        settings.removeObject(forKey: "AppleLanguages")
+        for _ in 0..<2 {
+            let reopened = launch()
+            #expect(reopened.selection == "en")
+            #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] == nil)
+        }
+    }
+
     @Test
     func builtInsFollowSupportedLanguagesAndFallBackToEnglish() throws {
         let chinese = UILanguageStore(preferredLanguages: ["zh-CN"])

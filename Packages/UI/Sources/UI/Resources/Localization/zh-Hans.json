@@ -8069,6 +8069,7 @@
     "workflow.progress.quick.text": "文字正在生成",
     "workflow.progress.quick.videoSteps": "视频正在生成 · {completed}/{total}",
     "workflow.progress.quick.imageSteps": "图像正在生成 · {completed}/{total}",
-    "workflow.progress.quick.audioSteps": "音频正在生成 · {completed}/{total}"
+    "workflow.progress.quick.audioSteps": "音频正在生成 · {completed}/{total}",
+    "language.menuRestart": "菜单栏里由系统提供的名称，重新打开 D 后生效。"
   }
 }
