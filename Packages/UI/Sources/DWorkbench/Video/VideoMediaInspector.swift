@@ -134,17 +134,20 @@ public enum VideoMediaInspector {
         }
         let track = videoTracks[0]
         let transform = try await track.load(.preferredTransform)
-        guard transform == .identity else {
+        guard requestedShape == nil || transform == .identity else {
             throw VideoInspectionError.invalid("视频轨方向变换必须为恒等变换", presentationCode: "media.video.invalid.videoTransformMustBeIdentity")
         }
         let descriptions = try await track.load(.formatDescriptions)
         guard !descriptions.isEmpty,
-              descriptions.allSatisfy({ CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_H264 }) else {
+              requestedShape == nil || descriptions.allSatisfy({ CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_H264 }) else {
             throw VideoInspectionError.invalid("视频轨必须只使用 H264 编码", presentationCode: "media.video.invalid.videoCodecMustBeH264")
         }
         let expected: VideoMediaShape
-        if let requestedShape { expected = requestedShape }
-        else {
+        let imported: VideoImportFindings?
+        if let requestedShape {
+            expected = requestedShape
+            imported = nil
+        } else {
             // Discover only from the same descriptor-backed asset and deadline used
             // by the full decoder. No second URL open or unbounded probe is allowed.
             try controller.check()
@@ -152,15 +155,29 @@ public enum VideoMediaInspector {
             try controller.check()
             let range = try await track.load(.timeRange)
             try controller.check()
+            // An initial empty edit can hide a delayed picture behind a zero track start.
+            let segments = try await track.load(.segments)
+            try controller.check()
+            let pictureStart = segments.first(where: { !$0.isEmpty })?.timeMapping.target.start ?? range.start
+            let start = range.start == .zero ? pictureStart : range.start
+            let findings = VideoImportFindings(transform: transform, start: start,
+                codecs: descriptions.map { CMFormatDescriptionGetMediaSubType($0) })
+            imported = findings
+            let duration = start == range.start ? range.duration : CMTimeSubtract(CMTimeRangeGetEnd(range), start)
             guard let description = descriptions.first,
                   frame.isNumeric, frame > .zero, frame.value <= Int32.max,
-                  range.duration.isNumeric, range.duration > .zero else {
-                throw VideoInspectionError.invalid("需要明确恒定帧时钟", presentationCode: "media.video.invalid.constantFrameClockRequired")
+                  duration.isNumeric, duration > .zero else {
+                throw findings.variableRate(.invalid("需要明确恒定帧时钟", presentationCode: "media.video.invalid.constantFrameClockRequired"))
             }
             let dimensions = CMVideoFormatDescriptionGetDimensions(description)
-            let count = range.duration.seconds / frame.seconds
-            guard count.isFinite, count > 0, count <= 7200, abs(count - count.rounded()) < 0.000001 else {
-                throw VideoInspectionError.limit("导入视频帧数必须有界且与时长一致", presentationCode: "media.video.limit.importedFrameCountInvalid")
+            let count = duration.seconds / frame.seconds
+            let invalidCount = VideoInspectionError.limit("导入视频帧数必须有界且与时长一致", presentationCode: "media.video.limit.importedFrameCountInvalid")
+            guard count.isFinite, count > 0, count <= 7200 else {
+                throw findings.unsupported ?? invalidCount
+            }
+            guard abs(count - count.rounded()) < 0.000001,
+                  exactTime(duration, equals: CMTimeMultiply(frame, multiplier: Int32(count.rounded()))) else {
+                throw findings.variableRate(invalidCount)
             }
             // The container may encode 24 fps as 12288/512. Canonicalize the
             // rational clock so imported and generated records describe the same media.
@@ -169,12 +186,17 @@ public enum VideoMediaInspector {
             expected = VideoMediaShape(width: Int(dimensions.width), height: Int(dimensions.height),
                 frameCount: Int(count.rounded()), frameRate: .init(numerator: frame.timescale / Int32(a),
                                                                  denominator: Int32(frame.value / a)))
-            try expected.validateImportBudget()
+            do { try expected.validateImportBudget() }
+            catch {
+                if let failure = findings.unsupported { throw failure }
+                throw error
+            }
         }
         guard descriptions.allSatisfy({ description in
             let dimensions = CMVideoFormatDescriptionGetDimensions(description)
             return Int(dimensions.width) == expected.width && Int(dimensions.height) == expected.height
         }) else {
+            if let failure = imported?.unsupported { throw failure }
             throw VideoInspectionError.invalid("编码尺寸与固定生成请求不一致", presentationCode: "media.video.invalid.encodedDimensionsMismatch")
         }
 
@@ -184,19 +206,40 @@ public enum VideoMediaInspector {
                                    timescale: expected.frameRate.numerator)
         let assetDuration = try await asset.load(.duration)
         let timeRange = try await track.load(.timeRange)
-        guard timeRange.start == .zero,
-              exactTime(timeRange.duration, equals: expectedDuration) else {
-            throw VideoInspectionError.invalid("视频起点或有理数时长与固定生成请求不一致", presentationCode: "media.video.invalid.videoTimingMismatch")
-        }
-        if !hasAudio {
-            guard exactTime(assetDuration, equals: expectedDuration) else {
-                throw VideoInspectionError.invalid("无声视频容器时长与请求不一致", presentationCode: "media.video.invalid.silentContainerDurationMismatch")
+        let headerFailure = imported?.unsupported
+        if headerFailure == nil {
+            guard timeRange.start == .zero,
+                  exactTime(timeRange.duration, equals: expectedDuration) else {
+                throw VideoInspectionError.invalid("视频起点或有理数时长与固定生成请求不一致", presentationCode: "media.video.invalid.videoTimingMismatch")
+            }
+            if !hasAudio {
+                guard exactTime(assetDuration, equals: expectedDuration) else {
+                    throw VideoInspectionError.invalid("无声视频容器时长与请求不一致", presentationCode: "media.video.invalid.silentContainerDurationMismatch")
+                }
             }
         }
         try controller.check()
 
-        try verifyCompressedTiming(asset: asset, track: track, expected: expected,
-                                   allowsReordering: hasAudio, controller: controller)
+        // A bounded compressed pass can identify VFR even for an unsupported header.
+        // Never submit those samples to the decoder.
+        do {
+            try verifyCompressedTiming(asset: asset, track: track, expected: expected,
+                                       allowsReordering: imported != nil || hasAudio, imported: imported,
+                                       controller: controller)
+        } catch {
+            try controller.check()
+            if let headerFailure {
+                // Preserve a combined diagnosis if the compressed pass found
+                // variable timing. A reader failure cannot erase header facts.
+                if let timing = error as? VideoInspectionError,
+                   case .invalid(_, _, let facts) = timing, facts["videoImportVariableRate"] == "true" {
+                    throw timing
+                }
+                throw headerFailure
+            }
+            throw error
+        }
+        if let headerFailure { throw headerFailure }
 
         let audioTrack: InspectedAudioHeader?
         if let source = audioTracks.first, let movieDuration {
@@ -243,7 +286,7 @@ public enum VideoMediaInspector {
         let audioMetadata: VideoAudioTrackMetadata?
         if let audioTrack {
             audioMetadata = try decodeEveryAudioSample(asset: asset, track: audioTrack.track,
-                                                       sampleRate: audioTrack.sampleRate,
+                                                       sampleRate: audioTrack.sampleRate, channels: audioTrack.channels,
                                                        videoDuration: expectedDuration, frameDuration: frameDuration,
                                                        controller: controller)
             try controller.check()
@@ -322,7 +365,7 @@ public enum VideoMediaInspector {
     }
 
     private static func verifyCompressedTiming(asset: AVAsset, track: AVAssetTrack,
-                                               expected: VideoMediaShape, allowsReordering: Bool,
+                                               expected: VideoMediaShape, allowsReordering: Bool, imported: VideoImportFindings?,
                                                controller: VideoInspectionCancellation) throws {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
@@ -340,9 +383,8 @@ public enum VideoMediaInspector {
                                  timescale: expected.frameRate.numerator)
         var frameIndex = 0
         var actualEnd = CMTime.invalid
-        var seenPresentationFrames = Set<Int>()
-        var previousDTS: CMTime?
-        var previousRawDTS: CMTime?
+        var grid = VideoPresentationGrid(frameDuration: frameDuration, frameCount: expected.frameCount,
+                                         imported: imported)
         do {
             while true {
                 try controller.check()
@@ -362,41 +404,18 @@ public enum VideoMediaInspector {
                 let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
                 let rawDuration = CMSampleBufferGetDuration(sample)
                 let rawDTS = CMSampleBufferGetDecodeTimeStamp(sample)
-                let pts = allowsReordering ? CMSampleBufferGetOutputPresentationTimeStamp(sample) : rawPTS
-                let duration = allowsReordering ? CMSampleBufferGetOutputDuration(sample) : rawDuration
-                let decodeTime = allowsReordering ? CMSampleBufferGetOutputDecodeTimeStamp(sample) : rawDTS
-                guard duration > .zero, exactTime(duration, equals: frameDuration) else {
-                    throw VideoInspectionError.invalid("H264 样本时长不连续", presentationCode: "media.video.invalid.h264SampleDurationDiscontinuous")
-                }
                 if allowsReordering {
-                    guard rawPTS.isNumeric, rawDuration > .zero,
-                          exactTime(rawDuration, equals: frameDuration),
-                          rawDTS.isNumeric, !rawDTS.isIndefinite,
-                          previousRawDTS.map({ rawDTS > $0 }) ?? true else {
-                        throw VideoInspectionError.invalid("H264 原始解码时间或时长无效", presentationCode: "media.video.invalid.h264DecodeTimingInvalid")
-                    }
-                    guard pts.isNumeric, pts >= .zero else {
-                        throw VideoInspectionError.invalid("H264 展示时间无效", presentationCode: "media.video.invalid.h264PresentationTimeInvalid")
-                    }
-                    let position = pts.seconds / frameDuration.seconds
-                    guard position.isFinite, position >= 0, position < Double(expected.frameCount),
-                          let index = Int(exactly: position.rounded()), index < expected.frameCount,
-                          !seenPresentationFrames.contains(index),
-                          exactTime(pts, equals: CMTime(value: Int64(index) * Int64(expected.frameRate.denominator),
-                                                       timescale: expected.frameRate.numerator)) else {
-                        throw VideoInspectionError.invalid("H264 展示时间未唯一覆盖完整帧网格", presentationCode: "media.video.invalid.h264PresentationCoverageInvalid")
-                    }
-                    guard decodeTime.isNumeric, !decodeTime.isIndefinite,
-                          decodeTime <= pts,
-                          previousDTS.map({ decodeTime > $0 }) ?? true else {
-                        throw VideoInspectionError.invalid("H264 解码时间无效或不递增", presentationCode: "media.video.invalid.h264DecodeTimeNotIncreasing")
-                    }
-                    _ = seenPresentationFrames.insert(index)
-                    previousDTS = decodeTime
-                    previousRawDTS = rawDTS
+                    let pts = CMSampleBufferGetOutputPresentationTimeStamp(sample)
+                    let duration = CMSampleBufferGetOutputDuration(sample)
+                    try grid.record(pts: pts, duration: duration, dts: CMSampleBufferGetOutputDecodeTimeStamp(sample),
+                                    rawPTS: rawPTS, rawDuration: rawDuration, rawDTS: rawDTS)
                     let end = CMTimeAdd(pts, duration)
                     if !actualEnd.isNumeric || end > actualEnd { actualEnd = end }
                 } else {
+                    let pts = rawPTS, duration = rawDuration, decodeTime = rawDTS
+                    guard duration > .zero, exactTime(duration, equals: frameDuration) else {
+                        throw VideoInspectionError.invalid("H264 样本时长不连续", presentationCode: "media.video.invalid.h264SampleDurationDiscontinuous")
+                    }
                     let expectedPTS = CMTime(value: Int64(frameIndex) * Int64(expected.frameRate.denominator),
                                              timescale: expected.frameRate.numerator)
                     guard exactTime(pts, equals: expectedPTS) else {
@@ -415,7 +434,7 @@ public enum VideoMediaInspector {
             throw error
         }
         guard reader.status == .completed, frameIndex == expected.frameCount,
-              (!allowsReordering || seenPresentationFrames.count == expected.frameCount),
+              (!allowsReordering || grid.isComplete),
               exactTime(actualEnd, equals: expectedEnd) else {
             throw VideoInspectionError.invalid("H264 采样表未证明完整帧数与有理数终点", presentationCode: "media.video.invalid.h264FrameCountOrEndpointUnverified")
         }
@@ -424,6 +443,7 @@ public enum VideoMediaInspector {
     private struct InspectedAudioHeader {
         let track: AVAssetTrack
         let sampleRate: Int
+        let channels: Int
     }
 
     private static func inspectAudioHeader(_ track: AVAssetTrack, assetDuration: CMTime,
@@ -437,18 +457,22 @@ public enum VideoMediaInspector {
         try controller.check()
         guard !descriptions.isEmpty else { throw VideoInspectionError.invalid("AAC 音轨没有格式说明", presentationCode: "media.video.invalid.aacFormatDescriptionMissing") }
         var sampleRate: Int?
+        var channels: Int?
         for description in descriptions {
             guard let basic = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
                   basic.mFormatID == kAudioFormatMPEG4AAC,
-                  let rate = Int(exactly: basic.mSampleRate), [32_000, 48_000].contains(rate),
-                  basic.mChannelsPerFrame == 2,
+                  let rate = Int(exactly: basic.mSampleRate),
+                  VideoAudioTrackMetadata.supportsAAC(rate: rate, channels: Int(basic.mChannelsPerFrame)),
+                  expectedSampleRate == nil || basic.mChannelsPerFrame == 2,
+                  channels.map({ $0 == Int(basic.mChannelsPerFrame) }) ?? true,
                   expectedSampleRate.map({ $0 == rate }) ?? true,
                   sampleRate.map({ $0 == rate }) ?? true else {
-                throw VideoInspectionError.invalid("音轨必须是指定采样率的双声道 AAC", presentationCode: "media.video.invalid.aacFormatMismatch")
+                throw VideoInspectionError.invalid("AAC 声道或采样率与本次要求不符", presentationCode: "media.video.invalid.aacFormatMismatch")
             }
             sampleRate = rate
+            channels = Int(basic.mChannelsPerFrame)
         }
-        guard let sampleRate, range.start.isNumeric, range.duration.isNumeric,
+        guard let sampleRate, let channels, range.start.isNumeric, range.duration.isNumeric,
               range.duration > .zero, assetDuration.isNumeric else {
             throw VideoInspectionError.invalid("AAC 音轨时间范围无效", presentationCode: "media.video.invalid.aacTimeRangeInvalid")
         }
@@ -472,11 +496,11 @@ public enum VideoMediaInspector {
               abs(movieDuration.seconds - trackEnd) <= movieTick else {
             throw VideoInspectionError.invalid("AAC 音轨或容器时间线与视频不符", presentationCode: "media.video.invalid.aacContainerTimelineMismatch")
         }
-        return InspectedAudioHeader(track: track, sampleRate: sampleRate)
+        return InspectedAudioHeader(track: track, sampleRate: sampleRate, channels: channels)
     }
 
     private static func decodeEveryAudioSample(asset: AVAsset, track: AVAssetTrack,
-                                               sampleRate: Int, videoDuration: CMTime,
+                                               sampleRate: Int, channels: Int, videoDuration: CMTime,
                                                frameDuration: CMTime,
                                                controller: VideoInspectionCancellation) throws -> VideoAudioTrackMetadata {
         let reader = try AVAssetReader(asset: asset)
@@ -508,17 +532,17 @@ public enum VideoMediaInspector {
                       let format = CMSampleBufferGetFormatDescription(sample),
                       let basic = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
                       basic.mFormatID == kAudioFormatLinearPCM,
-                      basic.mSampleRate == Double(sampleRate), basic.mChannelsPerFrame == 2,
+                      basic.mSampleRate == Double(sampleRate), basic.mChannelsPerFrame == UInt32(channels),
                       basic.mBitsPerChannel == 32,
                       (basic.mFormatFlags & kAudioFormatFlagIsFloat) != 0,
                       (basic.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0,
                       (basic.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0,
-                      basic.mFramesPerPacket == 1, basic.mBytesPerFrame == 8,
+                      basic.mFramesPerPacket == 1, basic.mBytesPerFrame == UInt32(channels * 4),
                       let bytes = CMSampleBufferGetDataBuffer(sample) else {
-                    throw VideoInspectionError.invalid("AAC 未完整解码为双声道 PCM", presentationCode: "media.video.invalid.aacStereoDecodeIncomplete")
+                    throw VideoInspectionError.invalid("AAC 未按原声道完整解码为 PCM", presentationCode: "media.video.invalid.aacStereoDecodeIncomplete")
                 }
                 let count = CMSampleBufferGetNumSamples(sample)
-                let (minimumBytes, byteOverflow) = count.multipliedReportingOverflow(by: 8)
+                let (minimumBytes, byteOverflow) = count.multipliedReportingOverflow(by: channels * 4)
                 let (sum, countOverflow) = decodedCount.addingReportingOverflow(Int64(count))
                 guard count > 0, !byteOverflow, !countOverflow,
                       CMBlockBufferGetDataLength(bytes) >= minimumBytes else {
@@ -552,7 +576,7 @@ public enum VideoMediaInspector {
               abs(nextPTS.seconds - videoDuration.seconds) <= tolerance else {
             throw VideoInspectionError.invalid("AAC PCM 与视频时间线未对齐", presentationCode: "media.video.invalid.aacPCMVideoTimelineMismatch")
         }
-        return VideoAudioTrackMetadata(codec: "aac", sampleRate: sampleRate, channels: 2,
+        return VideoAudioTrackMetadata(codec: "aac", sampleRate: sampleRate, channels: channels,
             decodedSampleCount: decodedCount, startNumerator: firstPTS.value,
             startDenominator: firstPTS.timescale, durationNumerator: decodedCount,
             durationDenominator: Int32(sampleRate))
@@ -567,7 +591,7 @@ public enum VideoMediaInspector {
         while reader.status == .reading { _ = output.copyNextSampleBuffer() }
     }
 
-    private static func exactTime(_ value: CMTime, equals expected: CMTime) -> Bool {
+    fileprivate static func exactTime(_ value: CMTime, equals expected: CMTime) -> Bool {
         value.isValid && value.isNumeric && !value.isIndefinite &&
             expected.isValid && expected.isNumeric && CMTimeCompare(value, expected) == 0
     }
@@ -581,6 +605,133 @@ public enum VideoMediaInspector {
             throw VideoInspectionError.limit("视频读取预算发生整数溢出", presentationCode: "media.video.limit.videoReadBudgetOverflow")
         }
         return budget
+    }
+}
+
+/// Only import failures carry these facts. Older records and fixed generation
+/// requests can use the same diagnostic codes without changing their meaning.
+struct VideoImportFindings {
+    let start: CMTime
+    private var arguments: [String: String] = [:]
+
+    init(transform: CGAffineTransform, start: CMTime, codecs: [FourCharCode]) {
+        self.start = start
+        if transform != .identity {
+            arguments["videoImportRotation"] = String(describing: transform)
+        }
+        if start.isNumeric, start != .zero {
+            arguments["videoImportStart"] = "\(start.value)/\(start.timescale)"
+        }
+        if let codec = codecs.first(where: { $0 != kCMVideoCodecType_H264 }) {
+            arguments["videoImportCodec"] = Self.codecName(codec)
+        }
+    }
+
+    private static func codecName(_ codec: FourCharCode) -> String {
+        let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: codec >> $0) }
+        guard bytes.allSatisfy({ (32...126).contains($0) }) else { return String(format: "0x%08X", codec) }
+        let name = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        switch name {
+        case "hvc1", "hev1": return "HEVC"
+        case "av01": return "AV1"
+        case "vp09": return "VP9"
+        case "mp4v": return "MPEG-4"
+        case "": return String(format: "0x%08X", codec)
+        default: return name
+        }
+    }
+
+    var unsupported: VideoInspectionError? {
+        if arguments["videoImportRotation"] != nil {
+            return .invalid("视频轨方向变换必须为恒等变换", presentationCode: "media.video.invalid.videoTransformMustBeIdentity", arguments: arguments)
+        }
+        if arguments["videoImportCodec"] != nil {
+            return .invalid("视频轨必须只使用 H264 编码", presentationCode: "media.video.invalid.videoCodecMustBeH264", arguments: arguments)
+        }
+        if arguments["videoImportStart"] != nil {
+            return .invalid("视频起点或有理数时长与固定生成请求不一致", presentationCode: "media.video.invalid.videoTimingMismatch", arguments: arguments)
+        }
+        return nil
+    }
+
+    func variableRate(_ diagnostic: VideoInspectionError) -> VideoInspectionError {
+        var facts = arguments
+        facts["videoImportVariableRate"] = "true"
+        switch diagnostic {
+        case .invalid(let text, let code, _): return .invalid(text, presentationCode: code, arguments: facts)
+        case .limit(let text, let code, _): return .limit(text, presentationCode: code, arguments: facts)
+        default: return diagnostic
+        }
+    }
+}
+
+/// Compressed samples arrive in decode order. Only the presentation clock
+/// after MP4 edits must cover the exact grid, once per frame.
+struct VideoPresentationGrid {
+    private let frameDuration: CMTime
+    private let frameCount: Int
+    private let imported: VideoImportFindings?
+    private var seen = Set<Int>()
+    private var previousDTS: CMTime?
+    private var previousRawDTS: CMTime?
+    private var implicitDTS: Bool?
+
+    init(frameDuration: CMTime, frameCount: Int, imported: VideoImportFindings?) {
+        self.frameDuration = frameDuration
+        self.frameCount = frameCount
+        self.imported = imported
+    }
+
+    var isComplete: Bool { seen.count == frameCount }
+
+    mutating func record(pts: CMTime, duration: CMTime, dts: CMTime,
+                         rawPTS: CMTime, rawDuration: CMTime, rawDTS: CMTime) throws {
+        guard duration > .zero, VideoMediaInspector.exactTime(duration, equals: frameDuration) else {
+            let failure = VideoInspectionError.invalid("H264 样本时长不连续", presentationCode: "media.video.invalid.h264SampleDurationDiscontinuous")
+            throw imported?.variableRate(failure) ?? failure
+        }
+        // Without a separate decode clock only display-order samples are valid.
+        // Never fill a hole in an explicit DTS series or infer DTS for generated AV.
+        let rawFailure = VideoInspectionError.invalid("H264 原始解码时间或时长无效", presentationCode: "media.video.invalid.h264DecodeTimingInvalid")
+        let implicit = imported != nil && (!rawDTS.isValid || !dts.isValid)
+        if implicit {
+            guard !rawDTS.isValid || VideoMediaInspector.exactTime(rawDTS, equals: rawPTS),
+                  !dts.isValid || VideoMediaInspector.exactTime(dts, equals: pts) else {
+                throw rawFailure
+            }
+        }
+        let rawDecode = implicit ? rawPTS : rawDTS
+        let decode = implicit ? pts : dts
+        guard rawDuration > .zero, VideoMediaInspector.exactTime(rawDuration, equals: frameDuration) else {
+            throw imported?.variableRate(rawFailure) ?? rawFailure
+        }
+        guard rawPTS.isNumeric, rawDecode.isNumeric, !rawDecode.isIndefinite,
+              implicitDTS.map({ $0 == implicit }) ?? true,
+              previousRawDTS.map({ rawDecode > $0 }) ?? true else {
+            throw rawFailure
+        }
+        guard pts.isNumeric, pts >= .zero else {
+            throw VideoInspectionError.invalid("H264 展示时间无效", presentationCode: "media.video.invalid.h264PresentationTimeInvalid")
+        }
+        let start = imported?.start ?? .zero
+        let relative = start == .zero ? pts : CMTimeSubtract(pts, start)
+        let position = relative.seconds / frameDuration.seconds
+        let coverage = VideoInspectionError.invalid("H264 展示时间未唯一覆盖完整帧网格", presentationCode: "media.video.invalid.h264PresentationCoverageInvalid")
+        guard position.isFinite, position >= 0, position < Double(frameCount),
+              let index = Int(exactly: position.rounded()), index < frameCount else { throw coverage }
+        let expectedPTS = CMTime(value: Int64(index) * frameDuration.value, timescale: frameDuration.timescale)
+        guard VideoMediaInspector.exactTime(relative, equals: expectedPTS) else {
+            throw imported?.variableRate(coverage) ?? coverage
+        }
+        guard !seen.contains(index) else { throw coverage }
+        guard decode.isNumeric, !decode.isIndefinite, decode <= pts,
+              previousDTS.map({ decode > $0 }) ?? true else {
+            throw VideoInspectionError.invalid("H264 解码时间无效或不递增", presentationCode: "media.video.invalid.h264DecodeTimeNotIncreasing")
+        }
+        seen.insert(index)
+        previousDTS = decode
+        previousRawDTS = rawDecode
+        implicitDTS = implicit
     }
 }
 

@@ -68,9 +68,31 @@ struct VideoAVMediaInspectorTests {
                 await #expect(throws: (any Error).self) {
                     try await VideoMediaInspector.inspect(at: file, expected: request)
                 }
-                if name != "absent" {
+                if name == "rate" || name == "mono" {
+                    let imported = try await VideoMediaInspector.inspectImported(at: file)
+                    #expect(imported.audioTrack?.sampleRate == rate)
+                    #expect(imported.audioTrack?.channels == channels)
+                    try imported.validateStoredMedia()
+                    #expect(throws: (any Error).self) { try imported.validate(matching: request) }
+                } else if name == "extra" {
                     await #expect(throws: (any Error).self) {
                         try await VideoMediaInspector.inspectImported(at: file)
+                    }
+                } else {
+                    #expect(try await hasReorderedH264Samples(file))
+                    let imported = try await VideoMediaInspector.inspectImported(at: file)
+                    #expect(imported.frameCount == 9 && !imported.hasAudio)
+                    let wan = VideoRequest(prompt: "fixture", negativePrompt: "", width: 64, height: 64,
+                        frameCount: 9, frameRate: .init(numerator: 24), steps: 2,
+                        guidanceScale: 1, scheduleShift: 1, seed: 1,
+                        executionProfile: VideoExecutionCapability.wan21.profile)
+                    do {
+                        _ = try await VideoMediaInspector.inspect(at: file, expected: wan)
+                        Issue.record("Wan output must still reject reordering")
+                    } catch {
+                        let issue = try #require(WorkflowIssue.presentation(for: error))
+                        #expect(issue.code == "media.video.invalid.h264ReorderedFrames" ||
+                                issue.code == "media.video.invalid.h264SamplePTSDiscontinuous")
                     }
                 }
             }
@@ -113,6 +135,9 @@ struct VideoAVMediaInspectorTests {
             await #expect(throws: (any Error).self) {
                 try await VideoMediaInspector.inspect(at: truncated, expected: request)
             }
+            await #expect(throws: (any Error).self) {
+                try await VideoMediaInspector.inspectImported(at: truncated)
+            }
             let corrupt = directory.appendingPathComponent("corrupt.mp4")
             var damaged = try Data(contentsOf: valid)
             damaged.replaceSubrange(4..<8, with: Array("bad!".utf8))
@@ -130,11 +155,22 @@ struct VideoAVMediaInspectorTests {
             await #expect(throws: (any Error).self) {
                 try await VideoMediaInspector.inspect(at: shiftedAudio, expected: request)
             }
+            await #expect(throws: (any Error).self) {
+                try await VideoMediaInspector.inspectImported(at: shiftedAudio)
+            }
             let shiftedVideo = directory.appendingPathComponent("shifted-video.mp4")
             try writeAVFixture(to: shiftedVideo, frames: 9, sampleRate: 48_000,
                                videoOffset: 0.25)
             await #expect(throws: (any Error).self) {
                 try await VideoMediaInspector.inspect(at: shiftedVideo, expected: request)
+            }
+            do {
+                _ = try await VideoMediaInspector.inspectImported(at: shiftedVideo)
+                Issue.record("A leading empty edit must not hide a nonzero picture start")
+            } catch {
+                let issue = try #require(WorkflowIssue.presentation(for: error))
+                #expect(issue.arguments?["videoImportStart"] != nil)
+                #expect(issue.arguments?["videoImportVariableRate"] == nil)
             }
         }
     }
@@ -152,6 +188,9 @@ struct VideoAVMediaInspectorTests {
             await #expect(throws: (any Error).self) {
                 try await VideoMediaInspector.inspect(at: file,
                     expected: avRequest(.ltx23BF16Full, frames: 9))
+            }
+            await #expect(throws: (any Error).self) {
+                try await VideoMediaInspector.inspectImported(at: file)
             }
         }
     }

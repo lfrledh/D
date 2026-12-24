@@ -3,6 +3,12 @@ import Foundation
 
 /// Facts from the complete AAC-to-PCM pass. Time values are exact rational seconds.
 public struct VideoAudioTrackMetadata: Codable, Sendable, Equatable {
+    // Imported AAC can also be mono or 44.1 kHz. Generated tracks have an
+    // additional per-recipe stereo + sample-rate contract below.
+    static func supportsAAC(rate: Int, channels: Int) -> Bool {
+        [32_000, 44_100, 48_000].contains(rate) && (1...2).contains(channels)
+    }
+
     public let codec: String
     public let sampleRate: Int
     public let channels: Int
@@ -61,8 +67,8 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
             throw ProjectStoreError.invalidProject("视频元数据的尺寸、时间、音轨或文件摘要无效。", presentationCode: "project.failure.invalidVideoMetadata")
         }
         guard let audioTrack else { return }
-        guard audioTrack.codec == "aac", [32_000, 48_000].contains(audioTrack.sampleRate),
-              audioTrack.channels == 2, audioTrack.decodedSampleCount > 0,
+        guard audioTrack.codec == "aac", VideoAudioTrackMetadata.supportsAAC(
+            rate: audioTrack.sampleRate, channels: audioTrack.channels), audioTrack.decodedSampleCount > 0,
               audioTrack.startDenominator > 0,
               audioTrack.durationNumerator == audioTrack.decodedSampleCount,
               audioTrack.durationDenominator == Int32(audioTrack.sampleRate) else {
@@ -84,6 +90,7 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
         try validateStoredMedia()
         guard width == expected.width, height == expected.height, frameCount == expected.frameCount,
               frameRate == expected.frameRate,
+              audioTrack.map({ $0.channels == 2 }) ?? true,
               audioTrack?.sampleRate == policy.requiredAudioSampleRate else {
             throw ProjectStoreError.invalidProject("视频格式、时间基或音轨与生成请求不符。", presentationCode: "project.failure.videoRequestFormatMismatch")
         }

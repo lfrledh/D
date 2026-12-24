@@ -7382,14 +7382,14 @@
     "media.video.invalid.h264ReorderedFrames": "Video validation failed: The H264 video contains reordered frames.",
     "media.video.invalid.h264FrameCountOrEndpointUnverified": "Video validation failed: The H264 sample table does not establish the complete frame count and rational endpoint.",
     "media.video.invalid.aacFormatDescriptionMissing": "Video validation failed: The AAC audio track has no format description.",
-    "media.video.invalid.aacFormatMismatch": "Video validation failed: The audio track must be stereo AAC at the specified sample rate.",
+    "media.video.invalid.aacFormatMismatch": "Video validation failed: The AAC channel count or sample rate doesn’t match the requirements.",
     "media.video.invalid.aacTimeRangeInvalid": "Video validation failed: The AAC audio track’s time range is invalid.",
     "media.video.invalid.aacEndpointInvalid": "Video validation failed: The AAC audio track’s endpoint is invalid.",
     "media.video.invalid.containerClockInvalid": "Video validation failed: The container clock is invalid.",
     "media.video.invalid.aacContainerTimelineMismatch": "Video validation failed: The AAC track or container timeline does not match the video.",
     "media.video.invalid.aacPCMOutputUnavailable": "Video validation failed: The AAC-to-PCM decoding output could not be created.",
     "media.video.invalid.aacDecodeStartFailed": "Video validation failed: Full AAC decoding could not start: {cause}",
-    "media.video.invalid.aacStereoDecodeIncomplete": "Video validation failed: The AAC audio was not fully decoded to stereo PCM.",
+    "media.video.invalid.aacStereoDecodeIncomplete": "Video validation failed: Not all AAC audio channels were fully decoded to PCM.",
     "media.video.invalid.pcmSampleCountOrLengthInvalid": "Video validation failed: The PCM sample count or data length is invalid.",
     "media.video.invalid.aacPCMTimelineDiscontinuous": "Video validation failed: The AAC PCM timeline is discontinuous.",
     "media.video.invalid.aacPCMDurationMismatch": "Video validation failed: The AAC PCM duration conflicts with the sample count.",
@@ -8073,6 +8073,12 @@
     "workflow.progress.quick.videoSteps": "Generating video · {completed}/{total}",
     "workflow.progress.quick.imageSteps": "Generating image · {completed}/{total}",
     "workflow.progress.quick.audioSteps": "Generating audio · {completed}/{total}",
-    "language.menuRestart": "Menu names provided by macOS change after you reopen D."
+    "language.menuRestart": "Menu names provided by macOS change after you reopen D.",
+    "media.video.import.unsupported": "This video can’t be imported yet: {reason}.",
+    "media.video.import.variableRate": "its frame rate varies",
+    "media.video.import.rotation": "it contains rotation data",
+    "media.video.import.start": "the picture doesn’t start at 0 seconds",
+    "media.video.import.codec": "it uses {codec}, and only H.264 is supported for now",
+    "media.video.import.separator": ", "
   }
 }

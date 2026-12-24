@@ -7382,14 +7382,14 @@
     "media.video.invalid.h264ReorderedFrames": "视频验证失败：H264 视频包含重排帧",
     "media.video.invalid.h264FrameCountOrEndpointUnverified": "视频验证失败：H264 采样表未证明完整帧数与有理数终点",
     "media.video.invalid.aacFormatDescriptionMissing": "视频验证失败：AAC 音轨没有格式说明",
-    "media.video.invalid.aacFormatMismatch": "视频验证失败：音轨必须是指定采样率的双声道 AAC",
+    "media.video.invalid.aacFormatMismatch": "视频验证失败：AAC 声道或采样率与本次要求不符",
     "media.video.invalid.aacTimeRangeInvalid": "视频验证失败：AAC 音轨时间范围无效",
     "media.video.invalid.aacEndpointInvalid": "视频验证失败：AAC 音轨终点无效",
     "media.video.invalid.containerClockInvalid": "视频验证失败：容器时钟无效",
     "media.video.invalid.aacContainerTimelineMismatch": "视频验证失败：AAC 音轨或容器时间线与视频不符",
     "media.video.invalid.aacPCMOutputUnavailable": "视频验证失败：无法建立 AAC PCM 解码输出",
     "media.video.invalid.aacDecodeStartFailed": "视频验证失败：无法开始 AAC 完整解码：{cause}",
-    "media.video.invalid.aacStereoDecodeIncomplete": "视频验证失败：AAC 未完整解码为双声道 PCM",
+    "media.video.invalid.aacStereoDecodeIncomplete": "视频验证失败：AAC 未按原声道完整解码为 PCM",
     "media.video.invalid.pcmSampleCountOrLengthInvalid": "视频验证失败：PCM 样本数量或数据长度无效",
     "media.video.invalid.aacPCMTimelineDiscontinuous": "视频验证失败：AAC PCM 时间线不连续",
     "media.video.invalid.aacPCMDurationMismatch": "视频验证失败：AAC PCM 时长与样本数矛盾",
@@ -8073,6 +8073,12 @@
     "workflow.progress.quick.videoSteps": "视频正在生成 · {completed}/{total}",
     "workflow.progress.quick.imageSteps": "图像正在生成 · {completed}/{total}",
     "workflow.progress.quick.audioSteps": "音频正在生成 · {completed}/{total}",
-    "language.menuRestart": "菜单栏里由系统提供的名称，重新打开 D 后生效。"
+    "language.menuRestart": "菜单栏里由系统提供的名称，重新打开 D 后生效。",
+    "media.video.import.unsupported": "这段视频暂时不能导入：{reason}。",
+    "media.video.import.variableRate": "帧率不固定",
+    "media.video.import.rotation": "画面带旋转信息",
+    "media.video.import.start": "画面不是从 0 秒开始",
+    "media.video.import.codec": "编码是 {codec}，目前只支持 H.264",
+    "media.video.import.separator": "、"
   }
 }

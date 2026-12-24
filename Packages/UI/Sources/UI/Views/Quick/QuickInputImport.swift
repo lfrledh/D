@@ -54,6 +54,9 @@ import Foundation
             let summary = key.map { workflowText(language, $0, fallback: raw, arguments: arguments) } ?? raw
             if binding { return workflowText(language, "quick.input.issue.binding", arguments: ["detail": summary]) }
             if labelIsNameArgument { return summary }
+            if VideoImportDiagnostic(key, arguments) != nil, let label {
+                return summary + "\n" + label.display(language)
+            }
             return label.map { $0.display(language) + ": " + summary } ?? summary
         }
     }

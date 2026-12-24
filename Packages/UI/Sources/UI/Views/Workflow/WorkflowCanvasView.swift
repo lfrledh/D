@@ -107,6 +107,7 @@ func workflowText(
     arguments: [String: String] = [:]
 ) -> String {
     let language = store ?? WorkflowLanguageDefaults.chinese
+    if let video = VideoImportDiagnostic(key, arguments) { return video.summary(language) }
     func resolve(_ values: [String: String], depth: Int) -> [String: String] {
         guard depth < 8 else { return values }
         var result = values
@@ -116,7 +117,7 @@ func workflowText(
             let nested = values.reduce(into: [String: String]()) { result, item in
                 if item.key.hasPrefix(prefix) { result[String(item.key.dropFirst(prefix.count))] = item.value }
             }
-            result[name] = language.text(cause, fallback: language.sourceFallback(cause, fallback: "—"),
+            result[name] = VideoImportDiagnostic(cause, nested)?.summary(language) ?? language.text(cause, fallback: language.sourceFallback(cause, fallback: "—"),
                 arguments: resolve(nested, depth: depth + 1))
         }
         return result
@@ -1798,7 +1799,9 @@ public struct WorkflowCanvasView: View {
                     ?? workflowRecoveryErrorText(rawError, runs: controller.runs, language: languageStore)
                 VStack(alignment: .leading, spacing: 4) {
                     Label(error, systemImage: "exclamationmark.triangle.fill").lineLimit(2)
-                    if controller.errorCode != nil {
+                    if let video = VideoImportDiagnostic(controller.errorCode, controller.errorArguments ?? [:]) {
+                        video.technicalInformation(languageStore)
+                    } else if controller.errorCode != nil {
                         DisclosureGroup(consistencyText(languageStore, "error.original")) {
                             Text(controller.errorCode ?? "").textSelection(.enabled)
                             ForEach((controller.errorArguments ?? [:]).keys.sorted(), id: \.self) { name in

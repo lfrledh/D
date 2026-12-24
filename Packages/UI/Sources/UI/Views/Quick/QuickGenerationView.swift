@@ -1945,7 +1945,9 @@ private struct QuickInputImportIssueText: View {
             else {
                 ForEach(Array(result.failures.enumerated()), id: \.offset) { _, failure in
                     Text(failure.display(language)).textSelection(.enabled)
-                    if failure.key != nil {
+                    if let video = VideoImportDiagnostic(failure.key, failure.arguments) {
+                        video.technicalInformation(language)
+                    } else if failure.key != nil {
                         DisclosureGroup(consistencyText(language, "error.original")) {
                             Text(failure.key ?? "workflow.stepStatus.failed").textSelection(.enabled)
                             ForEach(failure.arguments.keys.sorted(), id: \.self) { name in

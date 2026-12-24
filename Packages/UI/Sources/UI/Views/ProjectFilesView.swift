@@ -302,7 +302,8 @@ struct ProjectFilesView: View {
             if let message {
                 Text(message.text(language)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
                 if let diagnostic = message.diagnostic {
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(diagnostic).font(.caption.monospaced()).textSelection(.enabled) }
+                    let details = VideoImportDiagnostic(message.key, message.arguments)?.details(language) ?? diagnostic
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(details).font(.caption.monospaced()).textSelection(.enabled) }
                 }
             }
             }.frame(maxWidth: .infinity, alignment: .leading)

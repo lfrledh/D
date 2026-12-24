@@ -122,6 +122,14 @@ struct VideoMediaInspectorTests {
                 try await VideoMediaInspector.inspect(at: badPTS, expected: request)
             }
 
+            do {
+                _ = try await VideoMediaInspector.inspectImported(at: badPTS)
+                Issue.record("Nonuniform sample intervals cannot form a constant frame grid")
+            } catch {
+                let issue = try #require(WorkflowIssue.presentation(for: error))
+                #expect(issue.arguments?["videoImportVariableRate"] == "true")
+            }
+
             let badDuration = directory.appendingPathComponent("bad-duration.mp4")
             try await VideoTestMedia.writeMP4(to: badDuration, width: 64, height: 32,
                                               frameCount: 5, frameRate: rate,
@@ -760,6 +768,89 @@ extension VideoMediaInspectorTests {
                 #expect(issue.code == "media.sources.file.system")
                 #expect(issue.arguments?["systemCode"] == String(ENOENT))
             }
+        }
+    }
+}
+
+@Suite("MP4 import presentation grid")
+struct VideoPresentationGridTests {
+    private let frame = CMTime(value: 1001, timescale: 24000)
+    private let imported = VideoImportFindings(transform: .identity, start: .zero, codecs: [kCMVideoCodecType_H264])
+
+    private func time(_ index: Int32) -> CMTime { CMTimeMultiply(frame, multiplier: index) }
+
+    @Test func reorderedPresentationUsesEditedTimesAndStrictDecodeOrder() throws {
+        var grid = VideoPresentationGrid(frameDuration: frame, frameCount: 4, imported: imported)
+        // MP4 edits remove two frames of decode lead from the presentation clock.
+        for (ordinal, index) in [Int32(0), 3, 1, 2].enumerated() {
+            #expect(!grid.isComplete)
+            try grid.record(pts: time(index), duration: frame, dts: time(Int32(ordinal) - 2),
+                            rawPTS: time(index + 2), rawDuration: frame, rawDTS: time(Int32(ordinal)))
+        }
+        #expect(grid.isComplete)
+    }
+
+    @Test func duplicateGapOffGridAndBackwardClocksFailIndependently() throws {
+        var first = VideoPresentationGrid(frameDuration: frame, frameCount: 3, imported: imported)
+        try first.record(pts: time(0), duration: frame, dts: time(-2),
+                         rawPTS: time(2), rawDuration: frame, rawDTS: time(0))
+        var missing = first
+        try missing.record(pts: time(2), duration: frame, dts: time(-1),
+                           rawPTS: time(4), rawDuration: frame, rawDTS: time(1))
+        #expect(!missing.isComplete)
+        let halfFrame = CMTime(value: 1001, timescale: 48000)
+        for (pts, dts, rawDTS, code) in [
+            (time(0), time(-1), time(1), "media.video.invalid.h264PresentationCoverageInvalid"),
+            (halfFrame, time(-1), time(1), "media.video.invalid.h264PresentationCoverageInvalid"),
+            (time(1), time(-3), time(1), "media.video.invalid.h264DecodeTimeNotIncreasing"),
+            (time(1), time(-1), time(-1), "media.video.invalid.h264DecodeTimingInvalid"),
+            (time(1), time(2), time(1), "media.video.invalid.h264DecodeTimeNotIncreasing"),
+            (time(1), CMTime.invalid, CMTime.invalid, "media.video.invalid.h264DecodeTimingInvalid")
+        ] {
+            var grid = first
+            do {
+                try grid.record(pts: pts, duration: frame, dts: dts,
+                                rawPTS: CMTimeAdd(pts, time(2)), rawDuration: frame, rawDTS: rawDTS)
+                Issue.record("Invalid sample accepted")
+            } catch {
+                #expect(WorkflowIssue.presentation(for: error)?.code == code)
+            }
+        }
+    }
+
+    @Test func implicitDecodeTimesRequireDisplayOrderAndImport() throws {
+        var grid = VideoPresentationGrid(frameDuration: frame, frameCount: 2, imported: imported)
+        func append(_ index: Int32, to grid: inout VideoPresentationGrid) throws {
+            try grid.record(pts: time(index), duration: frame, dts: .invalid,
+                            rawPTS: time(index), rawDuration: frame, rawDTS: .invalid)
+        }
+        var reversed = grid
+        try append(0, to: &grid)
+        try append(1, to: &grid)
+        #expect(grid.isComplete)
+        try append(1, to: &reversed)
+        #expect(throws: VideoInspectionError.self) { try append(0, to: &reversed) }
+        var generated = VideoPresentationGrid(frameDuration: frame, frameCount: 2, imported: nil)
+        #expect(throws: VideoInspectionError.self) { try append(0, to: &generated) }
+    }
+
+    @Test func timingFailureKeepsAllHeaderFindingsAndStableCode() throws {
+        let findings = VideoImportFindings(transform: CGAffineTransform(rotationAngle: .pi / 2),
+            start: time(1), codecs: [kCMVideoCodecType_HEVC])
+        var grid = VideoPresentationGrid(frameDuration: frame, frameCount: 3, imported: findings)
+        do {
+            try grid.record(pts: time(1), duration: time(2), dts: time(0),
+                            rawPTS: time(1), rawDuration: time(2), rawDTS: time(0))
+            Issue.record("Variable duration must fail")
+        } catch {
+            let issue = try #require(WorkflowIssue.presentation(for: error))
+            #expect(issue.code == "media.video.invalid.h264SampleDurationDiscontinuous")
+            #expect(issue.arguments?["videoImportVariableRate"] == "true")
+            #expect(issue.arguments?["videoImportRotation"] != nil)
+            #expect(issue.arguments?["videoImportStart"] == "1001/24000")
+            #expect(issue.arguments?["videoImportCodec"] == "HEVC")
+            let restored = try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(issue))
+            #expect(restored == issue)
         }
     }
 }

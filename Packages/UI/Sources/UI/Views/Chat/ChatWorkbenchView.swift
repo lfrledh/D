@@ -776,11 +776,21 @@ struct ChatWorkbenchView: View {
         report(nil, for: sessionID)
         importFailures[sessionID] = failures.isEmpty ? nil : failures
     }
-    private func importFailureText(for sessionID: UUID) -> String? {
-        importFailures[sessionID].map { failures in
-            failures.map { item in
-                (item.name.isEmpty ? "" : item.name + ": ") + ChatErrorText.display(item.raw, code: item.code, arguments: item.arguments, language: language)
+    @ViewBuilder private func importFailureText(for sessionID: UUID) -> some View {
+        if let failures = importFailures[sessionID] {
+            let message = failures.map { item in
+                let summary = ChatErrorText.display(item.raw, code: item.code, arguments: item.arguments, language: language)
+                if VideoImportDiagnostic(item.code, item.arguments) != nil {
+                    return summary + (item.name.isEmpty ? "" : "\n" + item.name)
+                }
+                return (item.name.isEmpty ? "" : item.name + ": ") + summary
             }.joined(separator: "\n")
+            Text(message).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            ForEach(Array(failures.enumerated()), id: \.offset) { _, item in
+                if let video = VideoImportDiagnostic(item.code, item.arguments) {
+                    video.technicalInformation(language)
+                }
+            }
         }
     }
     private func report(_ message: String?, for sessionID: UUID?, code: String? = nil, arguments: [String: String] = [:]) {
@@ -2702,7 +2712,7 @@ struct ChatWorkbenchView: View {
                     Task { await chat.cancelAssistance() }
                 }
             }
-            if let failure = importFailureText(for: session.id) { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            importFailureText(for: session.id)
             if let issue = issues[session.id] {
                 WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red)
             }
@@ -2781,7 +2791,7 @@ struct ChatWorkbenchView: View {
                         recoveryButton(session.id)
                 }
             }
-            if let failure = importFailureText(for: session.id) { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            importFailureText(for: session.id)
             if let issue = issues[session.id] {
                 WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }

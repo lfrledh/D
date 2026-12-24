@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import Testing
+import DWorkbench
 @testable import UI
 
 @Suite("Video preview", .serialized)
@@ -58,5 +59,46 @@ struct VideoPreviewTests {
         for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         #expect(session.player.currentItem == nil)
         #expect(cancelled == 1)
+    }
+}
+
+@Suite("Video import messages")
+@MainActor
+struct VideoImportMessageTests {
+    @Test func unsupportedReasonsFollowTheCurrentLanguageAcrossImportSurfaces() throws {
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let key = "media.video.invalid.h264SampleDurationDiscontinuous"
+        let arguments = ["videoImportVariableRate": "true", "videoImportRotation": "90",
+                         "videoImportStart": "1/4", "videoImportCodec": "HEVC"]
+        let issue = WorkflowIssue("original diagnostic", code: key, arguments: arguments)
+        let file = ProjectFilesMessage.failure(issue)
+        let quick = QuickInputImport.Failure(issue, label: "sample.mp4")
+        let video = try #require(VideoImportDiagnostic(key, arguments))
+        for (locale, expected, technical) in [
+            ("en", "This video can’t be imported yet: its frame rate varies, it contains rotation data, the picture doesn’t start at 0 seconds, it uses HEVC, and only H.264 is supported for now.", "Video validation failed"),
+            ("zh-Hans", "这段视频暂时不能导入：帧率不固定、画面带旋转信息、画面不是从 0 秒开始、编码是 HEVC，目前只支持 H.264。", "视频验证失败")
+        ] {
+            try language.select(locale)
+            #expect(workbenchIssueSummary(issue, language: language) == expected)
+            #expect(file.text(language) == expected)
+            #expect(quick.display(language) == expected + "\nsample.mp4")
+            #expect(ChatErrorText.display(issue.reason, code: key, arguments: arguments, language: language) == expected)
+            #expect(WorkbenchIssueText.summary(raw: issue.reason, key: key, arguments: arguments, language: language) == expected)
+            #expect(video.details(language).contains(technical))
+            #expect(video.details(language).contains(key))
+            #expect(video.details(language).contains("1/4"))
+            let nested = WorkflowIssue.causeArguments(for: issue).merging(["project": "A"]) { _, new in new }
+            #expect(workflowText(language, "quick.collect.failed", arguments: nested).contains(expected))
+        }
+    }
+
+    @Test func onlyImportFactsSelectTheNewWording() {
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let key = "media.video.invalid.videoCodecMustBeH264"
+        #expect(workflowText(language, key, arguments: ["videoImportCodec": "HEVC"]) ==
+                "This video can’t be imported yet: it uses HEVC, and only H.264 is supported for now.")
+        #expect(workflowText(language, key) == "Video validation failed: The video track must use only H264 encoding.")
+        #expect(VideoImportDiagnostic(key, [:]) == nil)
+        #expect(VideoImportDiagnostic("workflow.stepStatus.failed", ["videoImportCodec": "HEVC"]) == nil)
     }
 }
