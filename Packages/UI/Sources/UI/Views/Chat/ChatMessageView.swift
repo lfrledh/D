@@ -45,10 +45,10 @@ struct ChatEmptyConversationView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "sparkles").font(.system(size: 28, weight: .light)).foregroundStyle(.secondary)
+            Image(systemName: "sparkles").font(.system(size: 28, weight: .light)).foregroundStyle(.workbenchDetail)
             Text(workflowText(language, "refinement.chat.begin")).font(.title2.weight(.semibold))
             Text(workflowText(language, hasModel ? "refinement.chat.beginReady" : "refinement.chat.beginModel"))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .foregroundStyle(.workbenchDetail).multilineTextAlignment(.center)
             if !hasModel {
                 Button(workflowText(language, "chat.start.choose"), action: onNew)
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
@@ -110,7 +110,7 @@ struct ChatMessageContent: View {
             let stopped = attempt?.languageEnd?.cause == .stopped || (attempt?.languageEnd == nil && attempt?.status == .cancelled)
             if stopped, selectedAnswer?.revisionID == nil {
                 Text(workflowText(language, primaryText.isEmpty && recordedReasoning != nil
-                    ? "partial.stoppedReasoning" : "partial.stopped")).foregroundStyle(.secondary)
+                    ? "partial.stoppedReasoning" : "partial.stopped")).foregroundStyle(.workbenchDetail)
             } else if let notice, notice.emptyAnswer {
                 HStack(alignment: .firstTextBaseline, spacing: WorkbenchDesign.Space.block) {
                     emptyNoticeContent(notice)
@@ -129,7 +129,7 @@ struct ChatMessageContent: View {
                                      arguments: ["time": time])
                     default: return workflowText(language, "chat.phase." + phase.rawValue) + " · " + time
                     }
-                }.foregroundStyle(.secondary).accessibilityIdentifier("chat-waiting")
+                }.foregroundStyle(.workbenchDetail).accessibilityIdentifier("chat-waiting")
             }
             if selectedAnswer?.revisionID != nil {
                 ChatMarkdownView(messageID: message.id, text: primaryText,
@@ -146,7 +146,7 @@ struct ChatMessageContent: View {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                     if notice?.emptyAnswer == true {
                         HStack {
-                            Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
+                            Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.workbenchDetail)
                             copyReasoningButton(reasoning)
                         }
                         ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
@@ -159,7 +159,7 @@ struct ChatMessageContent: View {
                 }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
             if !stopped, let notice, !notice.emptyAnswer {
-                Text(notice.text(language)).font(.caption).foregroundStyle(.secondary)
+                Text(notice.text(language)).font(.caption).foregroundStyle(.workbenchDetail)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

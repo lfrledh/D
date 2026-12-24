@@ -178,18 +178,18 @@ struct SharedModelVariantCard: View {
                         }
                         if let facts {
                             let subtitle = facts.subtitle(language)
-                            if !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
+                            if !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.workbenchDetail) }
                         }
                         if let unavailable {
-                            Text(unavailable).font(.callout).foregroundStyle(.secondary)
+                            Text(unavailable).font(.callout).foregroundStyle(.workbenchDetail)
                         } else if let percent = facts?.downloading {
                             Text(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
                         } else if facts?.installed == true {
                             Text(workflowText(language, "start.picker.ready"))
                         } else if facts?.notDownloaded == true {
-                            Text(workflowText(language, "start.picker.notDownloaded")).font(.caption).foregroundStyle(.secondary)
+                            Text(workflowText(language, "start.picker.notDownloaded")).font(.caption).foregroundStyle(.workbenchDetail)
                         } else if entry.item.readiness != .unknown {
-                            Text(readiness).font(.caption).foregroundStyle(.secondary)
+                            Text(readiness).font(.caption).foregroundStyle(.workbenchDetail)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: 0))
@@ -225,9 +225,9 @@ struct SharedModelVariantCard: View {
             }
             ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: .caption)
             if let descriptor = SharedModelLibraryCard.descriptor(entry) {
-                Text(ModelNodeUILocalization.summary(descriptor, language: language)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(ModelNodeUILocalization.summary(descriptor, language: language)).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(3)
             }
-            Text(readiness).font(.caption).foregroundStyle(.secondary)
+            Text(readiness).font(.caption).foregroundStyle(.workbenchDetail)
             ForEach(shown, id: \.id) { function in
                 functionRow(function)
             }
@@ -235,7 +235,7 @@ struct SharedModelVariantCard: View {
                 Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
             }
             if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
-            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
+            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
             .onTapGesture(perform: choose)
@@ -256,7 +256,7 @@ struct SharedModelVariantCard: View {
                 Button(action: info) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
-                        Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                        Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle())
@@ -269,7 +269,7 @@ struct SharedModelVariantCard: View {
                     Button { choose(); add(definition.id) } label: {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                             Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
-                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
@@ -291,7 +291,7 @@ struct SharedModelVariantCard: View {
                         .background(palette.ink(WorkbenchDesign.Ink.subtleButton), in: Capsule())
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             }
-            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
+            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
         }.accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     private var primaryTitle: String { selectingQuickModel ? pickerTitle : t("add") }
@@ -302,7 +302,7 @@ struct SharedModelVariantCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.callout)
                 Text(definition.inputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: true, language: language) }.joined(separator: ", ") + " → " + definition.outputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: false, language: language) }.joined(separator: ", "))
-                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption2).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button { add(definition.id) } label: { Image(systemName: selectingQuickModel ? "checkmark" : "plus") }
                 .buttonStyle(WorkbenchIconButtonStyle()).disabled(reason != nil)

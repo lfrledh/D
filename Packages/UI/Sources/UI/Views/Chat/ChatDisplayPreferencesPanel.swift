@@ -285,7 +285,7 @@ struct ChatDisplayPreferencesPanel: View {
                 value: state.preferences.appearance?.local?.wallpaper == nil
                     ? workflowText(language, "chat.displayPreferencesPanel.solidColor") : workflowText(language, "chat.displayPreferencesPanel.localImage"))
             Text(workflowText(language, "chat.displayPreferencesPanel.theCanvasDefaultsToASolidColorYouCanChoose"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             HStack {
                 wallpaperPreview
                 Button(workflowText(language, "chat.displayPreferencesPanel.chooseBackgroundImage"), action: chooseWallpaper).workbenchHelp("SETTINGS-WALLPAPER")
@@ -295,7 +295,7 @@ struct ChatDisplayPreferencesPanel: View {
             if state.wallpaperPreparing { ProgressView().controlSize(.small) }
             if state.wallpaperIssue {
                 Text(workflowText(language, "chat.displayPreferencesPanel.theCanvasImageCouldNotBePreparedOrReadYour"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             WorkbenchPicker(workflowText(language, "chat.displayPreferencesPanel.panelMaterial"), selection: Binding(
                 get: { state.preferences.appearance?.local?.material ?? .solid },
@@ -305,7 +305,7 @@ struct ChatDisplayPreferencesPanel: View {
                 }.workbenchHelp("SETTINGS-MATERIAL")
             if state.preferences.appearance?.local == nil {
                 Text(workflowText(language, "chat.displayPreferencesPanel.yourPreviousCanvasColorBlendIsPreservedUntilYouChoose"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             let local = state.preferences.resolvedAppearance.local ?? .init()
             glassSlider(workflowText(language, "chat.displayPreferencesPanel.baseTint"), value: local.resolvedTint,
@@ -313,7 +313,7 @@ struct ChatDisplayPreferencesPanel: View {
             glassSlider(consistencyText(language, "SETTINGS-TRANSPARENCY"), value: local.resolvedTransparency,
                         draft: \.transparency, setting: \.transparency, help: "SETTINGS-TRANSPARENCY")
             Text(workflowText(language, "chat.displayPreferencesPanel.glassHelp"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             Button(workflowText(language, "chat.displayPreferencesPanel.restoreGlassDefaults")) {
                 glassPreview.tint = nil
                 glassPreview.transparency = nil
@@ -383,7 +383,7 @@ struct ChatDisplayPreferencesPanel: View {
                     } }))
                     .accessibilityIdentifier("workbench-lightweight")
                 Text(label("performanceNote"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             .disabled(state.hasInvalidStoredRecord)
             Section(consistencyText(language, "copy.textDisplay")) {

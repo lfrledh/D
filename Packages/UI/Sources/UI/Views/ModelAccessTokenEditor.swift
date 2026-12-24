@@ -16,7 +16,7 @@ struct ModelAccessTokenEditor: View {
             SecureField(t("accessToken"), text: $token).textFieldStyle(WorkbenchGlassTextFieldStyle())
                 .accessibilityIdentifier("model-access-token")
             Toggle(t("saveKeychain"), isOn: $persistent)
-            Text(t("tokenLifetime")).font(.caption).foregroundStyle(.secondary)
+            Text(t("tokenLifetime")).font(.caption).foregroundStyle(.workbenchDetail)
             if let failure { ModelFailureText(failure: failure).foregroundStyle(.red).textSelection(.enabled) }
             Spacer(minLength: 0)
             HStack {

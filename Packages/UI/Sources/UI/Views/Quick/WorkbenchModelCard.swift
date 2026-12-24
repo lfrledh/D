@@ -108,7 +108,7 @@ struct WorkbenchModelCard: View {
             if definition.modelKind != nil { ModelSpecificationSummary(descriptor: descriptor) }
             if !compact {
             Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).workbenchHelp("MODEL-PURPOSE")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(definition.inputs) { port in
                     Text(consistencyText(language, "copy.input") + " · " + WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: true, language: language)
@@ -125,7 +125,7 @@ struct WorkbenchModelCard: View {
                     if let statusProject, let modelID {
                         WorkbenchModelStatusText(identity: modelID, project: statusProject, fallback: status)
                     } else { Text(status) }
-                }.workbenchHelp("MODEL-STATUS").font(.callout).foregroundStyle(.secondary)
+                }.workbenchHelp("MODEL-STATUS").font(.callout).foregroundStyle(.workbenchDetail)
             }
             HStack {
                 if let change { Button(consistencyText(language, "MODEL-CHANGE"), action: change).workbenchHelp("MODEL-CHANGE", unavailableReason: canChange ? nil : changeUnavailableReason).disabled(!canChange) }

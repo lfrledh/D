@@ -49,7 +49,7 @@ struct SharedLibraryPropertyControls: View {
                 Button(t("cancel"), action: onCancel).keyboardShortcut(.cancelAction)
             }
             if let failure { Text(failure).foregroundStyle(.red) }
-            Text(t("sourceFilterHint")).foregroundStyle(.secondary)
+            Text(t("sourceFilterHint")).foregroundStyle(.workbenchDetail)
         }.font(.caption).textFieldStyle(WorkbenchGlassTextFieldStyle())
         .onChange(of: applyRequest) { _, _ in applyChanges() }
         .onAppear {
@@ -94,12 +94,12 @@ struct SharedLibraryPropertySummary: View {
             if let scope = query.scope {
                 remove(scopeTitle(scope)) { query.scope = nil }
                 let sources = items.filter { $0.assetFacts?.matches(scope: scope, properties: nil, context: context) == true }
-                if !sources.isEmpty { Text(t("scopeSources") + Array(Set(sources.map { $0.detail + " · " + $0.title })).sorted().prefix(3).joined(separator: "、")).foregroundStyle(.secondary) }
+                if !sources.isEmpty { Text(t("scopeSources") + Array(Set(sources.map { $0.detail + " · " + $0.title })).sorted().prefix(3).joined(separator: "、")).foregroundStyle(.workbenchDetail) }
                 WorkflowTechnicalDetails(value: SharedLibraryScopeSummary.title(scope, text: t))
                 if !items.contains(where: { $0.assetFacts?.matches(scope: scope, properties: nil, context: context) == true }) {
                     Text(t("unavailableScope")).foregroundStyle(.orange)
                 }
-            } else if showsFixedScope { Text(fixedScopeDescription ?? t("registeredScope")).foregroundStyle(.secondary) }
+            } else if showsFixedScope { Text(fixedScopeDescription ?? t("registeredScope")).foregroundStyle(.workbenchDetail) }
             if let favorite = p.favorite { remove(favorite ? t("onlyFavorite") : t("notFavorite")) { p.favorite = nil } }
             if let width = p.width { remove(t("width") + ": " + rangeLabel(width)) { p.width = nil } }
             if let height = p.height { remove(t("height") + ": " + rangeLabel(height)) { p.height = nil } }
@@ -110,7 +110,7 @@ struct SharedLibraryPropertySummary: View {
                 WorkflowTechnicalDetails(value: (try? String(data: JSONEncoder().encode(p), encoding: .utf8)) ?? "—")
             }
             if !p.isEmpty {
-                Text(t("missingFields") + ": \(missingCount)").foregroundStyle(.secondary)
+                Text(t("missingFields") + ": \(missingCount)").foregroundStyle(.workbenchDetail)
             }
         }.font(.caption2)
     }
@@ -191,7 +191,7 @@ struct SharedLibraryScopeControls: View {
                 }
             }
             Text(query.scope.map { SharedLibraryScopeSummary.readable($0, text: t) } ?? t("registeredScope"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
         }
     }
     private struct RunScope {

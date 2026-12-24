@@ -24,7 +24,7 @@ struct ChatQuoteSheet: View {
                 WorkbenchRequestCloseButton(title: CommonText.closePanel.text(language), fallback: onClose).keyboardShortcut(.cancelAction)
             }
             Text(workflowText(language, "chat.quoteSheet.thisAddsAnEditableQuotationToTheOriginalConversationNothing"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if let presetInstruction {
                 Text(workflowText(language, "chat.quoteSheet.appliedSelectionInstruction") + presetInstruction)
                     .font(.caption).textSelection(.enabled)

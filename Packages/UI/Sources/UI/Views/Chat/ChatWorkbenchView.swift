@@ -1207,7 +1207,7 @@ struct ChatWorkbenchView: View {
                 LazyVStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     if !search.isEmpty && !showDeleted {
                         Text(newLabel("lexicalResults"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                         let hits = searchHits(sessions)
                         let titles = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.title) })
                         ForEach(hits.indices, id: \.self) { index in
@@ -1227,7 +1227,7 @@ struct ChatWorkbenchView: View {
                                         .font(.caption).bold().lineLimit(1)
                                     Text(searchExcerpt(hit)).lineLimit(2)
                                     if let version = hit.textVersion {
-                                        Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption2).foregroundStyle(.secondary)
+                                        Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption2).foregroundStyle(.workbenchDetail)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
@@ -1277,10 +1277,10 @@ struct ChatWorkbenchView: View {
                         }
                     }
                     Text("\(item.messages.count) " + label("messages", "条消息"))
-                        .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.secondary)
+                        .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.workbenchDetail)
                     if let tags = item.contextChoices?.tags, !tags.isEmpty {
                         Text(tags.joined(separator: " · ")).font(.system(size: WorkbenchDesign.Font.caption))
-                            .foregroundStyle(.secondary).lineLimit(1)
+                            .foregroundStyle(.workbenchDetail).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.leading, WorkbenchDesign.Space.contentInset)
@@ -1374,7 +1374,7 @@ struct ChatWorkbenchView: View {
                         }
                         if session.originSessionID != nil {
                             Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                         }
                         ForEach(structure.path) { message in
                             let siblings = structure.siblings[(message.parentID?.uuidString ?? "root") + ":" + message.role.rawValue] ?? []
@@ -1898,12 +1898,12 @@ struct ChatWorkbenchView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(newLabel("answerSources")).font(.headline)
                     if let attempt = value.attempt, let question = value.question {
-                        Text(attempt.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
+                        Text(attempt.createdAt, style: .date).font(.caption).foregroundStyle(.workbenchDetail)
                         Text(newLabel("questionMaterials")).font(.subheadline)
                         ForEach(question.attachments.filter { $0.sourceOnly != true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         if question.attachments.contains(where: { $0.sourceOnly == true }) {
                             Text(newLabel("recordedOriginals")).font(.subheadline)
-                            Text(newLabel("originalsNote")).font(.caption).foregroundStyle(.secondary)
+                            Text(newLabel("originalsNote")).font(.caption).foregroundStyle(.workbenchDetail)
                             ForEach(question.attachments.filter { $0.sourceOnly == true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         }
                         ForEach(question.knowledgeExcerpts ?? []) { excerpt in
@@ -1914,15 +1914,15 @@ struct ChatWorkbenchView: View {
                             }
                         }
                         if question.attachments.isEmpty, (question.knowledgeExcerpts ?? []).isEmpty {
-                            Text(newLabel("noQuestionMaterials")).foregroundStyle(.secondary)
+                            Text(newLabel("noQuestionMaterials")).foregroundStyle(.workbenchDetail)
                         }
-                        Text(newLabel("sourceHistoryNote")).font(.caption).foregroundStyle(.secondary)
+                        Text(newLabel("sourceHistoryNote")).font(.caption).foregroundStyle(.workbenchDetail)
                         Button(newLabel("inspectRequest")) {
                             guard let current = chat.selectedSession, let recorded = sourceProjection(selection, in: current)?.attempt else { return }
                             present(.request(recorded))
                         }
                     } else {
-                        Text(newLabel("importedSourcesUnavailable")).foregroundStyle(.secondary)
+                        Text(newLabel("importedSourcesUnavailable")).foregroundStyle(.workbenchDetail)
                     }
                 }.padding(WorkbenchDesign.Space.contentInset).modifier(ChatContentBlock())
             }
@@ -1961,7 +1961,7 @@ struct ChatWorkbenchView: View {
                             sourcesContent(session).id(session.id)
                         }
                     } else {
-                        Text(label("noConversation", "尚未选择对话")).foregroundStyle(.secondary).padding()
+                        Text(label("noConversation", "尚未选择对话")).foregroundStyle(.workbenchDetail).padding()
                     }
                 }
             }
@@ -1992,7 +1992,7 @@ struct ChatWorkbenchView: View {
                     }
                 }
                 if !session.attempts.contains(where: { $0.output != nil }) {
-                    Text(newLabel("noArtifacts")).foregroundStyle(.secondary)
+                    Text(newLabel("noArtifacts")).foregroundStyle(.workbenchDetail)
                 }
             }.padding(WorkbenchDesign.Space.contentInset).modifier(ChatContentBlock())
         }
@@ -2003,9 +2003,9 @@ struct ChatWorkbenchView: View {
             Text(newLabel("contextPreviewTitle"))
                 .font(.subheadline.bold())
             Text(newLabel("contextPreviewNote"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if chat.hasPendingAutomaticSearch(for: session) {
-                Text(label("pendingSearchNote", "")).font(.caption).foregroundStyle(.secondary)
+                Text(label("pendingSearchNote", "")).font(.caption).foregroundStyle(.workbenchDetail)
             }
             let result = Result { try chat.contextPreview(sessionID: session.id) }
             let summaries = (try? result.get().summaryUses) ?? []
@@ -2028,7 +2028,7 @@ struct ChatWorkbenchView: View {
                     if plan.estimatedTokens > limit {
                         Text(newLabel("overEstimate"))
                             .font(.caption).foregroundStyle(.red)
-                        Text(label("inputEstimateHelp", "")).font(.caption).foregroundStyle(.secondary)
+                        Text(label("inputEstimateHelp", "")).font(.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
                 Text(newLabel("contextMedia") + String(plan.images.count) +
@@ -2048,7 +2048,7 @@ struct ChatWorkbenchView: View {
             Text(newLabel("frozenRequest"))
                 .font(.subheadline.bold())
             Text(newLabel("frozenRequestNote"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             ForEach(snapshot.sections.filter { ["input", "messages"].contains($0.id) }) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(requestSectionTitle(section)).font(.subheadline.bold())
@@ -2095,7 +2095,7 @@ struct ChatWorkbenchView: View {
         let value = field.valueParts.map { requestDisplayText($0) }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             Text(value.isEmpty ? newLabel("notSpecified") : value)
                 .font(.caption.monospaced()).textSelection(.enabled)
         }.chatMeasured("request-field-\(section)-\(field.id)-\(attempt.uuidString)", probe: layoutProbe)
@@ -2487,7 +2487,7 @@ struct ChatWorkbenchView: View {
                         Button(newLabel("contextPreview")) { showContextPreview.toggle() }
                             .accessibilityIdentifier("chat-context-preview-toggle")
                         if showContextPreview { contextPreviewPanel(session) }
-                        Text(newLabel("contextScopeHint")).font(.caption).foregroundStyle(.secondary)
+                        Text(newLabel("contextScopeHint")).font(.caption).foregroundStyle(.workbenchDetail)
                         ChatMemoryPanel(chat: chat, session: session, wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                             .id(session.id.uuidString + ":memory")
                     }
@@ -2503,7 +2503,7 @@ struct ChatWorkbenchView: View {
                         parameterFields(session, definition: definition, advanced: false)
                         parameterFields(session, definition: definition, advanced: true)
                         DisclosureGroup(newLabel("templatePreview")) {
-                            Text(newLabel("templatePurpose")).font(.caption).foregroundStyle(.secondary)
+                            Text(newLabel("templatePurpose")).font(.caption).foregroundStyle(.workbenchDetail)
                             ChatTemplatePanel(chat: chat, sessionID: session.id).id(session.id.uuidString + ":template")
                         }
                     }
@@ -2513,9 +2513,9 @@ struct ChatWorkbenchView: View {
                 #endif
             }.modifier(ChatContentBlock())
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.secondary)
+                Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.workbenchDetail)
                 DisclosureGroup(newLabel("technicalName")) {
-                    Text(newLabel("systemPromptMeaning")).font(.caption).foregroundStyle(.secondary)
+                    Text(newLabel("systemPromptMeaning")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let notes = session.importLossNotes, !notes.isEmpty {
                     DisclosureGroup(newLabel("importLosses")) {
@@ -2524,7 +2524,7 @@ struct ChatWorkbenchView: View {
                     }
                 }
                 if session.originSessionID != nil {
-                    Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。")).font(.caption).foregroundStyle(.secondary)
+                    Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
             }.padding(.horizontal, WorkbenchDesign.Space.labelInset)
         }
@@ -2538,7 +2538,7 @@ struct ChatWorkbenchView: View {
         let range = nativeEditorHeight(lines: WorkbenchDesign.Chat.minimumRulesLines, font: font)...nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumRulesLines, font: font)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             HStack(spacing: WorkbenchDesign.Space.block) {
-                Text(title).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                Text(title).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                 Spacer(minLength: 0)
                 WorkbenchMenu(title) {
                     WorkbenchMenuAction(label("clearSystem", "清空系统提示")) {
@@ -2605,7 +2605,7 @@ struct ChatWorkbenchView: View {
             ForEach(fields) { field in
                 if field.id == "toolsJSON" {
                     Text(newLabel("customTools")).font(.subheadline)
-                    Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.secondary)
+                    Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 QuickParameterField(ownerID: session.id.uuidString, operationID: node.operationID,
                     modelIdentity: node.parameters["modelID"]?.string,
@@ -2794,7 +2794,7 @@ struct ChatWorkbenchView: View {
             }
             if chat.selectedPath.last?.role == .user {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
                 if !session.attachments.isEmpty {
@@ -3809,14 +3809,14 @@ private struct ChatEditForm: View {
                 case .defaultSystem: newLabel("editDefaultSystem")
             }
             Text(title).font(.headline)
-            if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.secondary) }
+            if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.workbenchDetail) }
             if edit.kind == .answer {
                 Text(newLabel("originalPreserved"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             if edit.kind == .tags {
                 Text(newLabel("tagLines"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             NativeTextEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
                 accessibilityIdentifier: "chat-edit-\(edit.sessionID.uuidString)", accessibilityLabel: title, onEdit: { text = $0 })

@@ -89,7 +89,7 @@ struct ModelLocalFilesForm: View {
         ScrollView { VStack(alignment: .leading, spacing: 16) {
             if !reuseOnly && knownSource == nil && copyingModelID == nil {
                 if model.localFileSelection == nil {
-                    Text(t("local.intro")).foregroundStyle(.secondary)
+                    Text(t("local.intro")).foregroundStyle(.workbenchDetail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button(t("chooseFolder")) { startManualInspection() }

@@ -39,13 +39,13 @@ struct SharedLibraryTagSection: View {
                 Text(store.metadata.tags.values.filter { ids.contains($0.id) }.map(\.name).sorted().joined(separator: " · ").nilIfEmpty ?? text("none", "无共享标签"))
                     .font(.caption).textSelection(.enabled)
                 if !store.metadata.importedLegacyKeys.contains(target.key), !target.legacy.isEmpty {
-                    Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                    Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).font(.caption).foregroundStyle(.orange) }
                 Button(CommonText.editTags.text(language)) { editing = true }
                     .accessibilityIdentifier("organization-tags-edit")
                     .workbenchSheet(isPresented: $editing, title: workflowText(language, "childPanel.name.tags")) { SharedLibraryTagEditor(store: store, targets: [target], validateTarget: validateTarget) }
-            } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .font(.caption).foregroundStyle(.secondary) }
+            } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .font(.caption).foregroundStyle(.workbenchDetail) }
         }
     }
 }
@@ -82,8 +82,8 @@ struct SharedLibraryTagEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(text("edit", "编辑标签…")).font(.headline)
             Text(targets.map(\.title).joined(separator: " · ")).lineLimit(3)
-            if targets.contains(where: { !$0.isRuntime }) { Text(text("storage", "")).font(.caption).foregroundStyle(.secondary) }
-            if targets.contains(where: \.isRuntime) { Text(text("runtimeStorage", "")).font(.caption).foregroundStyle(.secondary) }
+            if targets.contains(where: { !$0.isRuntime }) { Text(text("storage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
+            if targets.contains(where: \.isRuntime) { Text(text("runtimeStorage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
             ForEach(targets) { SharedLibrarySystemTags(target: $0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -100,7 +100,7 @@ struct SharedLibraryTagEditor: View {
                         if !target.legacy.isEmpty {
                             Divider()
                             Text(target.title + " · " + text("legacy", "旧标签（尚未整合）")).font(.subheadline)
-                            Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .font(.caption).foregroundStyle(.secondary)
+                            Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .font(.caption).foregroundStyle(.workbenchDetail)
                             ForEach(target.legacy.indices, id: \.self) { index in
                                 Toggle(target.legacy[index], isOn: Binding(get: { selectedLegacy[target.id]?.contains(index) == true }, set: { value in
                                     if value { selectedLegacy[target.id, default: []].insert(index) }
@@ -265,7 +265,7 @@ private struct SharedLibrarySystemTags: View {
                 if let kind = target.contentKind { Text(WorkflowCanvasPresentation.kind(kind, language: language)) }
                 if !target.inputs.isEmpty { row("metadata.tags.inputs", target.inputs) }
                 if !target.outputs.isEmpty { row("metadata.tags.outputs", target.outputs) }
-            }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }.font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
         }
     }
     private func row(_ key: String, _ kinds: Set<WorkflowDataKind>) -> some View {

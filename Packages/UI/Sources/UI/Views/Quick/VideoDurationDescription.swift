@@ -9,7 +9,7 @@ struct VideoDurationDescription: View {
     var body: some View {
         if let seconds = Self.seconds(node: node, raw: raw) {
             Text(workflowText(language, "workflow.video.duration", arguments: ["seconds": seconds]))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("video-duration")

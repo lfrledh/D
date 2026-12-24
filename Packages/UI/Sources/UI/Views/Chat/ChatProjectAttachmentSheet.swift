@@ -87,14 +87,14 @@ struct ChatProjectAttachmentSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if !loaded { ProgressView() }
             else if choices.isEmpty { Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.noSupportedPublishedAssetsInThisProject")) }
             List(choices, selection: $selected) { choice in
                 VStack(alignment: .leading) {
                     Text(choice.name)
                     Text(WorkflowCanvasPresentation.kind(choice.reference.kind, language: copyLanguage))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                     DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
                         Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
                     }

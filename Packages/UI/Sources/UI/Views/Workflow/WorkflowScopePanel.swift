@@ -61,7 +61,7 @@ struct WorkflowScopePresentation: Identifiable {
                 WorkbenchChoice(CommonText.continueAfterNode.text(language), value:3)
             }.onChange(of: mode) { _, _ in choices = [:] }
             Text(text("explanation", "边界输入必须选择一个明确的已保存结果；不会自动取最新版本。重新运行产生新记录，旧记录不变。"))
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.workbenchDetail)
             if let graph = controller.rootGraph,
                let slice = try? WorkflowScopePlanner.select(graph: graph, selection: selection, tools: controller.tools, registry: controller.registry) {
                 let boundaries = slice.boundaries
@@ -89,7 +89,8 @@ struct WorkflowScopePresentation: Identifiable {
                                         WorkflowTechnicalDetails(value: String(describing: call.address) + "\n" + call.step.id.uuidString + " / " + boundary.sourcePort)
                                     }
                                 }
-                            }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            }.padding(8).foregroundStyle(.workbenchPrimary)
+                            .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
                 }

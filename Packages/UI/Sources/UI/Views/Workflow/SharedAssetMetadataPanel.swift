@@ -93,7 +93,7 @@ struct SharedAssetMetadataPanel: View {
                         ]))
                         if video.durationDenominator > 0 { row(t("duration"), WorkbenchDisplayFormat.seconds(Double(video.durationNumerator) / Double(video.durationDenominator), decimals: 3, language: language)) }
                     }
-                    Text(t("unknownRule")).font(.caption2).foregroundStyle(.secondary)
+                    Text(t("unknownRule")).font(.caption2).foregroundStyle(.workbenchDetail)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             GroupBox(t("source")) {
@@ -173,7 +173,7 @@ struct SharedAssetMetadataPanel: View {
     }
     @ViewBuilder private func row(_ title: String, _ value: String?) -> some View {
         if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }
+            VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.workbenchDetail); Text(value).textSelection(.enabled) }
         }
     }
     private func dimension(_ title: String, value: Int, width: Bool) -> some View {
@@ -291,7 +291,7 @@ struct RuntimeValueMetadataPanel: View {
             }.accessibilityIdentifier("runtime-annotations-edit")
             SharedLibraryTagSection(store: library,
                 target: .init(key: identity.storageKey, title: annotation?.name ?? title, legacy: [], contentKind: value.kind), validateTarget: validate)
-            Text(metadataText(language, "runtimeOwnership", "", "")).font(.caption).foregroundStyle(.secondary)
+            Text(metadataText(language, "runtimeOwnership", "", "")).font(.caption).foregroundStyle(.workbenchDetail)
         }
         .workbenchSheet(item: $draft, title: workflowText(language, "childPanel.name.metadata")) { captured in
             AssetAnnotationEditor(initial: captured.initial, context: value.createdAt.formatted(date: .abbreviated, time: .standard),

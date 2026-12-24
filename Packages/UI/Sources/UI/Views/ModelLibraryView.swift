@@ -152,7 +152,7 @@ public struct ModelLibraryView: View {
                     } else { inventoryList }
                 }
                 Text(text("logical", "大小为逻辑文件字节，不保证等量释放空间。"))
-                    .font(.caption).foregroundStyle(.secondary).padding(16)
+                    .font(.caption).foregroundStyle(.workbenchDetail).padding(16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -292,9 +292,9 @@ public struct ModelLibraryView: View {
                                             let seconds = Double(resource.record.totalBytes > resource.record.downloadedBytes ? resource.record.totalBytes - resource.record.downloadedBytes : 0) / speed
                                             if seconds.isFinite, seconds > 0 { Text(workflowText(language, "modelManagement.remaining", arguments: ["seconds": String(Int(ceil(seconds)))])) }
                                         }
-                                    }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }.font(.caption.monospacedDigit()).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
                                 }
-                                Text(taskStatus(task)).font(.caption).foregroundStyle(.secondary)
+                                Text(taskStatus(task)).font(.caption).foregroundStyle(.workbenchDetail)
                                 if model.currentDownloadResource(for: task) != nil, task.error != nil || task.postActionError != nil {
                                     Button(text("resolve", "处理…")) { model.selectedTask = task.id; expandedTask = task.id }.font(.caption)
                                 }
@@ -384,7 +384,7 @@ public struct ModelLibraryView: View {
                             }
                             Spacer()
                             Text(ModelLibraryModel.formatBytes(resource.record.totalBytes))
-                        }.font(.caption).foregroundStyle(.secondary)
+                        }.font(.caption).foregroundStyle(.workbenchDetail)
                         if model.snapshot?.aceRecoveryModelIDs.contains(resource.record.id) == true {
                             Text(workflowText(language, "model.failure.recoveryPendingForModel"))
                                 .font(.caption).foregroundStyle(.orange)
@@ -402,7 +402,7 @@ public struct ModelLibraryView: View {
                                 ModelSpecificationFields(descriptor: ModelNodeCatalog.entries.first { $0.id == item.identity }, font: .caption)
                                 WorkflowTechnicalDetails(value: item.identity)
                                 Text(item.location?.path ?? text("locationUnread", "位置尚未读取")).font(.caption).textSelection(.enabled)
-                                Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).font(.caption).foregroundStyle(.secondary)
+                                Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).font(.caption).foregroundStyle(.workbenchDetail)
                                 let offered = WorkbenchModelAvailability.offers(configurationIdentity: item.identity)
                                 if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.caption) }
                                 if offered, let location = item.location {
@@ -474,8 +474,8 @@ public struct ModelLibraryView: View {
                 LabeledContent(text("preparation", "准备"), value: preparation(resource))
             }
             ModelSpecificationSummary(descriptor: descriptor(entry))
-            if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.secondary) }
-            Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.secondary)
+            if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.workbenchDetail) }
+            Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.workbenchDetail)
             WorkbenchSheetRows {
                 field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
                 field("local.inUseLocation", "", resourceLocation(resource))
@@ -488,7 +488,7 @@ public struct ModelLibraryView: View {
             if record.activeLeaseCount > 0 { Text(text("inUse", "正在运行、排队、准备或备份中，文件受到保护。")) }
             if resource.control.requiresTokenizerUpgrade == true {
                 Text(text(resource.control.role == .execution ? "tokenizerExecutionUpgrade" : (record.storage == .external ? "tokenizerExternal" : "tokenizerUpgrade"), ""))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.workbenchDetail)
             }
             if let reason = record.locationIssue { Text(text(reason.rawValue)).foregroundStyle(.orange) }
             let recoveryPending = model.snapshot?.aceRecoveryModelIDs.contains(record.id) == true
@@ -677,7 +677,7 @@ public struct ModelLibraryView: View {
     }
 
     private func field(_ key: String, _ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) { Text(text(key, title)).font(.caption).foregroundStyle(.secondary); Text(value).font(.callout).textSelection(.enabled) }
+        VStack(alignment: .leading, spacing: 4) { Text(text(key, title)).font(.caption).foregroundStyle(.workbenchDetail); Text(value).font(.callout).textSelection(.enabled) }
     }
     private func registration(_ state: ModelRegistrationState) -> String { text("registration." + state.rawValue, state.rawValue) }
     private func fileState(_ resource: ModelResource) -> String {
@@ -715,7 +715,7 @@ public struct ModelLibraryView: View {
     @ViewBuilder private func taskPrimary(_ task: ModelDownloadTask) -> some View {
         if model.pendingDownloadAction(for: task) != nil { ProgressView().controlSize(.small) }
         else if model.currentDownloadResource(for: task) == nil {
-            Text(text("historicalDownload", "历史记录")).font(.caption).foregroundStyle(.secondary)
+            Text(text("historicalDownload", "历史记录")).font(.caption).foregroundStyle(.workbenchDetail)
                 .help(text("historicalDownloadHelp", "此记录不代表当前下载；请在模型管理中查看当前文件。"))
         } else if task.preparationRunning == true {
             Button(text("cancel")) { Task { await model.cancelTask(task, keepPartial: true) } }
@@ -962,7 +962,7 @@ struct ModelStorageDownloadSettings: View {
             }
             Button(text("credentialRemove")) { Task { await model.removeDownloadCredential() } }
                 .disabled(!model.canChangeDownloadCredential).accessibilityIdentifier("model-credential-remove")
-            Text(text("credentialHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(text("credentialHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             if let error = model.errorMessage, model.recovery == nil { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.buttonStyle(WorkbenchGlassButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.refreshStorageStatus() }

@@ -135,7 +135,7 @@ struct LowMemoryPreferenceControl: View {
                     WorkbenchChoice(workflowText(language, "memory.preference." + value.rawValue), value: value)
                 }
             }.accessibilityIdentifier("settings-low-memory-preference")
-            Text(workflowText(language, "memory.preferenceHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(language, "memory.preferenceHelp")).font(.caption).foregroundStyle(.workbenchDetail)
         }
     }
 }

@@ -23,7 +23,7 @@ struct ChatMCPPanel: View {
                 TextField(workflowText(copyLanguage, "chat.mCPPanel.address"), text: $endpoint).textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .disabled(chat.mcpSessionID != nil)
                 DisclosureGroup(workflowText(copyLanguage, "chat.mCPPanel.technical")) {
-                    Text(workflowText(copyLanguage, "chat.mCPPanel.streamableHTTPHTTPSOrLocalLoopbackOnlyNoLoginCredential")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(copyLanguage, "chat.mCPPanel.streamableHTTPHTTPSOrLocalLoopbackOnlyNoLoginCredential")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 Toggle(workflowText(copyLanguage, "chat.mCPPanel.allowThisConnectionAndSendTheExplicitlyEnteredArguments"), isOn: $permission)
                     .onChange(of: permission) { _, value in if !value && ownsConnection { Task { await chat.disconnectMCP() } } }

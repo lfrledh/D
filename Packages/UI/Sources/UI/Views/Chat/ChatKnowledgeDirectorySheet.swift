@@ -18,14 +18,14 @@ struct ChatKnowledgeDirectorySheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.chooseDocumentsToCopy")).font(.headline)
             Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.onlySelectedDirectFilesAreImportedFoldersLinksAndUnsupported"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             ScrollView {
                 ForEach(inventory.entries) { entry in
                     Toggle(entry.name + " · \(entry.byteCount) B", isOn: Binding(get: { selected.contains(entry.url) }, set: {
                         if $0 { selected.insert(entry.url) } else { selected.remove(entry.url) }
                     })).disabled(importing)
                 }
-                ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.workbenchDetail) }
             }
             if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {

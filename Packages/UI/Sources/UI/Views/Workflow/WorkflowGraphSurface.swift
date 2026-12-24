@@ -1635,7 +1635,7 @@ private struct WorkflowNodeCard: View {
                     .allowsHitTesting(false)
             }
             if isContainer && collapsed {
-                Text(containerCollapsedSummary).font(.system(size: 10 * scale)).foregroundStyle(.secondary)
+                Text(containerCollapsedSummary).font(.system(size: 10 * scale)).foregroundStyle(.workbenchDetail)
                     .lineLimit(2).padding(.horizontal, 12 * scale).frame(height: 28 * scale).allowsHitTesting(false)
             }
             if isContainer && !collapsed {

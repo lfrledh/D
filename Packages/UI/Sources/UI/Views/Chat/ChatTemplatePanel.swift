@@ -16,7 +16,7 @@ struct ChatTemplatePanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(workflowText(language, "chat.templatePanel.templateAndTokenPreview")).font(.headline)
             Text(workflowText(language, "chat.templatePanel.readsTheInstalledTokenizerOnlyMediaPlaceholdersPrecedeVisionProcessing"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             HStack {
                 Button(workflowText(language, "chat.templatePanel.previewCurrentRequest")) {
                     error = nil; result = nil

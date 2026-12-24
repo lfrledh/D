@@ -32,12 +32,12 @@ struct ChatDefaultsSettingsPanel: View {
             Text(chat.isTemporary
                  ? t("defaults.temporaryScope", "Applies only to new conversations in this temporary workspace; kept in memory.", "仅用于此临时工作区的新会话，保存在内存中。")
                  : t("defaults.appScope", "Saved in application preferences. Existing conversations are unchanged.", "保存于应用偏好，不回写已有会话。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             NativeTextEditor(value: draft, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "settings-default-rules", onEdit: { draft = $0 },
                 transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                 .frame(height: 140).padding(8).workbenchPanel(cornerRadius: 10)
-            Text(draft == chat.defaultSystemPrompt ? t("defaults.saved", "Saved default", "已保存的默认规则") : t("defaults.unsaved", "Changes not saved", "修改尚未保存")).font(.caption).foregroundStyle(.secondary)
+            Text(draft == chat.defaultSystemPrompt ? t("defaults.saved", "Saved default", "已保存的默认规则") : t("defaults.unsaved", "Changes not saved", "修改尚未保存")).font(.caption).foregroundStyle(.workbenchDetail)
             HStack {
                 Button(t("defaults.save", "Save default", "保存默认规则")) {
                     do { guard isAvailable() else { return }; try chat.setDefaultSystemPrompt(draft); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
@@ -49,7 +49,7 @@ struct ChatDefaultsSettingsPanel: View {
             Divider()
             Text(t("presets.title", "Chat presets · current workspace", "聊天预设 · 当前工作区")).font(.headline)
             Text(t("presets.scope", "Presets are saved in the current project. Managing them does not change conversations; they take effect only when you click Apply.", "预设保存在当前项目中。管理预设不会改变对话；只有点击应用才会生效。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             ChatPresetsManagementPanel(chat: chat, isAvailable: isAvailable, sessionID: chat.state.selectedSessionID)
         }.onAppear { if !loaded { draft = chat.defaultSystemPrompt; loaded = true } }
             .workbenchCloseProtection(isDirty: loaded && draft != chat.defaultSystemPrompt, save: {
@@ -164,7 +164,7 @@ struct ChatSpeechSettingsPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("voice.title", "Read-aloud voice · current chat workspace", "朗读声音 · 当前聊天工作区")).font(.headline)
             Text(t("voice.scope", "Uses the existing system speech service. Voice and rate last for this opening; they do not change recognition language or the chat model.", "沿用当前系统朗读服务。声音和语速仅本次打开有效，不改变识别语言或聊天模型。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             WorkbenchPicker(t("voice.choice", "System voice", "系统声音"), selection: Binding(get: { voice }, set: { value in
                 do { if value.isEmpty { try chat.speech.selectSystemDefaultVoice() } else { try chat.speech.selectVoice(id: value) }; voice = chat.speech.voiceID ?? ""; issue = nil }
                 catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
@@ -198,7 +198,7 @@ struct ChatSearchCredentialsPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("credentials.title", "Search credentials", "搜索服务凭据")).font(.headline)
             Text(t("credentials.scope", "Only the local key-file bookmark is stored in application settings. Keys are excluded from projects and backups. Opening this page sends no request; live service validation remains deferred.", "应用设置仅保存本地密钥文件的访问关联；密钥不进入项目与备份。打开此页不发请求；真实服务验证仍延期。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             ForEach([ChatSearchProvider.brave, .bocha], id: \.self) { provider in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(provider == .brave ? "Brave Search" : "Bocha Web Search").font(.subheadline.bold())

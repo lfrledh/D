@@ -62,7 +62,7 @@ struct ChatToolsPanel: View {
                 Text(workflowText(copyLanguage, "chat.toolsPanel.taskStatusAndResults")).font(.headline)
                 Toggle(workflowText(copyLanguage, "chat.toolsPanel.showHistoryForAllTasks"), isOn: $showAllHistory)
                 if (session.toolActivities ?? []).filter({ showAllHistory || family($0.request) == tool }).isEmpty {
-                    Text(workflowText(copyLanguage, "chat.toolsPanel.noRecordsForThisTask")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(copyLanguage, "chat.toolsPanel.noRecordsForThisTask")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if chat.isToolRunning {
                     Button(workflowText(copyLanguage, tool == "mcp" ? "chat.mCPPanel.stopCall" : "chat.toolsPanel.stopTool")) { Task { await chat.cancelTool() } }
@@ -77,7 +77,7 @@ struct ChatToolsPanel: View {
                         if activity.request.hasTransientResult, activity.status == .completed {
                             if let preview = chat.searchResponse(activityID: activity.id, sessionID: session.id) {
                                 Text(workflowText(copyLanguage, "chat.toolsPanel.searchSummariesOnlyReadAPageToObtainSourceText"))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(.workbenchDetail)
                                 if preview.rejectedCount > 0 {
                                     Text(workflowText(copyLanguage, "chat.toolsPanel.skippedUnsafeResults", arguments: ["count": String(preview.rejectedCount)]))
                                 }
@@ -95,13 +95,13 @@ struct ChatToolsPanel: View {
                                         Button(workflowText(copyLanguage, "chat.toolsPanel.readPage")) { run(.pageRead(result.url)) }
                                             .disabled(chat.isToolRunning || session.webOptions?.allowed != true || unavailable != nil)
                                         if let unavailable {
-                                            Text(unavailable).font(.caption).foregroundStyle(.secondary)
+                                            Text(unavailable).font(.caption).foregroundStyle(.workbenchDetail)
                                         }
                                     }
                                 }
                             } else {
                                 Text(workflowText(copyLanguage, "chat.toolsPanel.temporarySearchSummariesAreNoLongerAvailableSearchAgainExplicitly"))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(.workbenchDetail)
                             }
                         }
                         if let json = activity.resultJSON {
@@ -130,12 +130,12 @@ struct ChatToolsPanel: View {
                                     Text(workflowText(copyLanguage, "chat.toolsPanel.result") + result.decimal).font(.headline).textSelection(.enabled)
                                     if result.mayBeRounded { Text(workflowText(copyLanguage, "chat.toolsPanel.thisResultMayBeRounded")).font(.caption) }
                                 } else {
-                                    Text(workflowText(copyLanguage, "chat.toolsPanel.savedResultExpandToInspectBeforeAdopting")).font(.caption).foregroundStyle(.secondary)
+                                    Text(workflowText(copyLanguage, "chat.toolsPanel.savedResultExpandToInspectBeforeAdopting")).font(.caption).foregroundStyle(.workbenchDetail)
                                 }
                                 DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.resultDetailsOriginalData")) {
                                     Text(String(json.prefix(8_192))).font(.caption.monospaced()).textSelection(.enabled)
                                     if json.count > 8_192 {
-                                        Text(workflowText(copyLanguage, "chat.toolsPanel.previewShowsTheFirst8192CharactersTheCompleteSaved")).font(.caption).foregroundStyle(.secondary)
+                                        Text(workflowText(copyLanguage, "chat.toolsPanel.previewShowsTheFirst8192CharactersTheCompleteSaved")).font(.caption).foregroundStyle(.workbenchDetail)
                                     }
                                 }
                                 Button(workflowText(copyLanguage, "chat.toolsPanel.addFullResultToNextMessage")) {
@@ -175,7 +175,7 @@ struct ChatToolsPanel: View {
         switch tool {
         case "mcp": EmptyView()
         case "python":
-            Text(workflowText(copyLanguage, "chat.toolsPanel.pythonHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.pythonHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.pythonLimits")) {
                 Text(workflowText(copyLanguage, "chat.toolsPanel.runsOnlyInBundledCPythonWASINoNetworkHostFiles")).font(.caption)
             }
@@ -208,7 +208,7 @@ struct ChatToolsPanel: View {
             if let provider = session.webOptions?.provider {
                 Text(chat.configuredSearchProviders.contains(provider)
                     ? workflowText(copyLanguage, "chat.organization.credentials.connected")
-                    : workflowText(copyLanguage, "chat.toolsPanel.credentialNotConfigured")).font(.caption).foregroundStyle(.secondary)
+                    : workflowText(copyLanguage, "chat.toolsPanel.credentialNotConfigured")).font(.caption).foregroundStyle(.workbenchDetail)
                 Button(workflowText(copyLanguage, "chat.toolsPanel.manageCredentialsInSettings")) { chooseSearchCredential(provider) }
             }
 
@@ -217,15 +217,15 @@ struct ChatToolsPanel: View {
             })).disabled(session.webOptions?.provider == nil && session.webOptions?.allowed != true)
             Toggle(workflowText(copyLanguage, "chat.toolsPanel.beforeSendingSearchTheVisibleQuestionAndReadTheFirst"), isOn: Binding(get: { session.webOptions?.automaticSearch == true }, set: { value in updateWeb { $0.automaticSearch = value } }))
                 .disabled(session.webOptions?.allowed != true || session.webOptions?.provider == nil)
-            Text(workflowText(copyLanguage, "chat.toolsPanel.automaticHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.automaticHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             Text(workflowText(copyLanguage, "chat.toolsPanel.onlyTheVisibleQueryGoesToTheSelectedSearchService"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             TextField(workflowText(copyLanguage, "chat.toolsPanel.searchQuery"), text: $query)
             Button(workflowText(copyLanguage, "chat.toolsPanel.manualSearch")) {
                 if let provider = session.webOptions?.provider { run(.providerSearch(query: query, provider: provider)) }
             }.disabled(chat.isToolRunning || session.webOptions?.allowed != true || query.isEmpty || session.webOptions?.provider == nil)
                 .help(workflowText(copyLanguage, "chat.toolsPanel.manualSearchHelp"))
-            Text(workflowText(copyLanguage, "chat.toolsPanel.transientHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.transientHelp")).font(.caption).foregroundStyle(.workbenchDetail)
         case "calculator":
             HStack {
                 TextField(workflowText(copyLanguage, "chat.toolsPanel.leftNumber"), text: $left)
@@ -252,7 +252,7 @@ struct ChatToolsPanel: View {
         case "time":
             TextField(workflowText(copyLanguage, "chat.toolsPanel.dateTime"), text: $instant)
             TextField(workflowText(copyLanguage, "chat.toolsPanel.timeZone"), text: $zone)
-            Text(workflowText(copyLanguage, "chat.toolsPanel.timeHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.timeHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             Button(workflowText(copyLanguage, "chat.toolsPanel.convertFromUTC")) { run(.time(.init(instant: instant, sourceTimeZone: "UTC", targetTimeZone: zone))) }.disabled(chat.isToolRunning)
         default:
             WorkbenchPicker(workflowText(copyLanguage, "chat.toolsPanel.selectedTextAttachmentCSV"), selection: $csvID) {

@@ -102,7 +102,7 @@ struct QuickBackgroundStatus: View {
     var body: some View {
         if quick.isRunning, quick.activeCategory != .text {
             Text(QuickRunStatus.text(quick, language: language))
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .font(.caption).foregroundStyle(.workbenchDetail).monospacedDigit()
         }
     }
 }
@@ -561,7 +561,7 @@ struct QuickGenerationView: View {
             DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                     Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                     ForEach(definition.fields.filter {
                         WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
                     }) { field in
@@ -716,7 +716,7 @@ struct QuickGenerationView: View {
                 Image(systemName: quick.category == .audio ? "waveform" : quick.category == .image ? "photo" : "video").font(.system(size: WorkbenchDesign.Icon.emptyPreview))
                 if quick.category == .audio { Text(audioText("empty")); audioOutputWarning }
                 else { Text(refinementText("preview")); Text(refinementText("previewHelp")) }
-            }.foregroundStyle(.secondary)
+            }.foregroundStyle(.workbenchDetail)
         }
     }
 
@@ -780,7 +780,7 @@ struct QuickGenerationView: View {
             Group {
                 if quick.isRunning && quick.saveIssue == nil && quick.error == nil {
                     WorkbenchElapsedLabel(start: runningSince) { runningStatus + " · " + $0 }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                         .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
                 } else if let result = inputImportResult, result.display(language) != nil {
                     Text(result.display(language) ?? "").foregroundStyle(.red).help(result.display(language) ?? "")
@@ -809,12 +809,12 @@ struct QuickGenerationView: View {
                           let receipt = quick.lastImageTransfer, !receipt.savePending,
                           receipt.draftID == quick.draft?.id, !quick.isRunning, quick.saveIssue == nil {
                     Text(workflowText(language, receipt.created ? "chat.transfer.created" : "chat.transfer.filled"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                 } else if inputNotice == nil, !quick.isRunning, quick.category != .text,
                           let chat = model.projectSession.chat, chat.isRunning, chat.activeAttemptID != nil {
-                    Text(QuickRunStatus.chatText(chat, language: language)).foregroundStyle(.secondary)
+                    Text(QuickRunStatus.chatText(chat, language: language)).foregroundStyle(.workbenchDetail)
                 } else {
-                    Text(inputNotice ?? "").foregroundStyle(.secondary)
+                    Text(inputNotice ?? "").foregroundStyle(.workbenchDetail)
                 }
             }.font(.system(size: captionSize)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             let requestID = quick.activeRunID
@@ -868,7 +868,7 @@ struct QuickGenerationView: View {
         Text(refinementText("resultsAndCandidates")).font(.system(size: captionSize, weight: .semibold)).foregroundStyle(palette.secondaryColor).padding(.leading, WorkbenchDesign.Space.iconLabelGap)
         if refs.isEmpty {
             ForEach(quick.visibleRuns) { run in runCard(run) }
-            if quick.visibleRuns.isEmpty { Text(refinementText("noResults")).foregroundStyle(.secondary) }
+            if quick.visibleRuns.isEmpty { Text(refinementText("noResults")).foregroundStyle(.workbenchDetail) }
         } else if quick.category == .image || quick.category == .video {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.block), count: WorkbenchDesign.Quick.resultColumns), spacing: WorkbenchDesign.Space.block) {
                 ForEach(refs, id: \.self) { reference in
@@ -1199,10 +1199,10 @@ struct QuickGenerationView: View {
                     Text(verbatim: target.name)
                     ModelFailureText(failure: failure).foregroundStyle(.red)
                     if case .failed(_, let cause, true) = receipt, cause.code != "workflow.issue.collectionCopyRetained" {
-                        Text(workflowText(language, "workflow.issue.collectionCopyRetained")).foregroundStyle(.secondary)
+                        Text(workflowText(language, "workflow.issue.collectionCopyRetained")).foregroundStyle(.workbenchDetail)
                     }
                 } else {
-                    Text(status.message).foregroundStyle(.secondary)
+                    Text(status.message).foregroundStyle(.workbenchDetail)
                 }
                 switch status.action {
                 case .view:
@@ -1463,7 +1463,7 @@ struct QuickGenerationView: View {
     private func resultBody(_ run: QuickRunRecord, single: Bool) -> some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.labelInset) {
             HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run.status)).font(.caption) }
-            if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).font(.caption).foregroundStyle(.secondary) }
+            if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).font(.caption).foregroundStyle(.workbenchDetail) }
             if WorkflowModelRoutes.isLanguage(run.draft.node.operationID) {
                 WorkflowLanguageResultView(store: quick.store, reference: references(run).first { $0.kind == .text },
                     transient: quick.presentedLanguageRunID == run.id ? quick.presentedLanguageResult : nil,
@@ -1512,7 +1512,7 @@ struct QuickGenerationView: View {
                     .disabled(!quick.canRetry(run))
             }
             if QuickAudioPresentation.requiresWorkflow(run.draft) { Button(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(run.draft) } }
-            if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).font(.caption).foregroundStyle(.secondary) }
+            if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).font(.caption).foregroundStyle(.workbenchDetail) }
             DisclosureGroup(baselineText(language, "label.inputsAndSettingsForThisGeneration")) {
                 Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")
                     .font(.caption.monospaced()).textSelection(.enabled)
@@ -1847,7 +1847,7 @@ struct QuickParameterField: View {
                 }.labelsHidden()
                 if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) {
                     Text(workflowText(language, value.string == "automatic" ? "memory.automaticHelp" : "memory.fixedHelp"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if field.id == "loadingStrategy", WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: "ssdLayered") {
                     Text(workflowText(language, "workflow.loading.quantizedRestriction"))
@@ -1906,7 +1906,7 @@ struct QuickAssetPreview: View {
             if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: compact ? 260 : 550) }
             else if let player { VideoPlayer(player: player).frame(height: reference.kind == .audio ? 90 : (compact ? 240 : 400)) }
             else if let text { Text(text).textSelection(.enabled).lineLimit(compact ? 8 : nil) }
-            else if let noticeKey { Text(workflowText(language, noticeKey)).foregroundStyle(.secondary) }
+            else if let noticeKey { Text(workflowText(language, noticeKey)).foregroundStyle(.workbenchDetail) }
             else if let issue { WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).foregroundStyle(.red) }
             else { ProgressView(baselineText(language, "label.readingAssetAction")) }
         }

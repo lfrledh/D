@@ -97,7 +97,7 @@ struct LibrarySearchField: View {
                 .help(text("search", "搜索名称或标签")).accessibilityIdentifier("canvas-node-search")
             WorkflowLibraryFilters(tags: Array(Set(entries.flatMap { $0.systemTags + tags($0) })).sorted(), selected: $filters)
             Text(text("dragHint", "拖到画布，或点 ＋ 添加。双击节点编辑。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             WorkbenchScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(entries.filter { LibrarySearch.matches(query: query, selectedTags: filters, title: $0.title,
@@ -106,7 +106,7 @@ struct LibrarySearchField: View {
                             HStack(alignment: .top) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.title).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                                    Text(entry.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(entry.detail).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
                                     if let model = entry.model {
                                         ModelSpecificationFields(descriptor: SharedLibraryProjection.descriptor(for: model), font: .caption)
                                     }
@@ -115,11 +115,12 @@ struct LibrarySearchField: View {
                                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true)).disabled(!controller.canEditCanvas)
                                     .accessibilityLabel(text("add", "加入画布") + " " + entry.title)
                             }
-                            Text((entry.systemTags + tags(entry)).joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
+                            Text((entry.systemTags + tags(entry)).joined(separator: " · ")).font(.caption2).foregroundStyle(.workbenchDetail)
                             Button(text("editTags", "编辑标签")) { edited = entry }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                         }
                         .padding(9).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(.workbenchPrimary)
+                        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
                         .workflowLocalDrag { entry.transfer.itemProvider() }
                         .help(entry.operation.id)
                         .accessibilityIdentifier("canvas-library-" + entry.id)
@@ -154,7 +155,7 @@ struct WorkflowLibraryFilters: View {
                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true)).accessibilityLabel(workflowText(language, "canvas.library.clear"))
             }
         }
-        if !selected.isEmpty { Text(selected.sorted().joined(separator: " + ")).font(.caption).foregroundStyle(.secondary) }
+        if !selected.isEmpty { Text(selected.sorted().joined(separator: " + ")).font(.caption).foregroundStyle(.workbenchDetail) }
     }
 }
 
@@ -173,7 +174,7 @@ struct WorkflowLibraryFilters: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline)
             Text(workflowText(language, "canvas.tags.note"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if corrupt {
                 Text(workflowText(language, "canvas.tags.corrupt")) .foregroundStyle(.orange)
             }
@@ -241,18 +242,18 @@ struct WorkflowLibraryFilters: View {
             LibrarySearchField(text: $query).textFieldStyle(WorkbenchGlassTextFieldStyle())
                 .help(text("search", "搜索素材或标签")).accessibilityIdentifier("canvas-asset-search")
             WorkflowLibraryFilters(tags: Array(Set(controller.availableAssets.flatMap { systemTags($0) + tags($0) })).sorted(), selected: $filters)
-            Text(text("hint", "拖到画布创建输入，或拖到已有素材节点。")) .font(.caption).foregroundStyle(.secondary)
+            Text(text("hint", "拖到画布创建输入，或拖到已有素材节点。")) .font(.caption).foregroundStyle(.workbenchDetail)
             WorkbenchScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(controller.availableAssets.filter { LibrarySearch.matches(query: query, selectedTags: filters,
                         title: $0.name, detail: $0.note, systemTags: systemTags($0), userTags: tags($0)) }) { asset in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Image(systemName: icon(asset)).foregroundStyle(.secondary)
+                                Image(systemName: icon(asset)).foregroundStyle(.workbenchDetail)
                                 Text(asset.name).font(.callout.weight(.medium)).lineLimit(2)
                                 Spacer(minLength: 0)
                             }
-                            Text((systemTags(asset) + tags(asset)).joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
+                            Text((systemTags(asset) + tags(asset)).joined(separator: " · ")).font(.caption2).foregroundStyle(.workbenchDetail)
                             HStack {
                                 Button(text("add", "加入画布")) { if let project = controller.projectID { onAdd(project, asset.id) } }
                                     .disabled(!controller.canEditCanvas)
@@ -266,13 +267,14 @@ struct WorkflowLibraryFilters: View {
                                     .accessibilityLabel(text("tags", "编辑资产标签"))
                             }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                         }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(.workbenchPrimary)
+                        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
                         .workflowLocalDrag { WorkflowCanvasTransfer.asset(projectID: controller.projectID ?? UUID(), assetID: asset.id).itemProvider() }
                         .accessibilityIdentifier("canvas-asset-" + asset.id.uuidString)
                     }
                     if controller.availableAssets.isEmpty {
                         Text(text("empty", "导入文件或运行节点后，素材会出现在这里。"))
-                            .font(.callout).foregroundStyle(.secondary).padding(.vertical)
+                            .font(.callout).foregroundStyle(.workbenchDetail).padding(.vertical)
                     }
                 }
             }

@@ -175,14 +175,14 @@ struct WorkflowLibraryPreview: View {
             } else if let excerpt = preview?.excerpt {
                 VStack(alignment: .leading, spacing: 1) {
                     if let count = preview?.characters {
-                        Text(workflowText(language, "library.characters", arguments: ["count": String(count)])).font(.caption2).foregroundStyle(.secondary)
+                        Text(workflowText(language, "library.characters", arguments: ["count": String(count)])).font(.caption2).foregroundStyle(.workbenchDetail)
                     }
                     Text(excerpt).font(.caption).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             else if failure != nil {
                 Button { retry += 1 } label: { Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise") }.font(.caption).help(failure.map { workbenchIssueSummary($0, language: language) } ?? "")
-            } else { Image(systemName: entry.item.contentKind == .video ? "film" : entry.item.contentKind == .text ? "text.alignleft" : "photo").foregroundStyle(.secondary) }
+            } else { Image(systemName: entry.item.contentKind == .video ? "film" : entry.item.contentKind == .text ? "text.alignleft" : "photo").foregroundStyle(.workbenchDetail) }
         }
         .task(id: identity) {
             preview = nil; failure = nil

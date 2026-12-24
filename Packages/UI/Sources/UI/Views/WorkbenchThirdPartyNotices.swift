@@ -82,13 +82,13 @@ struct WorkbenchThirdPartyNotices: View {
     private func t(_ key: String) -> String { workflowText(language, "notices." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(t("scope")).font(.caption).foregroundStyle(.secondary)
+            Text(t("scope")).font(.caption).foregroundStyle(.workbenchDetail)
             if failed { Text(t("unavailable")).foregroundStyle(.red) }
             HStack(spacing: 16) {
                 List(selection: $selection) {
                     ForEach(files) { file in
                         VStack(alignment: .leading) {
-                            Text(file.group).font(.caption).foregroundStyle(.secondary)
+                            Text(file.group).font(.caption).foregroundStyle(.workbenchDetail)
                             Text(file.relativePath).font(.caption).lineLimit(2)
                         }.tag(file.id).listRowBackground(Color.clear)
                     }

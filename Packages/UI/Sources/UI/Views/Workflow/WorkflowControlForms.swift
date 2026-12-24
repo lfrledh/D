@@ -490,7 +490,7 @@ struct WorkflowControlEditor: View {
                     "Apply this draft before opening nested content. Reload first if the controlled value changed."
                 ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             }
             controlFields
             HStack {
@@ -584,7 +584,7 @@ struct WorkflowControlEditor: View {
             }
         } else {
             Text(text("workflow.language.control.unsupported", "This node has no editable control block."))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
         }
     }
 
@@ -932,7 +932,8 @@ struct WorkflowGraphInterfaceEditor: View {
             }
             WorkflowControlSchemaSampleEditor(schema: row.schema)
         }
-        .padding(7).background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+        .padding(7).foregroundStyle(.workbenchPrimary)
+        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func outputRow(_ row: Binding<WorkflowInterfaceOutputDraft>) -> some View {
@@ -957,7 +958,8 @@ struct WorkflowGraphInterfaceEditor: View {
             }
             WorkflowControlSchemaSampleEditor(schema: row.schema)
         }
-        .padding(7).background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+        .padding(7).foregroundStyle(.workbenchPrimary)
+        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func outputSelectionTitle(_ row: WorkflowInterfaceOutputDraft) -> String {

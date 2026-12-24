@@ -796,7 +796,7 @@ public struct WorkflowCanvasView: View {
                     .background(palette.ink(WorkbenchDesign.Ink.selected), in: WorkbenchControlShape.capsule)
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).fixedSize()
             BreadcrumbLimit {
-                Text(bodyBreadcrumb).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                Text(bodyBreadcrumb).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                     .lineLimit(1).help(bodyBreadcrumb)
             }
         }.fixedSize(horizontal: false, vertical: true)
@@ -881,11 +881,11 @@ public struct WorkflowCanvasView: View {
                     Text(text("workflow.overview.counts", "{nodes} 个节点 · {wires} 条连接")
                         .replacingOccurrences(of: "{nodes}", with: String(controller.graph?.nodes.count ?? 0))
                         .replacingOccurrences(of: "{wires}", with: String(controller.graph?.connections.count ?? 0)))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                     Button(text("workflow.language.interface", "设置流程输入与输出…")) { interfacePresented = true }.workbenchHelp("MENU-FLOW-INTERFACE")
                         .disabled(controller.graph == nil || !controller.canEditCanvas)
                     Text(text("workflow.overview.hint", "选择卡片以配置节点；选择连线以查看来源和数据。运行终点在下方单独指定。"))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.workbenchDetail)
                 }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 16)
             }
         }
@@ -1066,7 +1066,7 @@ public struct WorkflowCanvasView: View {
         VStack(spacing:6) {
             HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                 Text(resourceContext?.displayName(in: controller, language: languageStore) ?? libraryProjectName)
-                    .font(.system(size: WorkbenchDesign.Font.body)).foregroundStyle(.secondary)
+                    .font(.system(size: WorkbenchDesign.Font.body)).foregroundStyle(.workbenchDetail)
                     .lineLimit(1).truncationMode(.tail)
                 if resourceContext != nil {
                     Button(action: clearLibraryLocation) {
@@ -1088,7 +1088,7 @@ public struct WorkflowCanvasView: View {
                 choices: WorkflowResourceCategory.allCases.map { ($0, $0.title(languageStore)) },
                 helpPrefix: "WORKSPACE-RESOURCE-", fillsResourceRow: true, measurementScope: "workflow-resource")
             if let context = resourceContext {
-                Text(workspaceText(languageStore, context.isCurrent(in: controller) ? "locationQuery" : "locationUnavailable", "", "")).font(.caption).foregroundStyle(.secondary)
+                Text(workspaceText(languageStore, context.isCurrent(in: controller) ? "locationQuery" : "locationUnavailable", "", "")).font(.caption).foregroundStyle(.workbenchDetail)
             }
             ZStack {
                 ForEach(WorkflowResourceCategory.allCases,id:\.self) { tab in
@@ -1287,7 +1287,7 @@ public struct WorkflowCanvasView: View {
                         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover))
                     }
                 } else {
-                    Text(text("workspace.chooseRun", "选择运行记录")).foregroundStyle(.secondary)
+                    Text(text("workspace.chooseRun", "选择运行记录")).foregroundStyle(.workbenchDetail)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
         }
@@ -1546,7 +1546,7 @@ public struct WorkflowCanvasView: View {
     }
     private var runDock: some View {
         HStack(spacing: WorkbenchDesign.Space.compactInset) {
-            Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
+            Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail).lineLimit(1)
                 .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
                 .padding(.trailing, WorkbenchDesign.Space.iconLabelGap).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
@@ -1637,7 +1637,7 @@ public struct WorkflowCanvasView: View {
                         ForEach(0..<4) { mode in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(dockText("range." + String(mode)))
-                                Text(dockText("rangeHelp." + String(mode))).font(.caption).foregroundStyle(.secondary)
+                                Text(dockText("rangeHelp." + String(mode))).font(.caption).foregroundStyle(.workbenchDetail)
                             }.tag(mode)
                         }
                     }.pickerStyle(.radioGroup).labelsHidden().accessibilityIdentifier("workflow-run-range")
@@ -1653,7 +1653,7 @@ public struct WorkflowCanvasView: View {
                         }.pickerStyle(.radioGroup).labelsHidden().disabled(!runOptions.batch || !seedSupported)
                         Text(workspaceText(languageStore, "seedEffect")).font(.caption)
                         if !runOptions.batch || !seedSupported {
-                            Text(dockText(!runOptions.batch ? "seedBatchOnly" : "seedUnsupported")).font(.caption).foregroundStyle(.secondary)
+                            Text(dockText(!runOptions.batch ? "seedBatchOnly" : "seedUnsupported")).font(.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1715,7 +1715,7 @@ public struct WorkflowCanvasView: View {
                                 }
                             }.padding(8).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
                         }
-                        if controller.runs.isEmpty { Text(dockText("noRecords")).foregroundStyle(.secondary) }
+                        if controller.runs.isEmpty { Text(dockText("noRecords")).foregroundStyle(.workbenchDetail) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -1790,7 +1790,7 @@ public struct WorkflowCanvasView: View {
                 Text(runningSummary(fallback: workflowText(languageStore, "workflow.status.runningNow")))
                     .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : "")
             } else if !controller.progressMessage.isEmpty || controller.progressPresentation != nil {
-                Text(controller.progressPresentation.map { workflowProgressText($0, language: languageStore) } ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).foregroundStyle(.secondary)
+                Text(controller.progressPresentation.map { workflowProgressText($0, language: languageStore) } ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).foregroundStyle(.workbenchDetail)
             }
             Spacer()
             if let rawError = controller.errorMessage {
@@ -2224,7 +2224,7 @@ private struct WorkflowNodeInspector: View {
                             fallback: "\(preset.width)×\(preset.height) · \(preset.frameCount)帧 · \(preset.frameRate)fps · \(preset.steps)步 · CFG \(preset.guidance.formatted()) · shift \(preset.scheduleShift.formatted())"
                         ))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -2248,14 +2248,14 @@ private struct WorkflowNodeInspector: View {
                 fallback: "只在明确选择时更新七项参数；不会运行，也不改变模型、提示、种子或内存预算。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.videoPresets.qualityNotice",
                 fallback: "4步仅检查链路；完整短预览不保证成片质量；官方480p起点未在本机本轮验证。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
         }
     }
 
@@ -2269,28 +2269,28 @@ private struct WorkflowNodeInspector: View {
                 fallback: "25Hz（40ms）条件编码音高、起音和延续；同音声部合并，非零力度不编码，鼓当前不受约束。条件服从为近似，不保证精确复现。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.optionalNotes",
                 fallback: "音符和和声均未提供时不约束音符；无和声时显式空音符列表发送所有音高OFF条件，而不是省略条件，但不保证静音；连接和声时仍与音符条件合并。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.output",
                 fallback: "输出限WAV、48kHz、双声道、最长16秒。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.sampling",
                 fallback: "固定采样：温度1.3、Top-k 40、MusicCoCa CFG 3、音符/鼓 CFG 1。"
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
         }
     }
 
@@ -2323,7 +2323,7 @@ private struct WorkflowNodeInspector: View {
                 }
             }
             if let detail = resolved.detail {
-                Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, WorkbenchDesign.Space.labelInset).padding(.top, WorkbenchDesign.Space.iconLabelGap).padding(.bottom, WorkbenchDesign.Space.segmentGap)
@@ -2388,7 +2388,7 @@ private struct WorkflowNodeInspector: View {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                 Text(portName)
                 Text(workflowText(languageStore, "workflow.port.notConnected"))
-                    .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                    .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
             }.font(.system(size: WorkbenchDesign.Font.body)).help(description)
         } else {
             ForEach(connections) { connection in
@@ -2401,9 +2401,9 @@ private struct WorkflowNodeInspector: View {
                             DisclosureGroup {
                                 WorkflowConnectionInspection(controller: controller, connection: connection)
                             } label: { Text(source) }
-                            .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                            .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                         } else {
-                            Text(source).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                            Text(source).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                         }
                     }
                     Spacer(minLength: 0)
@@ -2452,7 +2452,7 @@ private struct WorkflowNodeInspector: View {
                 }
             }
             if let annotation = resolved.annotation, annotation != resolved.title {
-                Text(annotation).font(.callout).foregroundStyle(.secondary)
+                Text(annotation).font(.callout).foregroundStyle(.workbenchDetail)
             }
             Button { showTechnical.toggle() } label: {
                 HStack {
@@ -2502,7 +2502,7 @@ private struct WorkflowNodeInspector: View {
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 if definition.fields.isEmpty {
                     Text(workflowText(languageStore, "workflow.parameters.none"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                 }
                 let hasReferences = controller.graph?.connections.contains {
                     $0.targetNode == node.id && $0.targetPort == "ref"
@@ -2571,7 +2571,7 @@ private struct WorkflowNodeInspector: View {
                     .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold))
                 if definition.inputs.isEmpty {
                     Text(workflowText(languageStore, "workflow.port.noInputs"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                 }
                 ForEach(definition.inputs) { port in
                     let incoming = controller.graph?.connections.filter {
@@ -2583,7 +2583,7 @@ private struct WorkflowNodeInspector: View {
                         )).font(.system(size: WorkbenchDesign.Font.body))
                         Text(WorkflowCanvasPresentation.portSummary(port, language: languageStore))
                             .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                         if incoming.isEmpty {
                             Text(port.required
                                  ? workflowText(languageStore, "workflow.port.notConnected")
@@ -2612,7 +2612,7 @@ private struct WorkflowNodeInspector: View {
                     .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold)).padding(.top, WorkbenchDesign.Space.compactInset)
                 if definition.outputs.isEmpty {
                     Text(workflowText(languageStore, "workflow.port.noOutputs"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                 }
                 ForEach(definition.outputs) { port in
                     HStack {
@@ -2622,7 +2622,7 @@ private struct WorkflowNodeInspector: View {
                         Spacer()
                         Text(WorkflowCanvasPresentation.portSummary(port, language: languageStore))
                             .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
             }
@@ -2638,7 +2638,7 @@ private struct WorkflowNodeInspector: View {
                 HStack {
                     WorkflowStatusBadge(status: step.status, comparison: comparison)
                     Spacer()
-                    Text(step.node.title).font(.caption).foregroundStyle(.secondary)
+                    Text(step.node.title).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if case .unavailable(let diagnostic) = comparison { WorkflowTechnicalDetails(value: diagnostic) }
                 if let error = step.error {
@@ -2683,7 +2683,7 @@ private struct WorkflowNodeInspector: View {
                 }
             } else {
                 Text(workflowText(languageStore, "workflow.execution.noRuns"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.workbenchDetail)
             }
         }
     }
@@ -2694,7 +2694,7 @@ private struct WorkflowNodeInspector: View {
             let related = controller.history(for: node.id).filter { resultRunID == nil || $0.id == resultRunID }
             if related.isEmpty {
                 Text(workflowText(languageStore, "workflow.history.none"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.workbenchDetail)
             }
             ForEach(related.reversed()) { run in
                 VStack(alignment: .leading, spacing: 5) {
@@ -2702,7 +2702,7 @@ private struct WorkflowNodeInspector: View {
                         Text(run.createdAt, format: .dateTime.month().day().hour().minute())
                         Spacer()
                         Text(WorkflowHumanPresentation.runStatus(run, language: languageStore))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                     }
                     WorkflowTechnicalDetails(value: run.id.uuidString)
                     ForEach(WorkflowWorkspacePanels.records(in: run)) { call in
@@ -2735,7 +2735,8 @@ private struct WorkflowNodeInspector: View {
                     }
                 }
                 .padding(8)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(.workbenchPrimary)
+                .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -2825,7 +2826,7 @@ private struct WorkflowFixedToolSheet: View {
                                 }
                             } else {
                                 Text(workflowText(language, "canvas.tool.noInterface", fallback: "未声明公开端口"))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.workbenchDetail)
                             }
                         }
                         WorkflowInspectorSection(workflowText(language, "canvas.tool.nodes", fallback: "内部节点")) {
@@ -2836,12 +2837,12 @@ private struct WorkflowFixedToolSheet: View {
                                     tools: controller.tools, language: language)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(identity.title).font(.callout.weight(.medium))
-                                    Text(identity.detail ?? "").font(.caption).foregroundStyle(.secondary)
+                                    Text(identity.detail ?? "").font(.caption).foregroundStyle(.workbenchDetail)
                                     WorkflowTechnicalDetails(value: node.operationID + "\n" + node.id.uuidString)
                                     if let definition {
                                         Text(definition.inputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: true, language: language) }.joined(separator: ", ") + " → "
                                             + definition.outputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: false, language: language) }.joined(separator: ", "))
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .font(.caption).foregroundStyle(.workbenchDetail)
                                     }
                                 }
                             }
@@ -2849,7 +2850,7 @@ private struct WorkflowFixedToolSheet: View {
                         WorkflowInspectorSection(workflowText(language, "canvas.tool.connections", fallback: "内部连接")) {
                             if tool.graph.connections.isEmpty {
                                 Text(workflowText(language, "canvas.tool.noConnections", fallback: "没有内部连接"))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.workbenchDetail)
                             }
                             ForEach(tool.graph.connections) { connection in
                                 Text(WorkflowConnectionPresentation.title(connection, graph: tool.graph, registry: controller.registry, tools: controller.tools, language: language))
@@ -2991,7 +2992,7 @@ private struct WorkflowFieldEditor: View {
             .disabled(readOnly)
             if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) {
                 Text(workflowText(languageStore, value.string == "automatic" ? "memory.automaticHelp" : "memory.fixedHelp"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             if field.id == "loadingStrategy", WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: "ssdLayered") {
                 Text(workflowText(languageStore, "workflow.loading.quantizedRestriction"))
@@ -3103,7 +3104,7 @@ private struct WorkflowConnectionInspection: View {
             }
             let snapshots = WorkflowConnectionPresentation.snapshots(connection, graphID: controller.graph?.id ?? UUID(), runs: controller.history(for: connection.targetNode))
             Text(workflowText(language, "workflow.connection.history"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if snapshots.isEmpty {
                 Text(workflowText(language, "workflow.connection.noData"))
                     .font(.caption)
@@ -3147,11 +3148,11 @@ private struct WorkflowCanvasConnectionInspector: View {
                         tools: controller.tools, language: language).title
                     let sourceTitle = WorkflowCanvasPresentation.portTitle(operationID: source.operationID, portID: connection.sourcePort, fallback: sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort })?.title ?? connection.sourcePort, input: false, language: language)
                     Text(sourceName + " · " + sourceTitle)
-                    Image(systemName: "arrow.down").foregroundStyle(.secondary)
+                    Image(systemName: "arrow.down").foregroundStyle(.workbenchDetail)
                     Text(targetName + " · " + WorkflowCanvasPresentation.portTitle(operationID: target.operationID, portID: connection.targetPort, fallback: targetDefinition?.inputs.first(where: { $0.id == connection.targetPort })?.title ?? connection.targetPort, input: true, language: language))
                     if let port = sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort }) {
                         Text(WorkflowCanvasPresentation.portDetail(port, language: language))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
                     if let step = controller.latestStep(for: source.id),
                        let value = step.outputs[connection.sourcePort] {
@@ -3159,14 +3160,14 @@ private struct WorkflowCanvasConnectionInspector: View {
                             $0.comparison == .matching ? workflowText(language, "canvas.connection.saved")
                                 : WorkflowOutputComparisonText.title($0.comparison, language: language)
                         } ?? workflowText(language, "canvas.connection.saved"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                         WorkflowStepValues(title: sourceTitle,
                             values: [connection.sourcePort: value], operationID: source.operationID,
                             portsAreInputs: false, controller: controller,
                             onReturnText: { _ in }, allowsReturn: false)
                     } else {
                         Text(workflowText(language, "canvas.connection.notRun", fallback: "未运行：没有已保存的来源输出"))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                     }
                 }
                 Button(workflowText(language, "workflow.action.disconnect"),
@@ -3217,7 +3218,7 @@ private struct WorkflowStepValues: View {
             }
             if values.isEmpty {
                 Text(workflowText(languageStore, "workflow.value.none"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.workbenchDetail)
             }
             ForEach(values.keys.sorted(), id: \.self) { port in
                 if let value = values[port], visible(value) {
@@ -3228,7 +3229,7 @@ private struct WorkflowStepValues: View {
                             fallback: port,
                             input: portsAreInputs,
                             language: languageStore
-                        )).font(.caption).foregroundStyle(.secondary)
+                        )).font(.caption).foregroundStyle(.workbenchDetail)
                         switch value {
                         case .asset(let reference):
                             WorkflowAssetPreview(controller: controller, reference: reference)
@@ -3257,7 +3258,8 @@ private struct WorkflowStepValues: View {
                         }
                     }
                     .padding(8)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(.workbenchPrimary)
+                    .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -3411,7 +3413,7 @@ struct WorkflowAssetPreview: View {
                     languageStore,
                     "workflow.preview.unsupported",
                     fallback: "此引用不能作为单项预览。"
-                )).foregroundStyle(.secondary)
+                )).foregroundStyle(.workbenchDetail)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -3577,7 +3579,7 @@ struct WorkflowWaitingDecision: View {
                     languageStore,
                     "workflow.decision.explicit",
                     fallback: "此步骤等待明确决定。"
-                )).foregroundStyle(.secondary)
+                )).foregroundStyle(.workbenchDetail)
                 Button(workflowText(languageStore, "workflow.action.reject"), role: .destructive) {
                     decide(accept: false, text: nil, candidateID: nil)
                 }.workbenchHelp("DECISION-REJECT")
@@ -3641,17 +3643,17 @@ private struct WorkflowRunPlanSheet: View {
                 "workflow.plan.description",
                 fallback: "以下计划由运行协调器提供；界面原样显示，不推断或改写执行、复用与等待状态。"
             ))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.workbenchDetail)
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     let lines = WorkflowCanvasPresentation.planLines(preview.lines)
                     if lines.isEmpty {
                         Text(workflowText(languageStore, "workflow.plan.empty"))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                     }
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         HStack(alignment: .top) {
-                            Text("\(index + 1).").font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                            Text("\(index + 1).").font(.body.monospacedDigit()).foregroundStyle(.workbenchDetail)
                             Text(line).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -3703,7 +3705,7 @@ private struct WorkflowMetadataRow: View {
     init(_ title: String, _ value: String) { self.title = title; self.value = value }
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.workbenchDetail)
             Spacer(minLength: 8)
             Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
         }
@@ -3739,7 +3741,8 @@ struct WorkflowStatusBadge: View {
         }
         .font(.system(size: 11 * scale, weight: .medium))
         .padding(.horizontal, 7 * scale).padding(.vertical, 4 * scale)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10 * scale, style: .continuous))
+        .foregroundStyle(.workbenchPrimary)
+        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 10 * scale, style: .continuous))
     }
 }
 
@@ -3792,7 +3795,7 @@ private func workflowTemplateMenu(_ entries: [WorkbenchGenerationCommand], langu
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title(key)).font(.headline)
                         Text(title(detail)).font(.body)
-                        Text(title(need)).font(.caption).foregroundStyle(.secondary)
+                        Text(title(need)).font(.caption).foregroundStyle(.workbenchDetail)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(10).contentShape(Rectangle())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))

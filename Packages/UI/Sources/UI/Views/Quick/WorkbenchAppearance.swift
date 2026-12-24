@@ -1060,7 +1060,7 @@ struct WorkbenchItemFeedback: ViewModifier {
 /// Hierarchical .secondary can resolve to half-opacity primary inside a
 /// panel or a native hosting boundary. Use the actual palette for light text.
 struct WorkbenchTextInk: ShapeStyle {
-    enum Role { case primary, detail, block, caution }
+    enum Role { case primary, detail, block, caution, group }
     let role: Role
 
     func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
@@ -1072,6 +1072,8 @@ struct WorkbenchTextInk: ShapeStyle {
         case .block: return AnyShapeStyle(palette.ink(WorkbenchDesign.Ink.hover))
         case .detail:
             return scheme == .light ? AnyShapeStyle(palette.secondaryColor) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
+        case .group:
+            return scheme == .light ? AnyShapeStyle(palette.secondaryColor) : AnyShapeStyle(HierarchicalShapeStyle.primary.opacity(0.55))
         case .caution:
             return scheme == .light ? AnyShapeStyle(palette.foregroundColor) : AnyShapeStyle(Color.orange)
         }
@@ -1082,5 +1084,6 @@ extension ShapeStyle where Self == WorkbenchTextInk {
     static var workbenchDetail: Self { .init(role: .detail) }
     static var workbenchPrimary: Self { .init(role: .primary) }
     static var workbenchBlock: Self { .init(role: .block) }
+    static var workbenchGroup: Self { .init(role: .group) }
     static var workbenchCaution: Self { .init(role: .caution) }
 }

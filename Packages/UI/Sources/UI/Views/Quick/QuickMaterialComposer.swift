@@ -618,7 +618,7 @@ private struct QuickMaterialAssetChip: View {
                         Text("\(index + 1).")
                             .font(materialFont(WorkbenchDesign.Font.caption, preferences))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                     }
                     Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1)
                         .frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)

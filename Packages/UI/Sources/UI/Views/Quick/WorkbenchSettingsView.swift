@@ -89,7 +89,7 @@ public struct WorkbenchSettingsView: View {
         }
     }
     private var unavailableChat: some View {
-        Text(text("chatUnavailable2")).foregroundStyle(.secondary)
+        Text(text("chatUnavailable2")).foregroundStyle(.workbenchDetail)
     }
     @ViewBuilder private func settingsPage(_ section: Section) -> some View {
         switch section {
@@ -119,10 +119,10 @@ public struct WorkbenchSettingsView: View {
                                     .accessibilityIdentifier("settings-open-project").disabled(onProjectFiles == nil)
                             }
                             if onProjectFiles == nil {
-                                Text(text("filesUnavailable")).font(.caption).foregroundStyle(.secondary)
+                                Text(text("filesUnavailable")).font(.caption).foregroundStyle(.workbenchDetail)
                             }
                             Text(text("cacheNote"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                             if let error = library.errorMessage { WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red) }
                         }
                     case .models:
@@ -139,13 +139,13 @@ public struct WorkbenchSettingsView: View {
                         }
                     case .network:
                         WorkbenchSheetForm {
-                            Text(text("proxyNote")).font(.caption).foregroundStyle(.secondary)
+                            Text(text("proxyNote")).font(.caption).foregroundStyle(.workbenchDetail)
                             if let chat { ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid()) } else { unavailableChat }
                         }
                     case .defaults:
                         WorkbenchSheetForm {
                             if let chat {
-                                if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary) }
+                                if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.workbenchDetail) }
                                 ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid())
                             } else { unavailableChat }
                         }
@@ -216,11 +216,11 @@ public struct WorkbenchSettingsView: View {
             }
             Spacer(minLength: WorkbenchDesign.Space.compactInset)
             if let searchTargetLabel {
-                Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                Text(searchTargetLabel).font(.caption).foregroundStyle(.workbenchDetail).padding(.horizontal, WorkbenchDesign.Space.labelInset)
             }
             if Bundle.main.infoDictionary?["DBuildLabel"] != nil {
                 Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.settings")))
-                    .font(.caption).foregroundStyle(ink.opacity(0.45)).textSelection(.enabled)
+                    .font(.caption).foregroundStyle(colorScheme == .light ? model.chatDisplaySettings.preferences.resolvedAppearance.light.secondaryColor : ink.opacity(0.45)).textSelection(.enabled)
                     .lineLimit(1).minimumScaleFactor(0.85).accessibilityIdentifier("settings-build-label")
             }
             if contentClosesSheet {

@@ -56,10 +56,10 @@ struct ChatAssistancePanel: View {
         DisclosureGroup(sectionTitle, isExpanded: expanded ?? $localExpanded) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(copyLanguage, "chat.assistancePanel.offByDefaultEnabledTasksRunAfterCompleteAnswersWith"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 if section == .summary {
                     Toggle(workflowText(copyLanguage, "chat.assistancePanel.createSummariesAutomatically"), isOn: $summary)
-                    Text(workflowText(copyLanguage, "chat.assistancePanel.summaryHelp")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(copyLanguage, "chat.assistancePanel.summaryHelp")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if section == .organization {
                 Toggle(workflowText(copyLanguage, "chat.assistancePanel.automaticTitle"), isOn: $title)
@@ -79,7 +79,7 @@ struct ChatAssistancePanel: View {
                         WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopePersonalChoice"), value: true)
                     }
                     Text(workflowText(copyLanguage, "chat.assistancePanel.recordingAndReadingAreSeparateNewEntriesAreNotInjected"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 }
                 ForEach(section.kinds.filter { enabled($0) }, id: \.self) { kind in
@@ -92,11 +92,11 @@ struct ChatAssistancePanel: View {
                     }
                 }
                 Text(hasChanges ? workflowText(copyLanguage, "chat.outputFormatPanel.changesAreNotApplied") : workflowText(copyLanguage, "chat.assistancePanel.showingSavedSettings"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 Button(workflowText(copyLanguage, "chat.assistancePanel.discardThisGroupSEdits")) { load() }.disabled(!hasChanges)
                 Button(workflowText(copyLanguage, "chat.assistancePanel.applyThisGroup")) { apply() }
                     .accessibilityIdentifier("chat-assistance-apply").disabled(!hasChanges)
-                Text(workflowText(copyLanguage, "chat.assistancePanel.theRunCommandBelowRunsAllSavedEnabledTasksIncluding")).font(.caption).foregroundStyle(.secondary)
+                Text(workflowText(copyLanguage, "chat.assistancePanel.theRunCommandBelowRunsAllSavedEnabledTasksIncluding")).font(.caption).foregroundStyle(.workbenchDetail)
                 HStack {
                     Button(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation")) {
                         do { try chat.runAssistance(sessionID: session.id); error = nil }

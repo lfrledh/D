@@ -62,7 +62,7 @@ struct ChatMemoryPanel: View {
         DisclosureGroup(workflowText(copyLanguage, "chat.memoryPanel.summariesAndMemory")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(copyLanguage, "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 ChatAssistancePanel(chat: chat, session: session, section: .summary, wording: wording)
                 ForEach(summaries) { summary in
                     let provenance = ChatProvenancePresentation(summary: summary)
@@ -83,7 +83,7 @@ struct ChatMemoryPanel: View {
                     .help(workflowText(copyLanguage, editingSummary == nil ? "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff" : "chat.memoryPanel.editSummaryHelp"))
                 Divider()
                 if !chat.isTemporary {
-                Text(workflowText(copyLanguage, "chat.memoryPanel.permissionHelp")).font(.caption).foregroundStyle(.secondary)
+                Text(workflowText(copyLanguage, "chat.memoryPanel.permissionHelp")).font(.caption).foregroundStyle(.workbenchDetail)
                 ChatAssistancePanel(chat: chat, session: session, section: .memory, wording: wording)
                 Toggle(workflowText(copyLanguage, "chat.memoryPanel.usePersonalMemories"), isOn: scopeBinding(.personal))
                 if let id = chat.projectIdentity { Toggle(workflowText(copyLanguage, "chat.memoryPanel.useThisProjectSMemories"), isOn: scopeBinding(.project(id))) }
@@ -104,7 +104,7 @@ struct ChatMemoryPanel: View {
                                 Button(CommonText.edit.text(copyLanguage)) { editingMemory = entry; memoryText = entry.text; personal = entry.scope == .personal }
                                 Button(workflowText(copyLanguage, "chat.memoryPanel.forget"), role: .destructive) { pendingDeactivation = entry }
                             }
-                        } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).font(.caption).foregroundStyle(.secondary) }
+                        } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).font(.caption).foregroundStyle(.workbenchDetail) }
                     }
                 }
                 WorkbenchPicker(workflowText(copyLanguage, "chat.memoryPanel.saveScope"), selection: $personal) {
@@ -169,7 +169,7 @@ struct ChatMemoryPanel: View {
                     ForEach(source.coveredMessageIDs, id: \.self) { Text($0.uuidString) }
                 }
             }
-        }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }.font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
     }
     private func scopeBinding(_ scope: ChatMemoryScope) -> Binding<Bool> {
         Binding(get: { session.memoryScopes?.contains(scope) == true }, set: { value in

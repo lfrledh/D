@@ -765,7 +765,7 @@ public struct SharedLibraryBrowser: View {
             }
             if let collectionNotice {
                 HStack {
-                    WorkbenchIssueText(raw: collectionNotice, key: collectionNoticeCode).font(.caption).foregroundStyle(.secondary)
+                    WorkbenchIssueText(raw: collectionNotice, key: collectionNoticeCode).font(.caption).foregroundStyle(.workbenchDetail)
                     Spacer()
                     if let collectedLocation, let containerNavigation {
                         Button(CommonText.showInProjectAssetLibrary.text(language)) { containerNavigation.reveal(collectedLocation) }
@@ -778,7 +778,7 @@ public struct SharedLibraryBrowser: View {
                 Text(sharedLibraryErrorText(error, language: language)).foregroundStyle(.red).padding(8)
             }
             if workflowContext != nil, visible.isEmpty {
-                Text(workspaceText(language, "locationEmpty")).font(.caption).foregroundStyle(.secondary).padding(8)
+                Text(workspaceText(language, "locationEmpty")).font(.caption).foregroundStyle(.workbenchDetail).padding(8)
             }
             if compact {
                 compactBody
@@ -915,7 +915,7 @@ public struct SharedLibraryBrowser: View {
                 if allowsImport {
                     Text(layoutText(language, "assetLibrary")).font(.headline).lineLimit(1)
                 }
-                Text(scopeDescription.isEmpty ? word("registered", "已登记条目") : scopeDescription).font(.caption2).foregroundStyle(.secondary)
+                Text(scopeDescription.isEmpty ? word("registered", "已登记条目") : scopeDescription).font(.caption2).foregroundStyle(.workbenchDetail)
             }
             Spacer(minLength: 0)
             if allowsImport {
@@ -1092,13 +1092,13 @@ public struct SharedLibraryBrowser: View {
             } else {
             modelTypeFilter
             ForEach(modes) { mode in
-                if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
+                if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.workbenchDetail) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
                 ForEach(mode.children?.contains(where: { $0.entry != nil }) == true ? [mode] : mode.children ?? []) { group in
                     modelFamily(group)
                 }
             }
             }
-            if models.isEmpty { Text(word("empty", "没有符合条件的条目")).foregroundStyle(.secondary) }
+            if models.isEmpty { Text(word("empty", "没有符合条件的条目")).foregroundStyle(.workbenchDetail) }
         }.scrollTargetLayout().frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { modelResultsWidth = $0 }
     }
@@ -1166,7 +1166,7 @@ public struct SharedLibraryBrowser: View {
                 } label: {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
-                        Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                        Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : CommonText.details.text(language))
                 Button {
@@ -1224,7 +1224,7 @@ public struct SharedLibraryBrowser: View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 5) {
                 if canvasMode == nil || canvasMode?.resourceCategory != nil {
-                    Text(kindName(.asset)).font(.caption).foregroundStyle(.primary.opacity(0.55))
+                    Text(kindName(.asset)).font(.caption).foregroundStyle(.workbenchGroup)
                     ForEach(WorkflowResourceCategory.libraryOrder, id: \.self) { type in
                         if canvasMode?.resourceCategory == nil || canvasMode?.resourceCategory == .all || canvasMode?.resourceCategory == type {
                             scopeButton(type.libraryTitle(language), icon: type.symbol, value: .assets(type))
@@ -1233,7 +1233,7 @@ public struct SharedLibraryBrowser: View {
                     Divider()
                 }
                 if canvasMode?.resourceCategory == nil {
-                    Text(workflowText(language, "library.modelGroup")).font(.caption).foregroundStyle(.primary.opacity(0.55))
+                    Text(workflowText(language, "library.modelGroup")).font(.caption).foregroundStyle(.workbenchGroup)
                     ForEach([SharedLibraryItemKind.model, .component, .program, .tool], id: \.self) { kind in
                         if canvasMode == nil || (canvasMode == .nodes && (kind == .model || kind == .component))
                             || (canvasMode == .programs && (kind == .program || kind == .tool)) {
@@ -1243,9 +1243,9 @@ public struct SharedLibraryBrowser: View {
                     Divider()
                 }
                 if !tags.isEmpty || !folderTree.isEmpty || !saved.isEmpty {
-                    Text(workflowText(language, "library.organizeGroup")).font(.caption).foregroundStyle(.primary.opacity(0.55))
+                    Text(workflowText(language, "library.organizeGroup")).font(.caption).foregroundStyle(.workbenchGroup)
                 }
-                Text(word("myTags", "我的标签")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                Text(word("myTags", "我的标签")).font(.caption.weight(.semibold)).foregroundStyle(.workbenchDetail).padding(.top, 8)
                 ForEach(tags) { tag in
                     scopeButton(tag.name, icon: "tag", value: .tag(tag.id))
                         .dropDestination(for: String.self) { (keys: [String], _: CGPoint) -> Bool in
@@ -1253,7 +1253,7 @@ public struct SharedLibraryBrowser: View {
                             openTagEditor(activityIDs: ids, add: [tag.id]); return true
                         }
                 }
-                Text(word("folders", "分类")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                Text(word("folders", "分类")).font(.caption.weight(.semibold)).foregroundStyle(.workbenchDetail).padding(.top, 8)
                 ForEach(folderTree) { folder in
                     scopeButton(folder.name, icon: "folder", value: .folder(folder.id))
                         .padding(.leading, CGFloat(folderDepth(folder.id)) * 10)
@@ -1269,7 +1269,7 @@ public struct SharedLibraryBrowser: View {
                             return acceptDrop(keys) { try store.addMembers($0, to: folder.id) }
                         }
                 }
-                Text(word("savedQueries", "智能筛选")).workbenchHelp("MENU-LIBRARY-SAVED").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                Text(word("savedQueries", "智能筛选")).workbenchHelp("MENU-LIBRARY-SAVED").font(.caption.weight(.semibold)).foregroundStyle(.workbenchDetail).padding(.top, 8)
                 ForEach(saved) { item in
                     scopeButton(item.name, icon: "line.3.horizontal.decrease.circle", value: .saved(item.id))
                         .dropDestination(for: WorkflowCanvasTransfer.self) { values, _ in acceptCollectionDrop(values, into: .saved(item.id)) }.workbenchHelp("MENU-LIBRARY-SAVED-DYNAMIC", target: item.id.uuidString)
@@ -1291,7 +1291,7 @@ public struct SharedLibraryBrowser: View {
         VStack(alignment: .leading, spacing: 12) {
             searchControls
             if !selectingQuickModel {
-                Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
+                Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.workbenchDetail)
                 bulkControls
             }
             if (canvasMode == .nodes && scope != .kind(.component)) || (canvasMode == nil && scope == .kind(.model)) {
@@ -1404,7 +1404,7 @@ public struct SharedLibraryBrowser: View {
                 }
             } else { browserSearchField }
             if state.hasUnsubmittedText {
-                Text(word("searchPending", "待搜索 · 当前仍显示上次搜索结果")).font(.caption2).foregroundStyle(.secondary)
+                Text(word("searchPending", "待搜索 · 当前仍显示上次搜索结果")).font(.caption2).foregroundStyle(.workbenchDetail)
             }
 
             HStack {
@@ -1488,7 +1488,7 @@ public struct SharedLibraryBrowser: View {
                     let count = visible.count, total = entries.count
                     Text(workflowText(language, "library.filter.matchCount",
                         arguments: ["count": String(count), "total": String(total)]))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.caption2).foregroundStyle(.workbenchDetail)
                 }
                 Spacer(minLength: 0)
                 WorkbenchFeatureGuideButton(store: featureHelp)
@@ -1533,7 +1533,7 @@ public struct SharedLibraryBrowser: View {
         let capturedKeys = Set(capturedEntries.map { $0.item.key })
         let validations = capturedEntries.map(tagValidation)
         return HStack(spacing: 6) {
-            Text(word("selected", "已选") + " \(validSelection.count)").font(.caption).foregroundStyle(.secondary)
+            Text(word("selected", "已选") + " \(validSelection.count)").font(.caption).foregroundStyle(.workbenchDetail)
             Spacer()
             WorkbenchMenu {
                 WorkbenchMenuAction(CommonText.editTags.text(language)) { openTagEditor(activityIDs: capturedSelection) }
@@ -1575,7 +1575,7 @@ public struct SharedLibraryBrowser: View {
             } else if let video = metadata?.video, video.durationDenominator > 0 {
                 Text(WorkbenchDisplayFormat.seconds(Double(video.durationNumerator) / Double(video.durationDenominator), decimals: 1, language: language))
             }
-        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }.font(.caption).foregroundStyle(.workbenchDetail).lineLimit(1)
     }
 
     @ViewBuilder private func entryRow(_ entry: SharedLibraryBrowserEntry, compact: Bool) -> some View {
@@ -1585,14 +1585,14 @@ public struct SharedLibraryBrowser: View {
                 WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) })
                     .frame(width: 84, height: 62)
             } else if entry.item.kind != .asset {
-                Image(systemName: icon(entry.item.kind)).foregroundStyle(.secondary)
+                Image(systemName: icon(entry.item.kind)).foregroundStyle(.workbenchDetail)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.item.title).font(.callout.weight(.medium)).lineLimit(2)
                 if entry.item.kind == .asset { assetSummary(entry) }
                 if entry.item.kind == .asset, entry.item.contentKind == .text, let readPreview {
                     WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) }).frame(height: 34)
-                } else { Text(entry.item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                } else { Text(entry.item.detail).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2) }
                 if entry.item.kind == .model {
                     ModelSpecificationSummary(descriptor: ModelNodeCatalog.entries.first { $0.id == entry.item.key })
                     if case .operation(let id, _) = entry.selection, let definition = WorkflowRegistry.standard.operation(id)?.definition {
@@ -1605,12 +1605,12 @@ public struct SharedLibraryBrowser: View {
                     Text(assignedTagNames(entry.item.key)).font(.caption2).lineLimit(2)
                 }
                 if !entry.legacyTags.isEmpty && !store.metadata.importedLegacyKeys.contains(entry.item.key) {
-                    Text(word("legacy", "有尚未整合的旧标签")).font(.caption2).foregroundStyle(.secondary)
+                    Text(word("legacy", "有尚未整合的旧标签")).font(.caption2).foregroundStyle(.workbenchDetail)
                 }
                 Text(readinessName(entry.item.readiness) + " · " + kindName(entry.item.kind))
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(.workbenchDetail)
                 if let reason = addIssue {
-                    Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(reason).font(.caption).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if compact {
@@ -1727,7 +1727,7 @@ public struct SharedLibraryBrowser: View {
     private var detailPane: some View {
         WorkbenchScrollView {
             if let entry = selectedEntry { details(entry).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 16) }
-            else { Text(word("choose", "选择条目以查看详情")).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 16) }
+            else { Text(word("choose", "选择条目以查看详情")).foregroundStyle(.workbenchDetail).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 16) }
         }
     }
 
@@ -1737,8 +1737,8 @@ public struct SharedLibraryBrowser: View {
                 Text(metadataText(language, "filteredSelection")).font(.caption).foregroundStyle(.orange)
             }
             Text(entry.item.title).font(.headline).textSelection(.enabled)
-            Text(entry.item.detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
+            Text(entry.item.detail).font(.callout).foregroundStyle(.workbenchDetail).textSelection(.enabled)
+            Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.workbenchDetail)
             Divider()
             let functions = entry.item.kind == .model ? modelFunctions(entry) : []
             if functions.count > 1 && !pickerViewOnly(entry) {
@@ -1760,13 +1760,13 @@ public struct SharedLibraryBrowser: View {
                     .accessibilityIdentifier("shared-library-use")
                 if entry.item.readiness != .available {
                     Text(workflowText(language, "baseline02.library.draftOnly"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
             }
             LibraryDetailActionsLayout {
                 primaryDetailActions(entry, functions: functions.count)
             }
-            if !selectingQuickModel, let reason = insertionIssue(entry) { Text(reason).font(.caption).foregroundStyle(.secondary) }
+            if !selectingQuickModel, let reason = insertionIssue(entry) { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
             if case .runtime(let source) = entry.collectionSource, let navigation = containerNavigation {
                 Button(CommonText.showSourceOnCanvas.text(language)) { navigation.source(source.call) }
                     .accessibilityIdentifier("shared-library-locate-source")
@@ -1814,7 +1814,7 @@ public struct SharedLibraryBrowser: View {
                 SharedLibraryTagSection(store: store, target: tagTarget(entry), validateTarget: tagValidation(entry))
             }
             if case .unavailable(let reason) = entry.selection {
-                Text(reason).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(reason).font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1919,7 +1919,7 @@ public struct SharedLibraryBrowser: View {
                     ForEach(tags.filter { tagSearch.isEmpty || $0.name.localizedStandardContains(tagSearch) }) { tag in
                         Toggle(tag.name, isOn: setBinding(\.allTagIDs, tag.id))
                     }
-                    if tags.isEmpty { Text(word("noTags", "尚无我的标签")).foregroundStyle(.secondary) }
+                    if tags.isEmpty { Text(word("noTags", "尚无我的标签")).foregroundStyle(.workbenchDetail) }
                 }
             }.frame(maxHeight: 340)
             DisclosureGroup(word("searchLogic", "匹配方式")) {
@@ -1928,7 +1928,7 @@ public struct SharedLibraryBrowser: View {
                 Text(word("logicAny", "任一符合")).tag(SharedLibrarySearchCombination.any)
             }
             }
-            Text(word("queryOnly", "此处只修改搜索条件，不给结果添加标签。")).font(.caption).foregroundStyle(.secondary)
+            Text(word("queryOnly", "此处只修改搜索条件，不给结果添加标签。")).font(.caption).foregroundStyle(.workbenchDetail)
         }.padding(14).frame(width: 320).workbenchPresentation()
     }
 
@@ -1958,7 +1958,7 @@ public struct SharedLibraryBrowser: View {
                     }))
                 }
             }
-            if known.isEmpty && selected.isEmpty { Text(word("factUnrecorded", "当前范围尚未记录此项事实")).font(.caption).foregroundStyle(.secondary) }
+            if known.isEmpty && selected.isEmpty { Text(word("factUnrecorded", "当前范围尚未记录此项事实")).font(.caption).foregroundStyle(.workbenchDetail) }
         }
     }
     private func factLabel(_ value: String, concept: Bool = false) -> String {
@@ -2023,7 +2023,7 @@ public struct SharedLibraryBrowser: View {
             WorkbenchGlassSegments(title: word("organize", "整理资料库"), selection: $tab,
                 choices: [(OrganizerTab.tags, word("myTags", "我的标签")), (.folders, word("folders", "分类")), (.saved, word("savedQueries", "智能筛选"))], owner: AnyHashable(ObjectIdentifier(store)))
 
-            Text(word("legend", "能力 / 我的标签")).font(.caption).foregroundStyle(.secondary)
+            Text(word("legend", "能力 / 我的标签")).font(.caption).foregroundStyle(.workbenchDetail)
             switch tab {
             case .tags: tagOrganizer
             case .folders: folderOrganizer
@@ -2140,7 +2140,7 @@ public struct SharedLibraryBrowser: View {
                 }.disabled(selectedMetadataKeys.isEmpty)
             }
             Text(word("folderNote", "分类可重复收录条目；不移动原文件。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
         }
     }
 
@@ -2196,7 +2196,7 @@ public struct SharedLibraryBrowser: View {
                 }.disabled(selectedQueryID == nil)
             }
             Text(word("smartNote", "智能筛选按规则显示条目，不能手工添加成员。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
         }
     }
 

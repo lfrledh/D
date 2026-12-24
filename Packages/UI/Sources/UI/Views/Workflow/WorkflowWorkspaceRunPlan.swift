@@ -125,7 +125,7 @@ import SwiftUI
                         }
                     }
                     Text(options.batch ? text("batchFresh") : draft.mode == 0 ? text("reuseNote") : draft.mode == 1 ? text("singleNote") : text("boundaryNote"))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.workbenchDetail)
                     if draft.mode != 0 { Text(workflowText(language, "workflow.dock.range." + String(draft.mode))).font(.subheadline) }
                     if draft.mode >= 1 || options.batch {
                         ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
@@ -139,7 +139,7 @@ import SwiftUI
                                 HStack {
                                     let mark=draft.marks(batch: options.batch)[step.id]!
                                     Label(WorkflowHumanPresentation.name(step.node,in:draft.graph.nodes,language:language),systemImage:mark.icon)
-                                    Text(mark.title(language)).font(.caption).foregroundStyle(.secondary)
+                                    Text(mark.title(language)).font(.caption).foregroundStyle(.workbenchDetail)
                                         .help(mark.kind == .mayReuse ? text("mayReuse.help") : mark.title(language))
                                 }
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
@@ -155,7 +155,7 @@ import SwiftUI
                                 ForEach(nested.indices, id: \.self) { i in
                                     let row = nested[i]
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(workflowText(language, row.context)).font(.caption).foregroundStyle(.secondary)
+                                        Text(workflowText(language, row.context)).font(.caption).foregroundStyle(.workbenchDetail)
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
                                             Text(nestedTitle(row, definition: operation, kind: kind)).font(.caption)

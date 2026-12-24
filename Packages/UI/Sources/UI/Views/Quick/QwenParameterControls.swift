@@ -14,11 +14,11 @@ struct QwenBudgetDescription: View {
     var body: some View {
         if field.id == "thinkingBudgetTokens" {
             if let help = WorkflowCanvasPresentation.fieldHelp(operationID: node.operationID, field: field, language: language) {
-                Text(help).font(.caption).foregroundStyle(.secondary)
+                Text(help).font(.caption).foregroundStyle(.workbenchDetail)
             }
             let summary = Self.allocation(node: node, raw: raw)
             Text(workflowText(language, summary.key, arguments: summary.arguments))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
                 .accessibilityIdentifier("qwen-thinking-allocation")
         }
     }
@@ -165,7 +165,7 @@ struct QwenSamplingControls: View {
                     HStack { controls(thinking, ordinary) }
                     VStack(alignment: .leading) { controls(thinking, ordinary) }
                 }
-                Text(workflowText(language, "chat.sampling.recommendedHelp")).font(.caption).foregroundStyle(.secondary)
+                Text(workflowText(language, "chat.sampling.recommendedHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             }
             .background { QwenSamplingMarker { location.view = $0 }.allowsHitTesting(false).accessibilityHidden(true) }
         }
@@ -183,7 +183,7 @@ struct QwenSamplingControls: View {
         .samplingHitMarker("qwen-use-recommended-sampling")
         #endif
         Text(workflowText(language, Self.state(node: node, raw: raw, thinking: thinking, ordinary: ordinary)))
-            .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("qwen-sampling-state")
+            .font(.caption).foregroundStyle(.workbenchDetail).accessibilityIdentifier("qwen-sampling-state")
     }
 
     static func state(node: WorkflowNode, raw: [String: String], thinking: [String: WorkflowScalar],

@@ -131,7 +131,7 @@ struct ModelAcquisitionView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Toggle(entry.title, isOn: Binding(get: { selection.contains(entry.id) }, set: { if $0 { selection.insert(entry.id) } else { selection.remove(entry.id) } }))
                                 ModelSpecificationFields(descriptor: ModelAcquisitionInformation.descriptor(entry), font: .caption)
-                                Text(ModelLibraryModel.formatBytes(entry.totalBytes)).font(.caption).foregroundStyle(.secondary)
+                                Text(ModelLibraryModel.formatBytes(entry.totalBytes)).font(.caption).foregroundStyle(.workbenchDetail)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }.padding(.horizontal, 20).padding(.bottom, 20)
@@ -375,7 +375,7 @@ struct ModelAcquisitionInformation: View {
         let disclosure = entry.acquisitionDisclosure ?? .unknown
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.title).font(.headline)
-            Text(entry.repository).font(.caption).foregroundStyle(.secondary)
+            Text(entry.repository).font(.caption).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
             if let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
             Text(t("licenseAccess")).font(.headline).padding(.top, 8)
@@ -384,7 +384,7 @@ struct ModelAcquisitionInformation: View {
             field("access", "access." + disclosure.access.rawValue)
             Text(workflowText(language, disclosure.summaryKey)).font(.callout).textSelection(.enabled)
             Button(t("sources"), systemImage: "chevron.right") { sourcesVisible = true }
-            Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).font(.caption).foregroundStyle(.workbenchDetail)
             if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).font(.caption) }
         }.frame(maxWidth: .infinity, alignment: .leading)
         .workbenchSheet(isPresented: $sourcesVisible, title: t("sources"), size: .init(width: 640, height: 520)) {

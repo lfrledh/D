@@ -46,7 +46,7 @@ struct ChatOutputFormatPanel: View {
                 }.accessibilityIdentifier("chat-output-format-kind")
                 if kind == .schema {
                     Text(workflowText(language, "chat.outputFormatPanel.dWorkflowDataSchemaCodableJSONNotGeneralJSONSchemaExampleA"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                     NativeTextEditor(value: schemaText, editEpoch: 0, isEditable: true,
                         accessibilityIdentifier: "chat-output-schema-" + sessionID.uuidString, onEdit: { schemaText = $0 })
                         .frame(height: 120).workbenchInputSurface()
@@ -57,9 +57,9 @@ struct ChatOutputFormatPanel: View {
                     }.help(workflowText(language, "chat.outputFormatPanel.exampleHelp"))
                 }
                 Text(workflowText(language, "chat.outputFormatPanel.explicitFormatInstructionsAreAddedToFutureRequestsJSONIs"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 Text(hasChanges ? workflowText(language, "chat.outputFormatPanel.changesAreNotApplied") : workflowText(language, "chat.outputFormatPanel.showingSavedFormat"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 Button(workflowText(language, "chat.outputFormatPanel.discardFormatEdits")) { load() }.disabled(!hasChanges)
                 Button(workflowText(language, "chat.outputFormatPanel.applyToFutureAnswers")) {
                     do {

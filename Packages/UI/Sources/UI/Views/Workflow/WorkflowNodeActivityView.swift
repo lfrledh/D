@@ -44,7 +44,7 @@ struct WorkflowNodeActivityView: View {
                 if showsElapsed && value.elapsedSeconds >= 0.2 {
                     Text(workspaceText(language, "callElapsed") + String(format: " %.1f s", value.elapsedSeconds)).monospacedDigit()
                 }
-            }.font(.system(size: 10 * scale)).foregroundStyle(.secondary).allowsHitTesting(false)
+            }.font(.system(size: 10 * scale)).foregroundStyle(.workbenchDetail).allowsHitTesting(false)
         }
     }
 }

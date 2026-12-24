@@ -158,10 +158,10 @@ struct ChatPresetsPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             if showsHeading { Text(CommonText.chatPresets.text(language)).font(.headline) }
             Text(text("future"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if chat.state.presets.isEmpty {
                 Text(text("empty"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.workbenchDetail)
             }
             ForEach(chat.state.presets) { preset in
                 HStack {
@@ -170,7 +170,7 @@ struct ChatPresetsPanel: View {
                         Text(preset.configuration == nil
                             ? text("promptOnly")
                             : text("withSettings"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
                     Spacer(minLength: 8)
                     Button(text("apply")) {
@@ -329,7 +329,7 @@ struct ChatComparisonPanel: View {
             }
             if let session, let source {
                 Text(text("fixedInput"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 DisclosureGroup(text("input")) {
                     if let user = session.messages.first(where: { $0.id == source.userMessageID }) {
                         Text(text("question") + ": " + user.text)
@@ -342,7 +342,7 @@ struct ChatComparisonPanel: View {
                              WorkflowCanvasPresentation.portTitle(operationID: source.node.operationID, portID: key,
                                  fallback: key, input: true, language: language)
                          }.joined(separator: ", ")))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
@@ -369,14 +369,14 @@ struct ChatComparisonPanel: View {
                     .help(workflowText(language, "chat.clarity.reproduceHelp"))
                 }
                 Text(text("draft"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 if let originalError = source.issue {
                     Text(text("sourceIssue") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
                         .font(.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
             } else {
                 Text(text("missing"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.workbenchDetail)
             }
             if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
@@ -391,7 +391,7 @@ struct ChatComparisonPanel: View {
             Text(attempt.id == source.id ? text("source") :
                 text("candidate"))
                 .font(.subheadline.bold())
-            Text(status(attempt)).font(.caption).foregroundStyle(.secondary)
+            Text(status(attempt)).font(.caption).foregroundStyle(.workbenchDetail)
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
             }.flatMap { SharedLibraryProjection.descriptor(for: $0) }

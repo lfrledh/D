@@ -111,7 +111,7 @@ public struct ModelNodeDetail: View {
     private var identityAndExecution: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.149"), identifier: "identity") {
             Text(displayNode.title).font(.title2.weight(.semibold))
-            Text(displayNode.summary).foregroundStyle(.secondary)
+            Text(displayNode.summary).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: node)
             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.150"), value: node.modelIdentity)
             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.151"), value: node.revision)
@@ -132,14 +132,14 @@ public struct ModelNodeDetail: View {
     private var tagsSection: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.159"), identifier: "tags") {
             Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.160"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if !tagEditor.isEditable {
                 Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.161"))
                     .font(.caption).foregroundStyle(.red)
                     .accessibilityIdentifier("model-node-tags-corrupt-\(node.id)")
                     .modelNodeMeasured("model-node-tags-corrupt-\(node.id)", probe: layoutProbe)
             } else if tagEditor.tags.isEmpty {
-                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.162")).foregroundStyle(.secondary)
+                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.162")).foregroundStyle(.workbenchDetail)
                     .accessibilityIdentifier("model-node-tags-empty")
                     .modelNodeMeasured("model-node-tags-empty-\(node.id)", probe: layoutProbe)
             } else {
@@ -155,7 +155,8 @@ public struct ModelNodeDetail: View {
                                 .modelNodeMeasured("model-node-tag-remove-\(node.id)-\(tag)", probe: layoutProbe)
                         }
                         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(.workbenchPrimary)
+                        .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
                 .accessibilityIdentifier("model-node-tags")
@@ -183,12 +184,12 @@ public struct ModelNodeDetail: View {
     private var operationsSection: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.165"), identifier: "operations") {
             if displayNode.operations.isEmpty {
-                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.166")).foregroundStyle(.secondary)
+                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.166")).foregroundStyle(.workbenchDetail)
             }
             ForEach(displayNode.operations) { operation in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(operation.title).font(.headline)
-                    Text(operation.summary).foregroundStyle(.secondary)
+                    Text(operation.summary).foregroundStyle(.workbenchDetail)
                     ModelNodePortGroup(title: consistencyText(legacyLanguage, "copy.input"), isInput: true, ports: operation.inputs,
                                        emptyText: workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.167"))
                         .modelNodeMeasured("model-node-ports-\(node.id)-\(operation.id)-inputs", probe: layoutProbe)
@@ -196,7 +197,7 @@ public struct ModelNodeDetail: View {
                                        emptyText: workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.168"))
                         .modelNodeMeasured("model-node-ports-\(node.id)-\(operation.id)-outputs", probe: layoutProbe)
                     Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.169"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 .padding(14)
                 .background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -208,10 +209,10 @@ public struct ModelNodeDetail: View {
     private var parametersSection: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.170"), identifier: "parameters") {
             Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.171"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             let parameters = displayNode.operations.flatMap(\.parameters)
             if parameters.isEmpty {
-                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.172")).foregroundStyle(.secondary)
+                Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.172")).foregroundStyle(.workbenchDetail)
             }
             ForEach(displayNode.operations) { operation in
                 if !operation.parameters.isEmpty {
@@ -222,7 +223,7 @@ public struct ModelNodeDetail: View {
                                 Text(parameter.title).font(.callout.weight(.semibold))
                                 Spacer(minLength: 8)
                                 Text(ModelNodeUILocalization.usesRegistry(node) ? ModelNodeUILocalization.owned("modelNode.owned.extra5", language: legacyLanguage) : parameter.isAdjustable ? workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.173") : workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.174"))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(.workbenchDetail)
                             }
                             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.175"), value: parameter.defaultValue)
                             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.176"), value: parameter.acceptedValues)
@@ -334,9 +335,9 @@ private struct ModelNodeListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(displayNode.title).font(.callout.weight(.semibold)).lineLimit(2)
-            Text(displayNode.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            Text(displayNode.summary).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
             ModelSpecificationFields(descriptor: node, font: .caption)
-            Text(ModelNodeUILocalization.availability(node.availability, language: legacyLanguage)).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+            Text(ModelNodeUILocalization.availability(node.availability, language: legacyLanguage)).font(.caption2.weight(.medium)).foregroundStyle(.workbenchDetail)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -381,7 +382,7 @@ private struct ModelNodeMetadataRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.workbenchDetail)
             Text(value).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -402,16 +403,16 @@ private struct ModelNodePortGroup: View {
             Label(title, systemImage: isInput ? "arrow.down.circle" : "arrow.up.circle")
                 .font(.subheadline.weight(.semibold))
             if ports.isEmpty {
-                Text(emptyText).font(.caption).foregroundStyle(.secondary)
+                Text(emptyText).font(.caption).foregroundStyle(.workbenchDetail)
             }
             ForEach(ports) { port in
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(port.title).font(.callout.weight(.medium))
-                        Text("\(direction) · \(port.dataType)").font(.caption).foregroundStyle(.secondary)
-                        Text(port.detail).font(.caption).foregroundStyle(.secondary)
+                        Text("\(direction) · \(port.dataType)").font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(port.detail).font(.caption).foregroundStyle(.workbenchDetail)
                         if let condition = port.requirement.condition {
-                            Text(condition).font(.caption).foregroundStyle(.secondary)
+                            Text(condition).font(.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                     Spacer(minLength: 8)

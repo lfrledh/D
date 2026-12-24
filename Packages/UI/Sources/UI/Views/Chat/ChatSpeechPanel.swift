@@ -22,7 +22,7 @@ struct ChatSpeechPanel: View {
             Text(workflowText(language, "chat.speechPanel.voiceInput")).font(.headline)
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(language, "chat.speechPanel.onDeviceTranscriptionOnlyTheOriginalRecordingIsKeptReview"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 WorkbenchPicker(workflowText(language, "chat.speechPanel.recognitionLanguage"), selection: $recognitionLanguage) {
                     WorkbenchChoice(workflowText(language, "chat.speechPanel.chooseALanguage"), value:nil as ChatSpeechRecognitionLanguage?)
                     WorkbenchChoice(workflowText(language, "chat.speechPanel.mandarinChineseZhCN"), value:Optional(ChatSpeechRecognitionLanguage.mandarin))
@@ -44,10 +44,10 @@ struct ChatSpeechPanel: View {
                              ? workflowText(language, "chat.speechPanel.offlineResourcesUnconfirmedUntilTranscriptionOnDeviceRecognitionIsSupported")
                              : workflowText(language, "chat.speechPanel.offlineResourcesUnavailableForThisLanguage"))
                         Text(workflowText(language, capability.recognizerAvailable ? "chat.speechPanel.recognizerCurrentlyAvailable" : "chat.speechPanel.recognizerCurrentlyUnavailable"))
-                    }.font(.caption).foregroundStyle(.secondary)
+                    }.font(.caption).foregroundStyle(.workbenchDetail)
                 } else {
                     Text(workflowText(language, "chat.speechPanel.chooseALanguageBeforeTranscribingOrRecording"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if capability?.authorization == .notDetermined, capability?.localeIdentifier != nil {
                     Button(workflowText(language, "chat.speechPanel.authorizeLocalTranscription")) {

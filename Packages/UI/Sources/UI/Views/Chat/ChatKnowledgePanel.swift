@@ -26,7 +26,7 @@ struct ChatKnowledgePanel: View {
             Text(CommonText.references.text(copyLanguage)).font(.headline)
             VStack(alignment: .leading, spacing: 8) {
                 DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.howMatchingWorks")) {
-                    Text(workflowText(copyLanguage, "chat.knowledgePanel.matchesKeywordsLexicallyItIsNotVectorSearchSelectingA")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(copyLanguage, "chat.knowledgePanel.matchesKeywordsLexicallyItIsNotVectorSearchSelectingA")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 HStack {
                     Button(workflowText(copyLanguage, "chat.knowledgePanel.addDocuments"), action: importDocuments)
@@ -35,14 +35,14 @@ struct ChatKnowledgePanel: View {
                 if !chat.ownsPersonalMemory && !chat.isTemporary {
                     DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.personalCollectionExplicitCopies")) {
                         Text(workflowText(copyLanguage, "chat.knowledgePanel.chooseSourcesToCopyIntoThisProjectExistingProjectCopies"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                         ForEach(chat.personalKnowledgeDocuments) { item in
                             Button(item.material.name) { copy(item.id, toPersonal: false) }
                         }
                     }
                 }
                 Text(workflowText(copyLanguage, "chat.knowledgePanel.chooseTheScopeOnlyExcerptsYouAdoptAreSentThis"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 ForEach(chat.state.knowledgeDocuments ?? []) { document in
                     HStack {
                         Toggle(document.material.name, isOn: Binding(get: {
@@ -90,7 +90,7 @@ struct ChatKnowledgePanel: View {
                                     .disabled(task != nil || chat.isRerankingKnowledge || Int(rerankBudget) == nil || session.configuration == nil)
                             }
                             Text(workflowText(copyLanguage, "chat.knowledgePanel.explicitLocalInferenceOnlyOrderingChangesSourcesAreNotAdopted"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                     ForEach(result.issues, id: \.sourceID) { failure in

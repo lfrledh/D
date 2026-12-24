@@ -75,7 +75,7 @@ public struct ProjectChooserView: View {
                     Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.222"))
                         .font(.largeTitle.weight(.semibold))
                     Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.223"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.workbenchDetail)
                         .multilineTextAlignment(.center)
                 }
 
@@ -89,12 +89,12 @@ public struct ProjectChooserView: View {
                         VStack(spacing: 9) {
                             Image(systemName: "clock")
                                 .font(.title2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.workbenchDetail)
                             Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.225"))
                                 .font(.headline)
                             Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.226"))
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.workbenchDetail)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
@@ -118,7 +118,7 @@ public struct ProjectChooserView: View {
                                             if !project.detail.isEmpty {
                                                 Text(project.detail)
                                                     .font(.caption)
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(.workbenchDetail)
                                                     .lineLimit(2)
                                             }
                                         }

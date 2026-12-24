@@ -372,7 +372,7 @@ struct ContainerProjectionIdentity: Equatable {
     private var content: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
             HStack(spacing: 6 * scale) {
-                Text(t(review ? "manual" : "preview")).foregroundStyle(.secondary)
+                Text(t(review ? "manual" : "preview")).foregroundStyle(.workbenchDetail)
                 if !scopes.isEmpty {
                     WorkbenchMenu {
                         WorkbenchMenuForEach(Array(scopes.enumerated()), id: \.element.key) { index, scope in
@@ -387,11 +387,11 @@ struct ContainerProjectionIdentity: Equatable {
 
             }
             if let otherWaitingCall {
-                Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.secondary)
+                Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.workbenchDetail)
                 Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.workflowNodeControl(node.id).font(.caption)
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             }
-            if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.secondary) }
+            if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.workbenchDetail) }
             if controller.collectionRequests.contains(where: { !$0.completed && $0.error != nil }) {
                 if let request = controller.collectionRequests.first(where: { !$0.completed && $0.error != nil }), let raw = request.error {
                     WorkbenchIssueText(raw: raw, key: request.errorCode, arguments: request.errorArguments ?? [:]).foregroundStyle(.red)
@@ -411,7 +411,7 @@ struct ContainerProjectionIdentity: Equatable {
                         }
                     }
                     if rows.isEmpty { Text(t("empty")).foregroundStyle(palette.secondaryColor) }
-                } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
+                } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.workbenchDetail).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
                     LazyVGrid(columns: [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)], spacing: 8 * scale) {
                         ForEach(rows) { row($0) }
@@ -465,7 +465,7 @@ struct ContainerProjectionIdentity: Equatable {
             if !projectAsset {
                 ZStack {
                     if let location = savedLocation, error == nil, !presentation.collecting {
-                        HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
+                        HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.workbenchDetail); Button(CommonText.showInProjectAssetLibrary.text(language)) {
                             guard savedLocation == location else { error = .init("Container target changed.", code: "container.stale"); return }
                             navigation?.reveal(location)
                         }.workflowNodeControl(node.id) }
@@ -637,10 +637,10 @@ struct ContainerProjectionIdentity: Equatable {
                         }
                         }
                     } else if case .data(.text(let text)) = value {
-                        Text(String(text.prefix(300))).lineLimit(3).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(String(text.prefix(300))).lineLimit(3).foregroundStyle(.workbenchDetail).textSelection(.enabled)
                     } else {
                         Text(item.concept.map { WorkflowValueCompatibility.conceptTitle($0, language: language) }
-                             ?? WorkflowCanvasPresentation.kind(value.kind, language: language)).foregroundStyle(.secondary)
+                             ?? WorkflowCanvasPresentation.kind(value.kind, language: language)).foregroundStyle(.workbenchDetail)
                         Text(workflowText(language, "workflow.compatibility.producer") + " · " +
                              (item.producer?.title ?? workflowText(language, "metadata.panel.unknown"))).font(.caption)
                         ForEach(item.consumers) { match in
@@ -886,7 +886,7 @@ private struct WorkflowContainerStructuredAssetInfo: View {
             }
             if receivers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")) }
             if let failure { WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red) }
-        }.font(.caption).foregroundStyle(.secondary)
+        }.font(.caption).foregroundStyle(.workbenchDetail)
         .task(id: Identity(reference: reference, instanceID: controller.projectInstanceID, visible: visible)) {
             concept = nil; producerID = nil; receivers = []; failure = nil
             guard visible else { return }

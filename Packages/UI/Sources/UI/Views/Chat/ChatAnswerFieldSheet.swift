@@ -22,7 +22,7 @@ struct ChatAnswerFieldSheet: View {
                 WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: onClose)
             }
             Text(workflowText(copyLanguage, "chat.answerFieldSheet.savesTheSelectedAnswerVersionAndTypedFieldWorkflowReceives"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             WorkbenchPicker(workflowText(copyLanguage, "workflow.operation.d.value.field.title"), selection: $selected) {
                 WorkbenchChoiceForEach(choices.indices, id: \.self) { index in
                     WorkbenchChoice(choices[index].path.isEmpty ? workflowText(copyLanguage, "chat.answerFieldSheet.entireStructure") : pathLabel(choices[index].path), value:index)

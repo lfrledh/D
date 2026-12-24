@@ -208,17 +208,17 @@ struct ProjectFilesView: View {
                 Text("\(word("external")) \(overview.externalCount) · \(word("collectBytes")) \(bytes(overview.bytesToCollect))")
                     .font(.headline)
                 Text(consistencyText(consistencyLanguage, "remaining.scopeThisProjectAndRegisteredLocationsNotEveryCopyOnDisk"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 ForEach(overview.libraryAvailability.filter { $0.offline + $0.needsAuthorization + $0.missing > 0 }) { library in
                     Text(consistencyText(consistencyLanguage, "remaining.offlineNeedsAccessMissing", arguments: ["v0": String(describing: library.name), "v1": String(describing: library.offline), "v2": String(describing: library.needsAuthorization), "v3": String(describing: library.missing)]))
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(.workbenchCaution)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     List(overview.assets, id: \.asset.id, selection: $selectedAssetID) { item in
                         VStack(alignment: .leading) {
                             Text(item.asset.name)
                             Text(ProjectFilesPresentation.selectedStatus(item).map(status) ?? word("unknown"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                         }.tag(item.asset.id)
                         .workbenchListRow(selected: selectedAssetID == item.asset.id)
                     }.workbenchListStyle().frame(minWidth: 220).disabled(busy)
@@ -250,11 +250,11 @@ struct ProjectFilesView: View {
                         }.disabled(!eligible || busy)
                         if record.state == .preparationRequired {
                             Text(word("rawUnavailable"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                     Text(word("modelsNote"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                 }
             }
             if !results.isEmpty {
@@ -264,7 +264,7 @@ struct ProjectFilesView: View {
                     Text(result.assetName ?? result.id.uuidString).font(.subheadline.bold())
                     Text(presentation.text(language))
                     if results.filter({ $0.assetName == result.assetName }).count > 1 {
-                        Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).font(.caption).foregroundStyle(.secondary)
+                        Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).font(.caption).foregroundStyle(.workbenchDetail)
                     }
                     DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(presentation.resultDetails(result, language: language)).font(.caption.monospaced()).textSelection(.enabled)
@@ -283,7 +283,7 @@ struct ProjectFilesView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(modelPresentation.catalog.first(where: { $0.id == item.catalogID && $0.revision == item.revision })?.title ?? item.catalogID)
                         if let directory = item.directory { Text(directory.path).font(.caption).textSelection(.enabled) }
-                        if let diagnostic = item.diagnostic { WorkbenchIssueText(raw: diagnostic, key: item.diagnosticCode).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+                        if let diagnostic = item.diagnostic { WorkbenchIssueText(raw: diagnostic, key: item.diagnosticCode).font(.caption).foregroundStyle(.workbenchCaution).textSelection(.enabled) }
                         if let id = addedRestoredModels[item.id], let record = modelPresentation.snapshot?.resources.first(where: { $0.id == id })?.record {
                             Text(workflowText(language, "modelManagement.registration." + record.registrationState.rawValue))
                         } else {
@@ -300,7 +300,7 @@ struct ProjectFilesView: View {
                     .disabled(busy)
             }
             if let message {
-                Text(message.text(language)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(message.text(language)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
                 if let diagnostic = message.diagnostic {
                     DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(diagnostic).font(.caption.monospaced()).textSelection(.enabled) }
                 }
@@ -343,7 +343,7 @@ struct ProjectFilesView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(ProjectFilesMessage.useTitle(use, language: language)).font(.caption.weight(.semibold))
-                        Text(ProjectFilesMessage.useSummary(use, language: language)).font(.caption2).foregroundStyle(.secondary)
+                        Text(ProjectFilesMessage.useSummary(use, language: language)).font(.caption2).foregroundStyle(.workbenchDetail)
                     }
                     DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(ProjectFilesMessage.useDetails(use, language: language)).font(.caption.monospaced()).textSelection(.enabled)
@@ -357,7 +357,7 @@ struct ProjectFilesView: View {
                         Button(consistencyText(consistencyLanguage, "remaining.viewDerivedAsset")) { selectedAssetID = assetID }.disabled(busy)
                     } else {
                         Text(use.kind == .run ? consistencyText(consistencyLanguage, "remaining.runEvidenceDirectNavigationUnavailable") : consistencyText(consistencyLanguage, "remaining.directNavigationIsUnavailableForThisReference"))
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.caption2).foregroundStyle(.workbenchDetail)
                     }
                 }
             }
@@ -376,7 +376,7 @@ struct ProjectFilesView: View {
                     }
                     Text(location.resolvedURL?.path ?? location.location.url?.path ?? word("unknown"))
                         .font(.caption).textSelection(.enabled)
-                    if let issue = location.issue { Text(word("issue." + issue.rawValue)).font(.caption).foregroundStyle(.orange) }
+                    if let issue = location.issue { Text(word("issue." + issue.rawValue)).font(.caption).foregroundStyle(.workbenchCaution) }
                     if location.reason != nil {
                         DisclosureGroup(CommonText.technicalInformation.text(language)) {
                             Text(location.diagnosticCode ?? "files.issue." + (location.issue ?? .checkFailed).rawValue).font(.caption.monospaced()).textSelection(.enabled)
@@ -387,7 +387,7 @@ struct ProjectFilesView: View {
                     }
                     if location.status == .needsAuthorization { Text(word("authorization.help")).font(.caption) }
                     Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(consistencyLanguage, "remaining.originalCreated") : consistencyText(consistencyLanguage, "remaining.thisCopyCreated")): \(date(location.location.contentCreatedAt))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.workbenchDetail)
                     Button(CommonText.showInFinder.text(consistencyLanguage)) { reveal(location) }
                         .disabled(busy || !canReveal(location))
                     if location.id != item.selectedLocationID {
@@ -399,7 +399,7 @@ struct ProjectFilesView: View {
                 fileActions(item, vertical: false).fixedSize(horizontal: true, vertical: false)
                 fileActions(item, vertical: true)
             }
-            Text(word("changedNote")).font(.caption).foregroundStyle(.secondary)
+            Text(word("changedNote")).font(.caption).foregroundStyle(.workbenchDetail)
             Button(word("importNew")) {
                 Task {
                     guard let (url, mode) = await NativeAssetImportPanel.choose(language: language) else { return }

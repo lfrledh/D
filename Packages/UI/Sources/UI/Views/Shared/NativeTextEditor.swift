@@ -88,7 +88,11 @@ struct NativeTextEditor: NSViewRepresentable {
         WorkbenchNativeTextAppearance.apply(scroll, editor: editor, color: color)
         scroll.drawsBackground = !transparentBackground
         editor.drawsBackground = !transparentBackground
-        (editor as? FileDropTextView)?.placeholder = placeholder
+        if let drop = editor as? FileDropTextView {
+            drop.placeholder = placeholder
+            drop.placeholderInk = placeholder != nil && (preferences.preferredColorScheme ?? scheme) == .light
+                ? NSColor(preferences.resolvedAppearance.light.secondaryColor) : nil
+        }
     }
 
     static func fittedHeight(text: String, font: NSFont, width: CGFloat,
@@ -443,6 +447,9 @@ struct NativeTextEditor: NSViewRepresentable {
     }
 
     // Drawing only: no overlay receiver, text storage, selection or Undo entry.
+    var placeholderInk: NSColor? {
+        didSet { if oldValue != placeholderInk { needsDisplay = true } }
+    }
     var placeholder: String? {
         didSet { if oldValue != placeholder { needsDisplay = true } }
     }
@@ -456,7 +463,7 @@ struct NativeTextEditor: NSViewRepresentable {
             x: origin.x + padding, y: origin.y,
             width: max(0, bounds.width - 2 * (origin.x + padding)), height: bounds.height - origin.y),
             withAttributes: [.font: font ?? .preferredFont(forTextStyle: .body),
-                             .foregroundColor: (textColor ?? .labelColor).withAlphaComponent(0.65)])
+                             .foregroundColor: placeholderInk ?? (textColor ?? .labelColor).withAlphaComponent(0.65)])
     }
 
     var onFileHover: ((Bool) -> Void)?

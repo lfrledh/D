@@ -1238,7 +1238,7 @@ public struct DualWorkbenchView: View {
             VStack(spacing: 0) {
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
                     Text(t("checkingModel"))
-                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 5)
+                        .font(.caption).foregroundStyle(.workbenchDetail).padding(.vertical, 5)
                 }
                 if let context = expandedLibraryContext, let controller = canvasModel.projectSession.workflow {
                     HStack {
@@ -1409,7 +1409,7 @@ public struct DualWorkbenchView: View {
                     .accessibilityLabel(workflowText(language, "chat.transfer.imageTitle"))
                 Text(workflowText(language, "chat.transfer.trim"))
                 Text(workflowText(language, pictureConfirmation?.temporary == true
-                    ? "chat.transfer.persist" : "chat.transfer.draft")).foregroundStyle(.secondary)
+                    ? "chat.transfer.persist" : "chat.transfer.draft")).foregroundStyle(.workbenchDetail)
                 HStack {
                     Spacer()
                     Button(workspaceText(language, "cancel"), role: .cancel) { pictureConfirmation = nil }
