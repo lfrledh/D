@@ -64,13 +64,9 @@ struct WorkflowLibraryEntry: Identifiable {
 struct LibrarySearchField: View {
     @Binding var text: String
     @Environment(\.dLanguageStore) private var language
-    @Environment(\.chatDisplayPreferences) private var preferences
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let label = workflowText(language, "baseline02.library.searchNow")
-        let light = (preferences.preferredColorScheme ?? scheme) == .light
-        TextField(label, text: $text, prompt: light ? Text(label).foregroundStyle(.workbenchDetail) : nil)
+        WorkbenchSearchField(label: workflowText(language, "baseline02.library.searchNow"), text: $text)
     }
 }
 

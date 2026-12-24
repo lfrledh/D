@@ -364,7 +364,7 @@ extension EnvironmentValues {
         VStack(spacing:10) {
             HStack {
                 if session.displaySubtitle(language) != session.displayTitle(language) {
-                    Text(session.displaySubtitle(language)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(session.displaySubtitle(language)).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
                 }
                 Spacer()
                 Button(text("newViewer"),systemImage:"rectangle.on.rectangle") { session.performViewerCommand(reopen) }.workbenchHelp("WORKSPACE-VIEWER-NEW").disabled(!session.canRead || session.suspended)
@@ -380,7 +380,7 @@ extension EnvironmentValues {
             else if session.loading { ProgressView(text("loading")) }
             else { content.frame(maxWidth:.infinity,maxHeight:.infinity) }
             if session.exactRecord?.step.status == .waiting {
-                Text(text("readonlyGate")).font(.caption).foregroundStyle(.secondary)
+                Text(text("readonlyGate")).font(.caption).foregroundStyle(.workbenchDetail)
             }
             if showInfo {
                 WorkbenchScrollView {

@@ -111,9 +111,9 @@ struct WorkflowKeyboardSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(workflowText(language, "workspace.shortcuts.workspaceShortcuts")).font(.headline)
-            TextField(workflowText(language, "workspace.shortcuts.searchCommands"), text: $query)
+            WorkbenchSearchField(label: workflowText(language, "workspace.shortcuts.searchCommands"), text: $query)
             Text(workflowText(language, "workspace.shortcuts.focusTheWorkspaceOrLibraryFirstTextEditingAndComposition"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.workbenchDetail)
             if let issue { Text(issue).foregroundStyle(.red).font(.caption) }
             ForEach(WorkflowKeyboardCommand.allCases.filter { query.isEmpty || workflowText(language, $0.titleKey).localizedStandardContains(query) }, id: \.self) { command in
                 HStack {

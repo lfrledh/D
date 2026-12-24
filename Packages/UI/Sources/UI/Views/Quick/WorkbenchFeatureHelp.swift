@@ -116,7 +116,7 @@ struct WorkbenchFeatureGuide: View {
             HStack(alignment: .top, spacing: 16) {
                 if presentation.featureID == nil {
                     VStack(alignment: .leading) {
-                        TextField(consistencyText(language, "help.search"), text: $query)
+                        WorkbenchSearchField(label: consistencyText(language, "help.search"), text: $query)
                         WorkbenchScrollView {
                             VStack(alignment: .leading, spacing: 12) {
                                 ForEach(categories, id: \.self) { category in
@@ -148,15 +148,15 @@ struct WorkbenchFeatureGuide: View {
                             section("object", feature.object_key)
                             if let key = feature.conditions_key { section("conditions", key) }
                             if let reason = currentReason {
-                                Text(reason).foregroundStyle(.secondary)
+                                Text(reason).foregroundStyle(.workbenchDetail)
                             } else if presentation.token == nil {
                                 // Each visible occurrence retains its own captured owner and reason.
                                 ForEach(Array(store.contexts.filter { $0.value.featureID == feature.id && $0.value.unavailableReason != nil }.keys), id: \.self) { token in
-                                    if let reason = store.contexts[token]?.unavailableReason { Text(reason).foregroundStyle(.secondary) }
+                                    if let reason = store.contexts[token]?.unavailableReason { Text(reason).foregroundStyle(.workbenchDetail) }
                                 }
                             }
                         } else {
-                            Text(consistencyText(language, "help.choose")).foregroundStyle(.secondary)
+                            Text(consistencyText(language, "help.choose")).foregroundStyle(.workbenchDetail)
                         }
                     }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 }

@@ -251,7 +251,7 @@ struct ChatArtifactEditor: View {
                 Text(workflowText(language, "chat.artifactEditor.artifact")).font(.title2)
                 Spacer()
                 Text(workflowText(language, "chat.artifactEditor.revision", arguments: ["revision": String(state.baseline.revision)]))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             TextField(workflowText(language, "chat.artifactEditor.title"), text: Binding(
                 get: { state.draft.title }, set: { state.updateTitle($0) }))
@@ -263,14 +263,14 @@ struct ChatArtifactEditor: View {
                 }
             }.accessibilityIdentifier("chat-artifact-kind")
                 .help(workflowText(language, "chat.artifactEditor.formatHelp"))
-            Text(workflowText(language, "chat.artifactEditor.editHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(language, "chat.artifactEditor.editHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             HStack {
                 Text(workflowText(language, state.draft.kind == .csv ? "chat.artifactEditor.csvContent" : [.code, .html, .svg, .mermaid].contains(state.draft.kind) ? "chat.artifactEditor.code" : "chat.artifactEditor.source"))
                 Spacer()
                 Text(workflowText(language, "chat.artifact.sourceByteCount", arguments: [
                             "used": String(state.draft.text.utf8.count), "limit": String(ChatArtifactContent.maximumSourceBytes)
                         ]))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             NativeTextEditor(value: state.draft.text, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "chat-artifact-source", onEdit: { state.updateText($0) })
@@ -287,7 +287,7 @@ struct ChatArtifactEditor: View {
                     }.accessibilityIdentifier("chat-artifact-preview-refresh")
                     if state.previewNeedsRefresh {
                         Text(workflowText(language, "chat.artifactEditor.sourceChangedRefreshToPreview"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
                 Spacer()
@@ -302,7 +302,7 @@ struct ChatArtifactEditor: View {
             }
             if state.isPreviewing && (state.draft.kind == .html || state.draft.kind == .svg || state.draft.kind == .mermaid) {
                 Text(workflowText(language, state.draft.kind == .mermaid ? "chat.artifactEditor.mermaidHelp" : "chat.artifactEditor.localPreviewOnlyNetworkAndFileAccessAreNotAllowed"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             if state.isPreviewing {
                 if let preview = state.preview {

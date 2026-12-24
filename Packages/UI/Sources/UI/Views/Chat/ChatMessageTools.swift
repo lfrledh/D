@@ -390,7 +390,7 @@ struct ChatMessageNoticeView: View {
                         Text(PartialOutputPresentation.notice(end,
                             reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
                             outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.workbenchDetail)
                     }
                     if !ChatMessageNotices.genericFailure(attempt), let issue = ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: emptyNoticeInBubble) {
                         Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
@@ -398,13 +398,13 @@ struct ChatMessageNoticeView: View {
                     }
                     if keys.contains("notSaved") { Text(workflowText(language, "partial.notSaved")).foregroundStyle(.red) }
                 } else if let code = LowMemoryExecutionPresentation.nonExecutionCode(attempt?.executionRecords) {
-                    Text(workflowText(language, code)).foregroundStyle(.secondary)
+                    Text(workflowText(language, code)).foregroundStyle(.workbenchDetail)
                     if keys.contains("notSaved") { Text(workflowText(language, "chat.clarity.notSaved")).foregroundStyle(.red) }
                 } else if let attempt, let issue = attempt.issue, !ChatMessageNotices.genericFailure(attempt) {
                     (Text(summary + (summary.isEmpty ? "" : " · ")) + Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language)))
                         .lineLimit(2).foregroundStyle(.red)
                 } else if !summary.isEmpty {
-                    Text(summary).lineLimit(2).foregroundStyle(.secondary)
+                    Text(summary).lineLimit(2).foregroundStyle(.workbenchDetail)
                 }
             }.font(.system(size: 12)).textSelection(.enabled)
         }

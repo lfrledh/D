@@ -34,21 +34,21 @@ struct WorkflowLanguageResultView: View {
                 if let answer = response?.finalText, !answer.isEmpty {
                     Text(answer).textSelection(.enabled)
                 } else if content.reasoningOnly, let reasoning = response?.reasoningText {
-                    Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.workbenchDetail)
                     Text(reasoning).textSelection(.enabled)
                 } else if !content.rawText.isEmpty {
-                    Text(workflowText(language, "partial.raw")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(language, "partial.raw")).font(.caption).foregroundStyle(.workbenchDetail)
                     Text(content.rawText).textSelection(.enabled)
                 }
                 if let answerNotice, !answerNotice.emptyAnswer {
-                    Text(answerNotice.text(language)).font(.caption).foregroundStyle(.secondary)
+                    Text(answerNotice.text(language)).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let end = end ?? content.end, end.interrupted {
                     if answerNotice?.emptyAnswer != true {
                         Text(PartialOutputPresentation.notice(end, reasoningOnly: content.reasoningOnly, outputLimit: outputLimit, language: language))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
-                    Text(workflowText(language, "partial.contract")).font(.caption).foregroundStyle(.secondary)
+                    Text(workflowText(language, "partial.contract")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if pendingSave { Text(workflowText(language, "partial.notSaved")).font(.caption).foregroundStyle(.red) }
                 HStack(spacing: 4) {

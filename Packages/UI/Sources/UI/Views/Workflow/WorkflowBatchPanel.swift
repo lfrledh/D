@@ -52,7 +52,7 @@ import SwiftUI
                         }.padding(8).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
                     }
                     if controller.batchStages.isEmpty {
-                        Text(text("batchEmpty")).foregroundStyle(.secondary)
+                        Text(text("batchEmpty")).foregroundStyle(.workbenchDetail)
                     }
                 }.padding(8)
             }

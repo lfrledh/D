@@ -124,7 +124,7 @@ struct ModelAcquisitionView: View {
         VStack(alignment: .leading, spacing: 0) {
             if !confirming {
                 Text(t("choose")).font(.headline).padding([.horizontal, .top], 20)
-                TextField(t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).padding(20)
+                WorkbenchSearchField(label: t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).padding(20)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in

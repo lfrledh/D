@@ -216,7 +216,7 @@ public struct ModelLibraryView: View {
                         }.frame(width: 130)
                     }
                     Spacer(minLength: 8)
-                    TextField(text("searchDownloads", "搜索下载任务"), text: $model.taskSearch)
+                    WorkbenchSearchField(label: text("searchDownloads", "搜索下载任务"), text: $model.taskSearch)
                         .textFieldStyle(WorkbenchGlassTextFieldStyle()).frame(maxWidth: 240).accessibilityIdentifier("model-manager-task-search")
                     refreshButton
                     WorkbenchFeatureGuideButton(store: featureHelp)
@@ -352,7 +352,7 @@ public struct ModelLibraryView: View {
             }
             Spacer(minLength: 8)
             if model.workspace == "resources" {
-                TextField(text("searchResources", "搜索模型"), text: $model.resourceSearch).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                WorkbenchSearchField(label: text("searchResources", "搜索模型"), text: $model.resourceSearch).textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .accessibilityIdentifier("model-manager-resource-search")
                 WorkbenchPicker(text("filter", "筛选"), selection: $model.resourceFilter) {
                     WorkbenchChoice(text("all", "全部"), value: "all"); WorkbenchChoice(text("registered", "已登记"), value: "registered")
@@ -360,7 +360,7 @@ public struct ModelLibraryView: View {
                     WorkbenchChoice(text("unavailable", "暂不可访问"), value: "unavailable")
                 }.frame(width: 150)
             } else {
-                TextField(text("searchDownloads", "搜索下载任务"), text: $model.taskSearch).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                WorkbenchSearchField(label: text("searchDownloads", "搜索下载任务"), text: $model.taskSearch).textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .accessibilityIdentifier("model-manager-task-search")
                 WorkbenchPicker(text("filter", "筛选"), selection: $model.taskFilter) {
                     WorkbenchChoice(text("all", "全部"), value: "all"); WorkbenchChoice(text("pending", "进行中"), value: "active")

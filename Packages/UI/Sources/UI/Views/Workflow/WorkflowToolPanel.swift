@@ -67,7 +67,7 @@ struct WorkflowToolPanel: View {
                         }
                     }
                 }
-                Text(t("fixed", "工具实例固定版本与摘要。编辑副本、另存工具和选择新版本都不会静默改变既有实例。")).font(.caption).foregroundStyle(.secondary)
+                Text(t("fixed", "工具实例固定版本与摘要。编辑副本、另存工具和选择新版本都不会静默改变既有实例。")).font(.caption).foregroundStyle(.workbenchDetail)
                 Button(t("inspect", "检查选区的跨界输入与输出")) {
                     if let graph = controller.graph { boundary = ToolBoundaryDraft(graph: graph, selected: controller.selectedNodeIDs, registry: controller.registry, tools: controller.tools, language: language) }
                 }
@@ -152,7 +152,7 @@ struct WorkflowToolPanel: View {
                     WorkflowDependencySummary(graph: dependencyGraph(graph, selected: value.selected), controller: controller)
                 }
                 Text(t("parametersFromInputs", "输入端口用于接收外部数据。内部节点的其他设置沿用保存时的值。如需修改，请先“复制为可编辑工作流”，修改后“保存新版本”。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
             }
             Button(t("extract", "按此接口封装选区")) {
                 guard let draft = boundary else {
@@ -176,7 +176,7 @@ struct WorkflowToolPanel: View {
                 .disabled(!controller.canEditCanvas || purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !value.activeUnconfirmed.isEmpty)
             if !value.activeUnconfirmed.isEmpty {
                 Text(t("unknownType", "部分边界的类型未登记。请明确选择并确认类型，不能把文字当成默认契约。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.workbenchDetail)
                 ForEach(value.activeUnconfirmed.sorted(), id: \.self) { id in
                     let port = value.inputTitles[id] ?? value.outputs.first { $0.value.name == id }?.label ?? id
                     Toggle(port + " · " + t("confirmType", "我已确认类型"), isOn: Binding(get: { false }, set: { if $0 { boundary?.unconfirmed.remove(id) } }))

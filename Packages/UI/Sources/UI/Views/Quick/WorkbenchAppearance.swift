@@ -1087,3 +1087,17 @@ extension ShapeStyle where Self == WorkbenchTextInk {
     static var workbenchGroup: Self { .init(role: .group) }
     static var workbenchCaution: Self { .init(role: .caution) }
 }
+
+/// Let AppKit supply the default dark prompt. In light appearances a native
+/// grey placeholder on the panel plate falls below the explanatory-text target.
+struct WorkbenchSearchField: View {
+    let label: String
+    @Binding var text: String
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let light = (preferences.preferredColorScheme ?? scheme) == .light
+        TextField(label, text: $text, prompt: light ? Text(label).foregroundStyle(.workbenchDetail) : nil)
+    }
+}
