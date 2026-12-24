@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前任务 · D-CLOSE-02
+## 当前任务 · D-MEDIA-01
+
+2026-12-24 · [媒体第一轮及实测](tasks/D-MEDIA-01.md) · `codex/ui-consolidated-20261020`，产品 `75796a9022cbdbdaf4879a1e4eadf63eac3be3b4`。全新包未启动，QA 已退出，build `2026.12.24-1803`。见外盘 `D-Development/AgentTrials/D-REL-01/run-20261224-media01/candidates/{clean,qa}/<产品提交>/D.app`。未合入 main。
+
+Wan、H3、LTX 共用苹果视频写出与检查，随包已去掉 FFmpeg。工作台 2,704 项中通过 2,665，已知接受 1，跳过 38。R078 等设计方对照 `review/LTX/index.html` 选首图处理，暂用 A。R075 仍开放，后两轮只核对。按[存储规则](STORAGE_RULES.zh-CN.md)保留两盘明细与原址链接，打包前快盘至少余 60 GB。
+
+## 历史交付 · D-CLOSE-02
 
 2026-12-24 · [一级问题清零](tasks/D-CLOSE-02.md) · 候选已交付，待设计方复试。施工方 Claude，产品 `dcce017f`，分支 `codex/ui-consolidated-20261020`，起点 `fe098277`。未合入 main，可以快进合入。
 
