@@ -179,6 +179,10 @@ extension WorkbenchChildPanelTests {
         let panel = try #require(WorkbenchChildPanelHandle(owner: window, title: "Parent", content: AnyView(Text("Controlled panel")), preferences: preferences, language: nil))
         let host = try #require(WorkbenchChildPanels.frontmostSurface(on: window)?.subviews.compactMap { $0 as? WorkbenchChildHostingView }.first)
         let gate = host.closeGate; var closes = 0
+        let cards = WorkbenchCommandScope()
+        let marker = WorkbenchCommandWindow.View(scope: cards)
+        host.addSubview(marker)
+        #expect(cards.permitsModelCardHover)
         gate.commit = { closes += 1 }
         #expect(host.acceptsFirstResponder)
         let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -186,16 +190,21 @@ extension WorkbenchChildPanelTests {
         gate.update(dirty: true, busy: false, save: nil)
         host.keyDown(with: event)
         #expect(gate.asksToClose && closes == 0)
+        #expect(!cards.permitsModelCardHover)
         host.keyDown(with: event)
         #expect(!gate.asksToClose && closes == 0)
+        #expect(cards.permitsModelCardHover)
         let child = try #require(WorkbenchChildPanelHandle(owner: window, title: "Child", content: AnyView(Text("Nested panel")), preferences: preferences, language: nil))
+        #expect(!cards.permitsModelCardHover)
         host.keyDown(with: event) // A stale parent responder must not close either surface.
         #expect(!gate.asksToClose && closes == 0 && child.isVisible && panel.isVisible)
         child.close()
+        #expect(cards.permitsModelCardHover)
         gate.update(dirty: false, busy: false, save: nil)
         host.keyDown(with: event)
         #expect(closes == 1)
         panel.close()
+        #expect(!cards.permitsModelCardHover)
         host.keyDown(with: event) // Detached host is inert.
         #expect(closes == 1)
     }

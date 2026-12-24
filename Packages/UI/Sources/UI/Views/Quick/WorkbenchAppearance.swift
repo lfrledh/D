@@ -819,10 +819,12 @@ struct WorkbenchRowButtonStyle: ButtonStyle {
 
 extension EnvironmentValues {
     @Entry var workbenchKeyboardFocusVisible: Bool = true
+    @Entry var workbenchHoverEnabled: Bool = true
 }
 
 struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     @Environment(\.workbenchKeyboardFocusVisible) private var keyboardFocusVisible
+    @Environment(\.workbenchHoverEnabled) private var hoverEnabled
     let shape: S
     let isPressed: Bool
     var ink: Color = .primary
@@ -840,7 +842,7 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
         let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
-                shape.fill(ink.opacity(isEnabled ? (isPressed ? pressedOpacity : hovering ? hoverOpacity : 0) : 0))
+                shape.fill(ink.opacity(isEnabled ? (isPressed ? pressedOpacity : hoverEnabled && hovering ? hoverOpacity : 0) : 0))
                     .animation(motion ? .spring(response: WorkbenchDesign.Motion.pressResponse, dampingFraction: WorkbenchDesign.Motion.pressDamping) : nil, value: isPressed)
                     .overlay {
                         if showsFocus { shape.strokeBorder(ink.opacity(WorkbenchDesign.Ink.buttonPressed), lineWidth: WorkbenchDesign.Stroke.hairline) }
@@ -849,7 +851,8 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
             }
             .contentShape(.interaction, shape)
             .contentShape(.focusEffect, shape)
-            .modifier(WorkbenchShapeHover(shape: shape) { hovering = $0 })
+            .modifier(WorkbenchShapeHover(shape: shape) { hovering = hoverEnabled && $0 })
+            .onChange(of: hoverEnabled) { _, allowed in if !allowed { hovering = false } }
             .workbenchMotion(value: hovering)
     }
 }

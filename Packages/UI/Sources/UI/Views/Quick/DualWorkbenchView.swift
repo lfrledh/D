@@ -1128,6 +1128,8 @@ public struct DualWorkbenchView: View {
         .overlay(alignment: .top) {
             WorkbenchWindowDragRegion()
                 .frame(height: navigationTop + WorkbenchDesign.Height.bar)
+                .onDrop(of: WorkflowPanelDropRefusal.toolbarTypes(canvasActive: entry == .workflow),
+                        delegate: WorkflowPanelDropRefusal())
         }
         .overlay(alignment: .top) {
             let dragOwner = quick

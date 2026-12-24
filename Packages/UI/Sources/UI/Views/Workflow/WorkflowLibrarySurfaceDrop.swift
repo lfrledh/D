@@ -177,6 +177,10 @@ enum WorkflowLibraryDropAdmission: Equatable {
 /// Drop targets inside a sidebar still come first.
 struct WorkflowPanelDropRefusal: DropDelegate {
     static let types: [UTType] = [.workflowCanvasItem, .fileURL, .image]
+    // Keep local canvas transfers (including drag-to-Quick) on their own route.
+    static func toolbarTypes(canvasActive: Bool) -> [UTType] {
+        canvasActive ? [.fileURL, .image] : []
+    }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .cancel) }
     func performDrop(info: DropInfo) -> Bool { false }
 }

@@ -8,6 +8,13 @@ import UniformTypeIdentifiers
 /// J11's ordinary-App XCUITest supplies the complementary real mouse evidence.
 @Suite("D-FIX-05 L1 drag boundary", .serialized) @MainActor
 struct WorkflowDragBoundaryTests {
+    @Test func toolbarRefusesExternalFilesOnlyOverTheCanvas() {
+        #expect(WorkflowPanelDropRefusal.toolbarTypes(canvasActive: false).isEmpty)
+        let types = WorkflowPanelDropRefusal.toolbarTypes(canvasActive: true)
+        #expect(types.contains(.fileURL) && types.contains(.image))
+        #expect(!types.contains { UTType.workflowCanvasItem.conforms(to: $0) })
+    }
+
     @Test func everyProjectedProgramAndModelUsesOnlyExplicitInternalRepresentations() {
         let entries = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: nil)
         #expect(!entries.isEmpty)
@@ -37,6 +44,22 @@ struct WorkflowDragBoundaryTests {
             #expect(provider.suggestedName == nil)
             let bytes = try await WorkflowCanvasTransfer.loadData(provider, type: .workflowCanvasItem)
             #expect(try WorkflowCanvasTransfer.decode(bytes) == value)
+        }
+        let folder = SharedLibraryBrowserScope.folder(UUID())
+        let foreign = WorkflowLibrarySource.asset(.init(projectID: UUID(), assetID: asset,
+            kind: .image, sha256: String(repeating: "b", count: 64)))
+        #expect(throws: WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
+            try SharedLibraryBrowserLogic.collectionPayload([.library(owner: owner, sources: [source, foreign])], owner: owner, into: folder)
+        }
+        for value in transfers.suffix(2) {
+            let payload = try SharedLibraryBrowserLogic.collectionPayload([value], owner: owner, into: folder)
+            #expect(payload.owner == owner && payload.items.count == 1)
+            for other in [WorkflowAssetLibraryOwner(projectID: UUID(), instanceID: instance),
+                          WorkflowAssetLibraryOwner(projectID: project, instanceID: UUID())] {
+                #expect(throws: WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
+                    try SharedLibraryBrowserLogic.collectionPayload([value], owner: other, into: folder)
+                }
+            }
         }
     }
 

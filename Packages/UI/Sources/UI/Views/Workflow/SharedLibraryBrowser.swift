@@ -342,6 +342,22 @@ struct SharedLibraryBrowserRenameDrafts {
         return Set(entries.map { $0.item.key })
     }
 
+    static let invalidDrop = WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")
+
+    static func collectionPayload(_ values: [WorkflowCanvasTransfer], owner: WorkflowAssetLibraryOwner?,
+                                  into target: SharedLibraryBrowserScope)
+        throws(WorkflowIssue) -> (owner: WorkflowAssetLibraryOwner, items: [WorkflowLibraryDropItem]) {
+        guard values.count == 1, let payload = values[0].libraryPayload, payload.owner == owner else {
+            throw invalidDrop
+        }
+        if case .folder = target {
+            for case .source(.asset(let reference)) in payload.items where reference.projectID != payload.owner.projectID {
+                throw invalidDrop
+            }
+        }
+        return payload
+    }
+
     static func validatedDropKeys(_ candidates: [String], entries: [SharedLibraryBrowserEntry]) -> Set<String>? {
         guard !candidates.isEmpty, candidates.count <= 128 else { return nil }
         let known = Set(entries.map(\.id))
@@ -797,7 +813,10 @@ public struct SharedLibraryBrowser: View {
                     if custom {
                         let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
                         guard contentVisible, scope == capturedScope, insertionController?.assetLibraryOwner == capturedOwner else { throw SharedLibraryError.staleAnnotation }
-                        guard acceptCollectionDrop([try WorkflowCanvasTransfer.decode(bytes)], into: capturedScope) else { throw SharedLibraryError.staleAnnotation }
+                        guard acceptCollectionDrop([try WorkflowCanvasTransfer.decode(bytes)], into: capturedScope) else {
+                            if case .folder = capturedScope { return } // Keep the specific folder rejection.
+                            throw SharedLibraryError.staleAnnotation
+                        }
                     } else if let command {
                         _ = try await command.perform {
                             guard let url = URL(dataRepresentation: try await WorkflowCanvasTransfer.consumeDataRead(read), relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
@@ -1130,6 +1149,7 @@ public struct SharedLibraryBrowser: View {
                 return selectingQuickModel ? nil : insertionIssue(current)
             }, prepare: { dispatch(.prepare, key: entry.id) },
             prepareTitle: !needsDownload(entry) && SharedLibraryBrowserLogic.allows(.prepare, entry: entry) ? prepareLabel(for: entry) : nil)
+            .environment(\.workbenchHoverEnabled, commandScope.permitsModelCardHover)
             .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
             .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
     }
@@ -1240,10 +1260,10 @@ public struct SharedLibraryBrowser: View {
                         .dropDestination(for: WorkflowCanvasTransfer.self) { values, _ in acceptCollectionDrop(values, into: .folder(folder.id)) }
                         .dropDestination(for: String.self) { (keys: [String], _: CGPoint) -> Bool in
                             if onCollect != nil, let owner = insertionController?.assetLibraryOwner {
-                                guard let ids = SharedLibraryBrowserLogic.validatedDropKeys(keys, entries: entries) else { return false }
+                                guard let ids = SharedLibraryBrowserLogic.validatedDropKeys(keys, entries: entries) else { return rejectFolderDrop() }
                                 let selected = entries.filter { ids.contains($0.id) }
                                 let sources = selected.compactMap(\.collectionSource)
-                                guard sources.count == selected.count, !sources.isEmpty else { return false }
+                                guard sources.count == selected.count, !sources.isEmpty else { return rejectFolderDrop() }
                                 return acceptCollectionDrop([.library(owner: owner, sources: sources)], into: .folder(folder.id))
                             }
                             return acceptDrop(keys) { try store.addMembers($0, to: folder.id) }
@@ -2212,11 +2232,12 @@ public struct SharedLibraryBrowser: View {
     private func selectScope(_ value: SharedLibraryBrowserScope) {
         perform { try state.selectScope(value, using: store) }
     }
+    private func rejectFolderDrop() -> Bool {
+        errorMessage = SharedLibraryBrowserLogic.invalidDrop
+        return false
+    }
     private func acceptDrop(_ values: [String], action: (Set<String>) throws -> Void) -> Bool {
-        guard let keys = SharedLibraryBrowserLogic.validatedDropKeys(values, entries: entries) else {
-            errorMessage = WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")
-            return false
-        }
+        guard let keys = SharedLibraryBrowserLogic.validatedDropKeys(values, entries: entries) else { return rejectFolderDrop() }
         do {
             try action(Set(entries.filter { keys.contains($0.id) }.map { $0.item.key }))
             state.reconcile(using: store)
@@ -2253,11 +2274,20 @@ public struct SharedLibraryBrowser: View {
         }
     }
     private func acceptCollectionDrop(_ values: [WorkflowCanvasTransfer], into target: SharedLibraryBrowserScope) -> Bool {
-        guard onCollect != nil, values.count == 1, let payload = values[0].libraryPayload,
-              let controller = insertionController, controller.assetLibraryOwner == payload.owner else { return false }
+        guard onCollect != nil, let controller = insertionController else {
+            if case .folder = target { return rejectFolderDrop() }
+            return false
+        }
+        let payload: (owner: WorkflowAssetLibraryOwner, items: [WorkflowLibraryDropItem])
+        do { payload = try SharedLibraryBrowserLogic.collectionPayload(values, owner: controller.assetLibraryOwner, into: target) }
+        catch {
+            if case .folder = target { errorMessage = error }
+            return false
+        }
         if case .saved = target { errorMessage = WorkflowIssue("container.savedDrop", code: "container.savedDrop"); return true }
         if case .tag = target { errorMessage = WorkflowIssue("container.tagDrop", code: "container.tagDrop"); return true }
         let folder: UUID? = { if case .folder(let id) = target { return id }; return nil }()
+        if folder != nil, errorMessage == SharedLibraryBrowserLogic.invalidDrop { errorMessage = nil }
         let requestID = UUID()
         collectionNoticeIntent = requestID; collectionFeedback = nil; collectionNotice = nil; collectionNoticeCode = nil; collectedLocation = nil
         Task {

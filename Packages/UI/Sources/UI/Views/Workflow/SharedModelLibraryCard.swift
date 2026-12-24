@@ -119,6 +119,15 @@ struct PickerModelFacts {
     }
 }
 
+extension WorkbenchCommandScope {
+    // A confirmation can cover a picker in the same NSWindow. Observe the
+    // mounted panel stack without changing selection, focus or button actions.
+    var permitsModelCardHover: Bool {
+        guard let window, let sourceView, sourceView.window === window else { return false }
+        return WorkbenchChildPanels.permitsCommands(from: sourceView, on: window)
+    }
+}
+
 struct SharedModelVariantCard: View {
     let entry: SharedLibraryBrowserEntry
     let selected: Bool
@@ -183,7 +192,7 @@ struct SharedModelVariantCard: View {
                             Text(readiness).font(.caption).foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block))
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: 0))
                 Button(action: info) { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
             }
@@ -233,6 +242,7 @@ struct SharedModelVariantCard: View {
             .accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     @Environment(\.chatDisplayPreferences) private var displayPreferences
+    @Environment(\.colorScheme) private var scheme
     private func sidebarFont(_ size: CGFloat) -> Font {
         .system(size: size * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body)
     }
@@ -272,7 +282,15 @@ struct SharedModelVariantCard: View {
                 Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }
                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
             }
-            if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
+            if let prepareTitle {
+                let palette = displayPreferences.resolvedAppearance.palette(for: displayPreferences.preferredColorScheme ?? scheme)
+                Button(action: prepare) {
+                    Text(prepareTitle)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: WorkbenchDesign.Height.control)
+                        .background(palette.ink(WorkbenchDesign.Ink.subtleButton), in: Capsule())
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+            }
             if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
         }.accessibilityIdentifier("model-variant-card-" + entry.id)
     }

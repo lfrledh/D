@@ -255,6 +255,25 @@ struct ModelVideoPreparationTests {
 
 
 extension ModelVideoPreparationTests {
+    @Test func externalVideoPackCountsOnceWithoutGrantingDeletion() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = entry(f)
+        let catalog = ModelCatalogEntry(id: raw.id, title: raw.title, repository: raw.repository, revision: raw.revision,
+            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required)
+        let pack = try ModelVideoPreparation.prepare(source: ModelDirectory(f.source), entry: catalog,
+            parent: ModelDirectory(f.destination), name: "standalone")
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [catalog])
+        let validate: @Sendable (URL) async throws -> ModelReference = { .init(directory: $0, revision: "fixture-execution") }
+        let selection = try await library.inspectLocalFiles(at: pack, catalogID: catalog.id, validatePrepared: validate)
+        let id = try await library.registerLocalFiles(selection, storage: .external, validatePrepared: validate)
+        #expect(try await library.registerLocalFiles(selection, storage: .external, validatePrepared: validate) == id)
+        let status = await library.storageStatus(defaultRoot: f.root)
+        #expect(status.external.map(\.id) == [id] && status.foreign.isEmpty)
+        await #expect(throws: ModelLibraryError.self) { try await library.deleteOwnedCopy(.init(rawValue: id.rawValue)) }
+        #expect(try ModelDirectory(pack).read("model/config.json") == f.contents["config.json"])
+        try await library.shutdown()
+    }
+
     @Test func localFileModesPrepareOneFinalCopyAndKeepOriginalReadOnly() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let raw = entry(fixture)
@@ -443,6 +462,7 @@ extension ModelVideoPreparationTests {
         } // Release this task's library reference before the independent cold instance.
         let snapshot = await owner!.snapshot()
         let copy = try #require(snapshot.records.first { $0.id == id }?.directory)
+        #expect(await owner!.storageStatus().external.isEmpty)
         #expect(snapshot.uniqueRunnableResource(identity: entry.workflowIdentity!)?.record.id == id)
         #expect(try ModelDirectory(pack).entries() == before)
         #expect(try ModelDirectory(copy).entries().count == files.count + 1)
@@ -625,6 +645,7 @@ extension ModelVideoPreparationTests {
         let done = try #require(await library.snapshot().resources.first { $0.id == child })
         #expect(done.record.registrationState == .registered)
         #expect(done.id == output && done.record.activeLeaseCount == 0)
+        #expect(await library.storageStatus().external.map(\.id) == [source])
         #expect(try ModelDirectory(f.source).entries() == before)
         try await library.shutdown()
     }

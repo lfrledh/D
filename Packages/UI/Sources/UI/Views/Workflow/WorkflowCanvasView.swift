@@ -429,7 +429,9 @@ public struct WorkflowCanvasView: View {
                     if navigationSource == nil {
                         WorkbenchNavigationShell { Color.clear.frame(width: WorkbenchDesign.Shell.modeGroupWidth, height: WorkbenchDesign.Height.control) } context: {
                             WorkbenchWorkflowNavigation(controller: controller, commands: canvasCommands)
-                        }.padding(.top, navigationTop)
+                        }
+                        .onDrop(of: WorkflowPanelDropRefusal.toolbarTypes(canvasActive: true), delegate: WorkflowPanelDropRefusal())
+                        .padding(.top, navigationTop)
                     }
                 }
 

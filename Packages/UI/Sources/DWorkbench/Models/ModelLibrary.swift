@@ -595,8 +595,14 @@ public actor ModelLibrary {
     func storageStatus(defaultRoot: URL) -> ModelStorageStatus {
         let configured = rootScope?.url ?? disk.rootURL
         var external: [ModelStorageStatus.Reference] = [], foreign: [ModelStorageStatus.Reference] = []
-        for stored in disk.records where stored.control?.fileState != .deleted && stored.control?.role != .execution &&
+        for stored in disk.records where stored.control?.fileState != .deleted &&
             stored.deletion == nil && stored.record.storage != .managed {
+            // A prepared pack registered in place is its own external source.
+            // Exclude derived children and unregistered sources of managed copies.
+            if stored.control?.role == .execution {
+                guard stored.record.storage == .external, stored.control?.parentResourceID == nil,
+                      stored.record.registrationState == .registered else { continue }
+            }
             let bookmark = stored.foreignGrant?.bookmark ?? stored.bookmark
             let info = bookmark.flatMap { NSURL.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeNameKey], fromBookmarkData: $0) }
             let reference = ModelStorageStatus.Reference(id: stored.record.id,
