@@ -72,6 +72,7 @@ private struct WorkbenchFeatureHelpModifier: ViewModifier {
     let id: String
     let reason: String?
     let target: String?
+    let tooltip: String?
     @Environment(\.dLanguageStore) private var language
     @Environment(\.workbenchMenuContext) private var owner
     @Environment(\.workbenchHelpStore) private var store
@@ -79,7 +80,7 @@ private struct WorkbenchFeatureHelpModifier: ViewModifier {
     private var context: WorkbenchHelpContext { .init(featureID: id, owner: owner + (target.map { ":" + $0 } ?? ""), unavailableReason: reason) }
     func body(content: Content) -> some View {
         let purpose = WorkbenchFeatures.purpose(id, language: language)
-        content.help(purpose)
+        content.help(tooltip ?? purpose)
             .accessibilityHint(purpose)
             .accessibilityAction(named: Text(consistencyText(language, "help.open"))) { store?.pin(token) }
             .onAppear { store?.update(token, context: context) }
@@ -88,8 +89,8 @@ private struct WorkbenchFeatureHelpModifier: ViewModifier {
     }
 }
 extension View {
-    @ViewBuilder func workbenchHelp(_ feature: String?, unavailableReason: String? = nil, target: String? = nil) -> some View {
-        if let feature { modifier(WorkbenchFeatureHelpModifier(id: feature, reason: unavailableReason, target: target)) } else { self }
+    @ViewBuilder func workbenchHelp(_ feature: String?, unavailableReason: String? = nil, target: String? = nil, tooltip: String? = nil) -> some View {
+        if let feature { modifier(WorkbenchFeatureHelpModifier(id: feature, reason: unavailableReason, target: target, tooltip: tooltip)) } else { self }
     }
 }
 /// Explicitly opened, stable reading surface. No hover timer, automatic focus or actions.

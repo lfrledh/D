@@ -189,8 +189,15 @@ struct ModelLocalFilesForm: View {
                     .disabled(preparationBlock != nil || selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
                     .accessibilityIdentifier("model-local-submit")
             }
-            if initialInspectionID != nil { ProgressView() }
-            if model.globalOperation != nil { ProgressView(); Button(t("cancel")) { model.cancelImport() } }
+            if let operation = model.globalOperation {
+                HStack {
+                    ProgressView()
+                    Text(t(operation == .registering ? "local.checking" : "operation." + operation.rawValue))
+                }
+                Button(t("cancel")) { model.cancelImport() }
+            } else if initialInspectionID != nil || model.isInspectingLocalFiles {
+                HStack { ProgressView(); Text(t("local.checking")) }
+            }
             if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
         }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
         }

@@ -315,7 +315,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
 
     private func assetChip(_ id: String, reference: WorkflowAssetReference, index: Int?,
                            port: WorkflowPortDefinition, title: String, items: [String], draft: QuickDraft) -> some View {
-        QuickMaterialAssetChip(store: quick.store, reference: reference, id: id, portTitle: title,
+        QuickMaterialAssetChip(store: quick.store, reference: reference, id: id, portID: port.id, portTitle: title,
             index: index, count: items.count, editable: editable, visible: visible, thumbnails: thumbnails,
             isImageReference: port.id == "ref" && WorkflowModelRoutes.isImage(draft.node.operationID),
             autoFitReference: draft.node.parameters["referenceAutoFit"]?.flag ?? false,
@@ -444,6 +444,7 @@ private struct QuickMaterialAssetChip: View {
     let store: ProjectStore
     let reference: WorkflowAssetReference
     let id: String
+    let portID: String
     let portTitle: String
     let index: Int?
     let count: Int
@@ -470,7 +471,14 @@ private struct QuickMaterialAssetChip: View {
     @State private var referenceIssue: WorkflowIssue?
     @State private var referenceFit: ImageReferenceFit?
 
-    private var title: String { name ?? reference.assetID.uuidString }
+    private var title: String {
+        let filename = name ?? reference.assetID.uuidString
+        switch portID {
+        case "firstFrame": return workflowText(language, "quick.input.firstFrame") + " " + filename
+        case "lastFrame": return workflowText(language, "quick.input.lastFrame") + " " + filename
+        default: return filename
+        }
+    }
     private var removeTitle: String { workflowText(language, "refinement.quick.removeInput") }
     private var upTitle: String { workflowText(language, "refinement.quick.moveUp") }
     private var downTitle: String { workflowText(language, "refinement.quick.moveDown") }

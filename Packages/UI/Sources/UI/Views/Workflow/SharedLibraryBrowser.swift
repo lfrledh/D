@@ -893,7 +893,9 @@ public struct SharedLibraryBrowser: View {
                 .accessibilityIdentifier("shared-library-close")
             if !selectingQuickModel {
             VStack(alignment: .leading, spacing: 2) {
-                Text(layoutText(language, allowsImport ? "assetLibrary" : "nodeLibrary")).font(.headline).lineLimit(1)
+                if allowsImport {
+                    Text(layoutText(language, "assetLibrary")).font(.headline).lineLimit(1)
+                }
                 Text(scopeDescription.isEmpty ? word("registered", "已登记条目") : scopeDescription).font(.caption2).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -1356,9 +1358,10 @@ public struct SharedLibraryBrowser: View {
     }
     private var browserSearchField: some View {
             HStack(spacing: 8) {
-                TextField(word("search", "搜索名称、说明或我的标签"), text: searchTextBinding)
+                LibrarySearchField(text: searchTextBinding)
                     .textFieldStyle(.plain).focused($searchFocused).onSubmit { submitSearch() }
-                    .accessibilityIdentifier("shared-library-search").workbenchHelp("LIB-SEARCH")
+                    .accessibilityIdentifier("shared-library-search")
+                    .workbenchHelp("LIB-SEARCH", tooltip: word("search", "搜索名称、说明或我的标签"))
                 if !canvasNodeList {
                     filterMenu
                     if onCollect == nil { tagSearchControl }
@@ -1755,11 +1758,20 @@ public struct SharedLibraryBrowser: View {
                     .accessibilityIdentifier("shared-library-prepare")
             }
             detailLine(word("kind", "类别"), kindName(entry.item.kind))
-            detailLine(word("readiness", "就绪状态"), readinessName(entry.item.readiness))
-            detailLine(word("compatibility", "兼容性"), compatibilityName(entry.item.compatible))
+            let asset = entry.item.kind == .asset
+            if !asset || entry.item.readiness != .unknown {
+                detailLine(word("readiness", "就绪状态"), readinessName(entry.item.readiness))
+            }
+            if !asset || entry.item.compatible != nil {
+                detailLine(word("compatibility", "兼容性"), compatibilityName(entry.item.compatible))
+            }
             if !entry.item.role.isEmpty { detailLine(word("role", "用途"), SharedLibraryRolePresentation.label(entry.item.role, language: language)) }
-            detailLine(word("inputs", "输入能力"), kindList(entry.item.inputs))
-            detailLine(word("outputs", "输出能力"), kindList(entry.item.outputs))
+            if !asset || !entry.item.inputs.isEmpty {
+                detailLine(word("inputs", "输入能力"), kindList(entry.item.inputs))
+            }
+            if !asset || !entry.item.outputs.isEmpty {
+                detailLine(word("outputs", "输出能力"), kindList(entry.item.outputs))
+            }
             if let kind = entry.item.contentKind { detailLine(word("content", "内容类型"), dataName(kind)) }
             if !entry.facts.isEmpty {
                 WorkflowTechnicalDetails(value: entry.facts.joined(separator: "\n") + "\n" + entry.item.key)

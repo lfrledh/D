@@ -61,6 +61,19 @@ struct WorkflowLibraryEntry: Identifiable {
     }
 }
 
+struct LibrarySearchField: View {
+    @Binding var text: String
+    @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let label = workflowText(language, "baseline02.library.searchNow")
+        let light = (preferences.preferredColorScheme ?? scheme) == .light
+        TextField(label, text: $text, prompt: light ? Text(label).foregroundStyle(.workbenchDetail) : nil)
+    }
+}
+
 @MainActor struct WorkflowNodeLibrary: View {
     let controller: WorkflowController
     let tagStore: ModelNodeTagStore
@@ -80,7 +93,8 @@ struct WorkflowLibraryEntry: Identifiable {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text("nodes", "节点库"), systemImage: "square.grid.2x2").font(.headline)
-            TextField(text("search", "搜索名称或标签"), text: $query).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("canvas-node-search")
+            LibrarySearchField(text: $query).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                .help(text("search", "搜索名称或标签")).accessibilityIdentifier("canvas-node-search")
             WorkflowLibraryFilters(tags: Array(Set(entries.flatMap { $0.systemTags + tags($0) })).sorted(), selected: $filters)
             Text(text("dragHint", "拖到画布，或点 ＋ 添加。双击节点编辑。"))
                 .font(.caption).foregroundStyle(.secondary)
@@ -224,7 +238,8 @@ struct WorkflowLibraryFilters: View {
                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true)).disabled(!controller.canEditCanvas)
                     .help(text("import", "导入素材")) .accessibilityIdentifier("canvas-import-asset")
             }
-            TextField(text("search", "搜索素材或标签"), text: $query).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("canvas-asset-search")
+            LibrarySearchField(text: $query).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                .help(text("search", "搜索素材或标签")).accessibilityIdentifier("canvas-asset-search")
             WorkflowLibraryFilters(tags: Array(Set(controller.availableAssets.flatMap { systemTags($0) + tags($0) })).sorted(), selected: $filters)
             Text(text("hint", "拖到画布创建输入，或拖到已有素材节点。")) .font(.caption).foregroundStyle(.secondary)
             WorkbenchScrollView {

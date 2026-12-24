@@ -1053,7 +1053,7 @@ private struct ModelReuseForm: View {
             if !model.ownsReuse(request) {
                 Text(workflowText(language, "modelManagement.targetChanged"))
             } else if inspecting {
-                ProgressView()
+                HStack { ProgressView(); Text(workflowText(language, "modelManagement.local.checking")) }
             } else {
                 Button(workflowText(language, "modelRecovery.originals")) {
                     Task { await model.choosePreparationSource(request) }

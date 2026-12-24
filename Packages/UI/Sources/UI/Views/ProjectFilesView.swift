@@ -136,6 +136,7 @@ enum NativeAssetImportPanel {
 /// discards completion UI when the active project has changed.
 @MainActor
 struct ProjectFilesView: View {
+    @Environment(\.workbenchContentClosesSheet) private var contentClosesSheet
     @Environment(\.dLanguageStore) private var consistencyLanguage
     let store: ProjectStore
     let instanceID: UUID
@@ -193,7 +194,9 @@ struct ProjectFilesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button(word("back"), action: onClose).keyboardShortcut(.cancelAction)
+                if contentClosesSheet {
+                    Button(word("back"), action: onClose).keyboardShortcut(.cancelAction)
+                }
                 Text(word("title")).font(.title2.bold())
                 Spacer()
                 if busy { ProgressView() }

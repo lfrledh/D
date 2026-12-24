@@ -49,7 +49,7 @@ struct SharedAssetMetadataPanel: View {
             GroupBox(t("description")) {
                 VStack(alignment: .leading, spacing: 7) {
                     row(t("displayName"), snapshot.asset.name)
-                    row(t("note"), snapshot.asset.note.isEmpty ? unknown : snapshot.asset.note)
+                    row(t("note"), snapshot.asset.note)
                     row(t("favorite"), snapshot.asset.isFavorite ? t("yes") : t("no"))
                     if let save {
                         Button(t("edit")) {
@@ -64,12 +64,12 @@ struct SharedAssetMetadataPanel: View {
                 VStack(alignment: .leading, spacing: 6) {
                     row(t("format"), snapshot.asset.mediaType)
                     if snapshot.asset.workflowContentKind == .image || snapshot.asset.workflowContentKind == .video {
-                    dimension(t("width"), value: snapshot.asset.metadata.width, width: true)
-                    dimension(t("height"), value: snapshot.asset.metadata.height, width: false)
-                    row(t("depth"), snapshot.asset.metadata.bitDepth.map {
-                        workflowText(language, "common.format.bits", fallback: "{value} bit", arguments: ["value": String($0)])
-                    } ?? unknown)
-                    row(t("color"), snapshot.asset.metadata.colorSpace ?? unknown)
+                        if let width = snapshot.asset.metadata.width { dimension(t("width"), value: width, width: true) }
+                        if let height = snapshot.asset.metadata.height { dimension(t("height"), value: height, width: false) }
+                        row(t("depth"), snapshot.asset.metadata.bitDepth.map {
+                            workflowText(language, "common.format.bits", fallback: "{value} bit", arguments: ["value": String($0)])
+                        })
+                        row(t("color"), snapshot.asset.metadata.colorSpace)
                     }
                     ForEach(Array(ImageReferenceFit.adjustments(in: snapshot.record?.metadata ?? [:]).enumerated()), id: \.offset) { _, arguments in
                         Text(workflowText(language, "image.reference.adjustedDetail", arguments: arguments))
@@ -101,17 +101,17 @@ struct SharedAssetMetadataPanel: View {
                     if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
                     if let model = snapshot.facts.model {
                         row(model.kind == .recordedIdentity ? t("model") : t("localModel"), model.kind == .recordedIdentity ? t("modelNameUnrecorded") : URL(fileURLWithPath: model.value).lastPathComponent)
-                        row(t("revision"), model.revision == nil ? unknown : t("exactRecordedVersion"))
-                        WorkflowTechnicalDetails(value: model.value + "\n" + (model.revision ?? unknown))
+                        if model.revision != nil { row(t("revision"), t("exactRecordedVersion")) }
+                        WorkflowTechnicalDetails(value: [model.value, model.revision].compactMap { $0 }.joined(separator: "\n"))
                         if let onQuery {
                             WorkbenchMenu(t("filterModel")) {
                                 if model.revision != nil { WorkbenchMenuAction(t("exactVersion")) { onQuery(.init(model: model)) } }
                                 WorkbenchMenuAction(t("allVersions")) { var source = model; source.revision = nil; onQuery(.init(model: source)) }
                             }
                         }
-                    } else { row(t("model"), unknown) }
-                    row(t("requestSeed"), snapshot.requestedSeed ?? unknown)
-                    row(t("backend"), snapshot.record?.metadata["backend"] ?? snapshot.job?.resultMetadata["backend"] ?? unknown)
+                    }
+                    row(t("requestSeed"), snapshot.requestedSeed)
+                    row(t("backend"), snapshot.record?.metadata["backend"] ?? snapshot.job?.resultMetadata["backend"])
                     if let record = snapshot.record {
                         WorkflowTechnicalDetails(value: record.operationID)
                         if record.parents.isEmpty { Text(t("noParents")).font(.caption) }
@@ -134,8 +134,10 @@ struct SharedAssetMetadataPanel: View {
                             }
                         }
                     }
-                    DisclosureGroup(t("raw"), isExpanded: $showsRaw) {
-                        if showsRaw { ScrollView { Text(rawSource).font(.caption2.monospaced()).textSelection(.enabled) }.frame(maxHeight: 200) }
+                    if snapshot.record != nil || snapshot.job != nil {
+                        DisclosureGroup(t("raw"), isExpanded: $showsRaw) {
+                            if showsRaw { ScrollView { Text(rawSource).font(.caption2.monospaced()).textSelection(.enabled) }.frame(maxHeight: 200) }
+                        }
                     }
                     row(t("rights"), t("rightsUnknown"))
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -151,7 +153,7 @@ struct SharedAssetMetadataPanel: View {
                             Text(record.reference.sha256).font(.caption.monospaced()).textSelection(.enabled)
                             Text(t("digestLimit")).font(.caption2)
                         }
-                    } else { row(t("version"), unknown) }
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             DisclosureGroup(t("files")) {
@@ -169,14 +171,16 @@ struct SharedAssetMetadataPanel: View {
         if let job = snapshot.job { return (try? encoder.encode(job)).map { String(decoding: $0, as: UTF8.self) } ?? unknown }
         return unknown
     }
-    private func row(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }
+    @ViewBuilder private func row(_ title: String, _ value: String?) -> some View {
+        if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }
+        }
     }
-    private func dimension(_ title: String, value: Int?, width: Bool) -> some View {
+    private func dimension(_ title: String, value: Int, width: Bool) -> some View {
         HStack {
-            row(title, value.map { workflowText(language, "common.format.pixels", arguments: ["value": String($0)]) } ?? ([WorkflowDataKind.image, .video].contains(snapshot.asset.workflowContentKind ?? .text) ? unknown : t("notApplicable")))
+            row(title, workflowText(language, "common.format.pixels", arguments: ["value": String(value)]))
             Spacer(minLength: 0)
-            if let value, value > 0, let onQuery {
+            if value > 0, let onQuery {
                 Button(workflowText(language, "metadata.panel.minimumDimension", arguments: ["value": String(value)]), systemImage: "line.3.horizontal.decrease.circle") {
                     onQuery(width ? .init(width: .init(minimum: value)) : .init(height: .init(minimum: value)))
                 }.help(t("propertyFilter"))

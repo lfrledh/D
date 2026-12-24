@@ -163,7 +163,8 @@ public final class ModelLibraryModel {
     public private(set) var localFileSelection: ModelLocalFileSelection?
     public private(set) var localFileChoices: [ModelLocalFileSelection] = []
     @ObservationIgnored private var localInspectionID = UUID()
-    @ObservationIgnored private var localInspection: Task<[ModelLocalFileSelection], any Error>?
+    private var localInspection: Task<[ModelLocalFileSelection], any Error>?
+    var isInspectingLocalFiles: Bool { localInspection != nil }
     // The recovery sheet can inspect several folders during one presentation.
     @ObservationIgnored private var reuseOfferID = UUID()
     struct LocalCandidateOption: Identifiable {

@@ -424,6 +424,7 @@ struct WorkbenchSidebar<Content: View>: View {
                         else {
                             HStack(spacing: TabMetrics.itemGap) {
                                 Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                                    .padding(.leading, leading ? 0 : WorkbenchDesign.Space.inset - WorkbenchDesign.Space.cornerInset)
                                 Spacer(minLength: 0)
                                 actions().buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Shell.toggleSize))
                             }
