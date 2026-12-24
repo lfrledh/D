@@ -3126,7 +3126,7 @@
     "modelNode.owned.c187": "Approximate mel reprojection is not the original DiffSinger vocoder path.",
     "modelNode.owned.c188": "The MPS profile accelerates only FP32 BigVGAN. The entire pipeline must not be described as running on GPU.",
     "modelNode.owned.c189": "Generate a silent H.264 MP4 from text. The current adapter has no first-frame, reference-image, audio, mask or timeline input.",
-    "modelNode.owned.c190": "T5, DiT and VAE use MLX’s default GPU policy, with no request-level device selector. Software H.264 encoding runs on CPU. This is not a measurement of each run.",
+    "modelNode.owned.c190": "T5, DiT and VAE use MLX’s default GPU policy, with no request-level device selector. macOS encodes H.264 video and uses the hardware encoder when available. This is not a measurement of each run.",
     "modelNode.owned.c191": "T5 and DiT use BF16, retaining FP32 for time, head, modulation and normalization. VAE uses FP32.",
     "modelNode.owned.c192": "Adapted in the source App and CLI. Theoretical geometry limits are not a tested guarantee for arbitrary hardware.",
     "modelNode.owned.c193": "Text-to-Video Generation",

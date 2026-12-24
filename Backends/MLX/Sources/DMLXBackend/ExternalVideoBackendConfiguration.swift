@@ -5,8 +5,6 @@ public struct ExternalVideoBackendConfiguration: Sendable {
     public let profile: ExternalVideoExecutionProfile
     public let pythonExecutable: URL
     public let providerScript: URL
-    public let ffmpeg: URL
-    public let ffprobe: URL
     public let h3Executable: URL?
     public let h3Shader: URL?
     public let artifactDirectory: URL
@@ -15,12 +13,12 @@ public struct ExternalVideoBackendConfiguration: Sendable {
     public let cancellationGraceSeconds: Double
     public let confirmDeployment: (@Sendable () throws -> Void)?
     public init(profile: ExternalVideoExecutionProfile, pythonExecutable: URL, providerScript: URL,
-                ffmpeg: URL, ffprobe: URL, h3Executable: URL? = nil, h3Shader: URL? = nil,
+                h3Executable: URL? = nil, h3Shader: URL? = nil,
                 artifactDirectory: URL, accessBootstrapRoot: URL? = nil,
                 timeoutSeconds: Double = 7200, cancellationGraceSeconds: Double = 10,
                 confirmDeployment: (@Sendable () throws -> Void)? = nil) {
         self.profile = profile; self.pythonExecutable = pythonExecutable; self.providerScript = providerScript
-        self.ffmpeg = ffmpeg; self.ffprobe = ffprobe; self.h3Executable = h3Executable; self.h3Shader = h3Shader
+        self.h3Executable = h3Executable; self.h3Shader = h3Shader
         self.artifactDirectory = artifactDirectory; self.accessBootstrapRoot = accessBootstrapRoot
         self.timeoutSeconds = timeoutSeconds; self.cancellationGraceSeconds = cancellationGraceSeconds
         self.confirmDeployment = confirmDeployment

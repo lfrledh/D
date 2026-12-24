@@ -36,7 +36,6 @@ struct ExternalVideoRealModelTests {
         let backend = try ExternalVideoBackend(configuration: .init(profile: .h3BF16Full,
             pythonExecutable: engine.appendingPathComponent("python/bin/python3"),
             providerScript: engine.appendingPathComponent("provider/app_video_driver.py"),
-            ffmpeg: engine.appendingPathComponent("native/ffmpeg"), ffprobe: engine.appendingPathComponent("native/ffprobe"),
             h3Executable: engine.appendingPathComponent("native/h3"), h3Shader: engine.appendingPathComponent("native/h3_shaders.metal"),
             artifactDirectory: output, timeoutSeconds: 900, cancellationGraceSeconds: 5))
         let model = try await backend.validateModel(at: pack)
@@ -78,7 +77,6 @@ struct ExternalVideoRealModelTests {
         let backend = try ExternalVideoBackend(configuration: .init(profile: profile,
             pythonExecutable: engine.appendingPathComponent("python/bin/python3"),
             providerScript: engine.appendingPathComponent("provider/app_video_driver.py"),
-            ffmpeg: engine.appendingPathComponent("native/ffmpeg"), ffprobe: engine.appendingPathComponent("native/ffprobe"),
             h3Executable: profile == .h3BF16Full ? engine.appendingPathComponent("native/h3") : nil,
             h3Shader: profile == .h3BF16Full ? engine.appendingPathComponent("native/h3_shaders.metal") : nil,
             artifactDirectory: base, timeoutSeconds: 3600, cancellationGraceSeconds: 5))

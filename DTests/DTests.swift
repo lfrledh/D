@@ -82,8 +82,8 @@ struct AudioDeploymentIsolationTests {
         await session.shutdown()
     }
 
-    @Test(arguments: ["provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
-                      "provider/Patches/ltx23-gemma3-streaming.patch"])
+    @Test(arguments: ["provider/Patches/LTX-MIT-LICENSE.txt", "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
+                      "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json"])
     func externalVideoVerifiesGemma3BeforeUse(missing: String) throws {
         let fixture = try TinyBundledEngine(family: .externalVideo)
         defer { fixture.remove() }
@@ -235,14 +235,7 @@ private struct TinyBundledEngine {
         let music = family == .mrt2Music
         let bundle = resources.appendingPathComponent(family.directory)
         let provider = family.script
-        let files = (family == .pitch || family == .aceMusic) ? family.required : family == .externalVideo ? [
-            "python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
-            "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal", "native/ffmpeg", "native/ffprobe",
-            "provider/Resources/h3-fl2va-bf16.json", "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",
-            "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
-            "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch",
-            "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json", "provider/Patches/ltx23-gemma3-streaming.patch"
-        ] : music
+        let files = (family == .pitch || family == .aceMusic || family == .externalVideo) ? family.required : music
             ? ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_access.py",
                "provider/d_audio_mrt2_contract.py", "provider/d_mrt2_export.py", "model-manifests/mrt2-small.json", "vendor/example"]
             : ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_sa3.py",

@@ -33,6 +33,7 @@ internal struct VideoFrameSequence: Sendable {
 
 /// Caller-selected resource policy, separate from a model's supported geometry.
 internal struct VideoMediaLimits: Sendable {
+    /// Maximum size of one packed RGB8 frame. The whole spool must match the frozen frame count.
     let maximumFrameBytes: UInt64
     let maximumOutputBytes: UInt64
     let timeoutSeconds: Double

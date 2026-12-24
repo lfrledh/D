@@ -44,7 +44,6 @@ struct ExternalVideoRepresentativeTests {
         let backend = try ExternalVideoBackend(configuration: .init(profile: profile,
             pythonExecutable: engine.appendingPathComponent("python/bin/python3"),
             providerScript: engine.appendingPathComponent("provider/app_video_driver.py"),
-            ffmpeg: engine.appendingPathComponent("native/ffmpeg"), ffprobe: engine.appendingPathComponent("native/ffprobe"),
             h3Executable: isH3 ? engine.appendingPathComponent("native/h3") : nil,
             h3Shader: isH3 ? engine.appendingPathComponent("native/h3_shaders.metal") : nil,
             artifactDirectory: outputs, timeoutSeconds: 43_200, cancellationGraceSeconds: 10))

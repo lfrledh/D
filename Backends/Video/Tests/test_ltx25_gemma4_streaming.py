@@ -112,7 +112,9 @@ class LTX25Gemma4StreamingPatchTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(Path(BASELINE) / relative, target)
             engine = python / "bin/python3"
-            self.assertEqual(_confirm_tokenizer_patch(engine), self.manifest["commit"])
+            # The raw-output contract is mandatory even for resident requests.
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                _confirm_tokenizer_patch(engine)
             with self.assertRaises(ValueError):
                 _confirm_tokenizer_patch(engine, streaming_gemma4=True)
             for entry in self.manifest["files"]:
@@ -130,6 +132,22 @@ class LTX25Gemma4StreamingPatchTests(unittest.TestCase):
                            capture_output=True)
             for row in gemma3["files"]:
                 shutil.copyfile(patch_root / row["path"], site / row["path"].split("/src/", 1)[1])
+            # The final raw patch shares blocks.py with the streaming patches.
+            raw = json.loads((MANIFEST.parent / "ltx-raw.json").read_text())
+            for row in raw["files"]:
+                target = patch_root / row["path"]
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(Path(BASELINE) / row["path"].split("/src/", 1)[1], target)
+                self.assertEqual(_sha256(target), row["before_sha256"])
+            subprocess.run(["patch", "-p1", "--batch", "--forward", "-i",
+                            str(MANIFEST.parent / "ltx-raw.patch"), "-d", str(patch_root)],
+                           check=True, capture_output=True)
+            for row in raw["files"]:
+                target = site / row["path"].split("/src/", 1)[1]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(patch_root / row["path"], target)
+            self.assertEqual(_confirm_tokenizer_patch(engine), self.manifest["commit"])
             self.assertEqual(_confirm_tokenizer_patch(engine, streaming_gemma4=True), self.manifest["commit"])
             first = site / self.manifest["files"][0]["path"].split("/src/", 1)[1]
             first.write_bytes(first.read_bytes() + b"\nCHANGED=True\n")

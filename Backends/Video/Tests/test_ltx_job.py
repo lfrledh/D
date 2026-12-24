@@ -45,6 +45,11 @@ class LTXMediaTests(unittest.TestCase):
         self.assertEqual(info['audio_sha256'], hashlib.sha256(self.audio.read_bytes()).hexdigest())
         self.assertNotIn('media_verified', info)
 
+    def test_missing_soundtrack_is_not_an_explicit_silent_request(self):
+        self.audio.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.inspect()
+
     def test_structural_and_timeline_rejection(self):
         for count in [0, 2, 18000 * 4 - 1, 42000 * 4]:
             self.audio.write_bytes(bytes(count))

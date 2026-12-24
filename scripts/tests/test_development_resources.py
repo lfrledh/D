@@ -53,7 +53,7 @@ EXTERNAL_FILES = (
     "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
     "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
     "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
-    "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md",
+    "provider/Patches/LTX-MIT-LICENSE.txt", "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md",
 )
 CONTRACTS["ExternalVideoEngine.dengine"] = (
     "d-external-video-engine", "provider/app_video_driver.py", "native",

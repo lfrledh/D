@@ -80,7 +80,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         try configuration.profile.validate(video)
         let manifest = try configuration.inspectPack(at: request.model.directory)
         try AudioFileSystem.validateDirectory(configuration.artifactDirectory, label: "external video outputs")
-        for file in [configuration.pythonExecutable, configuration.ffmpeg, configuration.ffprobe] + [configuration.h3Executable].compactMap({ $0 }) {
+        for file in [configuration.pythonExecutable] + [configuration.h3Executable].compactMap({ $0 }) {
             guard FileManager.default.isExecutableFile(atPath: file.path) else {
                 throw InferenceFailure.invalidRequest("Prepared video executable is unavailable: \(file.lastPathComponent)")
             }
@@ -201,8 +201,24 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             .filter { $0.startAccessingSecurityScopedResource() }
         defer { for url in scopedFrames { url.stopAccessingSecurityScopedResource() } }
         let run = try makeRunDirectory(request.id)
-        let firstFrame = try video.firstFrame.map { try Self.freezeFrame($0, role: "first", in: run) }
-        let lastFrame = try video.lastFrame.map { try Self.freezeFrame($0, role: "last", in: run) }
+        // Keep the directory itself pinned. Only these two transient files belong
+        // to the provider. Never reap them before the whole process group drains.
+        let directory = try AudioFileSystem.openDirectory(run, label: "video run")
+        defer {
+            if drained {
+                for name in ["frames.rgb", "audio.pcm"] {
+                    var info = stat()
+                    if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                       info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 {
+                        unlinkat(directory, name, 0)
+                    }
+                }
+            }
+            Darwin.close(directory)
+        }
+        let h3 = configuration.profile == .h3BF16Full
+        let firstFrame = try video.firstFrame.map { try Self.freezeFrame($0, role: "first", in: run, video: video, h3: h3) }
+        let lastFrame = try video.lastFrame.map { try Self.freezeFrame($0, role: "last", in: run, video: video, h3: h3) }
         let input = run.appendingPathComponent("request.json")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let wire = try ExternalVideoWireRequest(id: request.id, profile: configuration.profile, video: video,
@@ -213,8 +229,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         try AudioFileSystem.writeExclusive(bytes, to: input)
         let (_, inputIdentity) = try AudioFileSystem.readRegularFile(input, label: "frozen video input", maximumBytes: 1_048_576)
         var arguments = ["-B", configuration.providerScript.path, "--request", input.path,
-                         "--pack", request.model.directory.path, "--ffmpeg", configuration.ffmpeg.path,
-                         "--ffprobe", configuration.ffprobe.path,
+                         "--pack", request.model.directory.path,
                          "--engine-timeout-seconds", String(configuration.timeoutSeconds)]
         if let h3 = configuration.h3Executable, let shader = configuration.h3Shader {
             arguments += ["--h3-engine", h3.path, "--h3-shader", shader.path]
@@ -223,7 +238,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             retainedAccess = try AudioProviderAccess.prepare(root: root, runID: request.id, directories: [request.model.directory, run])
             arguments += ["--access-manifest", retainedAccess!.manifest.path, "--access-run-id", request.id.uuidString.lowercased()]
         }
-        let environment = ["PATH": configuration.ffmpeg.deletingLastPathComponent().path + ":/usr/bin:/bin",
+        let environment = ["PATH": "/usr/bin:/bin",
             "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HOME": run.appendingPathComponent("cache/hf").path,
             "XDG_CACHE_HOME": run.appendingPathComponent("cache").path, "TMPDIR": run.appendingPathComponent("tmp").path,
@@ -276,13 +291,14 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         let (resultData, _) = try AudioFileSystem.readRegularFile(run.appendingPathComponent("result.json"), label: "video terminal result", maximumBytes: 2_097_152)
         var parser = AudioJSONParser(data: resultData, maximumDepth: 24)
         let result = try parser.parse().objectAny(context: "video result")
-        guard result["schema"] == .string("d.external-video.app-result.v1"),
+        guard result["schema"] == .string("d.external-video.app-result.v2"),
               result["run_id"] == .string(request.id.uuidString.lowercased()),
               result["request_sha256"] == .string(Self.digest(bytes)),
               result["manifest_sha256"] == .string(Self.digest(manifest)),
               result["profile"] == .string(configuration.profile.rawValue),
-              result["media_verified"] == .bool(true), result["published"] == .bool(false),
-              result["candidate_file"] == .string("candidate.mp4") else {
+              result["published"] == .bool(false), result["error"] == nil,
+              result["video_file"] == .string("frames.rgb"),
+              result["audio_file"] == .string("audio.pcm") else {
             throw InferenceFailure.backendFailed("Video terminal result does not match the frozen request.")
         }
         if firstFrame != nil || lastFrame != nil {
@@ -290,20 +306,42 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             let expectedLast: AudioJSONValue? = lastFrame.map { .string($0.reference.contentSHA256) }
             guard case .object(let conditions)? = result["frame_conditions"],
                   conditions["first_frame_sha256"] == expectedFirst,
-                  conditions["last_frame_sha256"] == expectedLast else {
+                  conditions["last_frame_sha256"] == expectedLast,
+                  conditions["first_prepared_frame_sha256"] == firstFrame.map({ .string($0.preparedDigest) }),
+                  conditions["last_prepared_frame_sha256"] == lastFrame.map({ .string($0.preparedDigest) }) else {
                 throw InferenceFailure.backendFailed("Video result omitted frozen frame provenance.")
             }
         }
-        let candidate = run.appendingPathComponent("candidate.mp4")
-        guard case .string(let expectedDigest)? = result["sha256"] else {
-            throw InferenceFailure.backendFailed("Video terminal result has no candidate digest.")
+        let sampleRate = h3 ? 32_000 : 48_000
+        guard case .string(let videoDigest)? = result["video_sha256"],
+              case .string(let audioDigest)? = result["audio_sha256"],
+              try result["audio_sample_rate"]?.requiredInteger(context: "PCM rate") == Int64(sampleRate),
+              let samples = try result["audio_samples"]?.requiredInteger(context: "PCM length"),
+              samples > 0, let count = Int(exactly: samples) else {
+            throw InferenceFailure.backendFailed("Video engine omitted the required RGB or PCM metadata.")
         }
+        let rgb = VideoFrameSequence(rawURL: run.appendingPathComponent("frames.rgb"),
+            width: video.width, height: video.height, frameCount: video.frameCount,
+            fpsNumerator: video.frameRate.numerator, fpsDenominator: video.frameRate.denominator, sha256: videoDigest)
+        let audio = VideoAudioSequence(rawURL: run.appendingPathComponent("audio.pcm"),
+            sampleRate: sampleRate, sampleCount: count, sha256: audioDigest)
+        let counts = try rgb.validatedByteCounts()
         let output = run.appendingPathComponent("output.mp4")
-        try Self.copyVerifiedCandidate(candidate, to: output, expectedDigest: expectedDigest)
+        let limits = VideoMediaLimits(maximumFrameBytes: UInt64(counts.frame),
+            maximumOutputBytes: min(512 * 1_048_576, UInt64(counts.total) + 16 * 1_048_576),
+            timeoutSeconds: min(configuration.timeoutSeconds, 180))
+        let inspection = try await VideoArtifactWriter.encode(rgb, to: output, limits: limits, audio: audio)
+        try Task.checkCancellation()
+        try firstFrame?.recheck()
+        try lastFrame?.recheck()
+        if let expectedPlan { try await validate(expectedPlan, for: request) }
+        try AudioFileSystem.writeExclusive(try encoder.encode(inspection), to: run.appendingPathComponent("inspection.json"))
         let artifact = ArtifactReference(url: output, mediaType: "video/mp4")
         try await emit(.artifact(artifact))
         var metadata = ["profile": configuration.profile.rawValue,
             "modelRevision": configuration.profile.modelRevision, "modelIdentity": configuration.profile.modelIdentity,
+            "mediaVerified": "true", "sha256": inspection.sha256,
+            "mediaRecordPath": run.appendingPathComponent("inspection.json").path,
             "streamWeights": String(wire.request.stream_weights), "recordPath": run.appendingPathComponent("result.json").path,
             "audio": configuration.profile == .h3BF16Full ? "AAC 32000 stereo" : "AAC 48000 stereo"]
         if let firstFrame {
@@ -322,74 +360,20 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         retainedModelScope?.stopAccessingSecurityScopedResource(); retainedModelScope = nil
         lease = nil; await MLXExecutionLease.shared.relinquish(token)
     }
-    /// A new inode satisfies Store's no-hardlink rule. Read and hash the same
-    /// source fd, with bounded memory, and publish only after its frozen digest
-    /// matches the driver's result. Failed unpublished copies stay in this run.
-    static func copyVerifiedCandidate(_ source: URL, to destination: URL, expectedDigest: String,
-                                      afterCopy: (() throws -> Void)? = nil) throws {
-        guard expectedDigest.utf8.count == 64,
-              expectedDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-            throw InferenceFailure.backendFailed("Invalid video digest.")
-        }
-        let parent = try AudioFileSystem.openDirectory(source.deletingLastPathComponent(), label: "video candidate parent")
-        defer { Darwin.close(parent) }
-        guard source.deletingLastPathComponent() == destination.deletingLastPathComponent() else {
-            throw InferenceFailure.invalidRequest("Video publication must stay in its owned run.")
-        }
-        let input = Darwin.openat(parent, source.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard input >= 0 else { throw InferenceFailure.backendFailed("Cannot open video candidate.") }
-        defer { Darwin.close(input) }
-        var before = stat()
-        guard Darwin.fstat(input, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
-              before.st_nlink == 1, before.st_size > 0 else {
-            throw InferenceFailure.backendFailed("Video candidate is not an independent regular file.")
-        }
-        let output = Darwin.openat(parent, destination.lastPathComponent, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard output >= 0 else { throw InferenceFailure.backendFailed("Cannot create video output without overwriting.") }
-        defer { Darwin.close(output) }
-        var hash = SHA256(), remaining = before.st_size
-        var buffer = [UInt8](repeating: 0, count: 1_048_576)
-        while remaining > 0 {
-            try Task.checkCancellation()
-            let count = buffer.withUnsafeMutableBytes { Darwin.read(input, $0.baseAddress, min($0.count, Int(remaining))) }
-            if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw InferenceFailure.backendFailed("Video candidate ended during publication.") }
-            hash.update(data: Data(buffer.prefix(count)))
-            try buffer.withUnsafeBytes { bytes in
-                var offset = 0
-                while offset < count {
-                    let written = Darwin.write(output, bytes.baseAddress!.advanced(by: offset), count - offset)
-                    if written < 0, errno == EINTR { continue }
-                    guard written > 0 else { throw InferenceFailure.backendFailed("Cannot write complete video output.") }
-                    offset += written
-                }
-            }
-            remaining -= off_t(count)
-        }
-        try afterCopy?()
-        var after = stat(), named = stat(), published = stat(), publishedName = stat()
-        let observedDigest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        guard observedDigest == expectedDigest,
-              Darwin.fstat(input, &after) == 0, AudioFileSystem.Identity(after) == AudioFileSystem.Identity(before),
-              Darwin.fstatat(parent, source.lastPathComponent, &named, AT_SYMLINK_NOFOLLOW) == 0,
-              AudioFileSystem.Identity(named) == AudioFileSystem.Identity(before),
-              Darwin.fstat(output, &published) == 0, published.st_size == before.st_size,
-              Darwin.fstatat(parent, destination.lastPathComponent, &publishedName, AT_SYMLINK_NOFOLLOW) == 0,
-              AudioFileSystem.Identity(publishedName) == AudioFileSystem.Identity(published),
-              published.st_nlink == 1, published.st_ino != before.st_ino else {
-            throw InferenceFailure.inputIntegrityChanged("Video candidate differs from the engine's verified result.")
-        }
-        guard Darwin.fsync(output) == 0 else { throw InferenceFailure.backendFailed("Cannot flush video output.") }
-    }
+
     private static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
     private struct FrozenFrame: Sendable {
         let reference: VideoFrameReference
         let sourceIdentity: AudioFileSystem.Identity
         let frozenURL: URL
         let frozenIdentity: AudioFileSystem.Identity
+        let preparedURL: URL
+        let preparedIdentity: AudioFileSystem.Identity
+        let preparedDigest: String
         var wire: ExternalVideoWireRequest.FrameCondition {
             .init(file: frozenURL.lastPathComponent, width: reference.width, height: reference.height,
-                  byte_count: reference.byteCount, content_sha256: reference.contentSHA256)
+                  byte_count: reference.byteCount, content_sha256: reference.contentSHA256,
+                  prepared_sha256: preparedDigest)
         }
         func recheck() throws {
             do {
@@ -401,7 +385,10 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
                     label: "video source frame", maximumBytes: nil)
                 let namedFrozen = try AudioFileSystem.regularFile(frozenURL,
                     label: "video frozen frame", maximumBytes: nil)
-                guard sourceNow == sourceIdentity, frozenNow == frozenIdentity,
+                let (prepared, preparedNow) = try AudioFileSystem.readRegularFile(preparedURL,
+                    label: "prepared video frame", maximumBytes: 64 * 1_048_576)
+                guard preparedNow == preparedIdentity, ExternalVideoBackend.digest(prepared) == preparedDigest,
+                      sourceNow == sourceIdentity, frozenNow == frozenIdentity,
                       namedSource == sourceIdentity, namedFrozen == frozenIdentity,
                       source == frozen, UInt64(source.count) == reference.byteCount,
                       ExternalVideoBackend.digest(source) == reference.contentSHA256 else {
@@ -412,7 +399,8 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             }
         }
     }
-    private static func freezeFrame(_ reference: VideoFrameReference, role: String, in run: URL) throws -> FrozenFrame {
+    private static func freezeFrame(_ reference: VideoFrameReference, role: String, in run: URL,
+                                    video: VideoRequest, h3: Bool) throws -> FrozenFrame {
         try reference.validate()
         guard !AudioFileSystem.overlaps(run, reference.url) else {
             throw InferenceFailure.invalidRequest("Video frame source overlaps its private output.")
@@ -433,7 +421,18 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         guard saved == data, savedIdentity != identity else {
             throw InferenceFailure.inputIntegrityChanged("Frozen video frame copy is not independent.")
         }
-        return .init(reference: reference, sourceIdentity: identity, frozenURL: frozenURL, frozenIdentity: savedIdentity)
+        try Task.checkCancellation()
+        let prepared = try VideoConditioning.prepare(data, h3: h3, cover: role == "last",
+            width: video.width, height: video.height)
+        let target = run.appendingPathComponent(role + (h3 ? "-prepared.rgb" : "-prepared.png"))
+        try AudioFileSystem.writeExclusive(prepared, to: target)
+        let (readback, preparedIdentity) = try AudioFileSystem.readRegularFile(target,
+            label: "prepared video frame", maximumBytes: 64 * 1_048_576)
+        guard prepared == readback else {
+            throw InferenceFailure.inputIntegrityChanged("Prepared video frame changed before launch.")
+        }
+        return .init(reference: reference, sourceIdentity: identity, frozenURL: frozenURL, frozenIdentity: savedIdentity,
+                     preparedURL: target, preparedIdentity: preparedIdentity, preparedDigest: digest(prepared))
     }
     private func makeRunDirectory(_ id: UUID) throws -> URL {
         let root = try AudioFileSystem.openDirectory(configuration.artifactDirectory, label: "video artifact root")
@@ -459,6 +458,7 @@ struct ExternalVideoWireRequest: Encodable {
         let height: Int
         let byte_count: UInt64
         let content_sha256: String
+        let prepared_sha256: String
     }
     struct Parameters: Encodable {
         let schema_version = 1

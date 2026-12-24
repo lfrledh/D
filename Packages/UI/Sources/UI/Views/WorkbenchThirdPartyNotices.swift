@@ -54,7 +54,7 @@ enum WorkbenchNoticeReader {
             for file in files {
                 let base = URL(fileURLWithPath: file.path).lastPathComponent.uppercased()
                 let notice = file.path.split(separator: "/").contains { $0.uppercased() == "LICENSES" } || ["LICENSE", "LICENCE", "COPYING", "NOTICE", "AUTHORS"].contains { base.contains($0) }
-                let source = ["SOURCE.JSON", "SOURCES.JSON", "RUNTIME-ORIGIN.JSON", "PROVENANCE.JSON", "FFMPEG-9.0.1-SOURCE.JSON"].contains(base)
+                let source = ["SOURCE.JSON", "SOURCES.JSON", "RUNTIME-ORIGIN.JSON", "PROVENANCE.JSON"].contains(base)
                 if (notice || source), file.sizeBytes <= 1024 * 1024 {
                     result.append(.init(group: name, relativePath: file.path, root: root, byteCount: file.sizeBytes, sha256: file.sha256))
                 }

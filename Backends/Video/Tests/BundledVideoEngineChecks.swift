@@ -53,11 +53,15 @@ import Foundation
                 content = [
                     "python/bin/python3": "python", script: "runner", "provider/d_video_model.py": "model",
                     "provider/d_video_prepare.py": "prepare", "provider/d_audio_access.py": "access", model: "{}",
-                    "tokenizer/special_tokens_map.json": "special", "tokenizer/spiece.model": "sentencepiece",
-                    "tokenizer/tokenizer.json": "tokenizer", "tokenizer/tokenizer_config.json": "config",
+                    "python/lib/python3.12/site-packages/torch/__init__.py": "torch",
+                    "python/lib/python3.12/site-packages/safetensors/__init__.py": "safetensors",
                     "Vendor/wan21/__init__.py": "init", "Vendor/wan21/PROVENANCE.json": "{}",
                     "Vendor/wan21/LICENSE-MIT.txt": "MIT", "Vendor/wan21/LICENSE-WAN-APACHE-2.0.txt": "Apache",
                 ]
+            case .externalVideo, .aceMusic, .pitch:
+                directory = family.directory; kind = family.kind
+                script = family.script; model = family.model; vendor = family.vendor
+                content = Dictionary(uniqueKeysWithValues: family.required.map { ($0, "fixture") })
             }
             let engine = resource.appendingPathComponent(directory)
             try fm.createDirectory(at: engine.appendingPathComponent(vendor), withIntermediateDirectories: true)
@@ -92,7 +96,7 @@ import Foundation
         try writeEngine(resource: audio, family: .stableAudio)
         let resolvedAudio = try BundledAudioEngine.resolve(resourceDirectory: audio)
         try require(resolvedAudio?.modelManifest.lastPathComponent == "sm-music.json", "stable audio default unchanged")
-        try require(resolvedAudio?.videoTokenizerDirectory == nil, "audio has no video tokenizer")
+        try require(resolvedAudio?.videoPreparationScript == nil, "audio has no video preparation")
         try resolvedAudio?.confirmUnchanged()
         checks.append("stable-audio-default-compatible")
 
@@ -104,7 +108,7 @@ import Foundation
         try writeEngine(resource: music, family: .mrt2Music)
         let resolvedMusic = try BundledAudioEngine.resolve(resourceDirectory: music, family: .mrt2Music)
         try require(resolvedMusic?.modelManifest.lastPathComponent == "mrt2-small.json", "MRT2 path unchanged")
-        try require(resolvedMusic?.videoTokenizerDirectory == nil, "music has no video tokenizer")
+        try require(resolvedMusic?.videoPreparationScript == nil, "music has no video preparation")
         checks.append("mrt2-compatible")
 
         let video = root.appendingPathComponent("视频 engine")
@@ -113,7 +117,7 @@ import Foundation
         try require(resolvedVideo?.providerScript.lastPathComponent == "d_video_run.py", "video provider")
         try require(resolvedVideo?.vendorDirectory.lastPathComponent == "Vendor", "video vendor casing")
         try require(resolvedVideo?.modelManifest.lastPathComponent == "wan21.json", "video model declaration")
-        try require(resolvedVideo?.videoTokenizerDirectory?.lastPathComponent == "tokenizer", "video tokenizer")
+        try require(resolvedVideo?.videoPreparationScript?.lastPathComponent == "d_video_prepare.py", "video preparation")
         try resolvedVideo?.confirmUnchanged()
         try require(try BundledAudioEngine.resolve(resourceDirectory: video) == nil, "video does not replace audio default")
         checks.append("video-family-valid-distinct-and-confirmed")
@@ -128,14 +132,34 @@ import Foundation
             _ = try BundledAudioEngine.resolve(resourceDirectory: wrongKind, family: .video)
         }
 
+        let rawVideo = root.appendingPathComponent("external raw engine")
+        try writeEngine(resource: rawVideo, family: .externalVideo)
+        let raw = try BundledAudioEngine.resolve(resourceDirectory: rawVideo, family: .externalVideo)
+        try require(raw?.externalVideoTool("h3")?.lastPathComponent == "h3", "native H3")
+        try require(raw?.externalVideoTool("unregistered") == nil, "unknown tool must stay inaccessible")
+        try raw?.confirmUnchanged()
+        checks.append("external-video-raw-configuration")
+
+        // The tokenizer now travels with the selected Wan installation. A legacy
+        // engine that still declares tokenizer resources must protect them too.
         let missingTokenizer = root.appendingPathComponent("missing tokenizer")
         try writeEngine(resource: missingTokenizer, family: .video, mutation: { engine, files in
             let path = "tokenizer/tokenizer.json"
+            files.append(["path": path, "sizeBytes": 9, "sha256": digest(Data("tokenizer".utf8)), "executable": false])
+            files.sort { ($0["path"] as! String) < ($1["path"] as! String) }
+        })
+        try fails("video-requires-declared-tokenizer-files") {
+            _ = try BundledAudioEngine.resolve(resourceDirectory: missingTokenizer, family: .video)
+        }
+
+        let missingProvider = root.appendingPathComponent("missing video provider")
+        try writeEngine(resource: missingProvider, family: .video, mutation: { engine, files in
+            let path = "provider/d_video_prepare.py"
             files.removeAll { $0["path"] as? String == path }
             try fm.removeItem(at: engine.appendingPathComponent(path))
         })
-        try fails("video-requires-all-tokenizer-files") {
-            _ = try BundledAudioEngine.resolve(resourceDirectory: missingTokenizer, family: .video)
+        try fails("video-requires-preparation") {
+            _ = try BundledAudioEngine.resolve(resourceDirectory: missingProvider, family: .video)
         }
 
         let numericExecutable = root.appendingPathComponent("video numeric executable")

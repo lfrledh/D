@@ -3126,7 +3126,7 @@
     "modelNode.owned.c187": "近似 mel 重投影并非原始 DiffSinger 声码器路径。",
     "modelNode.owned.c188": "MPS profile 只加速 FP32 BigVGAN；不能称整条链路为 GPU。",
     "modelNode.owned.c189": "纯文字生成无声 H.264 MP4；当前 adapter 没有首帧、参考图、音频、遮罩或时间线输入。",
-    "modelNode.owned.c190": "T5／DiT／VAE 采用 MLX 默认 GPU 策略且请求无设备选择；H.264 软件编码在 CPU；不是逐次运行实测",
+    "modelNode.owned.c190": "T5／DiT／VAE 采用 MLX 默认 GPU 策略且请求无设备选择；H.264 由 macOS 编码，优先使用硬件编码器；不是逐次运行实测",
     "modelNode.owned.c191": "T5／DiT BF16，time/head/modulation/norm 保留 FP32；VAE FP32",
     "modelNode.owned.c192": "源码 App 与 CLI 已适配；理论几何上限不是任意硬件的实测承诺。",
     "modelNode.owned.c193": "文字生成视频",

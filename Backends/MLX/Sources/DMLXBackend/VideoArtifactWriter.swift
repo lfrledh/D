@@ -6,172 +6,225 @@ import Darwin
 import Foundation
 import VideoToolbox
 
-/// CPU media delivery for a completed, private RGB8 frame spool.
-///
-/// The writer owns every AVFoundation object for the full operation. A successful return means
-/// that encoding, a separate decode pass, and exclusive publication have all completed.
+/// Apple media delivery for completed, private RGB8 and optional stereo PCM spools.
+/// A successful return requires independent full decoding and exclusive publication.
 internal enum VideoArtifactWriter {
     static func encode(
         _ sequence: VideoFrameSequence,
         to destination: URL,
-        limits: VideoMediaLimits
+        limits: VideoMediaLimits,
+        audio: VideoAudioSequence? = nil
     ) async throws -> VideoMediaInspection {
-        let policy = try ValidatedVideoPolicy(sequence: sequence, limits: limits)
         let deadline = try Deadline(seconds: limits.timeoutSeconds)
+        try deadline.check()
+        let policy = try ValidatedVideoPolicy(sequence: sequence, limits: limits)
         let source = try AnchoredReadFile(url: sequence.rawURL, expectedSize: policy.totalBytes, purpose: "frame spool")
+        let pcm = try audio.map { try AudioSpool($0, video: sequence) }
         let publication = try VideoPublication(destination: destination)
-        var writer: AVAssetWriter?
-
         do {
             try deadline.check()
-            let temporaryURL = publication.temporaryURL
-            let assetWriter = try AVAssetWriter(outputURL: try publication.identityAddressedWriterURL(), fileType: .mp4)
-            writer = assetWriter
-            assetWriter.shouldOptimizeForNetworkUse = false
-            assetWriter.movieTimeScale = sequence.fpsNumerator
-
-            let settings = try videoSettings(sequence: sequence, policy: policy)
-            guard assetWriter.canApply(outputSettings: settings, forMediaType: .video) else {
-                throw VideoMediaError.encoding("The software H.264 encoder rejected the requested geometry or time base.")
-            }
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-            input.expectsMediaDataInRealTime = false
-            // Preserve q/p frame durations in the media track itself, including 1001/30000.
-            // movieTimeScale alone controls the container timeline, not this track's sample table.
-            input.mediaTimeScale = sequence.fpsNumerator
-            guard assetWriter.canAdd(input) else {
-                throw VideoMediaError.encoding("Could not add the single video track to the MP4 writer.")
-            }
-            assetWriter.add(input)
-
-            let attributes: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-                kCVPixelBufferWidthKey as String: sequence.width,
-                kCVPixelBufferHeightKey as String: sequence.height,
-                kCVPixelBufferCGImageCompatibilityKey as String: true,
-                kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
-                kCVPixelBufferMetalCompatibilityKey as String: false,
-            ]
-            let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-                assetWriterInput: input,
-                sourcePixelBufferAttributes: attributes
-            )
-
-            let started = assetWriter.startWriting()
-            // startWriting() creates the output even when encoder startup subsequently fails.
-            // Record that exclusively-created inode before interpreting the result.
-            let capturedOutput = try publication.captureTemporaryIdentityIfPresent()
-            guard !started || capturedOutput else {
-                throw VideoMediaError.verification("The started encoder did not create the expected private regular file.")
-            }
-            guard started else {
-                throw VideoMediaError.encoding(writerMessage(assetWriter, fallback: "Could not start MP4 encoding."))
-            }
-            assetWriter.startSession(atSourceTime: .zero)
-
-            var hasher = SHA256()
-            for index in 0..<sequence.frameCount {
-                try await waitUntilReady(input: input, writer: assetWriter, publication: publication,
-                                         outputLimit: limits.maximumOutputBytes, deadline: deadline)
-                let rgb = try source.readExactly(policy.frameBytes)
-                hasher.update(data: rgb)
-                let pixelBuffer = try makePixelBuffer(rgb: rgb, sequence: sequence, policy: policy)
-                let presentationTime = CMTime(
-                    value: try checkedTimelineValue(index: index, denominator: sequence.fpsDenominator),
-                    timescale: sequence.fpsNumerator
-                )
-                guard adaptor.append(pixelBuffer, withPresentationTime: presentationTime) else {
-                    throw VideoMediaError.encoding(writerMessage(assetWriter, fallback: "The H.264 encoder rejected a frame."))
-                }
-                try publication.checkTemporarySize(maximum: limits.maximumOutputBytes)
+            let encoders = try availableEncoders()
+            var encoder = encoders.hardware ?? encoders.software
+            while let selected = encoder {
                 try deadline.check()
-                await Task.yield()
-            }
-
-            try source.requireEndOfFile()
-            try source.validateUnchanged()
-            let actualRawDigest = Self.hexDigest(hasher.finalize())
-            guard actualRawDigest == sequence.sha256 else {
-                throw VideoMediaError.verification("Frame spool SHA-256 changed or did not match the submitted digest.")
-            }
-
-            let endTime = CMTime(
-                value: try checkedTimelineValue(index: sequence.frameCount, denominator: sequence.fpsDenominator),
-                timescale: sequence.fpsNumerator
-            )
-            assetWriter.endSession(atSourceTime: endTime)
-            input.markAsFinished()
-            try await finish(writer: assetWriter, deadline: deadline)
-            guard assetWriter.status == .completed else {
-                throw VideoMediaError.encoding(writerMessage(assetWriter, fallback: "MP4 encoding did not complete."))
+                do {
+                    try await write(sequence, policy: policy, source: source, pcm: pcm, encoder: selected,
+                                    publication: publication, outputLimit: limits.maximumOutputBytes, deadline: deadline)
+                    break
+                } catch let failure as EncoderUnavailable {
+                    guard selected.hardware, let software = encoders.software else {
+                        throw VideoMediaError.encoding(failure.message)
+                    }
+                    // Only retry a proven H.264 availability failure, once, with the same anchored
+                    // inputs, staging directory, destination and deadline. Never invoke a provider.
+                    try deadline.check()
+                    try publication.discardUnpublishedOutput()
+                    try source.rewindUnchanged()
+                    try pcm?.source.rewindUnchanged()
+                    encoder = software
+                }
             }
             try publication.validateCompletedTemporary(maximum: limits.maximumOutputBytes)
             try source.validateUnchanged()
-
-            // This is deliberately a new AVAssetReader pass, not an AVAssetWriter status check.
+            try pcm?.source.validateUnchanged()
             let inspection = try await inspectVerified(
-                temporaryURL,
-                matching: sequence,
-                limits: limits,
-                deadline: deadline
+                publication.temporaryURL, matching: sequence, limits: limits, audio: audio, deadline: deadline
             )
             try source.validateUnchanged()
+            try pcm?.source.validateUnchanged()
             try deadline.check()
             try publication.publish(expectedSHA256: inspection.sha256, deadline: deadline)
             return inspection
-        } catch is CancellationError {
-            if let writer { cancelAndDrain(writer) }
-            writer = nil
-            try publication.cleanupUnpublished()
-            throw CancellationError()
-        } catch let error as VideoMediaError {
-            if let writer, writer.status == .writing { cancelAndDrain(writer) }
-            writer = nil
+        } catch {
             do {
                 try publication.cleanupUnpublished()
             } catch let cleanupError {
                 throw VideoMediaError.io("\(error.localizedDescription) Cleanup also failed: \(cleanupError.localizedDescription)")
             }
-            throw error
-        } catch {
-            if let writer, writer.status == .writing { cancelAndDrain(writer) }
-            writer = nil
-            let original = error
-            do {
-                try publication.cleanupUnpublished()
-            } catch {
-                throw VideoMediaError.io("\(original.localizedDescription) Cleanup also failed: \(error.localizedDescription)")
-            }
+            if error is CancellationError || error is VideoMediaError { throw error }
             throw VideoMediaError.encoding(error.localizedDescription)
         }
+    }
+
+    private struct AudioSpool {
+        let sequence: VideoAudioSequence
+        let source: AnchoredReadFile
+        let format: CMAudioFormatDescription
+
+        init(_ sequence: VideoAudioSequence, video: VideoFrameSequence) throws {
+            self.sequence = sequence
+            source = try AnchoredReadFile(url: sequence.rawURL, expectedSize: sequence.validatedByteCount(for: video),
+                                          purpose: "PCM spool")
+            format = try sequence.pcmFormat()
+        }
+    }
+
+    private static func write(
+        _ video: VideoFrameSequence, policy: ValidatedVideoPolicy, source: AnchoredReadFile,
+        pcm: AudioSpool?, encoder: H264Encoder, publication: VideoPublication,
+        outputLimit: UInt64, deadline: Deadline
+    ) async throws {
+        let settings = try videoSettings(sequence: video, policy: policy, encoder: encoder)
+        if encoder.hardware { try encoder.checkAvailability(for: video) }
+        try deadline.check()
+        let writer = try AVAssetWriter(outputURL: publication.identityAddressedWriterURL(), fileType: .mp4)
+        defer { if writer.status == .writing { cancelAndDrain(writer) } }
+        writer.shouldOptimizeForNetworkUse = false
+        writer.movieTimeScale = movieTimeScale(video: video, audio: pcm?.sequence)
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
+            throw VideoMediaError.encoding("The H.264 encoder rejected the requested settings.")
+        }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.expectsMediaDataInRealTime = false
+        input.mediaTimeScale = video.fpsNumerator
+        guard writer.canAdd(input) else { throw VideoMediaError.encoding("Could not add the H.264 track.") }
+        writer.add(input)
+        let audioInput = try pcm.map { spool in
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: spool.sequence.sampleRate,
+                AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000,
+            ]
+            guard writer.canApply(outputSettings: settings, forMediaType: .audio) else {
+                throw VideoMediaError.encoding("The AAC encoder rejected the requested settings.")
+            }
+            let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: settings, sourceFormatHint: spool.format)
+            audio.expectsMediaDataInRealTime = false
+            guard writer.canAdd(audio) else { throw VideoMediaError.encoding("Could not add the AAC track.") }
+            writer.add(audio)
+            return audio
+        }
+
+        try deadline.check()
+        let started = writer.startWriting()
+        // Even a failed start can create a private file. Anchor it before interpreting the result.
+        let captured = try publication.captureTemporaryIdentityIfPresent()
+        guard !started || captured else {
+            throw VideoMediaError.verification("The started encoder did not create the expected private regular file.")
+        }
+        guard started else { throw writerFailure(writer, "Could not start MP4 encoding.") }
+        writer.startSession(atSourceTime: .zero)
+
+        var frame = 0, offset = 0
+        var videoHash = SHA256(), pcmHash = SHA256()
+        let audioCount = pcm?.sequence.sampleCount ?? 0
+        let frameDuration = CMTime(value: Int64(video.fpsDenominator), timescale: video.fpsNumerator)
+        // Either track may back-pressure the other. Never wait for one while the other is ready.
+        while frame < video.frameCount || offset < audioCount {
+            try deadline.check()
+            guard writer.status == .writing else { throw writerFailure(writer, "MP4 encoding stopped early.") }
+            var advanced = false
+            if frame < video.frameCount, input.isReadyForMoreMediaData {
+                try autoreleasepool {
+                    let rgb = try source.readExactly(policy.frameBytes, deadline: deadline)
+                    videoHash.update(data: rgb)
+                    let image = try makePixelBuffer(rgb: rgb, sequence: video, policy: policy, deadline: deadline)
+                    let pts = CMTime(value: try checkedTimelineValue(index: frame, denominator: video.fpsDenominator),
+                                     timescale: video.fpsNumerator)
+                    // An explicit duration also defines the end of a one-frame clip with longer audio.
+                    let sample = try CMSampleBuffer(
+                        imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
+                        sampleTiming: CMSampleTimingInfo(duration: frameDuration, presentationTimeStamp: pts,
+                                                         decodeTimeStamp: .invalid)
+                    )
+                    guard input.append(sample) else { throw writerFailure(writer, "H.264 rejected a frame.") }
+                }
+                frame += 1
+                advanced = true
+                if frame == video.frameCount {
+                    try source.verifyEnd(digest: hexDigest(videoHash.finalize()), expected: video.sha256)
+                    input.markAsFinished()
+                }
+            }
+            if let pcm, let audioInput, offset < audioCount, audioInput.isReadyForMoreMediaData {
+                try deadline.check()
+                let count = min(1024, audioCount - offset)
+                try autoreleasepool {
+                    let data = try pcm.source.readExactly(count * pcm.sequence.bytesPerFrame, deadline: deadline)
+                    pcmHash.update(data: data)
+                    let sample = try pcm.sequence.sampleBuffer(data, at: offset, format: pcm.format)
+                    guard audioInput.append(sample) else { throw writerFailure(writer, "AAC rejected a PCM block.") }
+                }
+                offset += count
+                advanced = true
+                if offset == audioCount {
+                    try pcm.source.verifyEnd(digest: hexDigest(pcmHash.finalize()), expected: pcm.sequence.sha256)
+                    audioInput.markAsFinished()
+                }
+            }
+            guard writer.status == .writing else { throw writerFailure(writer, "MP4 encoding stopped early.") }
+            try publication.checkTemporarySize(maximum: outputLimit)
+            if advanced { await Task.yield() } else { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        try deadline.check()
+        // With audio, let finishWriting end at the latest appended sample, including any AAC tail.
+        if pcm == nil {
+            writer.endSession(atSourceTime: CMTime(
+                value: try checkedTimelineValue(index: frame, denominator: video.fpsDenominator),
+                timescale: video.fpsNumerator
+            ))
+        }
+        try await finish(writer: writer, publication: publication, outputLimit: outputLimit, deadline: deadline)
+        guard writer.status == .completed else { throw writerFailure(writer, "MP4 encoding did not complete.") }
     }
 
     static func inspect(
         _ url: URL,
         matching sequence: VideoFrameSequence,
-        limits: VideoMediaLimits
+        limits: VideoMediaLimits,
+        audio: VideoAudioSequence? = nil
     ) async throws -> VideoMediaInspection {
         _ = try ValidatedVideoPolicy(sequence: sequence, limits: limits)
+        _ = try audio?.validatedByteCount(for: sequence)
         let deadline = try Deadline(seconds: limits.timeoutSeconds)
-        return try await inspectVerified(url, matching: sequence, limits: limits, deadline: deadline)
+        return try await inspectVerified(url, matching: sequence, limits: limits, audio: audio, deadline: deadline)
+    }
+
+    private static func movieTimeScale(video: VideoFrameSequence, audio: VideoAudioSequence?) -> Int32 {
+        guard let audio else { return video.fpsNumerator }
+        func gcd(_ a: Int32, _ b: Int32) -> Int32 { b == 0 ? a : gcd(b, a % b) }
+        let p = video.fpsNumerator / gcd(video.fpsNumerator, video.fpsDenominator)
+        let rate = Int32(audio.sampleRate)
+        // Keep both clocks exact where possible. If their LCM exceeds CMTimeScale,
+        // use a multiple of p at least as fine as the PCM clock.
+        let common = Int64(p / gcd(p, rate)) * Int64(rate)
+        return Int32(exactly: common) ?? (p >= rate ? p : ((rate - 1) / p + 1) * p)
     }
 
     private static func videoSettings(
-        sequence: VideoFrameSequence,
-        policy: ValidatedVideoPolicy
+        sequence: VideoFrameSequence, policy: ValidatedVideoPolicy, encoder: H264Encoder
     ) throws -> [String: Any] {
         let fps = Double(sequence.fpsNumerator) / Double(sequence.fpsDenominator)
         let bitRate = try checkedBitRate(pixelCount: policy.pixelCount, fps: fps)
-        let softwareEncoderID = try softwareH264EncoderID()
-        let encoderSpecification: [String: Any] = [
-            kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false,
-            kVTVideoEncoderSpecification_EncoderID as String: softwareEncoderID,
-        ]
+        // Bound seek preroll to about two seconds without forcing frequent intra frames.
+        let interval = min(sequence.frameCount, Int(ceil(2 * fps)))
         let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: bitRate,
+            // On Apple hardware constant quality avoids overspending on predictable motion.
+            // The software encoder only advertises average rate. Keep it bounded.
+            (encoder.hardware ? AVVideoQualityKey : AVVideoAverageBitRateKey):
+                encoder.hardware ? NSNumber(value: 0.80) : NSNumber(value: bitRate),
             AVVideoExpectedSourceFrameRateKey: fps,
             AVVideoAllowFrameReorderingKey: false,
-            AVVideoMaxKeyFrameIntervalKey: sequence.frameCount,
+            AVVideoMaxKeyFrameIntervalKey: interval,
             AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
         ]
         let color: [String: Any] = [
@@ -185,40 +238,115 @@ internal enum VideoArtifactWriter {
             AVVideoHeightKey: sequence.height,
             AVVideoCompressionPropertiesKey: compression,
             AVVideoColorPropertiesKey: color,
-            AVVideoEncoderSpecificationKey: encoderSpecification,
+            AVVideoEncoderSpecificationKey: encoder.specification,
         ]
     }
 
     static func checkedBitRate(pixelCount: Int, fps: Double) throws -> Int {
-        let derived = Double(pixelCount) * fps * 4
+        // One target bit per pixel per frame, with a floor for small frames and codec overhead.
+        let derived = Double(pixelCount) * fps
         guard pixelCount > 0, fps.isFinite, fps > 0, derived.isFinite, derived >= 1,
-              let result = Int(exactly: derived.rounded(.up)) else {
+              let result = Int32(exactly: derived.rounded(.up)) else {
             throw VideoMediaError.invalidInput("The derived H.264 bit rate is not representable.")
         }
-        return result
+        return max(256 * 1024, Int(result))
     }
 
-    private static func softwareH264EncoderID() throws -> String {
+    private struct H264Encoder {
+        let id: String
+        let hardware: Bool
+
+        var specification: [String: Any] {
+            [
+                kVTVideoEncoderSpecification_EncoderID as String: id,
+                kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: hardware,
+                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: hardware,
+            ]
+        }
+
+        // Enumeration alone does not guarantee a session for this geometry. Check before
+        // opening the output, while VT can still give an unambiguous availability status.
+        func checkAvailability(for video: VideoFrameSequence) throws {
+            var session: VTCompressionSession?
+            let status = VTCompressionSessionCreate(
+                allocator: nil, width: Int32(video.width), height: Int32(video.height),
+                codecType: kCMVideoCodecType_H264, encoderSpecification: specification as CFDictionary,
+                imageBufferAttributes: nil, compressedDataAllocator: nil,
+                outputCallback: nil, refcon: nil, compressionSessionOut: &session
+            )
+            defer { if let session { VTCompressionSessionInvalidate(session) } }
+            guard status == noErr, session != nil else {
+                let message = "Could not start the H.264 hardware encoder (OSStatus \(status))."
+                if VideoArtifactWriter.isVideoEncoderUnavailable(
+                    NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+                ) { throw EncoderUnavailable(message: message) }
+                throw VideoMediaError.encoding(message)
+            }
+        }
+    }
+
+    private static func availableEncoders() throws -> (hardware: H264Encoder?, software: H264Encoder?) {
         var copied: CFArray?
         let status = VTCopyVideoEncoderList(nil, &copied)
         guard status == noErr, let encoders = copied as? [[String: Any]] else {
             throw VideoMediaError.encoding("Could not enumerate VideoToolbox encoders (OSStatus \(status)).")
         }
+        var hardware: H264Encoder?, software: H264Encoder?
         for encoder in encoders {
-            let codec = (encoder[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value
-            let hardware = (encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? NSNumber)?.boolValue ?? false
-            if codec == kCMVideoCodecType_H264, !hardware,
-               let identifier = encoder[kVTVideoEncoderList_EncoderID as String] as? String {
-                return identifier
+            guard (encoder[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value == kCMVideoCodecType_H264,
+                  let id = encoder[kVTVideoEncoderList_EncoderID as String] as? String,
+                  id.hasPrefix("com.apple.") else { continue }
+            if (encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? NSNumber)?.boolValue == true {
+                if hardware == nil { hardware = H264Encoder(id: id, hardware: true) }
+            } else if software == nil {
+                software = H264Encoder(id: id, hardware: false)
             }
         }
-        throw VideoMediaError.encoding("No software H.264 encoder is available; hardware encoding remains disabled.")
+        guard hardware != nil || software != nil else {
+            throw VideoMediaError.encoding("No Apple H.264 encoder is available.")
+        }
+        return (hardware, software)
+    }
+
+    private struct EncoderUnavailable: Error {
+        let message: String
+    }
+
+    static func isVideoEncoderUnavailable(_ error: NSError) -> Bool {
+        var current = error
+        for _ in 0..<8 {
+            if current.domain == NSOSStatusErrorDomain {
+                return current.code == Int(kVTCouldNotFindVideoEncoderErr)
+                    || current.code == Int(kVTVideoEncoderNotAvailableNowErr)
+            }
+            guard current.domain == AVFoundationErrorDomain else { return false }
+            let mediaType = current.userInfo[AVErrorMediaTypeKey] as? String
+            if let mediaType, mediaType != AVMediaType.video.rawValue { return false }
+            if current.code == AVError.Code.encoderNotFound.rawValue
+                || current.code == AVError.Code.encoderTemporarilyUnavailable.rawValue {
+                if mediaType == AVMediaType.video.rawValue { return true }
+            } else if current.code != AVError.Code.unknown.rawValue {
+                return false
+            }
+            guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+            current = underlying
+        }
+        return false
+    }
+
+    private static func writerFailure(_ writer: AVAssetWriter, _ fallback: String) -> any Error {
+        let message = writerMessage(writer, fallback: fallback)
+        if let error = writer.error, isVideoEncoderUnavailable(error as NSError) {
+            return EncoderUnavailable(message: message)
+        }
+        return VideoMediaError.encoding(message)
     }
 
     private static func makePixelBuffer(
         rgb: Data,
         sequence: VideoFrameSequence,
-        policy: ValidatedVideoPolicy
+        policy: ValidatedVideoPolicy,
+        deadline: Deadline
     ) throws -> CVPixelBuffer {
         guard rgb.count == policy.frameBytes else {
             throw VideoMediaError.io("A complete RGB8 frame could not be read.")
@@ -227,7 +355,7 @@ internal enum VideoArtifactWriter {
         let attributes: [CFString: Any] = [
             kCVPixelBufferCGImageCompatibilityKey: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey: true,
-            kCVPixelBufferMetalCompatibilityKey: false,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: String],
         ]
         let status = CVPixelBufferCreate(
             kCFAllocatorDefault,
@@ -247,20 +375,23 @@ internal enum VideoArtifactWriter {
         CVBufferSetAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey,
                               kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
 
-        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess,
-              let base = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else {
             throw VideoMediaError.encoding("Could not map the CPU pixel buffer.")
         }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            throw VideoMediaError.encoding("The mapped pixel buffer has no base address.")
+        }
         let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
         guard bytesPerRow >= policy.bgraRowBytes,
               bytesPerRow <= Int.max / sequence.height else {
             throw VideoMediaError.encoding("The pixel-buffer row allocation is not representable.")
         }
         let destination = base.assumingMemoryBound(to: UInt8.self)
-        rgb.withUnsafeBytes { raw in
+        try rgb.withUnsafeBytes { raw in
             let source = raw.bindMemory(to: UInt8.self)
             for y in 0..<sequence.height {
+                if y.isMultiple(of: 64) { try deadline.check() }
                 let sourceRow = y * policy.rgbRowBytes
                 let destinationRow = y * bytesPerRow
                 for x in 0..<sequence.width {
@@ -276,25 +407,8 @@ internal enum VideoArtifactWriter {
         return pixelBuffer
     }
 
-    private static func waitUntilReady(
-        input: AVAssetWriterInput,
-        writer: AVAssetWriter,
-        publication: VideoPublication,
-        outputLimit: UInt64,
-        deadline: Deadline
-    ) async throws {
-        while !input.isReadyForMoreMediaData {
-            try deadline.check()
-            try publication.checkTemporarySize(maximum: outputLimit)
-            if writer.status == .failed || writer.status == .cancelled {
-                throw VideoMediaError.encoding(writerMessage(writer, fallback: "The video encoder stopped before accepting all frames."))
-            }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        try deadline.check()
-    }
-
-    private static func finish(writer: AVAssetWriter, deadline: Deadline) async throws {
+    private static func finish(writer: AVAssetWriter, publication: VideoPublication,
+                               outputLimit: UInt64, deadline: Deadline) async throws {
         let completion = FinishSignal()
         writer.finishWriting {
             Task { await completion.finish() }
@@ -303,6 +417,7 @@ internal enum VideoArtifactWriter {
             while !(await completion.isFinished()) {
                 try deadline.check()
                 if writer.status == .failed || writer.status == .cancelled { break }
+                try publication.checkTemporarySize(maximum: outputLimit)
                 try await Task.sleep(for: .milliseconds(2))
             }
             try deadline.check()
@@ -326,6 +441,7 @@ internal enum VideoArtifactWriter {
         _ url: URL,
         matching sequence: VideoFrameSequence,
         limits: VideoMediaLimits,
+        audio: VideoAudioSequence?,
         deadline: Deadline
     ) async throws -> VideoMediaInspection {
         let file = try AnchoredReadFile(url: url, maximumSize: limits.maximumOutputBytes, purpose: "MP4")
@@ -335,11 +451,13 @@ internal enum VideoArtifactWriter {
         try deadline.check()
 
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        let videoTracks = try await asset.loadTracks(withMediaType: .video)
-        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let tracks = try await asset.load(.tracks)
+        let videoTracks = tracks.filter { $0.mediaType == .video }
+        let audioTracks = tracks.filter { $0.mediaType == .audio }
         try deadline.check()
-        guard videoTracks.count == 1, audioTracks.isEmpty else {
-            throw VideoMediaError.verification("Expected exactly one video track and no audio tracks.")
+        guard videoTracks.count == 1, audioTracks.count == (audio == nil ? 0 : 1),
+              tracks.count == 1 + audioTracks.count else {
+            throw VideoMediaError.verification("The MP4 track layout does not match the submitted streams.")
         }
         let track = videoTracks[0]
         let descriptions = try await track.load(.formatDescriptions)
@@ -374,9 +492,15 @@ internal enum VideoArtifactWriter {
               sameTime(trackTimeRange.start, .zero),
               trackTimeRange.duration.isNumeric,
               sameTime(trackTimeRange.duration, expectedEnd),
-              assetDuration.isNumeric,
-              sameTime(assetDuration, expectedEnd) else {
-            throw VideoMediaError.verification("The MP4 container or video-track duration is not N*q/p.")
+              sameTime(trackTimeRange.end, expectedEnd) else {
+            throw VideoMediaError.verification("The video-track duration is not N*q/p.")
+        }
+        if let audio {
+            try await verifyAudio(audio, track: audioTracks[0], asset: asset, assetDuration: assetDuration,
+                                  movieDuration: file.movieDuration(deadline: deadline),
+                                  videoEnd: expectedEnd, deadline: deadline)
+        } else if !sameTime(assetDuration, expectedEnd) {
+            throw VideoMediaError.verification("The silent MP4 duration is not N*q/p.")
         }
 
         // Compressed samples retain the authoritative MP4 sample-table durations. A decoder may
@@ -397,7 +521,9 @@ internal enum VideoArtifactWriter {
         var timedFrameCount = 0
         var actualEnd = CMTime.invalid
         do {
-            while let sample = timingOutput.copyNextSampleBuffer() {
+            while true {
+                try deadline.check()
+                guard let sample = timingOutput.copyNextSampleBuffer() else { break }
                 try deadline.check()
                 let samples = CMSampleBufferGetNumSamples(sample)
                 if samples == 0 { continue } // AVAssetReader may vend marker-only buffers for passthrough.
@@ -460,12 +586,15 @@ internal enum VideoArtifactWriter {
 
         var decodedFrameCount = 0
         do {
-            while let sample = decodedOutput.copyNextSampleBuffer() {
+            while true {
+                try deadline.check()
+                guard let sample = decodedOutput.copyNextSampleBuffer() else { break }
                 try deadline.check()
                 guard decodedFrameCount < sequence.frameCount else {
                     throw VideoMediaError.verification("The MP4 contains more frames than expected.")
                 }
-                guard let image = CMSampleBufferGetImageBuffer(sample),
+                guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+                      let image = CMSampleBufferGetImageBuffer(sample),
                       CVPixelBufferGetWidth(image) == sequence.width,
                       CVPixelBufferGetHeight(image) == sequence.height else {
                     throw VideoMediaError.verification("A decoded frame has unexpected dimensions.")
@@ -518,6 +647,89 @@ internal enum VideoArtifactWriter {
             codec: "h264",
             colorInterpretation: "full-range Rec.709 display RGB; encoded with Rec.709 primaries/transfer/matrix"
         )
+    }
+
+    private static func verifyAudio(
+        _ audio: VideoAudioSequence, track: AVAssetTrack, asset: AVAsset,
+        assetDuration: CMTime, movieDuration: CMTime, videoEnd: CMTime, deadline: Deadline
+    ) async throws {
+        let formats = try await track.load(.formatDescriptions)
+        let range = try await track.load(.timeRange)
+        try deadline.check()
+        guard formats.count == 1, CMFormatDescriptionGetMediaSubType(formats[0]) == kAudioFormatMPEG4AAC,
+              let basic = CMAudioFormatDescriptionGetStreamBasicDescription(formats[0])?.pointee,
+              basic.mFormatID == kAudioFormatMPEG4AAC, basic.mSampleRate == Double(audio.sampleRate),
+              basic.mChannelsPerFrame == 2 else {
+            throw VideoMediaError.verification("Expected stereo AAC at the submitted PCM sample rate.")
+        }
+        let rate = Int32(audio.sampleRate)
+        let expected = CMTime(value: Int64(audio.sampleCount), timescale: rate)
+        // The admitted PCM duration already satisfies the exact frame + two-packet limit.
+        // Require the same start, duration and end after muxing, including any legitimate tail.
+        guard sameTime(range.start, .zero), sameTime(range.duration, expected), sameTime(range.end, expected),
+              assetDuration.isNumeric, assetDuration.timescale > 0, movieDuration.isNumeric,
+              movieDuration.timescale > 0 else {
+            throw VideoMediaError.verification("The AAC timeline differs from the submitted PCM.")
+        }
+        // AVAsset can report the video end even when mvhd correctly includes a longer AAC tail.
+        let last = max(videoEnd, expected)
+        let tick = 1 / Double(assetDuration.timescale)
+        let movieEnd = last.convertScale(movieDuration.timescale, method: .roundHalfAwayFromZero)
+        guard assetDuration.seconds >= min(videoEnd.seconds, expected.seconds) - tick,
+              assetDuration.seconds <= last.seconds + tick,
+              sameTime(movieDuration, movieEnd) else {
+            throw VideoMediaError.verification("The MP4 movie duration disagrees with the track endpoints.")
+        }
+
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw VideoMediaError.verification("Could not add the AAC decoder.") }
+        reader.add(output)
+        guard reader.startReading() else {
+            throw VideoMediaError.verification(readerMessage(reader, fallback: "Could not start AAC decoding."))
+        }
+        defer {
+            if reader.status == .reading {
+                reader.cancelReading()
+                while reader.status == .reading { _ = output.copyNextSampleBuffer() }
+            }
+        }
+        var decoded = 0
+        while true {
+            try deadline.check()
+            guard let sample = output.copyNextSampleBuffer() else { break }
+            try deadline.check()
+            let count = CMSampleBufferGetNumSamples(sample)
+            let (length, overflow) = count.multipliedReportingOverflow(by: 8)
+            guard count > 0, count <= audio.sampleCount - decoded, !overflow,
+                  CMSampleBufferDataIsReady(sample),
+                  let description = CMSampleBufferGetFormatDescription(sample),
+                  let pcm = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+                  pcm.mFormatID == kAudioFormatLinearPCM, pcm.mSampleRate == Double(rate),
+                  pcm.mChannelsPerFrame == 2, pcm.mFramesPerPacket == 1,
+                  pcm.mBitsPerChannel == 32, pcm.mBytesPerFrame == 8,
+                  pcm.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+                  pcm.mFormatFlags & (kAudioFormatFlagIsBigEndian | kAudioFormatFlagIsNonInterleaved) == 0,
+                  let block = CMSampleBufferGetDataBuffer(sample), CMBlockBufferGetDataLength(block) >= length else {
+                throw VideoMediaError.verification("Invalid decoded stereo PCM format, size or sample count.")
+            }
+            let duration = CMSampleBufferGetDuration(sample)
+            guard sameTime(CMSampleBufferGetPresentationTimeStamp(sample),
+                           CMTime(value: Int64(decoded), timescale: rate)),
+                  !duration.isNumeric || sameTime(duration, CMTime(value: Int64(count), timescale: rate)) else {
+                throw VideoMediaError.verification("The decoded PCM timeline is discontinuous.")
+            }
+            decoded += count
+            await Task.yield()
+        }
+        try deadline.check()
+        guard reader.status == .completed, decoded == audio.sampleCount else {
+            throw VideoMediaError.verification(readerMessage(reader, fallback: "Incomplete AAC decoding."))
+        }
     }
 
     private static func verifyRec709(_ description: CMFormatDescription) throws {
@@ -588,6 +800,7 @@ private struct ValidatedVideoPolicy {
         let (bgraRow, bgraRowOverflow) = sequence.width.multipliedReportingOverflow(by: 4)
         let (_, bgraTotalOverflow) = bgraRow.multipliedReportingOverflow(by: sequence.height)
         guard !pixelOverflow, !rgbRowOverflow, !bgraRowOverflow, !bgraTotalOverflow,
+              Int32(exactly: sequence.width) != nil, Int32(exactly: sequence.height) != nil,
               pixels > 0, rgbRow > 0, bgraRow > 0 else {
             throw VideoMediaError.invalidInput("Required RGB/BGRA allocation arithmetic overflowed.")
         }
@@ -639,7 +852,7 @@ private final class AnchoredReadFile {
             throw VideoMediaError.io("Could not open \(purpose): \(SecurePath.errnoText).")
         }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
             close(fd); close(parentFD)
             throw VideoMediaError.invalidInput("The \(purpose) must be a regular file, not a directory or symbolic link.")
         }
@@ -676,29 +889,100 @@ private final class AnchoredReadFile {
 
     deinit { close(fd); close(parentFD) }
 
-    func readExactly(_ count: Int) throws -> Data {
-        var bytes = [UInt8](repeating: 0, count: count)
+    func readExactly(_ count: Int, deadline: Deadline) throws -> Data {
+        var bytes = Data(count: count)
         var offset = 0
         while offset < count {
-            try Task.checkCancellation()
+            try deadline.check()
             let amount = bytes.withUnsafeMutableBytes {
-                Darwin.read(fd, $0.baseAddress!.advanced(by: offset), count - offset)
+                Darwin.read(fd, $0.baseAddress!.advanced(by: offset), min(1_048_576, count - offset))
             }
             if amount < 0, errno == EINTR { continue }
-            guard amount > 0 else { throw VideoMediaError.io("The frame spool ended before a complete frame was available.") }
+            guard amount > 0 else { throw VideoMediaError.io("The raw media spool ended before a complete block was available.") }
             offset += amount
         }
-        return Data(bytes)
+        return bytes
     }
 
-    func requireEndOfFile() throws {
+    func rewindUnchanged() throws {
+        try validateUnchanged()
+        guard lseek(fd, 0, SEEK_SET) == 0 else {
+            throw VideoMediaError.io("Could not rewind the raw media spool.")
+        }
+    }
+
+    func verifyEnd(digest: String, expected: String) throws {
+        try validateUnchanged()
+        guard digest == expected else {
+            throw VideoMediaError.verification("Raw media SHA-256 did not match the submitted digest.")
+        }
         var byte: UInt8 = 0
         while true {
             let amount = Darwin.read(fd, &byte, 1)
             if amount < 0, errno == EINTR { continue }
-            guard amount == 0 else { throw VideoMediaError.verification("The frame spool contains trailing bytes.") }
+            guard amount == 0 else { throw VideoMediaError.verification("The raw media spool contains trailing bytes.") }
             return
         }
+    }
+
+    /// Inspect only the movie clock, using the same held descriptor as the file digest.
+    /// AVAsset.duration alone cannot detect an edited or truncated mvhd duration.
+    func movieDuration(deadline: Deadline) throws -> CMTime {
+        let invalid = VideoMediaError.verification("Invalid MP4 movie header or box length.")
+        func read(_ offset: Int64, _ count: Int) throws -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: count)
+            while true {
+                try deadline.check()
+                let result = bytes.withUnsafeMutableBytes { Darwin.pread(fd, $0.baseAddress, count, offset) }
+                if result < 0, errno == EINTR { continue }
+                guard result == count else { throw invalid }
+                return bytes
+            }
+        }
+        func integer(_ bytes: ArraySlice<UInt8>) -> UInt64 {
+            bytes.reduce(0) { ($0 << 8) | UInt64($1) }
+        }
+        var visited = 0
+        var duration: CMTime?
+        func scan(from start: Int64, to end: Int64, inMovie: Bool) throws {
+            var offset = start
+            while offset < end {
+                visited += 1
+                let remaining = end - offset
+                guard visited <= 10_000, remaining >= 8 else { throw invalid }
+                let header = try read(offset, 8)
+                let type = String(decoding: header[4...], as: UTF8.self)
+                var length = Int64(integer(header[..<4]))
+                let prefix: Int64 = length == 1 ? 16 : 8
+                if length == 1 {
+                    guard remaining >= 16, let extended = Int64(exactly: integer(try read(offset + 8, 8)[...])) else {
+                        throw invalid
+                    }
+                    length = extended
+                } else if length == 0 {
+                    length = remaining
+                }
+                guard length >= prefix, length <= remaining else { throw invalid }
+                let body = offset + prefix
+                offset += length
+                if !inMovie && type == "moov" {
+                    try scan(from: body, to: offset, inMovie: true)
+                } else if inMovie && type == "mvhd" {
+                    guard duration == nil, offset - body >= 20 else { throw invalid }
+                    let version = try read(body, 1)[0]
+                    let count = version == 0 ? 20 : 32
+                    guard version <= 1, offset - body >= Int64(count) else { throw invalid }
+                    let fields = try read(body, count)
+                    let index = version == 0 ? 12 : 20
+                    guard let scale = Int32(exactly: integer(fields[index..<(index + 4)])), scale > 0,
+                          let value = Int64(exactly: integer(fields[(index + 4)...])), value > 0 else { throw invalid }
+                    duration = CMTime(value: value, timescale: scale)
+                }
+            }
+        }
+        try scan(from: 0, to: size, inMovie: false)
+        guard let duration else { throw invalid }
+        return duration
     }
 
     func sha256(deadline: Deadline) throws -> String {
@@ -794,6 +1078,10 @@ internal final class VideoPublication {
     /// No pathname fallback: unavailable identity paths fail before AV starts.
     func identityAddressedWriterURL() throws -> URL {
         try validateLocations()
+        var existing = stat()
+        guard fstatat(directoryFD, temporaryName, &existing, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
+            throw VideoMediaError.verification("The private MP4 path is not empty before writing.")
+        }
         var info = stat(), reopened = stat()
         guard fstat(directoryFD, &info) == 0 else {
             throw VideoMediaError.io("Cannot inspect the held media staging directory.")
@@ -873,7 +1161,7 @@ internal final class VideoPublication {
         guard fstatat(parentFD, destination.leaf, &existing, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
             throw VideoMediaError.invalidInput("The destination appeared before publication; it was not overwritten.")
         }
-        try Task.checkCancellation()
+        try deadline.check()
         guard renameatx_np(directoryFD, temporaryName, parentFD, destination.leaf, UInt32(RENAME_EXCL)) == 0 else {
             throw VideoMediaError.io("Could not publish the MP4 exclusively: \(SecurePath.errnoText).")
         }
@@ -902,7 +1190,6 @@ internal final class VideoPublication {
             }
             let publishedDigest = try digestHeldFile(
                 expectedSize: expected.st_size,
-                deadline: deadline,
                 stableVersion: heldAfterRename
             )
             guard publishedDigest == expectedSHA256 else {
@@ -930,7 +1217,7 @@ internal final class VideoPublication {
         }
     }
 
-    func cleanupUnpublished() throws {
+    fileprivate func discardUnpublishedOutput() throws {
         guard !published, !cleaned else { return }
         try validateLocations()
         if completedFD >= 0 {
@@ -951,13 +1238,22 @@ internal final class VideoPublication {
             }
             temporaryIdentity = nil
         }
+    }
+
+    func cleanupUnpublished() throws {
+        guard !cleaned else { return }
+        if published {
+            try validateLocations()
+        } else {
+            try discardUnpublishedOutput()
+        }
         guard unlinkat(parentFD, directoryName, AT_REMOVEDIR) == 0 || errno == ENOENT else {
             throw VideoMediaError.io("Could not remove the private staging directory: \(SecurePath.errnoText).")
         }
         cleaned = true
     }
 
-    private func digestHeldFile(expectedSize: Int64, deadline: Deadline, stableVersion: stat) throws -> String {
+    private func digestHeldFile(expectedSize: Int64, stableVersion: stat) throws -> String {
         guard expectedSize >= 0, lseek(completedFD, 0, SEEK_SET) == 0 else {
             throw VideoMediaError.io("Could not seek the published MP4 for content verification: \(SecurePath.errnoText).")
         }
@@ -965,7 +1261,7 @@ internal final class VideoPublication {
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
         var total: Int64 = 0
         while true {
-            try deadline.check()
+            // RENAME_EXCL committed. Finish the bounded readback even on late cancellation.
             let amount = buffer.withUnsafeMutableBytes { Darwin.read(completedFD, $0.baseAddress, $0.count) }
             if amount < 0, errno == EINTR { continue }
             guard amount >= 0 else {
@@ -1080,7 +1376,7 @@ private enum SecurePath {
     }
 
     static func sameVersion(_ lhs: stat, _ rhs: stat) -> Bool {
-        same(lhs, rhs) && lhs.st_size == rhs.st_size && lhs.st_mode == rhs.st_mode
+        same(lhs, rhs) && lhs.st_size == rhs.st_size && lhs.st_mode == rhs.st_mode && lhs.st_nlink == rhs.st_nlink
             && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
             && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
             && lhs.st_ctimespec.tv_sec == rhs.st_ctimespec.tv_sec

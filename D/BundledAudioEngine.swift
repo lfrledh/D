@@ -65,13 +65,14 @@ struct BundledAudioEngine: Sendable {
                  "vendor/acestep/handler.py", "vendor/LICENSE"]
             case .externalVideo:
                 ["python/bin/python3", script, "provider/d_audio_access.py", model,
-                 "native/h3", "native/h3_shaders.metal", "native/ffmpeg", "native/ffprobe",
+                 "native/h3", "native/h3_shaders.metal",
                  "provider/Resources/h3-fl2va-bf16.json",
                  "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",
                  "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
                  "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
-                 "provider/Patches/ltx23-gemma3-streaming.patch",
-                 "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch"]
+                 "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
+                 "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
+                 "provider/Patches/LTX-MIT-LICENSE.txt", "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md"]
             case .pitch:
                 ["python/bin/python3", script, "provider/d_audio_access.py", model,
                  "python/lib/python3.12/site-packages/swift_f0/core.py"]
@@ -110,7 +111,7 @@ struct BundledAudioEngine: Sendable {
 
     func externalVideoTool(_ name: String) -> URL? {
         guard case .externalVideo = family,
-              ["h3", "h3_shaders.metal", "ffmpeg", "ffprobe"].contains(name) else { return nil }
+              ["h3", "h3_shaders.metal"].contains(name) else { return nil }
         return root.appendingPathComponent("native/" + name)
     }
 

@@ -39,7 +39,10 @@ struct WorkbenchNoticeTests {
         for path in ["Chat-Third-Party-Notices.txt", "Mermaid/THIRD-PARTY-NOTICES.txt", "Mermaid/LICENSE"] { try Data("notice".utf8).write(to: root.appendingPathComponent("ui/" + path)) }
         let engine = root.appendingPathComponent("Engines/ExternalVideoEngine.dengine")
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
-        let names = ["Licenses/h3-MIT.txt", "Licenses/libvmaf-BSD-2-Clause-Patent.txt", "Licenses/libvmaf-no-models.json", "tqdm/licenses/LICENCE", "vendor/SOURCE.json", "Licenses/ffmpeg-9.0.1-homebrew.rb"]
+        let names = ["Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md",
+                     "provider/Patches/LTX-MIT-LICENSE.txt", "Licenses/native/SOURCES.json",
+                     "python/lib/python3.12/_D_runtime_notices/LICENSE.liblzma.txt",
+                     "tqdm/licenses/LICENCE", "vendor/SOURCE.json", "runtime-origin.json"]
         let files = names.map { ["path": $0, "sizeBytes": 6, "sha256": String(repeating: "a", count: 64)] as [String: Any] }
         try JSONSerialization.data(withJSONObject: ["files": files]).write(to: engine.appendingPathComponent("engine.json"))
         try Data("unlisted".utf8).write(to: engine.appendingPathComponent("UNLISTED-LICENSE"))

@@ -63,12 +63,10 @@ enum AppSessionFactory {
         } else { videoBackend = nil }
         var externalVideoBackends: [ExternalVideoBackend] = []
         var videoAdapters: [WorkflowVideoAdapter] = []
-        if let engine = bundledExternalVideoEngine, let accessRoot = videoAccessRoot,
-           let ffmpeg = engine.externalVideoTool("ffmpeg"), let ffprobe = engine.externalVideoTool("ffprobe") {
+        if let engine = bundledExternalVideoEngine, let accessRoot = videoAccessRoot {
             for profile in ExternalVideoExecutionProfile.allCases {
                 let implementation = try ExternalVideoBackend(configuration: .init(profile: profile,
                     pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                    ffmpeg: ffmpeg, ffprobe: ffprobe,
                     h3Executable: profile == .h3BF16Full ? engine.externalVideoTool("h3") : nil,
                     h3Shader: profile == .h3BF16Full ? engine.externalVideoTool("h3_shaders.metal") : nil, artifactDirectory: artifactDirectory,
                     accessBootstrapRoot: accessRoot, timeoutSeconds: 43_200,
