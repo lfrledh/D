@@ -1534,7 +1534,7 @@ _REVIEWED_TESTS = {
     "ACEMusicEngine.dengine": "f1cc22064268b6b58872d7107c8ce1c39b92c481dcfc552b2bbdec1637df1e48",
     "AudioEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
     "ExternalVideoEngine.dengine": "b8186a6a4c7d7419e888e346d90e495f8473f05cd86a05925e8f7e73039737e6",
-    "MRT2MusicEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
+    "MRT2MusicEngine.dengine": "5d3a18ba494e9b78d36d89df60717dbe73cf380870930cc6fe087a1f19bb3370",
     "PitchEngine.dengine": "b802100101bd793ebdd5758d2555ccde8ba6712c1ba9949e7a488ab3d2ca9b4b",
     "VideoEngine.dengine": "c7e5c59a83217d745e1860fe594345710dd5d794604e3d7aeed1524d8d87ac11"
 }
