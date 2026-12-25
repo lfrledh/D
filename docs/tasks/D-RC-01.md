@@ -58,10 +58,10 @@
 |D15|系统辅助审计|受阻|独立宿主与测试签名核对通过。系统询问 RC01AuditHost.app 的可移除宗卷授权，首个页面未读回，未选择任何选项，未重试英文。evidence/D15-08EBF51F…/blocked.txt|
 |D16|长对话遍历|部分|1280×800，600 条消息，旁白关。修复 AXChildren -25200 后严格探针仍缺正文 AX 节点（D16-qa300b.jsonl）。另用 AX 找 030、150、001 并打开，qa-D16-visual-*.png 证实跳到正确位置。D16-manual.log 261 次，最大往返 420.77ms、最大响应间隔 499.63ms，不能代替主线程停顿。I012 未关闭。|
 |D17|复用工具|部分|scripts/acceptance/rc01/run.sh all 和同目录 README。十类输入、300 轮历史、37×4 组件图、AX、隔离审计与记录器可复用。系统认证和真实 QA 手势仍有人工前提。|
-|E1|双语演示项目|进行中|准备独立项目与直接使用原文件。|
-|E2|README 与 18 图|未开始|—|
-|E3|12 张商店图|未开始|—|
-|E4|文字及字数|未开始|—|
+|E1|双语演示项目|部分|两个独立项目。两套实际生成、选择、继续导出均有记录。音乐用 MRT2，工作流沿用模板标题。英文首答空白另记。|
+|E2|README 与 18 图|通过|18 张 2560×1640，9 个前缀不变。30 处本地引用与锚点有效，Issues HTTP 200，旧图有历史引用。|
+|E3|12 张商店图|通过|12 张 2880×1800 商店图仅保存在 Store/en 与 Store/zh-Hans 中。音乐实际为 MRT2。|
+|E4|文字及字数|部分|3 个文件逐字等同附件，未替换占位。副标题 17/27 字，推广 81/166，描述 516/1285，说明 8/14，审核 1330 B。中文关键词 145 B，超 45 B，英文 98 B。见 E-length。|
 |F1|全回归|未开始|—|
 |F2|双包与归档|进行中|b10cc96c 全新、QA 和开发签名商店归档，核对 D-product.json、final-seal-before.json。全新包不启动。|
 |F3|对照页|未开始|—|
@@ -198,3 +198,10 @@ B-final.log 补测断点续传、模型恢复和图片 36 项通过（有重叠�
 
 最初的单点跳入，图像框和对话未录到网址说明。补落点内 2 pt 移动后，三处均读到 image-drop-web-only 且发送端返回 none。单窗口截取不含鼠标指针。空画布的模板挡掉部分说明（qa-B11-canvas-web-hover），有节点时可见。画布动图未新增节点，具体原因在「记录」里（qa-B11-reason），建议另把失败投到画布内提示。
 测试端原先误拦系统拖影、光标角标，文件承诺回调跨线程及 SwiftUI 独立收件箱也造成过投递失败，已修测试端。只对精确的窗口所有者和 QA 临时路径放行，系统确认框不点击。样本、旧失败和原始日志保留在本地。未因测试端故障改动产品。
+
+### E · 同一候选的两套演示
+
+- 普通 QA 0350，产品 b10cc96c。中文「雨后的灯塔 / 短片开头」，英文「Lighthouse After Rain / Opening Scene」。第二个为 D11 的独立恢复件，关窗后仅将副本清单顶层 name 对齐其文件名，原值在 E-source-name.json。没有修改身份、输出或历史请求。图片、已验证的 LTX 25 帧视频和 MRT2 来自本轮同一次实跑。两个真实工作流由完整图像模板接线，保留了调整尺寸之后的格式转换。界面没有独立工作流更名入口，沿用完整图像流程 / Complete Image Workflow，未手改冻结图。ACE 限制见 D7，未把 MRT2 说成 ACE。
+- 英文新建对话，手选关闭本次思考，en1、en2、en3 三个原问题（第三问附生成的图）分别 20.9、10.7、20.6 秒。en1 完成后消息区空白，展开右栏即出现原文，见 qa-en1-returned、qa-en-after、qa-ena1。与以往 F01 现象相似，不能据此判定是同一原因。首次选 LTX 显示未知，进库后提示目标已变，重新选择同一安装成功。en-workflow 跑三张 79.6 秒，选择后 en-export 用 6.3 秒存完。
+- 真实原生 2 倍显示，按窗口号分别捕获 1280×820 和 1280×800。显示器辅助工具参考 [Chromium 的 macOS 测试实现](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/display/mac/test/virtual_display_util_mac.mm)，没有注入应用。README 用原像素，商店用 sRGB #DCE6DB 底、偏移 160×100 原尺寸合成，无文字。两套均已看图，辅助访问文本未检出姓名账号、个人路径或令牌。证据为 screens、evidence/screens.log、E-shots.json、E-url、E-length。无语言后缀 9 图仍由 D-UI-CONSOLIDATED-01 引用。
+- README 只在两种语言的内存询问前加了“默认”，因可记住选择。docs/release 三份草稿与来稿逐字节相同。按 [Apple 字段规则](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) 计，中文关键词超 45 字节，英文还余 2 字节。版本说明首版无此字段。另请复核审核说明里的不上传表述与主动搜索发送问题的边界，报告入口要配置邮箱。待名称和网址确定后重查。
