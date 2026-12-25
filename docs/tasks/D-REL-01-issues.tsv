@@ -135,3 +135,39 @@ U5	解释器和同版本依赖复用	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U5	
 U6	Torch 与首次准备依赖	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U6	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
 U7	pip、Tcl/Tk 等裁剪	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U7	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
 U8	ACE 读取参考音频与运行依赖	后续	保留	D-CLOSE-03	D-MEDIA-01 U8	D-MEDIA-01 §4，D-CLOSE-03 §11	保留 soundfile、libsndfile 和 frozendict
+V01	重命名：一个输入框用了 840×560，标题写「对话详情」	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	重命名单独使用标题和表单，取消与完成固定。	D-CLOSE-04.md · chat-rename
+V02	编辑标签、添加本地模型、工作流输入输出、管理自定义节点、运行计划、记录、支持开发：内容远小于窗口	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	编辑标签、管理自定义节点、支持 D 按表单量高。输入输出、运行计划和记录为阅读。添加本地模型含多步选择、文件、用途与空间，沿用可滚动阅读页，保留内层确认。	D-CLOSE-04.md · chat-tags、model-local、workflow-interface、workflow-tools、F8、sk-others-3
+V03	确认框标题是「确认操作」，正文是路径和校验值	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除、永久删除、清记录、丢弃部分与停用记忆用具体标题和后果。技术字段折叠。未实际删除或移动任何模型。	D-CLOSE-04.md · ModelLibraryView、ChatMemoryPanel
+V04	× 与关闭、完成、返回、收起同时出现，管理自定义节点有三个	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标题区集中处理 ×、取消与返回。主窗口内的嵌套内容沿原关闭保护返回。	D-CLOSE-04.md · WorkbenchChildPanel、settings-appearance、workflow-tools
+V05	使用帮助、功能说明、关闭说明三个标题叠在一起；任务记录、生成详情、完成同理	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除帮助与任务记录内重复标题和关闭按钮。	D-CLOSE-04.md · help、QuickGenerationView
+V06	筛选条件标题出现两次，内容只占中间一窄条，分组名下面是空的	界面	点击复验通过	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原版两种尺寸 × 两种语言 × 两个主题 × 两个动作共 16 次点击未生效。新版 16 次均收到对应动作且关闭浮层，取消没有应用。	D-CLOSE-04.md · before2、after2
+V07	低内存询问没有主要按钮；各确认框按钮顺序不一	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	按用途排序，危险操作无默认回车，低内存重试和确认保留原门禁。	D-CLOSE-04.md · memory-budget、memory-copy、memory-retry
+V08	黑线：模型库、下载、下载选择、模型存储与下载、对话设置、摘要与记忆、工具、消息详情、模型详情、管理自定义节点	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	页面分隔改留白或主题细线。原生 Divider 仅余 DApp 菜单。	D-CLOSE-04.md · dividers、settings-models、downloads
+V09	选中底色有蓝、灰两种	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	列表、导航及卡片使用主题选中底色，保留画布专业标记。	D-CLOSE-04.md · WorkbenchControls、library-selected
+V10	单选在弹窗里是蓝色，在运行面板里是绿色；滑条在外观里是蓝色，在声音里是深绿配黑轨	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	复用主题单选与滑条，删除聊天另一套滑条。	D-CLOSE-04.md · settings-appearance、settings-voice
+V11	运行、记录标签用蓝色下划线，是第四种标签样式	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行与记录使用统一系统分段，移除下划线。	D-CLOSE-04.md · WorkbenchSidebar、WorkbenchSegmentInteractionTests
+V12	运行面板里「所选运行」文字挤成两行溢出；「固定查看」单独悬着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标签与所选值分开，固定查看归入节点选择。	D-CLOSE-04.md · WorkflowCanvasView、WorkflowDockPresentation
+V13	运行计划打开时，画布节点上出现白色标签	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	撤掉计划白标签，保留节点轮廓与辅助说明。	D-CLOSE-04.md · WorkflowCanvasView
+V14	设置：开关、步进器贴着名字；说明单独成行；标题碰到线；首尾项贴边	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	设置键值左右排列，说明归入所属行，调整首尾间距。	D-CLOSE-04.md · settings-appearance、settings-files
+V15	外观预览方角、文字镜像；内容滚动时硬切	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	修正外观样图方向与圆角，滚动边缘用公共淡出。	D-CLOSE-04.md · settings-appearance、WorkbenchAppearanceTests
+V16	资源库：面板套面板，返回挨着 ×，图标不对齐，搜索框里四个图标，详情栏空着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	收起空详情，取消内层面板和多余返回，统一左栏图标与顶部操作。	D-CLOSE-04.md · library、library-assets、library-selected
+V17	资源库详情是「兼容性 未知」「列表·布尔值」这类内部信息	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	常用详情前置，兼容性与输出能力折叠进技术信息。	D-CLOSE-04.md · library-selected
+V18	模型选择：卡片又高又空，右边三分之一是空的，名称重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	模型选择、模型库、下载复用摘要行，真实下载状态不变。	D-CLOSE-04.md · ModelSummaryRow、picker-*、models、model-choice
+V19	使用帮助条目重复、不定位；第三方声明用路径当名字，有内部说明	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	帮助按稳定条目去重和定位。声明按组件名展示，保留原许可正文。	D-CLOSE-04.md · help-*、notices、WorkbenchFeatureHelpTests
+V20	任务记录：视频上下黑边，四个长短不一的按钮，用词和主界面不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	任务详情按媒体比例，主操作与逐项菜单分开。未生成新视频检验所有宽高比。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail
+V21	附件与资料：七个长短不一的按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	附件和资料按来源合并到各自 ＋，按回车搜，行尾菜单保留。	D-CLOSE-04.md · chat-assets、inline-chat-references、buttons.tsv
+V22	对话整理、节点属性、模型详情、节点库的小块按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	整理和模型操作改列表。准备入口按具体可用条件保留。	D-CLOSE-04.md · inline-chat-organization、WorkbenchModelCard、SharedModelLibraryCard
+V23	「下次将发送的内容」像按钮又像开关，看不出状态；箭头不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	发送预览改独立操作行，沿用原请求检查入口。	D-CLOSE-04.md · ChatWorkbenchView、buttons.tsv
+V24	文字页设置是名字在上、输入框在下，图像视频页是名字在左、值在右	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	文字页设置改为左名右值，说明放名称下。	D-CLOSE-04.md · inline-chat-output、settings-defaults
+V25	「使用推荐采样值」在按钮里换行；摘要输入框是凸起的玻璃块，与其他输入框不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	推荐采样值使用操作行，摘要编辑框使用共用输入样式。	D-CLOSE-04.md · inline-chat-output、inline-chat-memory
+V26	长提示词只占左边，右边空着，首行切半；空输入框露出滚动条	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	多行时文字区用整行，操作另排。空滚动区无滚动条。	D-CLOSE-04.md · QuickMaterialComposer、ScrollOverlay04Tests
+V27	切换控件先变黑再移框	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原生分段统一选中和释放时提交，移除自绘镜片及逐项按下层。	D-CLOSE-04.md · tabs-light.mov、tabs-dark.mov、WorkbenchSegmentInteractionTests
+V28	归档显示为红色；临时对话标题重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	归档仍可撤销，取消危险色，临时对话不重复显示标题。	D-CLOSE-04.md · ChatWorkbenchView
+V29	历史记录显示内部编号；缩略图时长看不清；「结果与候选」「尚无结果」不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	历史使用名称，时长加对比底，统一结果与空态对齐。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail
+F2	没勾的勾选框像勾了	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	未选空心，选中绿底白勾，下载多选改用同一组件。	D-CLOSE-04.md · WorkbenchControls、model-choice
+F3	自己点停止后，显示红字和原始诊断，旁边还留着上一次的「已存进 Replay」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅已取消的终态显示普通色「已停止」。检查来源运行，旧收录成功回执不抢位，独立失败与保存重试保留。未跑真实推理。	D-CLOSE-04.md · QuickGenerationView.cancelledAttempt / toolbarCollection
+F4	后台窗口里模型按钮看不清	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	不依赖系统蓝色和窗口激活来表达状态。后台窗口仍需真人可读性确认。	D-CLOSE-04.md · WorkbenchModelCard、WorkbenchControls
+F5	所有按钮同时出现焦点框	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	限制焦点描边到实际焦点，保留键盘和辅助按钮身份。	D-CLOSE-04.md · WorkbenchSegmentInteractionTests、WorkbenchControls
+F6	有人工步骤时，要点三次才到；要决定的地方在屏幕外；确认后只写「待继续运行」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行区首个待办直接打开，决定固定。全部确认后可继续，批次仍走阶段确认，不会自动重跑。未穷举多父批次。	D-CLOSE-04.md · WorkflowCanvasView.pendingCalls / reviewedRun、WorkflowReviewForm
+F7	资产库「显示 0 项，共 6 项」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅在确有隐藏项时显示隐藏计数和显示全部，保留用户设置的筛选。	D-CLOSE-04.md · SharedLibraryBrowser、library-assets
+F8	运行计划里「步骤与模型详情」点了没展开，试了两次	功能	同条件未复现	D-CLOSE-04	D-CLOSE-04 §8 / 附录	改前和改后各八场。每场实际点开再收回，逐次检查初始、展开、收起共 24 条均通过。保留原展开逻辑。	D-CLOSE-04.md · before2、after2

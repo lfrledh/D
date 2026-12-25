@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前任务 · D-CLOSE-03
+## 当前任务 · D-CLOSE-04
+
+2026-12-25 · [界面精修、证据与待验](tasks/D-CLOSE-04.md) · 从 D-DATA-01 的 `790cfbf3` 继续，产品 `08309400bc4e02c7343f0b63d7aa8aedbd5864fb`，分支 `codex/ui-consolidated-20261020`。试用包与审阅页见记录。工作台 2,753 通过、39 跳过、0 失败。本地打赏家长拒绝后历史回读多一条记录，单独保持失败。只交开发分支。
+
+## 历史交付 · D-CLOSE-03
 
 2026-12-25 · [结果、实测和商店只读预检](tasks/D-CLOSE-03.md) · `codex/ui-consolidated-20261020`，从 `bc01412b` 继续，普通 Release `2026.12.25-0639`，产品 `07990939eeb97483f799142e8f6a7df3636b68f7`。证据根目录 `/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261225-close03`，两包在 `candidates/{clean,qa}/<产品提交>/D.app`。全新包未启动，QA 已保存退出。只交开发分支。
 
