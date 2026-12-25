@@ -498,6 +498,19 @@ def copy_checks(packs,policy):
     return checks
 
 
+NAME_RULES = ROOT / "docs/release/product-name.md"
+NAME_TOKEN = re.compile(r"(?<![A-Za-z0-9])D(?![A-Za-z0-9])")
+
+
+def product_name_problems(packs, rules):
+    # Parse only the explicit key + reason rows. New locales share the same policy.
+    allowed = set(re.findall(r"^\| *`([^`]+)` *\| *([^|\s][^|]*)\|$", rules, re.MULTILINE))
+    keys = {key for key, _ in allowed}
+    found = {key for values in packs.values() for key, text in values.items() if NAME_TOKEN.search(text)}
+    return sorted(["未列名 " + key for key in found - keys]
+                  + ["过期 " + key for key in keys - found])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", action="store_true")
@@ -510,7 +523,11 @@ def main():
 
     policy = json.loads(COPY_POLICY.read_text(encoding="utf-8"))
     copy_results = copy_checks(load_packs(), policy)
-    copy_failed = False
+    names = product_name_problems(load_packs(), NAME_RULES.read_text(encoding="utf-8"))
+    print(f"  产品名清单差异: {len(names)}")
+    for item in names[:args.samples]:
+        print(f"      {item}")
+    copy_failed = bool(names)
     for rule, items in copy_results.items():
         print(f"  {COPY_LABELS[rule]}: {len(items)}")
         if items:

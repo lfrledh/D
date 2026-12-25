@@ -10,6 +10,16 @@ SPEC.loader.exec_module(GUARD)
 
 
 class UIConsistencyGuardTests(unittest.TestCase):
+    def test_name_allowlist_covers_both_languages_and_requires_a_reason(self):
+        data = {"en": {"about": "About D", "other": "Open D project", "media": "3D"},
+                "zh-Hans": {"cn": "由D保管", "bad": "D"}}
+        rules = """| `about` | 关于 |
+| `bad` |   |
+| `old` | 曾有 |
+"""
+        self.assertCountEqual(GUARD.product_name_problems(data, rules),
+                              ["未列名 cn", "未列名 other", "未列名 bad", "过期 old"])
+
     def test_issue_calls_include_interpolation_named_arguments_and_english(self):
         source = '''// WorkflowIssue("example")
 let sample = "WorkflowIssue(ignored)"

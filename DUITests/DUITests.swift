@@ -2,6 +2,23 @@ import AppKit
 import Darwin
 import XCTest
 
+extension Bundle {
+    // The transfer type is shared by ordinary, isolated and renamed builds.
+    var declaresWorkbenchCanvas: Bool {
+        let types = infoDictionary?["UTExportedTypeDeclarations"] as? [[String: Any]]
+        return types?.contains { $0["UTTypeIdentifier"] as? String == "org.d-workbench.canvas-item" } == true
+    }
+}
+
+extension NSRunningApplication {
+    func matchesWorkbench(_ bundle: Bundle) -> Bool {
+        guard !isTerminated, let identifier = bundle.bundleIdentifier, !identifier.isEmpty,
+              bundleIdentifier == identifier, let executable = bundle.executableURL else { return false }
+        return bundleURL?.resolvingSymlinksInPath().path == bundle.bundleURL.resolvingSymlinksInPath().path
+            && executableURL?.resolvingSymlinksInPath().path == executable.resolvingSymlinksInPath().path
+    }
+}
+
 /// Native UI exercises use a DEBUG-only isolated settings/library session. Fixture
 /// projects contain CPU-created PNGs and open through the system document URL event.
 final class DUITests: XCTestCase {
@@ -64,8 +81,7 @@ final class DUITests: XCTestCase {
         let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["new-project"].waitForExistence(timeout: 10))
-        let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
-        XCTAssertEqual(host.bundleURL?.lastPathComponent, "D.app")
+        let host = try frontmostTestHost(app)
         let processID = host.processIdentifier
 
         app.typeKey("w", modifierFlags: .command)
@@ -309,21 +325,38 @@ final class DUITests: XCTestCase {
         labeled(app.buttons, "Done", "完成").click()
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try Data(contentsOf: broken.appendingPathComponent("project.json")), bytes)
-        try await openInRunningApp(fixture)
+        try await openInRunningApp(fixture, host: frontmostTestHost(app))
         let opened = window.descendants(matching: .any).matching(identifier: "workbench-project-menu")
             .matching(NSPredicate(format: "label CONTAINS %@", "Exploration")).firstMatch
         XCTAssertTrue(opened.waitForExistence(timeout: 20), "The next project did not open")
     }
 
+    @MainActor
+    private func frontmostTestHost(_ app: XCUIApplication) throws -> NSRunningApplication {
+        let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
+        guard app.state == .runningForeground,
+              let token = app.launchEnvironment["D_UI_TEST_SESSION"], UUID(uuidString: token) != nil,
+              let url = host.bundleURL, let bundle = Bundle(url: url), bundle.declaresWorkbenchCanvas,
+              host.matchesWorkbench(bundle), let identifier = host.bundleIdentifier,
+              NSRunningApplication.runningApplications(withBundleIdentifier: identifier) == [host],
+              NSWorkspace.shared.frontmostApplication == host else {
+            throw TestHostError.unexpectedInstance
+        }
+        return host
+    }
+
+    private enum TestHostError: Error { case unexpectedInstance }
+
     /// XCUIApplication.open starts a second copy, which the model library lock refuses.
     /// Launch Services delivers the request to the copy already on screen, as Finder does.
     @MainActor
-    private func openInRunningApp(_ project: URL) async throws {
-        let front = NSWorkspace.shared.frontmostApplication
-        XCTAssertEqual(front?.bundleURL?.lastPathComponent, "D.app")
-        let bundle = try XCTUnwrap(front?.bundleURL)
+    private func openInRunningApp(_ project: URL, host: NSRunningApplication) async throws {
+        guard !host.isTerminated, NSWorkspace.shared.frontmostApplication == host,
+              let bundle = host.bundleURL else { throw TestHostError.unexpectedInstance }
         let reused = try await NSWorkspace.shared.open([project], withApplicationAt: bundle, configuration: .init())
-        XCTAssertEqual(reused.processIdentifier, front?.processIdentifier, "A second copy was started")
+        guard reused == host, reused.processIdentifier == host.processIdentifier else {
+            throw TestHostError.unexpectedInstance
+        }
         // Stage Manager can activate D and still leave its window as a side-strip thumbnail,
         // which accessibility reports at full size. The window server knows the drawn size.
         let pid = Int(reused.processIdentifier)
@@ -355,16 +388,17 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(app.windows.matching(identifier: "workbench").count, 1, state)
         }
         XCTAssertTrue(window.descendants(matching: .any)["workbench-entry-workflow"].firstMatch.waitForExistence(timeout: 15))
-        try await openInRunningApp(first)
+        let host = try frontmostTestHost(app)
+        try await openInRunningApp(first, host: host)
         expectProject("Exploration", "visible")
         app.typeKey("m", modifierFlags: .command)
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-        try await openInRunningApp(second)
+        try await openInRunningApp(second, host: host)
         expectProject("Another", "minimized")
         window.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 10))
         guard app.state == .runningForeground else { return XCTFail("Closing the window ended D") }
-        try await openInRunningApp(first)
+        try await openInRunningApp(first, host: host)
         expectProject("Exploration", "closed")
     }
 
@@ -390,6 +424,7 @@ final class DUITests: XCTestCase {
             all.matching(identifier: "workbench-project-menu").matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
         }
         XCTAssertTrue(project("Exploration").waitForExistence(timeout: 20))
+        let host = try frontmostTestHost(app)
         let nodes = canvasCards(in: window)
         func addNode() {
             all["workbench-entry-workflow"].firstMatch.click()
@@ -405,25 +440,25 @@ final class DUITests: XCTestCase {
         }
         addNode()
         XCTAssertFalse(try savedNode())
-        try await openInRunningApp(second)
+        try await openInRunningApp(second, host: host)
         answer("Cancel", "取消")
         XCTAssertTrue(project("Exploration").exists && nodes.firstMatch.exists)
         XCTAssertFalse(try savedNode())
 
-        try await openInRunningApp(second)
+        try await openInRunningApp(second, host: host)
         answer("Close Without Saving", "不保存并关闭")
         XCTAssertTrue(project("Another").waitForExistence(timeout: 10))
         XCTAssertFalse(try savedNode())
 
-        try await openInRunningApp(first)
+        try await openInRunningApp(first, host: host)
         XCTAssertTrue(project("Exploration").waitForExistence(timeout: 10), "A clean project must not ask")
         XCTAssertTrue(nodes.firstMatch.waitForNonExistence(timeout: 5), "The discarded node came back")
         addNode()
-        try await openInRunningApp(second)
+        try await openInRunningApp(second, host: host)
         answer("Save and Close", "保存并关闭")
         XCTAssertTrue(project("Another").waitForExistence(timeout: 10))
         XCTAssertTrue(try savedNode())
-        try await openInRunningApp(first)
+        try await openInRunningApp(first, host: host)
         XCTAssertTrue(project("Exploration").waitForExistence(timeout: 10))
         all["workbench-entry-workflow"].firstMatch.click()
         XCTAssertTrue(nodes.firstMatch.waitForExistence(timeout: 10), "The saved node is missing after reopening")
@@ -748,8 +783,7 @@ final class DUITests: XCTestCase {
             if app.state != .notRunning { app.terminate() }
         }
         XCTAssertTrue(app.buttons["workbench-entry-quick"].waitForExistence(timeout: 12))
-        let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
-        XCTAssertEqual(host.bundleURL?.lastPathComponent, "D.app")
+        let host = try frontmostTestHost(app)
         let identifier = try XCTUnwrap(host.bundleIdentifier)
         // Foundation's home can be the UI runner's container. Resolve the
         // account home for this UUID-specific fixture in the target app's container.

@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -1208,6 +1209,190 @@ class PreparedIdentityTests(unittest.TestCase):
                 self.core._reject_test_artifacts(self.root / "candidate.app")
 
 
+class PreparedChannelTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("D_MB_TEST_TMP_ROOT"))
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.source = self.root / "source"
+        self.build = _load_coordinator(TARGET, "d_channel_fixture")
+        self.identity = self.source / "Release/Identity.xcconfig"
+        self.identity.parent.mkdir(parents=True)
+        self.identity.write_text("""// Local rehearsal
+D_PRODUCT_FILE_NAME = Studio One
+D_DISPLAY_NAME = 画室
+D_RELEASE_BUNDLE_ID =
+D_RELEASE_TEAM =
+D_COPYRIGHT = © 2026 Studio
+D_SUPPORT_EMAIL = team@example.invalid
+D_SUPPORT_URL = https:/$()/example.invalid/contact
+D_PRIVACY_URL = https://example.invalid/privacy // offline
+D_USES_NON_EXEMPT_ENCRYPTION =
+""")
+        self.plist = self.source / "D/Info.plist"
+        self.plist.parent.mkdir()
+        self.plist.write_bytes(plistlib.dumps({
+            "LSApplicationCategoryType": "public.app-category.graphics-design",
+            "NSHumanReadableCopyright": "original", "Unknown": {"retain": True},
+            "CFBundleDocumentTypes": [{"LSHandlerRank": "Owner", "CFBundleTypeRole": "Editor"}],
+            "NSMicrophoneUsageDescription": "unchanged",
+        }))
+        self.cfg = {"channel": "store", "configuration": "Release", "bundleID": "invalid.example.rehearsal",
+                    "signingTeam": "0123456789"}
+
+    def test_identity_defaults_overrides_and_invalid_settings(self):
+        settings = self.build._prepared_settings
+        defaults = settings(self.source, {})
+        self.assertEqual((defaults["D_PRODUCT_FILE_NAME"], defaults["D_DISPLAY_NAME"]), ("Studio One", "画室"))
+        renamed = settings(self.source, {"productName": "New", "displayName": "新名称"})
+        self.assertEqual((renamed["D_PRODUCT_FILE_NAME"], renamed["D_DISPLAY_NAME"]), ("New", "新名称"))
+        for change in ({"channel": "other"}, {"configuration": "Debug"}, {"bundleID": "first-test.D"},
+                       {"displayName": "Title\nOTHER = YES"}, {"displayName": "$(TARGET_NAME)"},
+                       *({"productName": name} for name in ("..", "/tmp/X", "../X", "A.app", "A\nB", "A$()", "A//B"))):
+            with self.subTest(change=change), self.assertRaises(self.build.BuildError):
+                settings(self.source, {**self.cfg, **change})
+        for content in ("D_RELEASE_BUNDLE_ID = invalid.example.other", "D_RELEASE_TEAM = ABCDE12345",
+                        "D_DISPLAY_NAME = One\nD_DISPLAY_NAME = Two", "D_PRODUCT_FILE_NAME = $(TARGET_NAME)"):
+            self.identity.write_text(content)
+            with self.subTest(content=content), self.assertRaises(self.build.BuildError):
+                settings(self.source, self.cfg)
+        self.identity.unlink()
+        with self.assertRaises(self.build.BuildError):
+            settings(self.source, self.cfg)
+        self.assertEqual(settings(self.source, {}), {"D_PRODUCT_FILE_NAME": "D", "D_DISPLAY_NAME": "D"})
+
+    def test_store_plist_and_preview_have_separate_identity_rules(self):
+        from datetime import datetime, timedelta, timezone
+        stamp = datetime(2026, 12, 25, 14, 29, tzinfo=timezone(timedelta(hours=9)))
+        settings = self.build._prepared_settings(self.source, self.cfg)
+        original = plistlib.loads(self.plist.read_bytes())
+        original.update(DSourceCommit=SOURCE_HEAD, DDeliveryCommit=PIN_REVISION, DDeliveryChannel="local-preview",
+                        DProductInputSHA256="old", DResourceManifestSHA256="old", DBuildConfiguration="Debug")
+        self.plist.write_bytes(plistlib.dumps(original))
+        args = (self.plist, SOURCE_HEAD, PIN_REVISION)
+        with mock.patch.object(subprocess, "check_output", return_value=str(int(stamp.timestamp()))):
+            preview = self.build._prepared_info(*args, settings=settings)
+            self.assertEqual(preview["CFBundleVersion"], "2026.12.25-1429")
+            self.assertEqual(preview["CFBundleDocumentTypes"][0]["LSHandlerRank"], "None")
+            self.assertEqual(preview["DDeliveryChannel"], "local-preview")
+            self.assertEqual(preview["CFBundleDisplayName"], "画室")
+            store = self.build._prepared_info(*args, channel="store", settings=settings)
+            self.assertEqual(store["DBuildLabel"], preview["CFBundleVersion"])
+            self.assertEqual(store["CFBundleVersion"], "2026.1225.1429")
+            self.assertEqual(store["CFBundleDocumentTypes"], original["CFBundleDocumentTypes"])
+            self.assertFalse(set(self.build.PREVIEW_MARKERS).intersection(store))
+            self.assertEqual(store["NSHumanReadableCopyright"], "© 2026 Studio")
+            self.assertEqual(store["DSupportEmail"], "team@example.invalid")
+            self.assertEqual(store["DSupportURL"], "https://example.invalid/contact")
+            self.assertEqual(store["DPrivacyURL"], "https://example.invalid/privacy")
+            self.assertEqual(store["NSMicrophoneUsageDescription"], "unchanged")
+            self.assertEqual(store["Unknown"], {"retain": True})
+            self.assertNotIn("ITSAppUsesNonExemptEncryption", store)
+            for setting, expected in [("YES", True), ("NO", False)]:
+                settings["D_USES_NON_EXEMPT_ENCRYPTION"] = setting
+                result = self.build._prepared_info(*args, channel="store", settings=settings)
+                self.assertIs(result["ITSAppUsesNonExemptEncryption"], expected)
+            settings["D_USES_NON_EXEMPT_ENCRYPTION"] = "unset"
+            with self.assertRaises(self.build.BuildError):
+                self.build._prepared_info(*args, channel="store", settings=settings)
+            with self.assertRaisesRegex(self.build.BuildError, "stale source"):
+                self.build._prepared_info(self.plist, PIN_REVISION, SOURCE_HEAD, channel="store")
+
+    def test_built_identity_rejects_preview_leaks_wrong_name_rank_or_encryption_type(self):
+        cfg = {**self.cfg, "productName": "Studio One"}
+        settings = self.build._prepared_settings(self.source, cfg)
+        settings["D_USES_NON_EXEMPT_ENCRYPTION"] = "NO"
+        with mock.patch.object(subprocess, "check_output", return_value="1798156800"):
+            expected = self.build._prepared_info(self.plist, SOURCE_HEAD, PIN_REVISION, channel="store", settings=settings)
+        actual = {**expected, "CFBundleExecutable": cfg["productName"], "CFBundleIdentifier": cfg["bundleID"]}
+        self.build._verify_built_info(actual, expected, cfg)
+        for change in ({"CFBundleExecutable": "D"}, {"CFBundleDisplayName": "D"}, {"CFBundleIdentifier": "wrong"},
+                       {"CFBundleDocumentTypes": [{"LSHandlerRank": "None"}]}, {"ITSAppUsesNonExemptEncryption": 0},
+                       *({key: "stale"} for key in self.build.PREVIEW_MARKERS)):
+            with self.subTest(change=change), self.assertRaises(self.build.BuildError):
+                self.build._verify_built_info({**actual, **change}, expected, cfg)
+
+    def exercise_archive(self, *, corrupt_copy=False):
+        """Drive the actual prepared coordinator, with synthetic resource, Xcode and signing boundaries."""
+        run = self.root / "run"
+        archive = self.root / "test.xcarchive"
+        output = self.root / "Studio One.app"
+        config = self.root / "config.json"
+        cfg = {**self.cfg, "sourceRoot": str(self.source), "productionCommit": SOURCE_HEAD,
+               "deliveryCommit": PIN_REVISION, "archivePath": str(archive), "outputApp": str(output)}
+        for field in ("preparedResources", "sourcePackages", "packageCache", "signingConfig"):
+            path = self.root / field
+            if field == "signingConfig":
+                path.write_text("D_DEVELOPMENT_SIGNING_IDENTITY = fixture")
+            else:
+                path.mkdir()
+            cfg[field] = str(path)
+        config.write_text(json.dumps(cfg))
+        core = mock.Mock()
+        core.ReleaseArchitectures.return_value.universal = []
+        core.ReleaseArchitectures.return_value.arm64 = {Path("Contents/MacOS/Studio One")}
+        core.validate_prepared.return_value = {"engines": {"fixture": {"files": []}}}
+        core.inspect_engine.return_value = {"files": []}
+        core.check_zero_weights.return_value = {}
+        core.space_identity.return_value = ("fixture", 100_000_000_000)
+        core.tree_size.return_value = {"bytes": 10, "entries": 2}
+        core.require_space.return_value = []
+        core._publish_exclusive.side_effect = lambda src, dst: src.rename(dst)
+        source = {"production": SOURCE_HEAD, "delivery": PIN_REVISION, "productSHA256": "digest"}
+
+        def xcode(name, command, environment, log, timeout, stages):
+            self.assertEqual(command[-3:], ["-archivePath", str(archive), "archive"])
+            self.assertIn("ARCHS=arm64", command)
+            self.assertIn("-skipPackageUpdates", command)
+            self.assertNotIn("-allowProvisioningUpdates", command)
+            self.assertEqual(environment["GIT_ALLOW_PROTOCOL"], "file")
+            info = plistlib.loads((run / "Candidate-Info.plist").read_bytes())
+            settings = (run / "Candidate.xcconfig").read_text()
+            self.assertIn("D_PRODUCT_FILE_NAME = Studio One\n", settings)
+            self.assertIn("CURRENT_PROJECT_VERSION = " + info["CFBundleVersion"] + "\n", settings)
+            self.assertIn("CODE_SIGN_STYLE = Manual", settings)
+            info.update(CFBundleIdentifier=cfg["bundleID"], CFBundleExecutable="Studio One")
+            contents = archive / "Products/Applications" / output.name / "Contents"
+            (contents / "Resources/Engines/fixture").mkdir(parents=True)
+            (contents / "MacOS").mkdir()
+            (contents / "MacOS/Studio One").write_bytes(b"fixture")
+            (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+
+        def copy_app(module, built, target, *args):
+            shutil.copytree(built, target)
+            if corrupt_copy:
+                (target / "Contents/MacOS/Studio One").write_bytes(b"different")
+            return {}
+
+        outputs = ["1798156800", b"Authority=Apple Development: fixture\nTeamIdentifier=0123456789\n",
+                   plistlib.dumps({"com.apple.security.app-sandbox": True})]
+        with mock.patch.multiple(self.build, __file__=str(self.source / "scripts/build-development-app.py"),
+                                 _prepared_source=mock.Mock(return_value=source), _run_stage=xcode,
+                                 _copy_prepared_app=copy_app), \
+                mock.patch.multiple(importlib.util, spec_from_file_location=mock.Mock(),
+                                    module_from_spec=mock.Mock(return_value=core)), \
+                mock.patch.multiple(subprocess, check_output=mock.Mock(side_effect=outputs), run=mock.Mock()):
+            return self.build._execute_prepared(config, run, 10)
+
+    def test_store_archive_uses_external_provenance_and_renamed_executable(self):
+        report, path = self.exercise_archive()
+        self.assertEqual(json.loads(path.read_text()), report)
+        self.assertEqual(report["channel"], "store")
+        self.assertEqual(report["production"], SOURCE_HEAD)
+        self.assertEqual(report["executableSHA256"], hashlib.sha256(b"fixture").hexdigest())
+        self.assertEqual(len(report["resourceManifestSHA256"]), 64)
+        self.assertRegex(report["bundleVersion"], r"^\d{4}\.\d{4}\.\d{4}$")
+        info = plistlib.loads((Path(report["finalApp"]) / "Contents/Info.plist").read_bytes())
+        self.assertFalse(set(self.build.PREVIEW_MARKERS).intersection(info))
+
+    def test_copy_mismatch_leaves_failed_receipt_and_archive_without_publication(self):
+        with self.assertRaisesRegex(self.build.BuildError, "copied candidate identity"):
+            self.exercise_archive(corrupt_copy=True)
+        self.assertFalse((self.root / "Studio One.app").exists())
+        self.assertTrue((self.root / "test.xcarchive").exists())
+        self.assertEqual(json.loads((self.root / "run/build-report.json").read_text())["status"], "failed")
+
+
 class BuildCacheAndRetentionTests(unittest.TestCase):
     def setUp(self):
         self.core = _load_coordinator(TARGET, "d_cache_retention_fixture")
@@ -1228,6 +1413,10 @@ class BuildCacheAndRetentionTests(unittest.TestCase):
                 changed = {**self.cfg, "configuration": "Debug"}
                 other, other_lease, _ = self.core._ordinary_cache(self.source, changed, self.root / "run3")
                 other_lease.close(); self.assertNotEqual(path, other)
+                for change in ({"channel": "store"}, {"productName": "Studio One"}):
+                    other, other_lease, _ = self.core._ordinary_cache(self.source, {**self.cfg, **change}, self.root / "run3")
+                    other_lease.close()
+                    self.assertNotEqual(path, other)
             finally: lease.close()
             same, again, _ = self.core._ordinary_cache(self.source, self.cfg, self.root / "run4")
             again.close(); self.assertEqual(path, same)
@@ -1255,18 +1444,53 @@ class BuildCacheAndRetentionTests(unittest.TestCase):
             self.assertIn("durationSeconds", stages[-1]); self.assertFalse(target.exists())
             self.assertEqual((source / "data").read_bytes(), b"original")
 
-    def make_app(self, name):
-        import plistlib
-        app = self.root / "CurrentD" / name / "D.app"
+    def make_app(self, name, product=None):
+        executable = product or "D"
+        app = self.root / "CurrentD" / name / (executable + ".app")
         (app / "Contents/MacOS").mkdir(parents=True)
-        (app / "Contents/MacOS/D").write_bytes(name.encode())
+        binary = app / "Contents/MacOS" / executable
+        binary.write_bytes(name.encode())
         info = {"DSourceCommit": name, "DResourceManifestSHA256": "resource"}
-        (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         report = self.root / (name + "-report.json")
         data = {"mode": "prepared-resources", "status": "packaged", "production": name,
-                "resourceManifestSHA256": "resource", "finalApp": str(app), "executableSHA256": self.core._sha256(app / "Contents/MacOS/D")}
+                "resourceManifestSHA256": "resource", "finalApp": str(app), "executableSHA256": self.core._sha256(binary)}
+        if product:
+            info.update(CFBundleExecutable=product, CFBundleDisplayName="试用", CFBundleIdentifier="example.preview",
+                        DDeliveryChannel="local-preview", DDeliveryCommit=name, DProductInputSHA256="input",
+                        DBuildConfiguration="Release", DBuildLabel="2026.12.25-1429", CFBundleVersion="2026.12.25-1429")
+            data.update(channel="preview", productName=product, displayName="试用", bundleID="example.preview",
+                        delivery=name, productSHA256="input", configuration="Release",
+                        buildLabel=info["DBuildLabel"], bundleVersion=info["CFBundleVersion"])
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         report.write_text(json.dumps(data))
         return app, report, {"report": str(report), "production": name, "executableSHA256": data["executableSHA256"]}
+
+    def test_only_preview_can_register_and_renamed_binary_remains_bound_to_receipt(self):
+        app, report, _ = self.make_app("renamed", "Studio One")
+        receipt = self.root / "CurrentD/retention.json"
+        preview = json.loads(report.read_text())
+        with mock.patch.object(self.core.subprocess, "run") as command:
+            report.write_text(json.dumps({**preview, "channel": "store"}))
+            with self.assertRaisesRegex(self.core.BuildError, "preview"):
+                self.core.accept_generated_candidate(report, receipt)
+            command.assert_not_called()
+            self.assertFalse(receipt.exists())
+            report.write_text(json.dumps(preview))
+            self.core.accept_generated_candidate(report, receipt)
+            before = receipt.read_bytes()
+            record = json.loads(before)["owned"][str(app)]
+            self.core._validate_retained_app(app, record)
+            for change in ({"channel": "store"}, {"productName": "../Other"}, {"productName": "D"}):
+                report.write_text(json.dumps({**preview, **change}))
+                with self.assertRaises(self.core.BuildError):
+                    self.core._validate_retained_app(app, record)
+            report.write_text(json.dumps(preview))
+            (app / "Contents/MacOS/D").write_bytes(b"renamed")
+            (app / "Contents/MacOS/Studio One").write_bytes(b"modified")
+            with self.assertRaises(self.core.BuildError):
+                self.core.accept_generated_candidate(report, receipt)
+            self.assertEqual(receipt.read_bytes(), before)
+            self.assertTrue(app.exists())
 
     def test_acceptance_only_retires_owned_superseded_apps_not_unknown_or_counterexamples(self):
         old, _, old_record = self.make_app("old")

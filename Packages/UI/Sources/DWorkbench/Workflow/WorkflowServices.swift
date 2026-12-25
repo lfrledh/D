@@ -1548,7 +1548,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             case .receipt: throw WorkflowIssue("回执不是可导出内容。", code: "workflow.issue.receiptNotExportable")
             }
             return try await store.exportWorkflowDatum(datum, format: format,
-                name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
+                name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
         }
         let refs: [WorkflowAssetReference]
         switch value {
@@ -1560,11 +1560,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if case .asset(let reference) = datum, context.node.parameters["format"]?.string != "json" && context.node.parameters["format"]?.string != "midi" { refs = [reference] }
             else {
                 return try await store.exportWorkflowDatum(datum, format: context.node.parameters["format"]?.string ?? "json",
-                    name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
+                    name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
             }
         case .receipt: throw WorkflowIssue("回执不是可导出媒体。", code: "workflow.issue.receiptNotMedia")
         }
-        return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"),
+        return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"),
             exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
     }
 }

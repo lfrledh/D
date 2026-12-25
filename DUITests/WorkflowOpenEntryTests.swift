@@ -134,10 +134,12 @@ private struct F3Project {
 
 @MainActor private final class F3Fixture {
     let appURL: URL
+    private let candidate: Bundle
     let quickLock: String
     let a: F3Project
     let b: F3Project
-    private(set) var pid: pid_t = 0
+    private var instance: NSRunningApplication?
+    private var pid: pid_t { instance?.processIdentifier ?? 0 }
 
     init(_ env: [String: String]) throws {
         func arg(_ key: String) throws -> String {
@@ -145,9 +147,12 @@ private struct F3Project {
             return v
         }
         appURL = URL(fileURLWithPath: try arg("D_F3_APP")).standardizedFileURL.resolvingSymlinksInPath()
-        guard let info = Bundle(url: appURL)?.infoDictionary,
+        guard let bundle = Bundle(url: appURL), bundle.declaresWorkbenchCanvas,
+              let id = bundle.bundleIdentifier, !id.isEmpty, id != "first-test.D",
+              let info = bundle.infoDictionary,
               info["DSourceCommit"] as? String == (try arg("D_F3_SOURCE")),
               info["DBuildConfiguration"] as? String == "Release" else { throw F3Error("Unexpected candidate identity") }
+        candidate = bundle
         let root = URL(fileURLWithPath: try arg("D_F3_QA_ROOT")).standardizedFileURL.resolvingSymlinksInPath()
         a = try F3Project(try arg("D_F3_A"), root: root)
         b = try F3Project(try arg("D_F3_B"), root: root)
@@ -278,16 +283,28 @@ private struct F3Project {
         return selected
     }
 
+    private func isWorkbench(_ running: NSRunningApplication) -> Bool {
+        if let id = running.bundleIdentifier,
+           id == candidate.bundleIdentifier || id == "first-test.D"
+            || id.hasPrefix("first-test.D.preview.") || id.hasPrefix("first-test.D.review.") {
+            return true
+        }
+        guard let url = running.bundleURL else { return false }
+        if url.standardizedFileURL.path == appURL.path { return true }
+        // A renamed build with a different identifier still exports the canvas type.
+        return running.activationPolicy == .regular && Bundle(url: url)?.declaresWorkbenchCanvas == true
+    }
+
     func coldOpen(automatic: Bool = false) throws -> XCUIApplication {
-        guard !NSWorkspace.shared.runningApplications.contains(where: { $0.executableURL?.path.hasSuffix("/D.app/Contents/MacOS/D") == true }) else {
+        guard !NSWorkspace.shared.runningApplications.contains(where: { self.isWorkbench($0) }) else {
             throw F3Error("Existing D instance; no launch or input")
         }
         // Launch Services sends the same open-document event as Finder › Open With.
         _ = try process("/usr/bin/open", args: ["-a", appURL.path] + (automatic ? [] : [a.url.path]))
         try wait(12) {
-            let matches = NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path == self.appURL.path }
-            guard matches.count == 1, let hit = matches.first else { return false }
-            self.pid = hit.processIdentifier
+            let matches = NSWorkspace.shared.runningApplications.filter { self.isWorkbench($0) }
+            guard matches.count == 1, let hit = matches.first, hit.matchesWorkbench(self.candidate) else { return false }
+            self.instance = hit
             return true
         }
         let app = XCUIApplication(url: appURL)
@@ -298,7 +315,8 @@ private struct F3Project {
     }
 
     func locks() throws -> Set<String> {
-        guard pid > 0, NSRunningApplication(processIdentifier: pid)?.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path == appURL.path else {
+        guard let instance, pid > 0, NSRunningApplication(processIdentifier: pid) == instance,
+              instance.matchesWorkbench(candidate) else {
             throw F3Error("Candidate PID/bundle mismatch; no further input")
         }
         let data = try process("/usr/sbin/lsof", args: ["-nP","-a","-p",String(pid),"-Fn"])

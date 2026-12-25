@@ -231,7 +231,7 @@ enum AssetLocationFiles {
             let path = url.standardizedFileURL
             let parent = path.deletingLastPathComponent()
             if parent.lastPathComponent.lowercased() == "workflows",
-               parent.deletingLastPathComponent().pathExtension.lowercased() == "dproject",
+               parent.deletingLastPathComponent().pathExtension.lowercased() == ProjectPackageFormat.filenameExtension,
                path.pathExtension.lowercased() == "json",
                UUID(uuidString: path.deletingPathExtension().lastPathComponent) != nil {
                 throw ProjectStoreError.unsafePath(path.lastPathComponent)

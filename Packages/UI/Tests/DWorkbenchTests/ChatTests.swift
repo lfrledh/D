@@ -477,7 +477,7 @@ struct ChatTests {
         let preset = ChatPromptPreset(name: "中文 👩🏽‍🎨", prompt: "Keep original e\u{301}")
         let parent = store.rootURL.deletingLastPathComponent(), exportID = UUID()
         let receipt = try await store.exportChatPresets([preset], exportID: exportID, directory: parent)
-        let file = parent.appendingPathComponent("D-chat-presets-" + exportID.uuidString + ".dexport/presets.json")
+        let file = parent.appendingPathComponent("chat-presets-" + exportID.uuidString + ".dexport/presets.json")
         let bytes = try Data(contentsOf: file)
         #expect(try ChatPresetFile.decode(bytes) == [preset])
         try chat.importPresets(bytes)

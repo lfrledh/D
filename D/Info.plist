@@ -2,10 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDisplayName</key>
+    <string>$(D_DISPLAY_NAME)</string>
+    <key>CFBundleName</key>
+    <string>$(D_DISPLAY_NAME)</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.graphics-design</string>
     <key>NSHumanReadableCopyright</key>
-    <string>© 2026 D</string>
+    <string>$(D_COPYRIGHT)</string>
+    <key>DSupportEmail</key>
+    <string>$(D_SUPPORT_EMAIL)</string>
+    <key>DSupportURL</key>
+    <string>$(D_SUPPORT_URL)</string>
+    <key>DPrivacyURL</key>
+    <string>$(D_PRIVACY_URL)</string>
     <key>SKIncludeConsumableInAppPurchaseHistory</key><true/>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>将您明确选择或录制的语音在本机转成待发送文字；不自动发送到聊天。</string>
@@ -18,8 +28,9 @@
         <dict>
             <key>CFBundleTypeName</key><string>D 创作项目</string>
             <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>CFBundleTypeIconFile</key><string>$(D_PROJECT_ICON_FILE)</string>
             <key>LSHandlerRank</key><string>Owner</string>
-            <key>LSItemContentTypes</key><array><string>com.lfrledh.d.project</string></array>
+            <key>LSItemContentTypes</key><array><string>$(D_DPROJECT_TYPE)</string></array>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>
@@ -30,11 +41,12 @@
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
         </dict>
         <dict>
-            <key>UTTypeIdentifier</key><string>com.lfrledh.d.project</string>
+            <key>UTTypeIdentifier</key><string>$(D_DPROJECT_TYPE)</string>
             <key>UTTypeDescription</key><string>D 创作项目</string>
+            <key>UTTypeIconFile</key><string>$(D_PROJECT_ICON_FILE)</string>
             <key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
             <key>UTTypeTagSpecification</key>
-            <dict><key>public.filename-extension</key><array><string>dproject</string></array></dict>
+            <dict><key>public.filename-extension</key><array><string>$(D_DPROJECT_EXTENSION)</string></array></dict>
         </dict>
     </array>
 </dict>

@@ -58,6 +58,25 @@ extension ChatActionMenuItem {
     }
 }
 
+enum ChatResultReport {
+    static func isAnswer(_ attempt: ChatAttempt, to message: ChatMessage, in session: ChatSession) -> Bool {
+        !session.isUnreadable && message.role == .assistant && message.attemptID == attempt.id &&
+            attempt.sessionID == session.id && attempt.assistantMessageID == message.id &&
+            (attempt.status == .completed || attempt.status == .partial)
+    }
+
+    /// The conversation menu targets only its selected answer, never a sibling
+    /// candidate, an earlier turn or the model currently selected for new work.
+    static func selectedAttempt(in session: ChatSession) -> ChatAttempt? {
+        guard let leaf = session.selectedLeafID,
+              let message = session.messages.last(where: { $0.id == leaf }),
+              let id = message.attemptID,
+              let attempt = session.attempts.last(where: { $0.id == id }),
+              isAnswer(attempt, to: message, in: session) else { return nil }
+        return attempt
+    }
+}
+
 enum ChatMessageMenuOrganization {
     static func organize(_ commands: [ChatActionMenuItem], user: Bool) -> [ChatActionMenuItem] {
         let speech = commands.contains { $0.id == "stop-reading" }
@@ -67,7 +86,8 @@ enum ChatMessageMenuOrganization {
             : [["sources", "details", "view-raw"],
                ["new-candidate", "reproduce", "adopt-partial", "adopt", "compare", "candidates", "versions"],
                ["favorite", "context"],
-               ["copy", "copy-raw", "quote"] + speech + ["fork", "save", "artifact", "fields", "workflow", "transfer-image"]]
+               ["copy", "copy-raw", "quote"] + speech + ["fork", "save", "artifact", "fields", "workflow", "transfer-image"],
+               ["report-result"]]
         let visible = groups.flatMap { $0 }.compactMap { id in commands.first { $0.id == id } }
         return ChatActionMenuItem.grouped(visible, ids: groups)
     }

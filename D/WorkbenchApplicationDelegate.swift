@@ -401,7 +401,7 @@ final class WindowConnectionView: NSView {
     }
 
     private func updateDocument(in window: NSWindow) {
-        let title = projectURL?.deletingPathExtension().lastPathComponent ?? "D"
+        let title = projectURL?.deletingPathExtension().lastPathComponent ?? WorkbenchBuildInfo.displayName
         if window.representedURL != projectURL { window.representedURL = projectURL }
         if window.isExcludedFromWindowsMenu { window.isExcludedFromWindowsMenu = false }
         if window.title != title { window.title = title }

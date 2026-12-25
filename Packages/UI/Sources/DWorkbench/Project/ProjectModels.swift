@@ -1,6 +1,13 @@
 import DInference
 import Foundation
 
+/// Stable document identity, independent of the application name and bundle identifier.
+public enum ProjectPackageFormat {
+    public static let filenameExtension = "dproject"
+    public static let typeIdentifier = "com.lfrledh.d.project"
+    public static let quickFilename = "Quick Creations." + filenameExtension
+}
+
 /// Names for newly created records only. Existing names and legacy decoding remain unchanged.
 /// Resolve once before opening a Store, because opening may recover unpublished records.
 public struct ProjectCreationNames: Sendable, Equatable {
@@ -461,8 +468,8 @@ public enum ProjectStoreError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidProject(let reason, _, _): "无法读取 D 项目：\(reason)"
-        case .unsupportedSchema(let version): "此项目使用尚不支持的格式版本 \(version)，请使用兼容的 D 版本打开。"
+        case .invalidProject(let reason, _, _): "无法读取这个项目：\(reason)"
+        case .unsupportedSchema(let version): "此项目使用尚不支持的格式版本 \(version)，请使用兼容版本打开。"
         case .unsafePath(let path): "文件路径不安全或包含符号链接：\(path)"
         case .alreadyExists(let path): "目标已存在，未覆盖任何文件：\(path)"
         case .missingJob: "项目中找不到该任务。"

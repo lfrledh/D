@@ -31,6 +31,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 REPORT_VERSION = 1
+DEFAULT_PRODUCT_NAME = "D"
 REQUIRED_CONFIG = (
     "developerDirectory",
     "signingConfig",
@@ -1163,7 +1164,7 @@ def _execute(preflight: dict[str, Any], config_path: Path, run_root: Path, timeo
     })
 
     stages: list[dict[str, Any]] = report["stages"]
-    built_app = derived_data / "Build/Products/Debug/D.app"
+    built_app = derived_data / "Build/Products/Debug" / (DEFAULT_PRODUCT_NAME + ".app")
     audio_app = directories["artifacts"] / "D Audio.app"
     video_engine = directories["artifacts"] / "VideoEngine.dengine"
     final_app = directories["output"] / "D Development.app"
@@ -1298,6 +1299,15 @@ def _execute(preflight: dict[str, Any], config_path: Path, run_root: Path, timeo
         raise error
 
 
+IDENTITY_CONFIG = "Release/Identity.xcconfig"
+CONTACT_SETTINGS = {"D_SUPPORT_EMAIL": "DSupportEmail", "D_SUPPORT_URL": "DSupportURL",
+                    "D_PRIVACY_URL": "DPrivacyURL"}
+IDENTITY_KEYS = {"D_PRODUCT_FILE_NAME", "D_DISPLAY_NAME", "D_RELEASE_BUNDLE_ID", "D_RELEASE_TEAM",
+                 "D_COPYRIGHT", "D_USES_NON_EXEMPT_ENCRYPTION", *CONTACT_SETTINGS}
+PREVIEW_MARKERS = ("DDeliveryChannel", "DSourceCommit", "DDeliveryCommit", "DProductInputSHA256",
+                   "DResourceManifestSHA256", "DBuildConfiguration")
+
+
 def _prepared_product_path(path: str) -> bool:
     """Docs and personal Xcode schemes cannot alter this explicit scheme build."""
     return not (path.startswith("docs/") or ("/" not in path and path.endswith(".md"))
@@ -1328,11 +1338,76 @@ def _prepared_source(root: Path, production: str, delivery: str) -> dict[str, st
     # labelled with a clean commit, even if it is subsequently staged differently.
     paths = [p for p in git("ls-files", "-z").split(b"\0")
              if p and _prepared_product_path(os.fsdecode(p))]
+    if os.path.lexists(root / IDENTITY_CONFIG) and os.fsencode(IDENTITY_CONFIG) not in paths:
+        raise BuildError("release identity must be part of the product commit")
     contents = _content_snapshot(root, paths, "product")
     return {"production": production, "delivery": delivery, "productSHA256": contents["sha256"]}
 
 
-def _prepared_info(source: Path, production: str, delivery: str) -> dict[str, Any]:
+def _identity_settings(root: Path, channel: str) -> dict[str, str]:
+    """Read only literal identity settings. Never evaluate xcconfig expressions as paths or commands."""
+    path = root / IDENTITY_CONFIG
+    if channel == "preview" and not os.path.lexists(path):
+        return {}
+    _reject_symlink_ancestors(path, "release identity")
+    _regular(path, "release identity")
+    settings = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("//"):
+            continue
+        key, separator, raw = line.partition("=")
+        key = key.strip()
+        if key not in IDENTITY_KEYS:
+            if key.split("[")[0].strip() in IDENTITY_KEYS:
+                raise BuildError("conditional release identity is unsupported: " + key)
+            continue
+        if not separator or key in settings:
+            raise BuildError("invalid or duplicate release identity: " + key)
+        value = re.split(r"\s+//", raw, maxsplit=1)[0].strip()
+        if value.startswith('"') and value.endswith('"') and len(value) >= 2:
+            value = value[1:-1]
+        if key in {"D_SUPPORT_URL", "D_PRIVACY_URL"}:
+            value = value.replace("$()", "")
+        if not value.isprintable() or any(c in value for c in ('"', '\\', '$')):
+            raise BuildError("expected a literal release identity: " + key)
+        settings[key] = value
+    return settings
+
+
+def _product_name(name: str) -> str:
+    # Used as a single component in staging, signature checks and retirement.
+    if (not isinstance(name, str) or not re.fullmatch(r"[\w][\w .()+-]*", name)
+            or name.endswith((" ", ".")) or name.lower().endswith(".app")):
+        raise BuildError("invalid productName")
+    return name
+
+
+def _prepared_settings(root: Path, cfg: dict[str, str]) -> dict[str, str]:
+    channel = cfg.get("channel", "preview")
+    if channel not in {"preview", "store"}:
+        raise BuildError("channel must be preview or store")
+    settings = _identity_settings(root, channel)
+    product = _product_name(cfg.get("productName", settings.get("D_PRODUCT_FILE_NAME") or DEFAULT_PRODUCT_NAME))
+    display = cfg.get("displayName", settings.get("D_DISPLAY_NAME") or DEFAULT_PRODUCT_NAME)
+    if (not display.isprintable() or not display.strip() or display != display.strip()
+            or any(c in display for c in ('"', '\\', '$', '//', '/*'))):
+        raise BuildError("invalid displayName")
+    if channel == "store":
+        if cfg["configuration"] != "Release":
+            raise BuildError("store requires Release")
+        if (cfg["bundleID"].lower() == "first-test.d"
+                or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", cfg["bundleID"])):
+            raise BuildError("store requires an independent bundle ID")
+        for key, field in (("D_RELEASE_BUNDLE_ID", "bundleID"), ("D_RELEASE_TEAM", "signingTeam")):
+            if settings.get(key) and settings[key] != cfg[field]:
+                raise BuildError("store identity mismatch: " + key)
+    return {**settings, "D_PRODUCT_FILE_NAME": product, "D_DISPLAY_NAME": display}
+
+
+def _prepared_info(source: Path, production: str, delivery: str, *, channel: str = "preview",
+                   settings: dict[str, str] | None = None) -> dict[str, Any]:
+    settings = settings or {}
     value = plistlib.loads(source.read_bytes())
     for key, expected in [("DSourceCommit", production), ("DDeliveryCommit", delivery)]:
         if key in value and value[key] != expected:
@@ -1342,12 +1417,32 @@ def _prepared_info(source: Path, production: str, delivery: str) -> dict[str, An
     epoch = subprocess.check_output(
         ["git", "-C", str(source.parent), "show", "-s", "--format=%ct", production], text=True)
     stamp = datetime.fromtimestamp(int(epoch), timezone(timedelta(hours=9)))
-    value["CFBundleVersion"] = value["DBuildLabel"] = stamp.strftime("%Y.%m.%d-%H%M")
+    value["DBuildLabel"] = stamp.strftime("%Y.%m.%d-%H%M")
     value["CFBundleShortVersionString"] = "1.0"
-    value["DDeliveryChannel"] = "local-preview"
-    value["CFBundleDisplayName"] = "D 最新版"
+    value["CFBundleDisplayName"] = settings.get("D_DISPLAY_NAME") or DEFAULT_PRODUCT_NAME
+    for key, field in CONTACT_SETTINGS.items():
+        if settings.get(key):
+            value[field] = settings[key]
+        else:
+            value.pop(field, None)
+    if channel == "store":
+        for key in PREVIEW_MARKERS:
+            value.pop(key, None)
+        value["CFBundleVersion"] = stamp.strftime("%Y.%m%d.%H%M")
+        if settings.get("D_COPYRIGHT"):
+            value["NSHumanReadableCopyright"] = settings["D_COPYRIGHT"]
+        encryption = settings.get("D_USES_NON_EXEMPT_ENCRYPTION", "")
+        if encryption not in {"", "YES", "NO"}:
+            raise BuildError("D_USES_NON_EXEMPT_ENCRYPTION must be blank, YES or NO")
+        if encryption:
+            value["ITSAppUsesNonExemptEncryption"] = encryption == "YES"
+        else:
+            value.pop("ITSAppUsesNonExemptEncryption", None)
+    else:
+        value["CFBundleVersion"] = value["DBuildLabel"]
+        value["DDeliveryChannel"] = "local-preview"
     for declaration in value.get("CFBundleDocumentTypes", []):
-        declaration["LSHandlerRank"] = "None"
+        declaration["LSHandlerRank"] = "Owner" if channel == "store" else "None"
     return value
 
 
@@ -1420,14 +1515,41 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
     return expected
 
 
-def _check_candidate_payload(core, app: Path, release: bool) -> set[Path]:
+def _check_candidate_payload(core, app: Path, release: bool, product: str = DEFAULT_PRODUCT_NAME) -> set[Path]:
     scan = core.ReleaseArchitectures() if release else None
     core.check_media_payload(app, inspect_macho=scan)
     if scan is None:
         return set()
-    if Path("Contents/MacOS/D") not in scan.arm64:
+    if (Path("Contents/MacOS") / _product_name(product)) not in scan.arm64:
         raise BuildError("Release main executable is missing or not arm64 Mach-O")
     return scan.arm64
+
+
+def _candidate_executable(app: Path, product: str) -> Path:
+    executable = app / "Contents/MacOS" / _product_name(product)
+    _reject_symlink_ancestors(executable, "candidate executable")
+    _regular(executable, "candidate executable")
+    return executable
+
+
+def _verify_built_info(actual: dict[str, Any], expected: dict[str, Any], cfg: dict[str, str]) -> None:
+    fields = ["DBuildLabel", "CFBundleVersion", "CFBundleShortVersionString", "CFBundleDisplayName",
+              "CFBundleDocumentTypes", *PREVIEW_MARKERS, *CONTACT_SETTINGS.values()]
+    if cfg["configuration"] == "Release":
+        fields.extend(["LSApplicationCategoryType", "NSHumanReadableCopyright"])
+        if not expected.get("LSApplicationCategoryType") or not expected.get("NSHumanReadableCopyright"):
+            raise BuildError("missing Release metadata")
+    if cfg["channel"] == "store":
+        fields.append("ITSAppUsesNonExemptEncryption")
+        if any(key in actual for key in PREVIEW_MARKERS):
+            raise BuildError("store App contains preview metadata")
+    if not expected.get("CFBundleDocumentTypes"):
+        raise BuildError("missing project type")
+    for key in fields:
+        if type(actual.get(key)) is not type(expected.get(key)) or actual.get(key) != expected.get(key):
+            raise BuildError("built identity mismatch: " + key)
+    if actual.get("CFBundleIdentifier") != cfg["bundleID"] or actual.get("CFBundleExecutable") != cfg["productName"]:
+        raise BuildError("built bundle or executable identity mismatch")
 
 
 def _ordinary_cache(root: Path, cfg: dict[str, str], run_root: Path) -> tuple[Path, Any, dict[str, Any]]:
@@ -1446,6 +1568,9 @@ def _ordinary_cache(root: Path, cfg: dict[str, str], run_root: Path) -> tuple[Pa
                 "configuration": cfg["configuration"], "architecture": "macOS-default" if debug_archive else "arm64", "toolchain": toolchain,
                 "developerDirectory": os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"]).decode().strip(),
                 "sdk": sdk, "bundleID": cfg["bundleID"], "signingTeam": cfg["signingTeam"]}
+    # Preserve the existing default preview lease while isolating renamed and store products.
+    if cfg.get("channel", "preview") != "preview" or cfg.get("productName", DEFAULT_PRODUCT_NAME) != DEFAULT_PRODUCT_NAME:
+        identity.update(channel=cfg.get("channel", "preview"), productName=cfg.get("productName", DEFAULT_PRODUCT_NAME))
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
     cache = cache_root / ("ordinary-" + cfg["configuration"].lower() + "-" + key)
     _reject_symlink_ancestors(cache, "build cache")
@@ -1484,7 +1609,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     cfg = _read_json(config_path, "prepared build configuration")
     keys = {"sourceRoot", "productionCommit", "deliveryCommit", "preparedResources", "signingConfig",
             "sourcePackages", "packageCache", "configuration", "bundleID", "outputApp", "signingTeam"}
-    if not isinstance(cfg, dict) or not keys.issubset(cfg) or set(cfg) - keys - {"buildCacheRoot", "buildBudgetReference", "archivePath"}:
+    optional = {"buildCacheRoot", "buildBudgetReference", "archivePath", "channel", "productName", "displayName"}
+    if not isinstance(cfg, dict) or not keys.issubset(cfg) or set(cfg) - keys - optional:
         raise BuildError("prepared configuration fields differ from the fixed schema")
     if any(not isinstance(value, str) or not value for value in cfg.values()):
         raise BuildError("prepared configuration values must be non-empty strings")
@@ -1496,6 +1622,10 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     if root.resolve() != Path(__file__).resolve().parents[1]:
         raise BuildError("sourceRoot must own this build entry point")
     identity = _prepared_source(root, cfg["productionCommit"], cfg["deliveryCommit"])
+    settings = _prepared_settings(root, cfg)
+    channel = cfg.setdefault("channel", "preview")
+    product = cfg["productName"] = settings["D_PRODUCT_FILE_NAME"]
+    app_name = product + ".app"
     resources = _absolute(cfg["preparedResources"], "preparedResources")
     signing = _absolute(cfg["signingConfig"], "signingConfig")
     output = _absolute(cfg["outputApp"], "outputApp")
@@ -1524,10 +1654,11 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         raise BuildError(str(exc)) from exc
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
-    info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"])
-    info["DProductInputSHA256"] = identity["productSHA256"]
-    info["DResourceManifestSHA256"] = resource_digest
-    info["DBuildConfiguration"] = cfg["configuration"]
+    info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"],
+                          channel=channel, settings=settings)
+    if channel == "preview":
+        info["DProductInputSHA256"] = identity["productSHA256"]
+        info["DBuildConfiguration"] = cfg["configuration"]
     run_root.mkdir()
     info_path = run_root / "Candidate-Info.plist"
     xcconfig = run_root / "Candidate.xcconfig"
@@ -1543,9 +1674,11 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     archive = _absolute(cfg["archivePath"], "archivePath") if "archivePath" in cfg else None
     if archive is not None:
         _reject_symlink_ancestors(archive, "archive")
-        if archive.exists() or not archive.parent.is_dir() or any(_overlap(archive, x) for x in protected_paths + [derived, output, run_root]):
+        if ((channel == "store" and archive.suffix != ".xcarchive")
+                or archive.exists() or not archive.parent.is_dir()
+                or any(_overlap(archive, x) for x in protected_paths + [derived, output, run_root])):
             if cache_lease: cache_lease.close()
-            raise BuildError("Archive must be a new, independent path with an existing parent")
+            raise BuildError("Archive must be a new, independent path with an existing parent (.xcarchive for store)")
     command = ["xcodebuild", "-workspace", str(root / "D.xcworkspace"), "-scheme", "D",
                "-configuration", cfg["configuration"], "-destination", "generic/platform=macOS" if archive else "platform=macOS,arch=arm64",
                "-derivedDataPath", str(derived), "-clonedSourcePackagesDirPath", cfg["sourcePackages"],
@@ -1555,11 +1688,16 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         command.append("ARCHS=arm64")
     command += ["-archivePath", str(archive), "archive"] if archive else ["build"]
     report = {"mode": "prepared-resources", "preparedResources": str(resources), **identity, "resourceManifestSHA256": resource_digest,
+              "channel": channel, "productName": product, "displayName": info["CFBundleDisplayName"],
+              "buildLabel": info["DBuildLabel"], "bundleVersion": info["CFBundleVersion"], "signingConfigSHA256": signing_digest,
               "configuration": cfg["configuration"], "bundleID": cfg["bundleID"], "runtimeVerification": "not-run", "stages": [],
               "cache": cache_report, "archive": str(archive) if archive else None}
     report_path = run_root / "build-report.json"
     release_stage = None
     try:
+        _, report["sourceVolumeAvailableBytes"] = core.space_identity(root)
+        if report["sourceVolumeAvailableBytes"] < 60_000_000_000:
+            raise BuildError("less than 60 GB available on the development volume")
         resource_size = core.tree_size(resources)
         source_size = core.tree_size(root / "Packages")
         package_size = core.tree_size(Path(cfg["sourcePackages"]))
@@ -1587,35 +1725,43 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
             manifest = _thin_release_engines(core, release_stage, original, scan.universal)
             report["thinnedResources"] = sorted(map(str, scan.universal))
             report["originalResourceManifestSHA256"] = resource_digest
-            report["resourceManifestSHA256"] = info["DResourceManifestSHA256"] = hashlib.sha256(
+            report["resourceManifestSHA256"] = hashlib.sha256(
                 json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        if channel == "preview":
+            info["DResourceManifestSHA256"] = report["resourceManifestSHA256"]
         info_path.write_bytes(plistlib.dumps(info))
+        store_signing = ""
+        if channel == "store":
+            store_signing = ('CODE_SIGN_STYLE = Manual\n'
+                             f'DEVELOPMENT_TEAM = {cfg["signingTeam"]}\n')
         xcconfig.write_text(f'#include "{signing}"\nD_DEVELOPMENT_RESOURCES = {release_stage or resources}\n'
-                            f'CURRENT_PROJECT_VERSION = {info["DBuildLabel"]}\n'
+                            f'{store_signing}D_PRODUCT_FILE_NAME = {product}\nD_DISPLAY_NAME = {info["CFBundleDisplayName"]}\n'
+                            f'CURRENT_PROJECT_VERSION = {info["CFBundleVersion"]}\n'
                             f'PRODUCT_BUNDLE_IDENTIFIER = {cfg["bundleID"]}\nINFOPLIST_FILE = {info_path}\n')
-        _run_stage("prepared-xcodebuild", command, dict(os.environ), run_root / "xcodebuild.log", timeout, report["stages"])
+        environment = dict(os.environ)
+        if channel == "store":
+            environment.update(NETWORK_RESTRICTING_ENVIRONMENT, GIT_ALLOW_PROTOCOL="file")
+        _run_stage("prepared-xcodebuild", command, environment, run_root / "xcodebuild.log", timeout, report["stages"])
         if _prepared_source(root, identity["production"], identity["delivery"]) != identity or _sha256(signing) != signing_digest:
             raise BuildError("source or signing input changed during build")
         if core.validate_prepared(resources) != original: raise BuildError("prepared resources changed during build")
         if release_stage:
             shutil.rmtree(release_stage)
             release_stage = None
-        built = archive / "Products/Applications/D.app" if archive else derived / "Build/Products" / cfg["configuration"] / "D.app"
+        products = archive / "Products/Applications" if archive else derived / "Build/Products" / cfg["configuration"]
+        built = products / app_name
+        executable = _candidate_executable(built, product)
         _reject_test_artifacts(built)
-        actual_info = plistlib.loads((built / "Contents/Info.plist").read_bytes())
-        for key in ["DBuildLabel", "CFBundleVersion", "CFBundleShortVersionString", "DSourceCommit", "DDeliveryCommit", "DProductInputSHA256", "DResourceManifestSHA256", "DBuildConfiguration"]:
-            if actual_info.get(key) != info[key]: raise BuildError("built identity mismatch: " + key)
-        if actual_info.get("CFBundleIdentifier") != cfg["bundleID"]: raise BuildError("built bundle identity mismatch")
+        built_info = (built / "Contents/Info.plist").read_bytes()
+        _verify_built_info(plistlib.loads(built_info), info, cfg)
         engines = built / "Contents/Resources/Engines"
         if {p.name for p in engines.iterdir()} != set(manifest["engines"]): raise BuildError("packaged engine set mismatch")
         for name, expected in manifest["engines"].items():
             if core.inspect_engine(engines / name, name) != expected: raise BuildError("packaged engine inventory mismatch: " + name)
         report["zeroModelWeights"] = core.check_zero_weights(built)
-        native = _check_candidate_payload(core, built, release)
+        native = _check_candidate_payload(core, built, release, product)
         if release:
             report["arm64MachOCount"] = len(native)
-            for key in ("LSApplicationCategoryType", "NSHumanReadableCopyright"):
-                if actual_info.get(key) != info[key]: raise BuildError("Release metadata mismatch: " + key)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(built)], check=True)
         signature = subprocess.check_output(["codesign", "-dvv", str(built)], stderr=subprocess.STDOUT).decode()
         if ("Authority=Apple Development:" not in signature or "Signature=adhoc" in signature or
@@ -1625,18 +1771,21 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         if plistlib.loads(entitlements).get("com.apple.security.app-sandbox") is not True:
             raise BuildError("candidate sandbox entitlement missing")
         report["signingTeam"] = cfg["signingTeam"]
+        executable_digest = _sha256(executable)
         # Never replace a running or existing bundle. The desktop alias is updated
         # separately after normal quit and native acceptance by the Lead.
         if os.path.lexists(output): raise BuildError("output appeared during build")
         stage_parent = Path(tempfile.mkdtemp(prefix=".d-candidate-", dir=output.parent))
-        staged_app = stage_parent / "D.app"
+        staged_app = stage_parent / app_name
         try:
             report["publicationCopy"] = _copy_prepared_app(core, built, staged_app, run_root, timeout, report["stages"])
             _reject_test_artifacts(staged_app)
-            if _check_candidate_payload(core, staged_app, release) != native:
+            if _check_candidate_payload(core, staged_app, release, product) != native:
                 raise BuildError("copied Release Mach-O inventory differs")
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged_app)], check=True)
-            if (staged_app / "Contents/Info.plist").read_bytes() != (built / "Contents/Info.plist").read_bytes():
+            if ((staged_app / "Contents/Info.plist").read_bytes() != built_info
+                    or (built / "Contents/Info.plist").read_bytes() != built_info
+                    or _sha256(_candidate_executable(staged_app, product)) != executable_digest):
                 raise BuildError("copied candidate identity differs")
             core._publish_exclusive(staged_app, output)
             report["finalApp"] = str(output)
@@ -1647,7 +1796,9 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
             else:
                 if staged_app.exists(): shutil.rmtree(staged_app)
                 _finish_app_stage(stage_parent, report)
-        report.update(status="packaged", finalApp=str(output), executableSHA256=_sha256(output / "Contents/MacOS/D"))
+        if _sha256(_candidate_executable(output, product)) != executable_digest:
+            raise BuildError("published executable identity differs")
+        report.update(status="packaged", finalApp=str(output), executableSHA256=executable_digest)
     except (Exception, KeyboardInterrupt) as error:
         report.update(status="cancelled" if isinstance(error, (Cancelled, KeyboardInterrupt)) else "failed", error=str(error))
         if report.get("finalApp") and output.is_dir(): report["retainedPublishedApp"] = str(output)
@@ -1684,25 +1835,38 @@ def _write_retention(path: Path, value: dict[str, Any]) -> None:
 
 def _validate_retained_app(app: Path, identity: dict[str, Any] | None) -> None:
     """Qualify a rollback without granting ownership of a manual App."""
-    if not app.is_absolute() or app.suffix != ".app":
+    if not app.is_absolute() or ".." in app.parts or app.suffix != ".app":
         raise BuildError("invalid retained App path")
     _reject_symlink_ancestors(app, "retained App")
     _directory(app, "retained App")
     info_path = app / "Contents/Info.plist"
-    executable = app / "Contents/MacOS/D"
+    _reject_symlink_ancestors(info_path, "retained App identity")
     _regular(info_path, "retained App identity")
-    _regular(executable, "retained App executable")
     info = plistlib.loads(info_path.read_bytes())
-    if not info.get("DSourceCommit") or not info.get("DResourceManifestSHA256"):
+    if (not info.get("DSourceCommit") or not info.get("DResourceManifestSHA256")
+            or info.get("DDeliveryChannel", "local-preview") != "local-preview"):
         raise BuildError("retained App lacks source/resource identity")
+    product = _product_name(info.get("CFBundleExecutable", DEFAULT_PRODUCT_NAME))
+    executable = _candidate_executable(app, product)
     if identity is not None:
         report_path = _absolute(identity["report"], "retained App report")
         _reject_symlink_ancestors(report_path, "retained App report")
         report = _read_json(report_path, "retained App report")
         if (report.get("mode") != "prepared-resources" or report.get("status") != "packaged"
+                or report.get("channel", "preview") != "preview"
                 or report.get("finalApp") != str(app) or report.get("production") != identity["production"]
-                or report.get("executableSHA256") != identity["executableSHA256"]):
+                or report.get("executableSHA256") != identity["executableSHA256"]
+                or report.get("productName", DEFAULT_PRODUCT_NAME) != product
+                or identity.get("productName", DEFAULT_PRODUCT_NAME) != product):
             raise BuildError("retained App report changed")
+        if "channel" in report or "productName" in identity:
+            fields = {"productName": "CFBundleExecutable", "bundleID": "CFBundleIdentifier",
+                      "displayName": "CFBundleDisplayName", "delivery": "DDeliveryCommit",
+                      "productSHA256": "DProductInputSHA256", "configuration": "DBuildConfiguration",
+                      "buildLabel": "DBuildLabel", "bundleVersion": "CFBundleVersion"}
+            if (report.get("channel") != "preview" or info.get("DDeliveryChannel") != "local-preview"
+                    or any(not report.get(k) or report[k] != info.get(v) for k, v in fields.items())):
+                raise BuildError("retained preview metadata changed")
         if (info.get("DSourceCommit") != identity["production"]
                 or info.get("DResourceManifestSHA256") != report.get("resourceManifestSHA256")
                 or _sha256(executable) != identity["executableSHA256"]):
@@ -1720,17 +1884,17 @@ def accept_generated_candidate(report_path: Path, retention_path: Path) -> dict[
     _reject_symlink_ancestors(report_path, "candidate report")
     _reject_symlink_ancestors(retention_path, "retention receipt")
     report = _read_json(report_path, "candidate report")
-    if report.get("mode") != "prepared-resources" or report.get("status") != "packaged":
-        raise BuildError("only a successfully packaged candidate can be accepted")
+    if (report.get("mode") != "prepared-resources" or report.get("status") != "packaged"
+            or report.get("channel", "preview") != "preview"):
+        raise BuildError("only a successfully packaged preview can be accepted")
     app = _absolute(report["finalApp"], "candidate")
     if not app.is_relative_to(retention_path.parent) or app.suffix != ".app":
         raise BuildError("candidate must be under the retention receipt's CurrentD directory")
-    _reject_symlink_ancestors(app, "candidate")
-    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    if (info.get("DSourceCommit") != report["production"] or info.get("DResourceManifestSHA256") != report["resourceManifestSHA256"]
-            or _sha256(app / "Contents/MacOS/D") != report["executableSHA256"]):
-        raise BuildError("candidate no longer matches its successful build receipt")
-    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    record = {"report": str(report_path), "production": report["production"],
+              "executableSHA256": report["executableSHA256"]}
+    if "channel" in report:
+        record["productName"] = _product_name(report.get("productName"))
+    _validate_retained_app(app, record)
     value = _read_json(retention_path, "retention receipt") if retention_path.exists() else {
         "version": 1, "current": None, "fallback": None, "protected": [], "owned": {}}
     if set(value) != {"version", "current", "fallback", "protected", "owned"} or value["version"] != 1:
@@ -1752,8 +1916,7 @@ def accept_generated_candidate(report_path: Path, retention_path: Path) -> dict[
     value["current"] = str(app)
     value["fallback"] = fallback
     retirement_paused = bool(validation_issues) or fallback is None
-    value["owned"][str(app)] = {"report": str(report_path), "production": report["production"],
-                               "executableSHA256": report["executableSHA256"]}
+    value["owned"][str(app)] = record
     keep = {value["current"], value["fallback"], *value["protected"]}
     pending = [path for path in value["owned"] if path not in keep]
     _write_retention(retention_path, value)  # Register the new candidate before retirement.

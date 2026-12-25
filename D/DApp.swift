@@ -45,7 +45,7 @@ struct DApp: App {
 
     var body: some Scene {
         let _ = installFinderPresentation()
-        let projectTitle = bootstrap.model?.projectURL?.deletingPathExtension().lastPathComponent ?? "D"
+        let projectTitle = bootstrap.model?.projectURL?.deletingPathExtension().lastPathComponent ?? WorkbenchBuildInfo.displayName
         Window(Text(verbatim: projectTitle), id: "workbench") {
             Group {
                 if Self.deploymentProbeEnabled {
@@ -388,6 +388,11 @@ private struct WorkbenchCommands: Commands {
             Divider()
             button(current ? workspace?.thirdPartyNotices : nil, title: label("notices.title"))
             Divider()
+            if let destination = ReleaseContacts.current.supportDestination {
+                Button(label("release.support")) { NSWorkspace.shared.open(destination) }
+                    .disabled(navigationBlocked)
+                    .accessibilityIdentifier("help-feedback-support")
+            }
             Button(label("tips.menu")) {
                 WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.tips?.presented = true }
             }.disabled(navigationBlocked || bootstrap.tips == nil)

@@ -88,7 +88,7 @@ struct WorkflowHostView: View {
                     .onChange(of:controller.mediaPreviewReference) { _,reference in
                         guard let reference,model.projectSession.workflow === controller else { return }
                         controller.mediaPreviewReference=nil
-                        do { try model.viewers.open(.init(title:controller.availableAssets.first { $0.id == reference.assetID }?.name ?? "D",subtitle:model.manifest?.name ?? "",value:.asset(reference)),model:model,language:languageStore) }
+                        do { try model.viewers.open(.init(title:controller.availableAssets.first { $0.id == reference.assetID }?.name ?? WorkbenchBuildInfo.displayName,subtitle:model.manifest?.name ?? "",value:.asset(reference)),model:model,language:languageStore) }
                         catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
 
@@ -262,7 +262,7 @@ struct WorkflowHostView: View {
                 }
             }
             let targetName = controller.graph?.nodes.first { $0.id == target.nodeID }.map { WorkflowHumanPresentation.name($0, in: controller.graph?.nodes ?? []) } ?? library.managementText("unknown", "未知")
-            let targetTitle = (model.manifest?.name ?? "D") + " · " + ([controller.rootGraph?.name, controller.bodyPath.isEmpty ? nil : controller.graph?.name].compactMap { $0 }.joined(separator: " / ")) + " · " + targetName
+            let targetTitle = (model.manifest?.name ?? WorkbenchBuildInfo.displayName) + " · " + ([controller.rootGraph?.name, controller.bodyPath.isEmpty ? nil : controller.graph?.name].compactMap { $0 }.joined(separator: " / ")) + " · " + targetName
             library.captureSelectionPresentation(targetTitle) {
                 guard model.projectSession === owner else { return false }
                 do { try owner.checkWorkflowModelSelection(target: target, controller: controller); return true } catch { return false }

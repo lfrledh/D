@@ -8,6 +8,7 @@ import Foundation
 @MainActor public final class ChatTemporaryStorage {
     public let store: ProjectStore
     public let root: URL
+    nonisolated private static let sessionFilename = "Session." + ProjectPackageFormat.filenameExtension
     private let owner: URL
     private let device: dev_t
     private let inode: ino_t
@@ -31,9 +32,9 @@ import Foundation
         let lease = FileHandle(fileDescriptor: held, closeOnDealloc: true)
         guard flock(held, LOCK_EX | LOCK_NB) == 0 else { throw ProjectFiles.error() }
         let root = parent.appendingPathComponent(name, isDirectory: true)
-        let store = try await ProjectStore.create(at: root.appendingPathComponent("Session.dproject"), name: workspaceName, creationNames: creationNames)
+        let store = try await ProjectStore.create(at: root.appendingPathComponent(sessionFilename), name: workspaceName, creationNames: creationNames)
         try await store.excludeFromBackupsForTemporaryChat()
-        let project = try ProjectFiles.openRelativeDirectory("Session.dproject", in: held)
+        let project = try ProjectFiles.openRelativeDirectory(sessionFilename, in: held)
         defer { Darwin.close(project) }
         // A project-directory flag survives manifest replacement. It grants no
         // cleanup authority. Refuse admission if privacy cannot be persisted.
@@ -122,7 +123,7 @@ import Foundation
     nonisolated private static func checked(_ directory: Int32, scope: String, resuming: Bool = false) throws -> [CheckedEntry]? {
         let names = Set(try ProjectFiles.directoryNames(directory))
         switch scope {
-        case "Session.dproject":
+        case sessionFilename:
             let required: Set<String> = ["project.json", ".project.lock", "Audio", "Tasks"]
             guard resuming || required.isSubset(of: names),
                   names.isSubset(of: required.union(["quick-chat.json", "Workflows", "WorkflowAssets"])) else { return nil }
@@ -145,7 +146,7 @@ import Foundation
             guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
             let identity = AssetFileFingerprint(info)
             let isFolder = scope == "WorkflowAssets" ||
-                (scope == "Session.dproject" && ["Audio", "Tasks", "Workflows", "WorkflowAssets"].contains(name))
+                (scope == sessionFilename && ["Audio", "Tasks", "Workflows", "WorkflowAssets"].contains(name))
             let fd = try isFolder ? ProjectFiles.openRelativeDirectory(name, in: directory) :
                 ProjectFiles.openRelativeFile(name, in: directory)
             defer { Darwin.close(fd) }
@@ -241,8 +242,8 @@ import Foundation
             guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
             return true
         }
-        guard names == ["Session.dproject"] else { return false }
-        let project = try ProjectFiles.openRelativeDirectory("Session.dproject", in: root)
+        guard names == [sessionFilename] else { return false }
+        let project = try ProjectFiles.openRelativeDirectory(sessionFilename, in: root)
         defer { Darwin.close(project) }
         let projectID = try identity(project)
         if let prior, prior[1] != projectID { return false }
@@ -251,8 +252,8 @@ import Foundation
         if let lock {
             guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
         } else if prior == nil { return false }
-        guard let files = try checked(project, scope: "Session.dproject", resuming: prior != nil),
-              stillHere(root, in: parent, name), stillHere(project, in: root, "Session.dproject"),
+        guard let files = try checked(project, scope: sessionFilename, resuming: prior != nil),
+              stillHere(root, in: parent, name), stillHere(project, in: root, sessionFilename),
               lock.map({ stillHere($0, in: project, ".project.lock") }) ?? files.isEmpty else { return false }
         var order = [String]()
         func collect(_ entries: [CheckedEntry], _ prefix: String) {
@@ -273,7 +274,7 @@ import Foundation
             }) == 0, fsync(root) == 0 else { throw ProjectFiles.error() }
         }
         try removeChecked(files, from: project, afterRemoval: afterRemoval)
-        guard stillHere(project, in: root, "Session.dproject"), unlinkat(root, "Session.dproject", AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
+        guard stillHere(project, in: root, sessionFilename), unlinkat(root, sessionFilename, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
         try afterRemoval()
         guard stillHere(root, in: parent, name), unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
         return true

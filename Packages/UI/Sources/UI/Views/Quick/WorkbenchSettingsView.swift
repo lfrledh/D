@@ -3,6 +3,13 @@ import DWorkbench
 import SwiftUI
 
 public enum WorkbenchBuildInfo {
+    public static var displayName: String {
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let name = Bundle.main.object(forInfoDictionaryKey: key) as? String, !name.isEmpty { return name }
+        }
+        return ProcessInfo.processInfo.processName
+    }
+
     public static func formatted(_ pattern: String) -> String {
         let info = Bundle.main.infoDictionary
         return pattern.replacingOccurrences(of: "{version}", with: info?["CFBundleShortVersionString"] as? String ?? "—")
@@ -51,6 +58,7 @@ public struct WorkbenchSettingsView: View {
     let isChatContextValid: @MainActor () -> Bool
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var noticesVisible = false
+    @State private var privacyVisible = false
     @State private var selected: Section = .appearance
     @State private var visited: Set<Section> = [.appearance]
     @Environment(\.colorScheme) private var colorScheme
@@ -101,16 +109,39 @@ public struct WorkbenchSettingsView: View {
         switch section {
         case .about:
             WorkbenchSheetForm {
-                WorkbenchSettingRow("D") {
-                    Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.version")))
-                        .textSelection(.enabled).accessibilityIdentifier("settings-about-version")
+                SwiftUI.Section {
+                    WorkbenchSettingRow(WorkbenchBuildInfo.displayName) {
+                        Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.version")))
+                            .textSelection(.enabled).accessibilityIdentifier("settings-about-version")
+                    }
                 }
-                WorkbenchActionRow(workflowText(language, "notices.title"), icon: "doc.text") {
-                    noticesVisible = true
-                }.accessibilityIdentifier("settings-third-party-notices")
-                WorkbenchActionRow(workflowText(language, "tips.settings"), icon: "heart") {
-                    tips?.presented = true
-                }.disabled(tips == nil).accessibilityIdentifier("settings-tips")
+                SwiftUI.Section {
+                    WorkbenchActionRow(workflowText(language, "release.privacy"), icon: "shield") {
+                        privacyVisible = true
+                    }.accessibilityIdentifier("settings-privacy")
+                    WorkbenchActionRow(workflowText(language, "notices.title"), icon: "doc.text") {
+                        noticesVisible = true
+                    }.accessibilityIdentifier("settings-third-party-notices")
+                }
+                SwiftUI.Section {
+                    if let destination = ReleaseContacts.current.supportDestination {
+                        Button { NSWorkspace.shared.open(destination) } label: {
+                            HStack {
+                                Image(systemName: "envelope").accessibilityHidden(true)
+                                Text(workflowText(language, "release.support"))
+                                Spacer()
+                                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.sheetRow)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(WorkbenchRowButtonStyle())
+                        .accessibilityIdentifier("settings-feedback-support")
+                    }
+                    WorkbenchActionRow(workflowText(language, "tips.settings"), icon: "heart") {
+                        tips?.presented = true
+                    }.disabled(tips == nil).accessibilityIdentifier("settings-tips")
+                }
             }
         case .appearance:
             ChatDisplayPreferencesPanel(state: model.chatDisplaySettings)
@@ -368,6 +399,10 @@ public struct WorkbenchSettingsView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.workbenchHelpStore, featureHelp)
             .workbenchNoticesSheet(isPresented: $noticesVisible, language: language)
+            .workbenchSheet(isPresented: $privacyVisible,
+                            title: workflowText(ReleaseContacts.bundledLanguage(language), "release.privacy.title"), size: .read) {
+                WorkbenchPrivacyView(language: ReleaseContacts.bundledLanguage(language))
+            }
             .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help"), size: .read) {
                 WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language)
             }
@@ -376,6 +411,40 @@ public struct WorkbenchSettingsView: View {
             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
             .preferredColorScheme(model.chatDisplaySettings.resolvedColorScheme)
 
+    }
+}
+
+private struct WorkbenchPrivacyView: View {
+    let language: UILanguageStore
+
+    var body: some View {
+        let contacts = ReleaseContacts.current
+        let policy = workflowText(language, "release.privacy.body")
+        let paragraphs = policy.components(separatedBy: "\n\n")
+        WorkbenchScrollView {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                ForEach(paragraphs.indices, id: \.self) { index in
+                    let paragraph = paragraphs[index]
+                    let formatted = try? AttributedString(markdown: paragraph,
+                        options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+                    Text(formatted ?? AttributedString(paragraph))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                if let email = contacts.email {
+                    Text(verbatim: workflowText(language, "release.privacy.contact", arguments: ["support_email": email]))
+                        .textSelection(.enabled)
+                }
+                if let destination = contacts.privacyURL {
+                    Button(workflowText(language, "release.viewInBrowser")) { NSWorkspace.shared.open(destination) }
+                        .buttonStyle(WorkbenchGlassButtonStyle())
+                        .accessibilityIdentifier("privacy-view-in-browser")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .workbenchSheetFont(WorkbenchDesign.Font.body)
+        }
+        .accessibilityIdentifier("settings-privacy-policy")
     }
 }
 

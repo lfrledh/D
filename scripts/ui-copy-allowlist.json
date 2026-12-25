@@ -1552,6 +1552,28 @@
   "exceptions": [
   {
     "rule": "forbidden_term",
+    "reason": "D-RC-01 定稿隐私说明与界面文案 §7 邮件正文逐字保留，仅限这两处。",
+    "entries": [
+      [
+        "release.privacy.body",
+        "作品"
+      ],
+      [
+        "release.privacy.body",
+        "提示词"
+      ],
+      [
+        "release.privacy.body",
+        "素材"
+      ],
+      [
+        "release.report.body",
+        "提示词"
+      ]
+    ]
+  },
+  {
+    "rule": "forbidden_term",
     "reason": "D-RC-01 定稿 §2 项目文件，五处含单复数的原文采用素材。",
     "entries": [
       [

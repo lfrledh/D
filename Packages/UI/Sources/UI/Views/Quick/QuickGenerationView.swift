@@ -493,7 +493,7 @@ struct QuickGenerationView: View {
         defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
         @MainActor func destination(for title: String) async -> URL? {
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = "D-\(UUID().uuidString).dbackup"
+            panel.nameFieldStringValue = workflowText(language, "files.backup.defaultName") + "-\(UUID().uuidString).dbackup"
             panel.message = title + "\n" + workflowText(language, "quick.draftArchive.scope")
             guard await panel.begin() == .OK, let target = panel.url, current() else { return nil }
             if target.startAccessingSecurityScopedResource() { scoped.append(target) }
@@ -961,6 +961,24 @@ struct QuickGenerationView: View {
         WorkbenchMenuAction(CommonText.export.text(language), systemImage: "square.and.arrow.up") {
             Task { guard current() else { return }; await export(reference, from: .toolbar, selectionIsCurrent: current) }
         }.validation(current)
+        reportMenuAction(run).validation(current)
+    }
+
+    static func canReport(_ run: QuickRunRecord, contacts: ReleaseContacts = .current) -> Bool {
+        guard contacts.email != nil else { return false }
+        return run.candidates.contains { $0.asset != nil } || run.outputs.values.contains { value in
+            value.datum != nil || value.candidates.contains { $0.asset != nil }
+        }
+    }
+
+    @WorkbenchMenuBuilder private func reportMenuAction(_ run: QuickRunRecord) -> WorkbenchMenuRows {
+        if Self.canReport(run) {
+            WorkbenchMenuAction(workflowText(language, "release.report"), systemImage: "flag", id: "report-result") {
+                guard let current = historyRun(run.id), current.draft.node == run.draft.node,
+                      Self.canReport(current) else { return }
+                ReleaseContacts.current.composeReport(for: current.draft.node, language: language)
+            }
+        }
     }
 
     private func retryMenuAction(_ run: QuickRunRecord) -> WorkbenchMenuRows {
@@ -1030,12 +1048,13 @@ struct QuickGenerationView: View {
         WorkbenchMenuAction(workflowText(language, "quick.archive.selected"), systemImage: "archivebox") {
             Task { await archive(run) }
         }
+        reportMenuAction(run)
     }
 
     private func archive(_ run: QuickRunRecord) async {
         let controller = quick
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "D-\(run.id).dbackup"
+        panel.nameFieldStringValue = workflowText(language, "files.backup.defaultName") + "-\(run.id).dbackup"
         panel.message = workflowText(language, "quick.archive.scope")
         guard await panel.begin() == .OK, let target = panel.url, controller === quick else { return }
         let access = target.startAccessingSecurityScopedResource()
@@ -1601,6 +1620,7 @@ struct QuickGenerationView: View {
                     }
                 }
                 if primary { runActions(run) }
+                reportMenuAction(run)
             }
         }
     }
@@ -1609,7 +1629,12 @@ struct QuickGenerationView: View {
         let assets = references(run)
         let primary = selectedResults[quick.category].flatMap { assets.contains($0) ? $0 : nil } ?? assets.first
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.labelInset) {
-            HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+            HStack {
+                Text(run.createdAt, style: .time)
+                Spacer()
+                Text(statusTitle(run)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                if single && Self.canReport(run) { recordMenu(run) { reportMenuAction(run) } }
+            }
             if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
             if WorkflowModelRoutes.isLanguage(run.draft.node.operationID) {
                 WorkflowLanguageResultView(store: quick.store, reference: assets.first { $0.kind == .text },
@@ -1628,6 +1653,7 @@ struct QuickGenerationView: View {
                             WorkbenchMenuAction(workflowText(language, "quick.result.continueWorkflow"), systemImage: "square.stack.3d.up") {
                                 onValueToCanvas(value)
                             }
+                            reportMenuAction(run)
                         }
                     }
                 }
@@ -1664,8 +1690,14 @@ struct QuickGenerationView: View {
                         .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
             }
-            if !single, assets.isEmpty, !runActions(run).items.isEmpty {
-                recordMenu(run) { runActions(run) }
+            if !single, assets.isEmpty {
+                let textOnly = run.outputs.values.contains { $0.datum?.text != nil }
+                if !runActions(run).items.isEmpty || (textOnly && Self.canReport(run)) {
+                    recordMenu(run) {
+                        runActions(run)
+                        if textOnly { reportMenuAction(run) }
+                    }
+                }
             }
             if single, QuickAudioPresentation.requiresWorkflow(run.draft) {
                 Button(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(run.draft) }
@@ -1792,7 +1824,7 @@ struct QuickGenerationView: View {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH.mm"
-            let fallback = "D " + name + " " + formatter.string(from: Date())
+            let fallback = name + " " + formatter.string(from: Date())
             var saved: URL?
             let type = UTType(mimeType: mime)
             let suggested = QuickStartPresentation.filename(prompt: prompt, fallback: fallback,

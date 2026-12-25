@@ -37,6 +37,7 @@
 		ED43659D2F52D7D400430841 /* DTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED4365A72F52D7D400430841 /* DUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D20260927000000000000001 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Development/Debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		D20261226000000000000001 /* Identity.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release/Identity.xcconfig; sourceTree = SOURCE_ROOT; };
 		D20260927000000000000003 /* Engines */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Engines; sourceTree = D_DEVELOPMENT_RESOURCES; };
 /* End PBXFileReference section */
 
@@ -106,6 +107,7 @@
 			isa = PBXGroup;
 			children = (
 				D20260927000000000000001 /* Debug.xcconfig */,
+				D20261226000000000000001 /* Identity.xcconfig */,
 				D20260927000000000000003 /* Engines */,
 				ED4365902F52D7D300430841 /* D */,
 				ED4365A02F52D7D400430841 /* DTests */,
@@ -348,6 +350,7 @@
 /* Begin XCBuildConfiguration section */
 		ED4365AF2F52D7D400430841 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D20261226000000000000001 /* Identity.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -416,6 +419,7 @@
 		};
 		ED4365B02F52D7D400430841 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D20261226000000000000001 /* Identity.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -480,7 +484,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = D/D.entitlements;
 				INFOPLIST_FILE = D/Info.plist;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "$(D_APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "$(D_DEVELOPMENT_SIGNING_IDENTITY)";
 				CODE_SIGN_STYLE = Manual;
@@ -504,14 +508,14 @@
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "first-test.D";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = D;
+				PRODUCT_NAME = "$(D_PRODUCT_FILE_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -529,7 +533,7 @@
 				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) TipPreview.strings";
 				CODE_SIGN_ENTITLEMENTS = D/D.entitlements;
 				INFOPLIST_FILE = D/Info.plist;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "$(D_APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -558,7 +562,8 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "first-test.D";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = D;
+				PRODUCT_NAME = "$(D_PRODUCT_FILE_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -588,7 +593,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/D.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/D";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/$(D_PRODUCT_FILE_NAME).app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/$(D_PRODUCT_FILE_NAME)";
 			};
 			name = Debug;
 		};
@@ -610,7 +615,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/D.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/D";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/$(D_PRODUCT_FILE_NAME).app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/$(D_PRODUCT_FILE_NAME)";
 			};
 			name = Release;
 		};

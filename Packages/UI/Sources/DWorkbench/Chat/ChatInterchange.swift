@@ -154,7 +154,7 @@ public enum ChatInterchange {
         let root = try decodedRoot(data)
         if let object = root as? [String: Any], object.keys.contains("format") {
             guard selectedConversationIndex == nil else {
-                throw ChatInterchangeError.invalid("The D import wrapper has no conversation selection index.", code: "chat.interchange.reason.selectionIndexUnsupported")
+                throw ChatInterchangeError.invalid("The import wrapper has no conversation selection index.", code: "chat.interchange.reason.selectionIndexUnsupported")
             }
             return try previewOpenAIMessagesV1(data)
         }
@@ -224,7 +224,7 @@ public enum ChatInterchange {
               String(cString: number.objCType) != "f",
               number.intValue == sourceVersion,
               number.doubleValue == Double(sourceVersion) else {
-            throw ChatInterchangeError.input(.unsupported, "Unsupported D wrapper or version.")
+            throw ChatInterchangeError.input(.unsupported, "Unsupported import wrapper or version.")
         }
         guard
               let rawMessages = root["messages"] as? [[String: Any]],

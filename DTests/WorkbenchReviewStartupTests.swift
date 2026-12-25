@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct WorkbenchReviewStartupTests {
+    @Test func appDeclaresTheWorkbenchProjectFormat() throws {
+        let info = try #require(Bundle.main.infoDictionary)
+        let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        let identifiers = documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+        #expect(identifiers.contains(ProjectPackageFormat.typeIdentifier))
+        let exports = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+        let declaration = try #require(exports.first { $0["UTTypeIdentifier"] as? String == ProjectPackageFormat.typeIdentifier })
+        let tags = try #require(declaration["UTTypeTagSpecification"] as? [String: Any])
+        let extensions = try #require(tags["public.filename-extension"] as? [String])
+        #expect(extensions.contains(ProjectPackageFormat.filenameExtension))
+    }
+
     @Test func lifecycleFailureDetailsStayAvailableToTheUser() async {
         let detail = "/Users/r7-log-test/QA-private-file"
         func failure(_ code: Int) -> NSError {

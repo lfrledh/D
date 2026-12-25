@@ -61,7 +61,7 @@ public struct ChatOutputFormat: Codable, Sendable, Equatable {
         switch kind {
         case .schema:
             guard let schema else {
-                throw ValidationError("A D structured schema is required for schema output.", code: "chat.outputValidation.requiredSchema")
+                throw ValidationError("A structured schema is required for schema output.", code: "chat.outputValidation.requiredSchema")
             }
             var budget = SchemaDeclarationBudget()
             try budget.count(schema)
@@ -70,11 +70,11 @@ public struct ChatOutputFormat: Codable, Sendable, Equatable {
             encoder.outputFormatting = [.sortedKeys]
             let encoded = try encoder.encode(schema)
             guard encoded.count <= Self.maximumSchemaDeclarationBytes else {
-                throw ValidationError("D schema declaration exceeds 64 KiB.", code: "chat.outputValidation.schemaSize")
+                throw ValidationError("Schema declaration exceeds 64 KiB.", code: "chat.outputValidation.schemaSize")
             }
         case .automatic, .plainText, .markdown, .json:
             guard schema == nil else {
-                throw ValidationError("A D structured schema is only allowed for schema output.", code: "chat.outputValidation.schemaOnly")
+                throw ValidationError("A structured schema is only allowed for schema output.", code: "chat.outputValidation.schemaOnly")
             }
         }
     }
@@ -121,7 +121,7 @@ public struct ChatOutputFormat: Codable, Sendable, Equatable {
                 return Report(status: .valid)
             case .schema:
                 guard let schema else {
-                    return Report(status: .invalid, reason: "A D structured schema is required for schema output.", code: "chat.outputValidation.requiredSchema")
+                    return Report(status: .invalid, reason: "A structured schema is required for schema output.", code: "chat.outputValidation.requiredSchema")
                 }
                 let datum = try WorkflowStructuredText.parse(text, as: schema)
                 return Report(status: .valid, datum: datum)
@@ -142,7 +142,7 @@ private struct SchemaDeclarationBudget {
 
     private mutating func add(_ count: Int) throws {
         guard count <= ChatOutputFormat.maximumSchemaDeclarationBytes - bytes else {
-            throw ChatOutputFormat.ValidationError("D schema declaration exceeds 64 KiB.", code: "chat.outputValidation.schemaSize")
+            throw ChatOutputFormat.ValidationError("Schema declaration exceeds 64 KiB.", code: "chat.outputValidation.schemaSize")
         }
         bytes += count
     }
@@ -153,7 +153,7 @@ private struct SchemaDeclarationBudget {
 
     private mutating func addString(_ value: String, maximumRawBytes: Int) throws {
         guard value.utf8.count <= maximumRawBytes else {
-            throw ChatOutputFormat.ValidationError("D schema string exceeds its allowed length.", code: "chat.outputValidation.schemaStringLength")
+            throw ChatOutputFormat.ValidationError("Schema string exceeds its allowed length.", code: "chat.outputValidation.schemaStringLength")
         }
         try add(try encoder.encode(value).count)
     }
@@ -161,7 +161,7 @@ private struct SchemaDeclarationBudget {
     mutating func count(_ schema: WorkflowDataSchema, depth: Int = 0) throws {
         nodes += 1
         guard depth <= 24, nodes <= 16_384 else {
-            throw ChatOutputFormat.ValidationError("D schema depth or node count exceeds its limit.", code: "chat.outputValidation.schemaComplexity")
+            throw ChatOutputFormat.ValidationError("Schema depth or node count exceeds its limit.", code: "chat.outputValidation.schemaComplexity")
         }
         switch schema {
         case .text:

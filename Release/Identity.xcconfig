@@ -1,0 +1,21 @@
+// Shared by the app and its test targets. The file name excludes the .app suffix.
+D_DISPLAY_NAME = D
+D_PRODUCT_FILE_NAME = D
+D_COPYRIGHT = © 2026 D
+
+// The store channel supplies its own signing and bundle settings.
+// Leave undecided values empty, including the encryption declaration.
+D_RELEASE_BUNDLE_ID =
+D_RELEASE_TEAM =
+D_SUPPORT_EMAIL =
+D_SUPPORT_URL =
+D_PRIVACY_URL =
+D_USES_NON_EXEMPT_ENCRYPTION =
+
+// The main icon has a catalog slot. Set the document icon only after adding its resource.
+D_APP_ICON_NAME = AppIcon
+D_PROJECT_ICON_FILE =
+
+// Persistent document identifiers, independent of product and channel.
+D_DPROJECT_EXTENSION = dproject
+D_DPROJECT_TYPE = com.lfrledh.d.project

@@ -2494,7 +2494,7 @@ enum ProjectFiles {
     }
 
     static func projectURL(_ url: URL) throws -> URL {
-        guard url.isFileURL, url.path.hasPrefix("/"), url.pathExtension.lowercased() == "dproject",
+        guard url.isFileURL, url.path.hasPrefix("/"), url.pathExtension.lowercased() == ProjectPackageFormat.filenameExtension,
               url.standardizedFileURL.path == url.path else { throw ProjectStoreError.unsafePath(url.path) }
         _ = try components(String(url.path.dropFirst()))
         return url.standardizedFileURL
@@ -5011,7 +5011,7 @@ extension ProjectStore {
 
     /// A reading export, not an executable asset or a replacement for the private conversation tree.
     public func exportChatHTML(_ session: ChatSession, leafID: UUID, labels: ChatInterchange.ExportLabels = .english, exportID: UUID,
-                               directory: URL, name: String = "D-chat-html") throws -> WorkflowExportReceipt {
+                               directory: URL, name: String = "chat-html") throws -> WorkflowExportReceipt {
         try checkLocation()
         let text = try ChatInterchange.exportHTML(session: session, leafID: leafID, labels: labels)
         return try publishWorkflowExport(files: [("conversation.html", Data(text.utf8))],
@@ -5020,7 +5020,7 @@ extension ProjectStore {
 
     /// Presets are settings data, not generated artwork. Reuse the scoped atomic publisher.
     public func exportChatPresets(_ presets: [ChatPromptPreset], exportID: UUID,
-                                  directory: URL, name: String = "D-chat-presets") throws -> WorkflowExportReceipt {
+                                  directory: URL, name: String = "chat-presets") throws -> WorkflowExportReceipt {
         try checkLocation()
         let bytes = try ChatPresetFile.encode(presets)
         return try publishWorkflowExport(files: [("presets.json", bytes)], name: name,

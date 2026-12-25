@@ -1,3 +1,4 @@
+import DWorkbench
 import Foundation
 import Testing
 import UniformTypeIdentifiers
@@ -21,14 +22,18 @@ struct ProjectDocumentTypeTests {
         let data = try Data(contentsOf: root.appendingPathComponent("D/Info.plist"))
         let info = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         let exports = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
-        let exportedIdentifier = "com.lfrledh.d.project"
-        let declaration = try #require(exports.first { $0["UTTypeIdentifier"] as? String == exportedIdentifier })
+        // SwiftPM reads the source plist. The app-host test checks the expanded values.
+        let exportedIdentifier = ProjectPackageFormat.typeIdentifier
+        let declaration = try #require(exports.first {
+            let identifier = $0["UTTypeIdentifier"] as? String
+            return identifier == exportedIdentifier || identifier == "$(D_DPROJECT_TYPE)"
+        })
         let parents = try #require(declaration["UTTypeConformsTo"] as? [String])
         let tags = try #require(declaration["UTTypeTagSpecification"] as? [String: Any])
         let extensions = try #require(tags["public.filename-extension"] as? [String])
 
         #expect(parents.contains(UTType.package.identifier))
-        #expect(extensions.contains(ProjectDocumentType.filenameExtension))
+        #expect(extensions.contains(ProjectPackageFormat.filenameExtension) || extensions.contains("$(D_DPROJECT_EXTENSION)"))
         if !ProjectDocumentType.package.isDynamic {
             #expect(ProjectDocumentType.package.identifier == exportedIdentifier)
         }

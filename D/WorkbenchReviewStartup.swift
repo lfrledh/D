@@ -1,4 +1,5 @@
 import Darwin
+import DWorkbench
 import Foundation
 
 /// App-private launch policy. No defaults, directories, services, or network are touched here.
@@ -127,7 +128,7 @@ enum WorkbenchReviewAdmission {
         }
         // Known service roots only: do not let a valid outer folder redirect a writer.
         // This is deliberately not a filesystem scan or a change to Store semantics.
-        for relative in ["ModelLibrary", "ModelLibrary/index.json", "Quick Creations.dproject",
+        for relative in ["ModelLibrary", "ModelLibrary/index.json", ProjectPackageFormat.quickFilename,
                          "shared-library.json", "Appearance", "Appearance/initial-preferences.json", "LanguagePacks", "AudioProcessAccess", "VideoProcessAccess",
                          "Files", "review-runtime.json"] {
             let child = review.root.appendingPathComponent(relative)

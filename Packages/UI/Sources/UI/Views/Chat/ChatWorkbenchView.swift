@@ -2306,7 +2306,18 @@ struct ChatWorkbenchView: View {
                 preparationTab = .settings; showSidebar = true
             }
         })
-        return ChatActionMenuItem.grouped(result, ids: [["rename", "pin", "tags", "organization"], ["copy", "export", "sessionPackage"], ["restore-archive", "restore-deleted"], ["archive", "delete"]])
+        if ReleaseContacts.current.email != nil, let attempt = ChatResultReport.selectedAttempt(in: item) {
+            result.append(.init(id: "report-result", title: workflowText(language, "release.report")) {
+                guard let current = chat.state.sessions.first(where: { $0.id == item.id }),
+                      current.selectedLeafID == item.selectedLeafID,
+                      let answer = ChatResultReport.selectedAttempt(in: current), answer == attempt else { return }
+                ReleaseContacts.current.composeReport(for: answer.node, language: language)
+            })
+        }
+        return ChatActionMenuItem.grouped(result, ids: [
+            ["rename", "pin", "tags", "organization"], ["copy", "export", "sessionPackage"],
+            ["report-result"], ["restore-archive", "restore-deleted"], ["archive", "delete"]
+        ])
     }
 
     private func messageMenuItems(_ message: ChatMessage, session: ChatSession, attempt: ChatAttempt?, siblings: [ChatMessage]) -> [ChatActionMenuItem] {
@@ -2379,6 +2390,13 @@ struct ChatWorkbenchView: View {
             }
         }
         if message.role == .assistant {
+            if ReleaseContacts.current.email != nil, let attempt,
+               ChatResultReport.isAnswer(attempt, to: message, in: session) {
+                result.append(.init(id: "report-result", title: workflowText(language, "release.report")) {
+                    guard stillCurrent(true) else { return }
+                    ReleaseContacts.current.composeReport(for: attempt.node, language: language)
+                })
+            }
             if message.parentID == nil {
                 result.append(.init(id: "new-candidate", title: CommonText.regenerate.text(language), enabled: false))
             }

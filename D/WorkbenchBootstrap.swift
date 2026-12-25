@@ -307,12 +307,14 @@ final class WorkbenchBootstrap {
                     try await preparer.prepare(source: source, destination: destination)
                 }
             } else { wanPreparation = nil }
+            let quickURL = libraryDirectory.deletingLastPathComponent()
+                .appendingPathComponent(ProjectPackageFormat.quickFilename, isDirectory: true)
             let acePreparation: (@Sendable (URL, URL) async throws -> Void)?
             if let engine = aceAvailability.engine {
                 let preparer = try ACEModelPreparation(configuration: .init(pythonExecutable: engine.pythonExecutable,
                     providerScript: engine.providerScript.deletingLastPathComponent().appendingPathComponent("d_ace_prepare.py"),
                     modelManifest: engine.modelManifest, vendorDirectory: engine.vendorDirectory,
-                    reusablePreparationRoot: libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject/Tasks/PreparedACE-F32-v1"),
+                    reusablePreparationRoot: quickURL.appendingPathComponent("Tasks/PreparedACE-F32-v1"),
                     accessBootstrapRoot: accessRoot))
                 acePreparation = { source, destination in
                     try engine.confirmUnchanged()
@@ -333,7 +335,6 @@ final class WorkbenchBootstrap {
             openingLibrary = false
             if let failure = library.indexFailure { Self.logFailure("modelIndex", failure) }
             checkpoint("library")
-            let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore
             do {
                 if FileManager.default.fileExists(atPath: quickURL.path) { quickStore = try await ProjectStore.open(at: quickURL, creationNames: .init(text: { [languageStore] in languageStore.text($0, fallback: $1) })) }
@@ -447,7 +448,7 @@ final class WorkbenchBootstrap {
     // No workspace, model selection or project open. Only the new copy is migrated.
     func copyProjectAfterLibraryFailure() async {
         guard canCopyProjectAfterLibraryFailure, !copyingStartupProject, !loading, launchTask == nil,
-              !isTerminating, let type = UTType(filenameExtension: "dproject", conformingTo: .package) else { return }
+              !isTerminating, let type = ProjectDocumentType.resolvePackage() else { return }
         copyingStartupProject = true
         defer { copyingStartupProject = false }
         startupCopyMessage = nil
@@ -467,7 +468,7 @@ final class WorkbenchBootstrap {
         save.message = panel.message
         save.allowedContentTypes = [type]
         save.nameFieldStringValue = languageStore.text("workflow.node.copyTitle", fallback: "",
-            arguments: ["title": source.deletingPathExtension().lastPathComponent]) + ".dproject"
+            arguments: ["title": source.deletingPathExtension().lastPathComponent]) + "." + ProjectPackageFormat.filenameExtension
         guard await save.begin() == .OK, let target = save.url, !isTerminating else { return }
         let writing = target.startAccessingSecurityScopedResource()
         defer { if writing { target.stopAccessingSecurityScopedResource() } }
@@ -489,7 +490,7 @@ final class WorkbenchBootstrap {
             "phase": phase, "session": review.session.uuidString, "bundle": Bundle.main.bundleURL.path,
             "bundleID": Bundle.main.bundleIdentifier ?? "", "executable": Bundle.main.executableURL?.path ?? "",
             "root": review.root.path, "modelIndex": libraryDirectory.appendingPathComponent("index.json").path,
-            "quick": review.root.appendingPathComponent("Quick Creations.dproject").path,
+            "quick": review.root.appendingPathComponent(ProjectPackageFormat.quickFilename).path,
             "source": review.source.absoluteString]
         do {
             try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
@@ -524,7 +525,7 @@ final class WorkbenchBootstrap {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let pathURL = (url as NSURL).filePathURL,
-                  pathURL.pathExtension.caseInsensitiveCompare("dproject") == .orderedSame else { continue }
+                  pathURL.pathExtension.caseInsensitiveCompare(ProjectPackageFormat.filenameExtension) == .orderedSame else { continue }
             do {
                 if case .review(let review) = try launchContext.get() {
                     let canonical = pathURL.resolvingSymlinksInPath().standardizedFileURL.path
