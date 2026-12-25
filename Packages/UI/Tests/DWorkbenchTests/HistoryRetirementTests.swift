@@ -18,7 +18,10 @@ struct HistoryRetirementTests {
         original.sessions = (0..<512).map { ChatSession(title: "Session \($0)") }
         let id = original.sessions[0].id
         original.sessions[0].draft = "保留未发送草稿"
+        // The other-writer fault replaces this with an equally sized "External".
+        original.sessions[1].draft = "Internal"
         original.selectedSessionID = id
+        try fillChatStorageForTest(&original, after: 0, paddingSession: 2)
         try await store.saveChatState(original, expectedRevision: 0)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected inference") }
         await chat.load()

@@ -17,6 +17,7 @@ public enum WorkflowMediaFormat {
         case WorkflowTextResponseFile.mediaType: (.text, "response.json", WorkflowTextResponseFile.maximumBytes)
         case "image/png": (.image, "png", 64 * 1_024 * 1_024)
         case "image/jpeg": (.image, "jpg", 64 * 1_024 * 1_024)
+        case "image/heic": (.image, "heic", ImageReferencePixels.maximumInputBytes)
         case "audio/wav": (.audio, "wav", AudioLimits.maximumGeneratedBytes)
         case "audio/x-caf": (.audio, "caf", AudioLimits.maximumBytes)
         case "video/mp4": (.video, "mp4", 512 * 1_024 * 1_024)

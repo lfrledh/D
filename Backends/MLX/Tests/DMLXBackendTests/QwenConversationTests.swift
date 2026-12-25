@@ -5,6 +5,24 @@ import Testing
 
 @Suite("Qwen3.5 conversation mapping and output")
 struct QwenConversationTests {
+    @Test func longHistoryReachesTemplateWithAllReasoningAndTheNewQuery() throws {
+        let thought = String(repeating: "思", count: 1200)
+        var messages = [TextMessage]()
+        for index in 0..<300 {
+            messages.append(.init(role: .user, parts: [.text("Q\(index)")]))
+            messages.append(.init(role: .assistant, parts: [.text("A\(index)")], reasoningContent: "\(index)/" + thought))
+        }
+        messages.append(.init(role: .user, parts: [.text("next")]))
+        let request = TextRequest(prompt: "", messages: messages)
+        try request.validateConversation()
+        let mapped = QwenMessageMapping.messages(request)
+        try #require(mapped.count == 601)
+        #expect(mapped.compactMap { $0["role"] as? String } == messages.map(\.role.rawValue))
+        #expect(mapped.compactMap { $0["reasoning_content"] as? String } == messages.compactMap(\.reasoningContent))
+        let parts = try #require(mapped[600]["content"] as? [[String: any Sendable]])
+        #expect(parts.first?["text"] as? String == "next")
+    }
+
     @Test func successiveToolOutputsHaveDistinctStableConversationIDs() throws {
         let xml = "<tool_call><function=sum><parameter=value>2</parameter><parameter=ok>true</parameter></function></tool_call>"
         let firstID = UUID(), secondID = UUID()

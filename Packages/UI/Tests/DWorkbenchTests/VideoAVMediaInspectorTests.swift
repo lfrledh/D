@@ -473,7 +473,7 @@ private func withAVFixtureDirectory<T>(_ body: (URL) async throws -> T) async th
     return try await body(directory.resolvingSymlinksInPath())
 }
 
-private func writeAVFixture(to url: URL, frames: Int, sampleRate: Int, channels: Int = 2,
+func writeAVFixture(to url: URL, frames: Int, sampleRate: Int, channels: Int = 2,
                             audioTracks: Int = 1, audioOffset: Double = 0,
                             videoOffset: Double = 0, dropVideoFrame: Int? = nil, audioTail: Double = 0) throws {
     let executable = "/opt/homebrew/bin/ffmpeg"

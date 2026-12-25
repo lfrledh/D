@@ -89,6 +89,21 @@ private actor ChatGatedToolTransport: ChatWebTransport {
     }
 }
 
+// Measure the next publication, including the limit itself and any deduplicated history.
+// Use unescaped ASCII so each padding character contributes exactly one byte.
+func fillChatStorageForTest(_ state: inout ChatState, after revision: UInt64,
+                            paddingSession: Int, leaving freeBytes: Int = 0) throws {
+    let limit = 512 * 1024
+    state.storageLimitBytes = limit
+    try #require(state.sessions[paddingSession].draft.isEmpty)
+    let used = try ProjectStore.chatWrite(state, after: revision).byteCount
+    let room = limit - used - freeBytes
+    try #require((1...1_048_576).contains(room))
+    state.sessions[paddingSession].draft = String(repeating: "x", count: room)
+    let size = try ProjectStore.chatWrite(state, after: revision).byteCount
+    try #require(size == limit - freeBytes)
+}
+
 @Suite("Chat sidecar and service", .serialized) @MainActor
 struct ChatTests {
     @Test func replayMissingAttemptDoesNotClaimMissingParametersOrSubmit() async throws {
@@ -879,10 +894,8 @@ struct ChatTests {
             var state = ChatState()
             state.sessions = (0..<17).map { _ in ChatSession(title: "Session") }
             state.selectedSessionID = state.sessions[0].id
-            let block = String(repeating: "x", count: 1_048_576)
-            for i in 1...15 { state.sessions[i].draft = block }
-            let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(state, after: 0)).bytes.count
-            state.sessions[16].draft = String(block.prefix(room - freeBytes))
+            state.sessions[2].draft = "Unrelated saved draft"
+            try fillChatStorageForTest(&state, after: 0, paddingSession: 1, leaving: freeBytes)
             try await store.saveChatState(state, expectedRevision: 0)
         }
         if memoryCount > 0 {
@@ -1104,10 +1117,8 @@ struct ChatTests {
         let revision = try await store.chatState().revision
         if full {
             saved.sessions[i].draft = ""
-            saved.sessions += (0..<16).map { _ in ChatSession(title: "Archive") }
-            for j in 1...15 { saved.sessions[j].draft = String(repeating: "x", count: 1_048_576) }
-            let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(saved, after: revision)).bytes.count
-            saved.sessions[16].draft = String(repeating: "y", count: room)
+            saved.sessions.append(ChatSession(title: "Archive"))
+            try fillChatStorageForTest(&saved, after: revision, paddingSession: 1)
         }
         _ = try await store.saveChatState(saved, expectedRevision: revision)
         try await store.close()
@@ -1631,7 +1642,7 @@ struct ChatTests {
         try await chat.flush()
         let file = store.rootURL.appendingPathComponent("quick-chat.json")
         let before = try Data(contentsOf: file)
-        var external = try JSONDecoder().decode(ChatState.self, from: before)
+        var external = try r51DiskChat(file)
         external.sessions[0].title = "controlled external edit"
         try JSONEncoder().encode(external).write(to: file, options: .atomic)
         await gate.release(); await chat.waitForCompletion()
@@ -1663,7 +1674,7 @@ struct ChatTests {
         try await chat.flush()
         let file = store.rootURL.appendingPathComponent("quick-chat.json")
         let manifest = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
-        var external = try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: file))
+        var external = try r51DiskChat(file)
         external.sessions[0].title = "Writer two"
         try JSONEncoder().encode(external).write(to: file, options: .atomic)
         await gate.release()
@@ -1824,12 +1835,18 @@ struct ChatTests {
         session.selectedLeafID = session.messages.first?.id
         var initial = ChatState()
         initial.sessions = [session]; initial.selectedSessionID = session.id
+        initial.storageLimitBytes = 16 * 1024 * 1024
         try await store.saveChatState(initial, expectedRevision: 0)
         let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
         await chat.load()
         let draft = String(repeating: "/", count: 32_768)
         try chat.updateDraft(draft, sessionID: session.id)
         await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        try #require(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        // Reuse the exact overflowing conversation to check the default write path.
+        var unlimited = chat.state
+        unlimited.storageLimitBytes = nil
+        #expect(try ProjectStore.chatWrite(unlimited, after: unlimited.revision).byteCount > 16 * 1024 * 1024)
         let folder = store.rootURL.deletingLastPathComponent()
         let target = folder.appendingPathComponent("rescue.dbackup")
         let ticket = try await chat.exportSessionPackage(sessionID: session.id, to: target)
@@ -1837,6 +1854,7 @@ struct ChatTests {
         #expect(saved.independentFiles)
         let raw = target.appendingPathComponent("Recovery/conversation.json")
         let decoded = try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: raw))
+        #expect(decoded.storageLimitBytes == initial.storageLimitBytes)
         #expect(decoded.sessions.first?.messages == session.messages)
         #expect(decoded.sessions.first?.draft == draft)
         let copy = folder.appendingPathComponent("rescue.dproject")
@@ -1857,6 +1875,7 @@ struct ChatTests {
         let restored = try await ProjectStore.open(at: copy)
         #expect(try await restored.workflowText(attachment.reference) == attachment.textSnapshot)
         var edit = try await restored.chatState()
+        #expect(edit.storageLimitBytes == initial.storageLimitBytes)
         edit.sessions[0].draft = "edit"
         try await restored.saveChatState(edit, expectedRevision: edit.revision)
         try await restored.close()
@@ -1963,13 +1982,11 @@ struct ChatTests {
         var state = ChatState()
         var options = ChatWebOptions()
         options.allowed = true; options.automaticSearch = true
-        state.sessions = (0..<16).map { _ in ChatSession(title: "Network") }
+        state.sessions = [ChatSession(title: "Network"), ChatSession(title: "History")]
         state.sessions[0].webOptions = options
         let id = state.sessions[0].id
         state.selectedSessionID = id
-        for i in 1...15 { state.sessions[i].draft = String(repeating: "x", count: 1_048_576) }
-        let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(state, after: 0)).bytes.count
-        state.sessions[0].draft = String(repeating: "x", count: room)
+        try fillChatStorageForTest(&state, after: 0, paddingSession: 1)
         try await store.saveChatState(state, expectedRevision: 0)
         let live = ChatController(store: store) { throw WorkflowIssue("Unexpected request") }
         await live.load()
@@ -1978,6 +1995,7 @@ struct ChatTests {
         options.allowed = false; options.automaticSearch = false
         try live.setWebOptions(options, sessionID: id)
         await #expect(throws: WorkflowIssue.self) { try await live.flush() }
+        try #require(live.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(live.selectedSession?.webOptions?.allowed == false)
         let target = store.rootURL.deletingLastPathComponent().appendingPathComponent("revocation.dbackup")
         let ticket = try await live.exportSessionPackage(sessionID: id, to: target)
@@ -2022,16 +2040,24 @@ struct ChatTests {
         let id = try #require(value.selectedSessionID)
         let block = String(repeating: "x", count: 1_048_576)
         for index in 0..<15 { value.sessions[index].draft = block }
+        let limit = 16 * 1024 * 1024
+        value.storageLimitBytes = limit
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let room = ProjectStore.maximumChatStateBytes - (try encoder.encode(value)).count
+        let room = limit - (try ProjectStore.chatWrite(value, after: 0)).byteCount
         try #require(room > 1 && room < block.utf8.count)
         value.sessions[15].draft = String(block.prefix(room - 1))
+        #expect(try ProjectStore.chatWrite(value, after: 0).byteCount == limit - 1)
         let below = try await store.saveChatState(value, expectedRevision: 0)
         value.sessions[15].draft.append("a")
-        #expect(try encoder.encode(value).count == ProjectStore.maximumChatStateBytes)
+        #expect(try encoder.encode(value).count == limit)
+        #expect(try ProjectStore.chatWrite(value, after: below).byteCount == limit)
         let atLimit = try await store.saveChatState(value, expectedRevision: below)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
         await chat.load()
+        let fullBackup = store.rootURL.deletingLastPathComponent().appendingPathComponent("full.dbackup")
+        let manual = try #require(try await chat.exportSessionPackage(sessionID: id, to: fullBackup))
+        #expect(!manual.needsReload && !manual.independentFiles && !manual.isDetached)
+        #expect(try await store.chatState() == chat.state)
         #expect(throws: WorkflowIssue.self) { try chat.newSession() }
         #expect(throws: WorkflowIssue.self) { try chat.forkSession(id) }
         #expect(chat.state.selectedSessionID == id && chat.state.sessions.count == 16)
@@ -2051,6 +2077,7 @@ struct ChatTests {
         _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
         let restored = try await ProjectStore.open(at: destination)
         let recovery = try await restored.chatState()
+        #expect(recovery.storageLimitBytes == limit)
         #expect(recovery.sessions.count == 1 && recovery.sessions.first?.draft == chat.selectedSession?.draft)
         try await restored.close()
         #expect(chat.saveIssue != nil && chat.hasUnwrittenChanges)
@@ -2068,13 +2095,10 @@ struct ChatTests {
     @Test func tenthRevisionHasOneLessByteWhileNinthIsWriting() async throws {
         let (store, _, _) = try await fixture()
         var filled = ChatState()
-        filled.sessions = (0..<17).map { _ in ChatSession(title: "History") }
+        filled.sessions = [ChatSession(title: "History"), ChatSession(title: "History")]
         let id = filled.sessions[0].id
         filled.selectedSessionID = id
-        let block = String(repeating: "x", count: 1_048_576)
-        for i in 1...15 { filled.sessions[i].draft = block }
-        let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(filled, after: 7)).bytes.count
-        filled.sessions[16].draft = String(block.prefix(room - 2))
+        try fillChatStorageForTest(&filled, after: 7, paddingSession: 1, leaving: 2)
         for revision in UInt64(0)..<7 { try await store.saveChatState(ChatState(), expectedRevision: revision) }
         try await store.saveChatState(filled, expectedRevision: 7)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
@@ -2159,7 +2183,7 @@ struct ChatTests {
         #expect(receipt.needsReload && !receipt.independentFiles)
         #expect(await owner.requestClose() == false)
         #expect(chat.hasUnwrittenChanges && chat.saveIssue != nil)
-        var edited = try JSONDecoder().decode(ChatState.self, from: original)
+        var edited = try r51DiskChat(sidecar)
         edited.sessions[0].draft = "other writer, same revision"
         let changed = try JSONEncoder().encode(edited)
         try changed.write(to: sidecar, options: .atomic)
@@ -2182,7 +2206,9 @@ struct ChatTests {
 
     // R5.1 A01–03/A06. Read the file independently of the live controller and store cache.
     private func r51DiskChat(_ file: URL) throws -> ChatState {
-        try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: file))
+        let fd = try ProjectFiles.openDirectory(file.deletingLastPathComponent())
+        defer { Darwin.close(fd) }
+        return try ChatLedger.decode(Data(contentsOf: file), in: fd).state
     }
 
     private func r51CheckCopy(_ backup: URL, sessionID: UUID, draft: String,
@@ -2343,7 +2369,7 @@ struct ChatTests {
         }
         try await chat.flush()
         let baseline = try Data(contentsOf: sidecar)
-        let disk = try JSONDecoder().decode(ChatState.self, from: baseline)
+        let disk = try r51DiskChat(sidecar)
         try #require(disk.selectedSessionID == aID)
         let running = try #require(disk.sessions.first { $0.id == aID }?.attempts.first)
         try #require(running.output == nil && running.status != .completed)
@@ -2588,7 +2614,8 @@ struct ChatTests {
 
     @Test(arguments: ManifestScenario.allCases)
     func recoverPublishedOversizedAnswerWithoutResubmitting(_ scenario: ManifestScenario) async throws {
-        let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
+        // Even a single stored copy of the completed 64 KiB answer must overflow.
+        let (owner, runtime, live) = try await fixture(freeBytes: 32 * 1024)
         let id = try #require(live.selectedSession?.id)
         try configure(live, session: id)
         let text = String(repeating: "y", count: 65_536)
@@ -2705,7 +2732,7 @@ struct ChatTests {
     /// Exporting a conversation that cannot be saved schedules another automatic save. Reloading
     /// while that write is still running must wait for it, not report a changed conversation.
     @Test func reloadingAnExportedSessionWaitsForTheAutomaticSaveInProgress() async throws {
-        let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
+        let (owner, runtime, live) = try await fixture(freeBytes: 32 * 1024)
         let id = try #require(live.selectedSession?.id)
         try configure(live, session: id)
         await runtime.setReply(String(repeating: "y", count: 65_536))
@@ -2713,9 +2740,20 @@ struct ChatTests {
         try #require(live.saveIssueCode == "project.failure.chatRecordSizeLimit")
         let backup = owner.rootURL.deletingLastPathComponent().appendingPathComponent("saved.dbackup")
         let receipt = try #require(try await live.exportSessionPackage(sessionID: id, to: backup))
+        // A small sidecar can finish between yields. Hold the store until reload is waiting.
+        let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
+        let blocker = Task.detached { await owner.holdChatReadFixture(entered: signal, release: release) }
+        defer { release.signal() }
+        for await _ in entered { break }
         let automatic = Task { try? await live.flush() }
-        while live.writingRevision == nil { await Task.yield() }
-        try await live.reloadExportedSession(receipt)
+        for _ in 0..<200 where live.writingRevision == nil { try await Task.sleep(for: .milliseconds(2)) }
+        try #require(live.writingRevision != nil)
+        let reload = Task { try await live.reloadExportedSession(receipt) }
+        for _ in 0..<200 where !live.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        try #require(live.isBusy && live.writingRevision != nil)
+        release.signal()
+        await blocker.value
+        try await reload.value
         await automatic.value
         #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
         try await live.prepareForTermination()
@@ -2734,13 +2772,8 @@ struct ChatTests {
         let text = String(repeating: "x", count: 32_768)
         let preset = ChatPromptPreset(name: "Long", prompt: text)
         filled.presets.append(preset)
-        let block = String(repeating: "x", count: 1_048_576)
-        filled.sessions += (0..<16).map { _ in ChatSession(title: "History") }
-        for i in 1...15 { filled.sessions[i].draft = block }
-        let used = try ProjectStore.chatWrite(filled, after: filled.revision).bytes.count
-        let room = ProjectStore.maximumChatStateBytes - used - 8192
-        try #require((1...1_048_576).contains(room))
-        filled.sessions[16].draft = String(block.prefix(room))
+        filled.sessions.append(ChatSession(title: "History"))
+        try fillChatStorageForTest(&filled, after: filled.revision, paddingSession: 1, leaving: 8192)
         _ = try await store.saveChatState(filled, expectedRevision: filled.revision)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
         await chat.load()
@@ -2784,13 +2817,10 @@ struct ChatTests {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(initialDraft: "Please keep this draft")
         try configure(chat, session: id)
-        var filled = chat.state
-        let block = String(repeating: "x", count: 1_048_576)
-        filled.sessions += (0..<16).map { _ in ChatSession(title: "History") }
-        for index in 1...15 { filled.sessions[index].draft = block }
-        let used = try ProjectStore.chatWrite(filled, after: 0).bytes.count
-        filled.sessions[16].draft = String(block.prefix(ProjectStore.maximumChatStateBytes - used))
         try await chat.flush()
+        var filled = chat.state
+        filled.sessions.append(ChatSession(title: "History"))
+        try fillChatStorageForTest(&filled, after: filled.revision, paddingSession: 1)
         _ = try await store.saveChatState(filled, expectedRevision: chat.state.revision)
         let reopened = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
         await reopened.load()
@@ -2807,6 +2837,7 @@ struct ChatTests {
         try await store.close()
     }
 
+    // Keep the R5 regression at the former session boundary. Only the byte cap blocks admission.
     @Test func r5SimultaneousSessionAndByteLimitsKeepRecoverableDraft() async throws {
         let (store, _, seed) = try await fixture()
         let id = try seed.newSession(initialDraft: "记")
@@ -2817,31 +2848,27 @@ struct ChatTests {
         var deleted = ChatContextChoices()
         deleted.deletedAt = Date()
         filled.sessions[511].contextChoices = deleted
-        let block = String(repeating: "x", count: 1_048_576)
-        for index in 1...15 { filled.sessions[index].draft = block }
         let revision = seed.state.revision
-        let used = try ProjectStore.chatWrite(filled, after: revision).bytes.count
-        let room = ProjectStore.maximumChatStateBytes - used
-        try #require(room > 0 && room <= block.utf8.count)
-        filled.sessions[16].draft = String(block.prefix(room))
-        #expect(try ProjectStore.chatWrite(filled, after: revision).bytes.count == ProjectStore.maximumChatStateBytes)
+        try fillChatStorageForTest(&filled, after: revision, paddingSession: 1)
+        #expect(try ProjectStore.chatWrite(filled, after: revision).byteCount == filled.storageLimitBytes)
         let saved = try await store.saveChatState(filled, expectedRevision: revision)
         let chat = ChatController(store: store) {
             Issue.record("Dispatched despite full chat state")
             throw WorkflowIssue("Unexpected dispatch")
         }
         await chat.load()
+        let before = chat.state
         do {
             try chat.newSession()
-            Issue.record("Exceeded the session limit")
+            Issue.record("Created a session despite the byte limit")
         } catch let issue as WorkflowIssue {
-            #expect(issue.code == "chat.error.invalidTitleOrLimit")
+            #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         do {
             try chat.forkSession(id)
-            Issue.record("Forked despite the session limit")
+            Issue.record("Forked despite the byte limit")
         } catch let issue as WorkflowIssue {
-            #expect(issue.code == "chat.error.conversationLimit")
+            #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         do {
             try await chat.send(sessionID: id)
@@ -2849,6 +2876,7 @@ struct ChatTests {
         } catch let issue as WorkflowIssue {
             #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
+        #expect(chat.state == before && !chat.hasUnwrittenChanges)
         #expect(chat.selectedSession?.draft == "记" && chat.selectedSession?.attempts.isEmpty == true)
         try chat.updateDraft("记x", sessionID: id)
         await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
@@ -2866,6 +2894,40 @@ struct ChatTests {
         try await reopened.close()
     }
 
+    @Test(arguments: [false, true])
+    func ordinary512SessionExportDoesNotOfferRemovalOrBlockGrowth(_ explicitLimit: Bool) async throws {
+        let (store, _, _) = try await fixture()
+        var state = ChatState()
+        #expect(state.storageLimitBytes == nil)
+        if explicitLimit { state.storageLimitBytes = 2 * 1024 * 1024 }
+        state.sessions = (0..<512).map { ChatSession(title: "Session \($0)") }
+        let id = state.sessions[0].id
+        state.selectedSessionID = id
+        try await store.saveChatState(state, expectedRevision: 0)
+        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await chat.load()
+        let original = chat.state
+        let backup = store.rootURL.deletingLastPathComponent().appendingPathComponent("ordinary.dbackup")
+        let receipt = try await chat.exportSessionPackage(sessionID: id, to: backup)
+        #expect(receipt == nil)
+        _ = try await ProjectBackup.verify(at: backup)
+        #expect(chat.state == original && !chat.hasUnwrittenChanges)
+        #expect(try await store.chatState() == original)
+        let draft = String(repeating: "x", count: 1_048_576) + "界"
+        let created = try chat.newSession(initialDraft: draft)
+        try chat.updateDraft(draft + "!", sessionID: created)
+        let fork = try chat.forkSession(id)
+        try await chat.flush()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.chatState()
+        #expect(saved.storageLimitBytes == state.storageLimitBytes && saved.selectedSessionID == fork)
+        #expect(saved.sessions.map(\.id) == original.sessions.map(\.id) + [created, fork])
+        #expect(saved.sessions.first { $0.id == created }?.draft == draft + "!")
+        #expect(saved.sessions.last?.originSessionID == id)
+        try await reopened.close()
+    }
+
     @Test func deletedSessionsStillCountTowardLimit() async throws {
         let (store, _, _) = try await fixture()
         let attachment = try await historyAttachment(in: store)
@@ -2878,11 +2940,18 @@ struct ChatTests {
         state.sessions[1].messages = [message]
         state.sessions[1].selectedLeafID = message.id
         try await store.saveChatState(state, expectedRevision: 0)
+        let seed = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await seed.load()
+        // Equal-length edits keep both the stale and the tampered receipts at the byte ceiling.
+        let changed = "changed after verification"
+        let last = try seed.newSession(initialDraft: String(repeating: "x", count: changed.utf8.count))
+        _ = try await seed.addAttachment(attachment.reference, name: attachment.name, sessionID: last)
+        try await seed.flush()
+        var full = seed.state
+        try fillChatStorageForTest(&full, after: seed.state.revision, paddingSession: 2)
+        try await store.saveChatState(full, expectedRevision: seed.state.revision)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
         await chat.load()
-        let last = try chat.newSession()
-        _ = try await chat.addAttachment(attachment.reference, name: attachment.name, sessionID: last)
-        try await chat.flush()
         #expect(throws: WorkflowIssue.self) { try chat.newSession() }
         #expect(throws: WorkflowIssue.self) { try chat.forkSession(last) }
         #expect(chat.state.selectedSessionID == last && chat.state.sessions.count == 512)
@@ -2890,8 +2959,9 @@ struct ChatTests {
         let root = store.rootURL.deletingLastPathComponent()
         let archive = root.appendingPathComponent("one.dbackup")
         let original = try #require(try await chat.exportSessionPackage(sessionID: last, to: root.appendingPathComponent("old.dbackup")))
-        try chat.updateDraft("changed after verification", sessionID: last)
+        try chat.updateDraft(changed, sessionID: last)
         try await chat.flush()
+        #expect(try ProjectStore.chatWrite(chat.state, after: chat.state.revision).byteCount == full.storageLimitBytes)
         await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(original) }
         // A matching revision alone is insufficient if the archive changed after export.
         let damaged = root.appendingPathComponent("damaged.dbackup")
@@ -2915,8 +2985,14 @@ struct ChatTests {
         await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(ticket) }
         #expect(try await store.chatState().sessions.count == 511)
         let created = try chat.newSession()
+        // The empty replacement costs fewer bytes than the archived draft and attachment.
+        var refilled = chat.state
+        let index = try #require(refilled.sessions.firstIndex { $0.id == created })
+        try fillChatStorageForTest(&refilled, after: chat.state.revision, paddingSession: index)
+        try chat.updateDraft(refilled.sessions[index].draft, sessionID: created)
         try await chat.flush()
-        // Creating a session used the only free slot. Confirm a separate archive before forking.
+        #expect(throws: WorkflowIssue.self) { try chat.forkSession(state.sessions[1].id) }
+        // Explicitly archive the padding session to free enough space for the fork.
         let spareID = state.sessions[2].id
         let spare = try #require(try await chat.exportSessionPackage(sessionID: spareID,
             to: root.appendingPathComponent("spare.dbackup")))
@@ -2928,6 +3004,8 @@ struct ChatTests {
         let reopened = try await ProjectStore.open(at: store.rootURL)
         let saved = try await reopened.chatState()
         #expect(saved.sessions.count == 512 && saved.selectedSessionID == fork)
+        #expect(saved.storageLimitBytes == full.storageLimitBytes)
+        #expect(saved.sessions.first { $0.id == created }?.draft == refilled.sessions[index].draft)
         let retained = state.sessions.map(\.id).filter { $0 != spareID }
         #expect(Set(saved.sessions.map(\.id)) == Set(retained + [created, fork]))
         #expect(saved.sessions.first { $0.id == state.sessions[0].id }?.contextChoices?.deletedAt != nil)
@@ -2952,7 +3030,9 @@ struct ChatTests {
         let restored = root.appendingPathComponent("one.dproject")
         _ = try await ProjectStore.restoreBackup(at: archive, to: restored)
         let independent = try await ProjectStore.open(at: restored)
-        let archived = try await independent.chatState().sessions
+        let independentState = try await independent.chatState()
+        #expect(independentState.storageLimitBytes == full.storageLimitBytes)
+        let archived = independentState.sessions
         #expect(archived.map(\.id) == [last])
         #expect(archived.first?.draft == "changed after verification")
         #expect(archived.first?.attachments.map(\.reference) == [attachment.reference])
@@ -2999,5 +3079,166 @@ private extension ProjectStore {
         entered.yield(()); entered.finish()
         // Test-only actor occupation; bounded even if the test fails before release.
         _ = release.wait(timeout: .now() + 3)
+    }
+}
+
+extension ChatTests {
+    @Test func storageIsOptInAndABlockedDraftCanBeRescuedWithoutAnImplicitSend() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession()
+        try configure(chat, session: id)
+        try await chat.flush()
+        let usage = try await store.chatStorageUsage()
+        #expect(usage.limitBytes == nil)
+        #expect(usage.largestSessionID == id)
+        let limit = usage.usedBytes + 1_000
+        try await chat.setStorageLimit(bytes: limit)
+        #expect(try await store.chatState().storageLimitBytes == limit)
+        let draft = String(repeating: "keep", count: 500)
+        try chat.updateDraft(draft, sessionID: id)
+        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        #expect(chat.storageLimitRequiresDecision)
+        #expect(try chat.storageUsage().isAtLimit)
+        #expect(chat.selectedSession?.draft == draft)
+        #expect(try await store.chatState().sessions.first?.draft == "")
+        try await chat.setStorageLimit(bytes: limit + 10_000)
+        #expect(!chat.storageLimitRequiresDecision)
+        #expect(try await store.chatState().sessions.first?.draft == draft)
+        try await chat.setStorageLimit(bytes: nil)
+        #expect(await engine.requests.isEmpty)
+        let url = store.rootURL
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: url)
+        let saved = try await reopened.chatState()
+        #expect(saved.storageLimitBytes == nil)
+        #expect(saved.sessions.first?.draft == draft)
+        try await reopened.close()
+    }
+
+    @Test func publishedPageIsImmutableAndConflictDoesNotRetireTheOriginal() async throws {
+        let (store, _, chat) = try await fixture()
+        let first = try chat.newSession()
+        try configure(chat, session: first)
+        try await chat.sendAfterDraft("first", sessionID: first)
+        try await chat.flush()
+        let index = store.rootURL.appendingPathComponent("quick-chat.json")
+        let data = try Data(contentsOf: index)
+        let entry = try #require(JSONDecoder().decode(ChatLedger.Index.self, from: data).pages.first?.first)
+        let page = store.rootURL.appendingPathComponent(entry.path)
+        let original = try Data(contentsOf: page)
+        let number = try #require(FileManager.default.attributesOfItem(atPath: page.path)[.systemFileNumber] as? NSNumber)
+        let second = try chat.newSession()
+        try chat.updateDraft("unrelated", sessionID: second)
+        try await chat.flush()
+        #expect(try FileManager.default.attributesOfItem(atPath: page.path)[.systemFileNumber] as? NSNumber == number)
+        var replacement = try await store.chatState()
+        let retained = try Data(contentsOf: index)
+        replacement.sessions.removeAll { $0.id == first }
+        let edited = replacement
+        await #expect(throws: (any Error).self) {
+            _ = try await store.saveChatState(edited, expectedRevision: edited.revision) {
+                try retained.write(to: index, options: .atomic)
+            }
+        }
+        #expect(try Data(contentsOf: page) == original)
+        try await store.close(preserveExternalChanges: true)
+        let opened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await opened.chatState().sessions.count == 2)
+        try Data(repeating: 32, count: original.count).write(to: page, options: .atomic)
+        await #expect(throws: (any Error).self) { _ = try await opened.chatState() }
+        try await opened.close(preserveExternalChanges: true)
+    }
+
+    @Test func historyHasNoLegacySessionAndMessageCutoffs() throws {
+        var state = ChatState()
+        state.sessions = (0..<513).map { _ in ChatSession() }
+        var transcript = ChatSession()
+        for i in 0..<10_001 {
+            let source = ChatImportedSource(format: ChatInterchange.sourceFormat, version: ChatInterchange.sourceVersion,
+                sourceSHA256: String(format: "%064x", i / 1000), sourceIndex: i % 1000)
+            let m = ChatMessage(parentID: transcript.selectedLeafID, role: i.isMultiple(of: 2) ? .user : .assistant,
+                                text: "x", importedSource: source)
+            transcript.messages.append(m)
+            transcript.selectedLeafID = m.id
+        }
+        state.sessions[0] = transcript
+        try state.validate()
+        let frozen = try ChatLedger.make(state, inline: true)
+        let decoded = try ChatLedger.decode(frozen.bytes, in: -1)
+        #expect(decoded.state == state)
+    }
+
+    @Test func interleavedAssetProvenanceRestoresExactBytesAndDoesNotLeakAnUnselectedChat() throws {
+        let project = UUID()
+        func asset(_ strings: [String]) -> WorkflowAssetRecord {
+            let messages = strings.map { TextMessage(role: .user, parts: [.text($0)]) }
+            let request = InferenceRequest(model: .init(directory: URL(fileURLWithPath: "/test"), revision: "fixture"),
+                input: .text(.init(prompt: "", messages: messages, seed: 42, topK: 20, presencePenalty: 1.5)),
+                priority: .interactive, loadingSelection: .automatic)
+            let ref = WorkflowAssetReference(projectID: project, assetID: UUID(), kind: .text, sha256: String(repeating: "0", count: 64))
+            return .init(reference: ref, operationID: WorkflowModelRoutes.qwen35, request: request)
+        }
+        let large = String(repeating: "long", count: 30_000)
+        let archive = WorkflowArchive(assets: [asset([large]), asset(["private"]), asset([large, "é"]), asset([large, "e\u{301}"])])
+        let data = try ProjectStore.workflowBytes(archive)
+        #expect(data.count < large.utf8.count * 2)
+        var loaded = try JSONDecoder().decode(WorkflowArchive.self, from: data)
+        var cycle = loaded
+        cycle.messageTable?[0] = .init(parent: 0, message: .init(role: .user, parts: [.text("x")]))
+        #expect(throws: ProjectStoreError.self) { try cycle.unpackTextHistory() }
+        try loaded.unpackTextHistory()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        #expect(try encoder.encode(archive) == encoder.encode(loaded))
+        #expect(try ProjectStore.workflowBytes(loaded) == data)
+        loaded.assets.remove(at: 1)
+        #expect(try ProjectStore.workflowBytes(loaded).range(of: Data("private".utf8)) == nil)
+    }
+}
+
+extension ChatTests {
+    @Test func answerJournalAddsOnlyTheNewTurnAndRestoresWithoutTheSource() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession()
+        try configure(chat, session: id)
+        let root = store.rootURL
+        let folder = root.appendingPathComponent(WorkflowHistory.directory)
+        let prompt = String(repeating: "unique ", count: 1500)
+        try await chat.sendAfterDraft(prompt, sessionID: id)
+        try await chat.flush()
+        let first = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let page = try #require(first.first)
+        let saved = try Data(contentsOf: page)
+        #expect(saved.range(of: Data(prompt.utf8)) != nil)
+        try await chat.sendAfterDraft("follow-up", sessionID: id)
+        try await chat.flush()
+        let pages = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        #expect(pages.count == first.count + 1)
+        for item in pages where !first.contains(item) {
+            #expect(try Data(contentsOf: item).range(of: Data(prompt.utf8)) == nil)
+        }
+        let expected = await engine.requests
+        try #require(expected.count == 2)
+        let plan = try await store.backupPlan()
+        for name in [WorkflowHistory.directory, ChatLedger.directory] {
+            let files = plan.files.filter { !$0.relativePath.hasPrefix(name + "/") }
+            try #require(files.count < plan.files.count)
+            let omitted = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision, files: files)
+            let bad = root.deletingLastPathComponent().appendingPathComponent(name + "-omitted.dbackup")
+            await #expect(throws: (any Error).self) { _ = try await ProjectBackup.create(omitted, at: bad) }
+            #expect(!FileManager.default.fileExists(atPath: bad.path))
+        }
+        let backup = root.deletingLastPathComponent().appendingPathComponent("journal.dbackup")
+        let destination = root.deletingLastPathComponent().appendingPathComponent("journal.dproject")
+        _ = try await store.createBackup(at: backup)
+        try Data("corrupt".utf8).write(to: page, options: .atomic)
+        await #expect(throws: (any Error).self) { _ = try await store.workflowState() }
+        try await store.close(preserveExternalChanges: true)
+        _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
+        let restored = try await ProjectStore.open(at: destination)
+        let actual = try await restored.workflowState().archive?.assets.compactMap(\.request)
+        #expect(actual == expected)
+        #expect(try await restored.chatState().sessions.first?.attempts.count == 2)
+        try await restored.close()
     }
 }

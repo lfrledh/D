@@ -173,7 +173,9 @@ public struct WorkflowRegistry: Sendable {
                    WorkflowLanguageMessageForm.optionalFields.contains(field.id) { continue }
                 throw WorkflowIssue("缺少字段：\(field.id)。", nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
             }
-            try Self.validate(value, for: field, nodeID: node.id)
+            let orderedMessages = field.id == "messagesJSON" && definition.modelKind == .text &&
+                (textModel?.orderedMessages ?? WorkflowModelRoutes.acceptsOrderedMessages(node.operationID))
+            try Self.validate(value, for: field, nodeID: node.id, orderedMessages: orderedMessages)
         }
         try operation.validate(node)
         if node.operationID == "d.text.rewrite", let textModel {
@@ -438,10 +440,15 @@ public struct WorkflowRegistry: Sendable {
         }
     }
 
-    private static func validate(_ value: WorkflowScalar, for field: WorkflowFieldDefinition, nodeID: UUID) throws {
+    private static func validate(_ value: WorkflowScalar, for field: WorkflowFieldDefinition, nodeID: UUID,
+                                 orderedMessages: Bool) throws {
         switch (field.kind, value) {
         case (.text, .text(let text)):
-            guard text.utf8.count <= maximumTextBytes else {
+            // A frozen history is an array. Avoid reparsing every historical
+            // snapshot here. Admission checks keys, part shapes and media indexes.
+            guard text.utf8.count <= maximumTextBytes ||
+                    (orderedMessages && text.first(where: { !$0.isWhitespace }) == "[" &&
+                     text.last(where: { !$0.isWhitespace }) == "]") else {
                 throw WorkflowIssue("字段文本超过 \(maximumTextBytes) 字节。", nodeID: nodeID, code: "workflow.validation.fieldTextTooLarge", arguments: ["maximumBytes": String(describing: maximumTextBytes)])
             }
         case (.integer, .integer): break

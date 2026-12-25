@@ -67,9 +67,53 @@ public enum WorkflowImageProcessorError: Error, LocalizedError, Sendable, Equata
 }
 
 public enum WorkflowImageProcessor {
+    // The standard UTIs are fixed even when Launch Services is unavailable.
+    static func mediaType(for identifier: String) -> String? {
+        switch identifier {
+        case UTType.png.identifier: "image/png"
+        case UTType.jpeg.identifier: "image/jpeg"
+        case UTType.heic.identifier: "image/heic"
+        default: UTType(identifier)?.preferredMIMEType
+        }
+    }
+
+
     private static let maximumInputBytes = 64 * 1_024 * 1_024
     private static let maximumSide = 8_192
     private static let maximumPixels = 32 * 1_024 * 1_024
+
+    // Preserve the oriented aspect ratio. The adapter owns stretch/cover and
+    // validates the requested video dimensions separately from this raster.
+    static func videoFrame(_ data: Data, mediaType: String, metadata: MediaMetadata,
+                           targetWidth: Int, targetHeight: Int) throws -> WorkflowImageProduct {
+        guard let width = metadata.width, let height = metadata.height,
+              width > 0, height > 0, targetWidth > 0, targetHeight > 0 else { throw ImageReferencePixelsError.invalid }
+        let (image, orientation) = try ImageReferencePixels.videoThumbnail(data, mediaType: mediaType,
+            width: width, height: height, maxPixelSize: thumbnailLimit(width: width, height: height,
+                target: max(targetWidth, targetHeight)))
+        try Task.checkCancellation()
+        let swapped = orientation >= 5
+        let w = swapped ? image.height : image.width
+        let h = swapped ? image.width : image.height
+        let normalized = try render(width: w, height: h, opaque: true) { context in
+            context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            context.concatenate(ImageReferencePixels.orientationTransform(orientation, image: image))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        let png = PNGImageCodec()
+        let bytes = try png.encode(normalized, options: png.encodingOptions(quality: nil, background: nil))
+        let inspection = try verify(bytes, expectedCodec: png, expectedWidth: w, expectedHeight: h)
+        return product(bytes, inspection: inspection, details: [
+            "originalFormat": mediaType, "originalOrientation": String(orientation),
+            "originalColorSpace": metadata.colorSpace ?? "unknown",
+            "sourceWidth": String(width), "sourceHeight": String(height),
+            "normalizedOrientation": "1", "normalizedColorSpace": "sRGB-8-bit",
+            "width": String(w), "height": String(h), "outputEncoding": "png",
+            "backgroundPolicy": "white", "alpha": hasAlpha(image) ? "removed" : "opaque",
+            "converted": "true",
+        ])
+    }
 
     public static func process(
         _ data: Data,
@@ -79,10 +123,7 @@ public enum WorkflowImageProcessor {
     ) throws -> WorkflowImageProduct {
         switch operationID {
         case "d.image.resize":
-            return try resize(
-                decode(data, codecs: codecs),
-                parameters: parameters,
-                codecs: codecs)
+            return try resize(data, parameters: parameters, codecs: codecs)
         case "d.image.convert":
             return try convert(
                 decode(data, codecs: codecs),
@@ -103,6 +144,8 @@ private extension WorkflowImageProcessor {
 
     struct DecodedImage {
         let image: CGImage
+        let sourceWidth: Int
+        let sourceHeight: Int
         let codec: any ImageCodec
         let originalOrientation: String
         let originalColorSpace: String
@@ -116,7 +159,14 @@ private extension WorkflowImageProcessor {
         let bitDepth: Int
     }
 
-    static func decode(_ data: Data, codecs: ImageCodecRegistry) throws -> DecodedImage {
+    // A very long video edge must not force a square photo into a huge bitmap.
+    static func thumbnailLimit(width: Int, height: Int, target: Int, pixelBudget: Int = 16 * 1_048_576) -> Int {
+        let longer = max(width, height), shorter = min(width, height)
+        let budget = Double(pixelBudget) * Double(longer) / Double(shorter)
+        return min(target, longer, 16_384, Int(budget.squareRoot()))
+    }
+
+    static func decode(_ data: Data, codecs: ImageCodecRegistry, target: Int? = nil) throws -> DecodedImage {
         guard data.count <= maximumInputBytes else {
             throw WorkflowImageProcessorError.inputTooLarge
         }
@@ -133,7 +183,7 @@ private extension WorkflowImageProcessor {
                 throw error
             }
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             throw WorkflowImageProcessorError.corruptImage
         }
         let count = CGImageSourceGetCount(source)
@@ -153,7 +203,14 @@ private extension WorkflowImageProcessor {
               let height = integerProperty(properties[kCGImagePropertyPixelHeight as String]) else {
             throw WorkflowImageProcessorError.corruptImage
         }
-        try validateDimensions(width: width, height: height)
+        if target != nil {
+            try ImageReferencePixels.checkPixelCount(width: width, height: height)
+        } else {
+            try validateDimensions(width: width, height: height)
+        }
+        let limit = target.map {
+            thumbnailLimit(width: width, height: height, target: $0, pixelBudget: maximumPixels)
+        } ?? max(width, height)
 
         let rawOrientation = integerProperty(properties[kCGImagePropertyOrientation as String])
         if let rawOrientation, !(1...8).contains(rawOrientation) {
@@ -164,28 +221,30 @@ private extension WorkflowImageProcessor {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+            kCGImageSourceThumbnailMaxPixelSize: limit,
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let oriented = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
-              oriented.width == expectedWidth, oriented.height == expectedHeight else {
+              max(oriented.width, oriented.height) == limit,
+              limit < max(width, height) || (oriented.width == expectedWidth && oriented.height == expectedHeight) else {
             throw WorkflowImageProcessorError.decodeFailed
         }
         let originalColorSpace = colorSpaceName(properties: properties, image: oriented)
         let originalAlpha = hasAlpha(oriented)
-        let normalized = try render(width: expectedWidth, height: expectedHeight) { context in
+        let normalized = try render(width: oriented.width, height: oriented.height) { context in
             context.interpolationQuality = .high
             context.setBlendMode(.copy)
             context.draw(oriented, in: CGRect(x: 0, y: 0,
-                                              width: expectedWidth, height: expectedHeight))
+                                              width: oriented.width, height: oriented.height))
         }
-        return DecodedImage(image: normalized, codec: detectedCodec,
+        return DecodedImage(image: normalized, sourceWidth: expectedWidth, sourceHeight: expectedHeight,
+                            codec: detectedCodec,
                             originalOrientation: rawOrientation.map { String($0) } ?? "unknown",
                             originalColorSpace: originalColorSpace, hadAlpha: originalAlpha)
     }
 
-    static func resize(_ input: DecodedImage,
+    static func resize(_ data: Data,
                        parameters: [String: WorkflowScalar],
                        codecs: ImageCodecRegistry) throws -> WorkflowImageProduct {
         try rejectUnknownParameters(parameters, allowed: ["width", "height", "mode"])
@@ -201,8 +260,9 @@ private extension WorkflowImageProcessor {
             throw WorkflowImageProcessorError.invalidParameters("width/height 超出允许范围。", code: "image.processing.parameters.dimensionRange")
         }
 
-        let sourceWidth = CGFloat(input.image.width)
-        let sourceHeight = CGFloat(input.image.height)
+        let input = try decode(data, codecs: codecs, target: max(width, height))
+        let sourceWidth = CGFloat(input.sourceWidth)
+        let sourceHeight = CGFloat(input.sourceHeight)
         let targetWidth = CGFloat(width)
         let targetHeight = CGFloat(height)
         let drawRect: CGRect
@@ -318,13 +378,13 @@ private extension WorkflowImageProcessor {
         }
     }
 
-    static func render(width: Int, height: Int,
+    static func render(width: Int, height: Int, opaque: Bool = false,
                        drawing: (CGContext) -> Void) throws -> CGImage {
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
             throw WorkflowImageProcessorError.decodeFailed
         }
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue
-            | CGImageAlphaInfo.premultipliedLast.rawValue
+            | (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue
         guard let context = CGContext(data: nil, width: width, height: height,
                                       bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: colorSpace, bitmapInfo: bitmapInfo) else {
@@ -344,7 +404,7 @@ private extension WorkflowImageProcessor {
               CGImageSourceGetCount(source) == 1,
               CGImageSourceGetStatus(source) == .statusComplete,
               let actualType = CGImageSourceGetType(source),
-              let actualMediaType = UTType(actualType as String)?.preferredMIMEType,
+              let actualMediaType = mediaType(for: actualType as String),
               actualType as String == expectedCodec.typeIdentifier,
               actualMediaType.caseInsensitiveCompare(expectedCodec.mediaType) == .orderedSame,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],

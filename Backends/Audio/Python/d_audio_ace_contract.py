@@ -33,10 +33,16 @@ SHA = re.compile(r"[0-9a-f]{64}\Z")
 INT64_LIMIT = 2**63
 XL_ROOT = "checkpoints/acestep-v15-xl-sft/"
 XL_SHARDS = {f"model-{number:05d}-of-00004.safetensors" for number in range(1, 5)}
+# Historical model inventories and prepared decoders include these three rows.
+# Only the separately pinned sourceFiles under vendor supply executable code.
+LEGACY_XL_CODE = {
+    XL_ROOT + "apg_guidance.py": (8340, "89ecdc4686e174225d6e6d304939d75892297dc3c19fbb11e04345dc3d4685db"),
+    XL_ROOT + "configuration_acestep_v15.py": (13225, "0d66f38eba6a3d1665c9449a1a52724d68354477bc88dcf02389640e3602a0c7"),
+    XL_ROOT + "modeling_acestep_v15_xl_base.py": (105981, "e367811c6d8cd9162e630da86622dd6edc9d5c2b7f605eadd68e69a227c35e88"),
+}
 REQUIRED_MODEL_FILES = {
     XL_ROOT + name for name in (
-        "config.json", "configuration_acestep_v15.py", "modeling_acestep_v15_xl_base.py",
-        "apg_guidance.py", "silence_latent.pt", "model.safetensors.index.json")
+        "config.json", "silence_latent.pt", "model.safetensors.index.json")
 } | {XL_ROOT + name for name in XL_SHARDS} | {
     "checkpoints/vae/config.json", "checkpoints/vae/diffusion_pytorch_model.safetensors"} | {
     "checkpoints/Qwen3-Embedding-0.6B/" + name for name in (
@@ -205,6 +211,25 @@ def validate_request(value: dict[str, Any]) -> dict[str, Any]:
     return request
 
 
+def model_data_files(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    data, seen = [], set()
+    for item in files:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ACEContractError("Invalid ACE model file", "configuration")
+        path = item["path"]
+        if not path.endswith(".py"):
+            data.append(item)
+            continue
+        if (path not in LEGACY_XL_CODE or path in seen or item.get("role") != "xl"
+                or set(item) != {"path", "role", "size", "sha256"} or type(item["size"]) is not int
+                or (item["size"], item["sha256"]) != LEGACY_XL_CODE[path]):
+            raise ACEContractError("Unexpected ACE checkpoint code identity", "configuration")
+        seen.add(path)
+    if seen and seen != LEGACY_XL_CODE.keys():
+        raise ACEContractError("Incomplete legacy ACE checkpoint inventory", "configuration")
+    return data
+
+
 def validate_manifest(value: dict[str, Any]) -> dict[str, Any]:
     manifest = exact(value, {"schemaVersion", "profile", "modelRepository", "modelRevision",
                              "sharedRepository", "sharedRevision", "sourceRevision", "files", "sourceFiles"},
@@ -266,7 +291,7 @@ def validate_manifest(value: dict[str, Any]) -> dict[str, Any]:
     if any(patch["path"] not in by_path or by_path[patch["path"]]["sha256"] != patch["patchedSHA256"]
            for patch in patches):
         raise ACEContractError("ACE patched source inventory differs", "configuration")
-    return manifest
+    return dict(manifest, files=model_data_files(files))
 
 
 def _open_exact(path: Path, *, directory: bool = False) -> int:

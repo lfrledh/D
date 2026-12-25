@@ -132,7 +132,7 @@ public struct WorkflowAssetCollection: Codable, Sendable, Equatable {
             if collected { included[source.key] = source; excluded.remove(source.key) }
             else { included.removeValue(forKey: source.key); excluded.insert(source.key) }
         }
-        guard retained.count <= 32768, included.count + excluded.count <= 32768 else { throw WorkflowIssue("Asset collection size limit reached.", code: "container.issue.collectionLimit") }
+        guard retained.count <= ProjectStorageBudget.assets, included.count + excluded.count <= ProjectStorageBudget.assets else { throw WorkflowIssue("Asset collection size limit reached.", code: "container.issue.collectionLimit") }
     }
 }
 

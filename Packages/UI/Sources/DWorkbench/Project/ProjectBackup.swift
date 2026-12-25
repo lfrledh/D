@@ -326,7 +326,7 @@ public enum ProjectBackup {
                 guard flock(lock, LOCK_SH | LOCK_NB) == 0 else { throw ProjectStoreError.externalModification }
             }
             let name = ProjectStore.manifestFilename
-            let bytes = try ProjectFiles.read(relative: name, in: root, limit: maxManifestBytes)
+            let bytes = try ProjectStorageBudget.readManifest(in: root)
             let original = try JSONDecoder().decode(ProjectManifest.self, from: bytes)
             try ProjectFiles.validate(original, allowingLegacySchema: true)
             var inputs = [ProjectBackupInput]()
@@ -356,7 +356,15 @@ public enum ProjectBackup {
             var absent = [String]()
             for path in ["quick-chat.json", "quick-creation.json"] {
                 var info = stat()
-                if fstatat(root, path, &info, AT_SYMLINK_NOFOLLOW) == 0 { try capture(path) }
+                if fstatat(root, path, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+                    if path == "quick-chat.json" {
+                        let bytes = try ProjectFiles.read(relative: path, in: root, limit: Int.max, cancellable: true)
+                        try capture(path, expected: digest(bytes))
+                        try ChatLedger.includeHistory(for: bytes, in: root) { relative, page in
+                            try capture(relative, expected: digest(page))
+                        }
+                    } else { try capture(path) }
+                }
                 else if errno == ENOENT { absent.append(path) }
                 else { throw io("check project sidecar") }
             }
@@ -365,17 +373,22 @@ public enum ProjectBackup {
             }
             var references = [UUID: String]()
             if let pointer = original.workflowSnapshot {
-                let data = try ProjectFiles.read(relative: pointer.relativePath, in: root, limit: 32 * 1024 * 1024)
-                guard data.count == pointer.byteCount, digest(data) == pointer.sha256 else {
+                let raw = try ProjectFiles.read(relative: pointer.relativePath, in: root, limit: ProjectStorageBudget.workflowBytes)
+                guard raw.count == pointer.byteCount, digest(raw) == pointer.sha256 else {
                     throw ProjectBackupError.integrity(pointer.relativePath)
                 }
+                let (data, _) = try WorkflowHistory.read(raw, in: root) { path, hash, _ in
+                    try capture(path, expected: hash)
+                }
+                try ProjectStorageBudget.checkWorkflow(data)
                 try capture(pointer.relativePath, expected: pointer.sha256)
                 struct Header: Decodable { let version: Int }
                 let decoder = JSONDecoder()
                 let version = try decoder.decode(Header.self, from: data).version
                 if WorkflowArchive.supportedVersions.contains(version),
                    try WorkflowArchiveInspection.unknownOperation(in: data) == nil {
-                    let archive = try decoder.decode(WorkflowArchive.self, from: data)
+                    var archive = try decoder.decode(WorkflowArchive.self, from: data)
+                    try archive.unpackTextHistory()
                     for asset in archive.assets {
                         let ref = asset.reference
                         guard references.updateValue(ref.sha256, forKey: ref.assetID) == nil else {
@@ -616,6 +629,11 @@ private extension ProjectBackup {
         try Task.checkCancellation()
         let target = try absolute(destination)
         let manifest = try makeManifest(plan, allowIncomplete: allowIncomplete)
+        // Reject an oversized index before creating the staging directory or copying media.
+        let bytes: Data
+        do { bytes = try JSONEncoder.backupEncoder.encode(manifest) }
+        catch { throw foundation("encode backup manifest", error) }
+        guard bytes.count <= maxManifestBytes else { throw ProjectBackupError.invalidPackage("manifest too large") }
         let parent = try directory(target.deletingLastPathComponent())
         defer { Darwin.close(parent) }
         let excluded = try plan.detachedFrom.map { try directory($0) }
@@ -696,10 +714,6 @@ private extension ProjectBackup {
             Darwin.close(output)
             guard fsync(folder) == 0 else { throw io("sync backup directory") }
         }
-        let bytes: Data
-        do { bytes = try JSONEncoder.backupEncoder.encode(manifest) }
-        catch { throw foundation("encode backup manifest", error) }
-        guard bytes.count <= maxManifestBytes else { throw ProjectBackupError.invalidPackage("manifest too large") }
         try writeSmall(bytes, named: manifestName, in: stage)
         try stageCheckpoint(stageURL)
         try Task.checkCancellation()
@@ -821,8 +835,32 @@ private extension ProjectBackup {
         return receipt(manifest, at: target, restoredModels: restoredModels(manifest, at: target, root: stage))
     }
 
+    // Only the store's one-file-per-asset layout can use the additional slots.
+    // Arbitrary paths, model dependencies and the encoded index keep their old limits.
+    static func fitsFileBudget<C: Collection>(_ paths: C, pages: Set<String> = []) -> Bool where C.Element == String {
+        guard paths.count > maxEntries else { return true }
+        guard paths.count <= maxEntries + ProjectStorageBudget.assets + pages.count else { return false }
+        var ordinary = 0
+        var assets = Set<UUID>()
+        for path in paths {
+            if pages.contains(path) { continue }
+            let parts = path.split(separator: "/")
+            if parts.count == 3, parts[0] == "WorkflowAssets",
+               let id = UUID(uuidString: String(parts[1])), parts[2].hasPrefix("content."),
+               assets.insert(id).inserted, assets.count <= ProjectStorageBudget.assets {
+                continue
+            }
+            ordinary += 1
+            if ordinary > maxEntries { return false }
+        }
+        return true
+    }
+
     static func makeManifest(_ plan: ProjectBackupPlan, allowIncomplete: Bool) throws -> Manifest {
-        guard plan.files.count <= maxEntries, plan.missing.count <= maxEntries,
+        let pages = Set(plan.files.compactMap { file in
+            [ChatLedger.directory, WorkflowHistory.directory].contains { file.relativePath == $0 + "/" + file.sha256 + ".json" } ? file.relativePath : nil
+        })
+        guard fitsFileBudget(plan.files.lazy.map(\.relativePath), pages: pages), fitsFileBudget(plan.missing),
               plan.modelDependencies.count <= maxEntries else { throw ProjectBackupError.invalidPackage("too many entries") }
         guard plan.missing.isEmpty || allowIncomplete else { throw ProjectBackupError.incompleteRequiresConfirmation(plan.missing) }
         var paths = Set<String>()
@@ -870,8 +908,11 @@ private extension ProjectBackup {
         let manifest: Manifest
         do { manifest = try JSONDecoder().decode(Manifest.self, from: bytes) }
         catch { throw foundation("decode backup manifest", error) }
-        guard manifest.version == 1, manifest.files.count <= maxEntries,
-              manifest.missing.count <= maxEntries, manifest.modelDependencies.count <= maxEntries else {
+        let pages = Set(manifest.files.compactMap { file in
+            [ChatLedger.directory, WorkflowHistory.directory].contains { file.path == $0 + "/" + file.sha256 + ".json" } ? file.path : nil
+        })
+        guard manifest.version == 1, fitsFileBudget(manifest.files.lazy.map(\.path), pages: pages),
+              fitsFileBudget(manifest.missing), manifest.modelDependencies.count <= maxEntries else {
             throw ProjectBackupError.invalidPackage("unsupported or oversized manifest")
         }
         var total: UInt64 = 0
@@ -913,7 +954,42 @@ private extension ProjectBackup {
                       try identity(fd) == before else { throw ProjectBackupError.integrity(item.path) }
             }
         }
+        if verifyFiles { try verifyHistoryIndexes(manifest, in: root) }
         return receipt(manifest, at: directory)
+    }
+
+    // Hashing only the files listed by a package cannot catch an omitted page.
+    // Resolve the roots independently before publishing a backup or a restore.
+    private static func verifyHistoryIndexes(_ manifest: Manifest, in root: Int32) throws {
+        let entries = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.path, $0) })
+        let history = manifest.files.filter { $0.path.hasPrefix(ChatLedger.directory + "/") }
+        if let index = entries["quick-chat.json"] {
+            guard let size = Int(exactly: index.byteCount) else { throw ProjectBackupError.integrity(index.path) }
+            let data = try readSmall(index.path, in: root, limit: size)
+            struct Format: Decodable { let chatArchive: Int? }
+            if try JSONDecoder().decode(Format.self, from: data).chatArchive == 2 {
+                let table = try JSONDecoder().decode(ChatLedger.Index.self, from: data)
+                if table.inline == nil {
+                    guard Set(table.pages.joined().map(\.path)) == Set(history.map(\.path)),
+                          table.pages.joined().allSatisfy({ entries[$0.path]?.sha256 == $0.sha &&
+                              entries[$0.path]?.byteCount == UInt64(exactly: $0.size) }) else {
+                        throw ProjectBackupError.integrity(index.path)
+                    }
+                }
+            } else if !history.isEmpty { throw ProjectBackupError.integrity(index.path) }
+        } else if !history.isEmpty { throw ProjectBackupError.integrity("quick-chat.json") }
+
+        // This also covers archived, non-current snapshots. Some recovery
+        // packages contain no workflow at all.
+        for item in manifest.files where item.path.hasPrefix("Workflows/") && item.path.hasSuffix(".json") {
+            guard item.byteCount <= ProjectStorageBudget.workflowBytes else { throw ProjectBackupError.integrity(item.path) }
+            let raw = try readSmall(item.path, in: root, limit: Int(item.byteCount))
+            _ = try WorkflowHistory.read(raw, in: root) { path, sha, count in
+                guard entries[path]?.sha256 == sha, entries[path]?.byteCount == UInt64(count) else {
+                    throw ProjectBackupError.integrity(path)
+                }
+            }
+        }
     }
 
     static func receipt(_ manifest: Manifest, at url: URL, restoredModels: [ProjectRestoredModel] = []) -> ProjectBackupReceipt {

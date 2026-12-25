@@ -84,6 +84,7 @@ struct ChatArtifactStoreTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Artifact")
         var state = ChatState()
+        state.storageLimitBytes = 16 * 1024 * 1024
         for index in 0..<15 {
             var existing = ChatSession(title: "Existing history \(index)")
             let message = ChatMessage(parentID: nil, role: .user, text: String(repeating: "a", count: 1_048_576))

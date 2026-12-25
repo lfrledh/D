@@ -54,11 +54,30 @@ struct ACEBackendTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let admitted = try ACEModelInventory.inspect(fixture.request(), configuration: fixture.configuration())
-        #expect(admitted.files.count == 21)
+        #expect(admitted.files.count == 18)
         #expect(admitted.sourceFiles.count == 6)
         try admitted.confirmUnchanged()
         try Data("changed official code".utf8).write(to: fixture.vendor.appendingPathComponent("acestep/handler.py"))
         #expect(throws: (any Error).self) { try admitted.confirmUnchanged() }
+    }
+
+    @Test func legacyEngineManifestAdmitsOnlyDataWithoutCheckpointCode() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture.manifest)) as! [String: Any]
+        let files = manifest["files"] as! [[String: Any]]
+        var code = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ACEModelInventory.legacyXLCode)) as! [[String: Any]]
+        manifest["files"] = files + code
+        try JSONSerialization.data(withJSONObject: manifest).write(to: fixture.manifest)
+        let inventory = try ACEModelInventory.inspect(fixture.request(), configuration: fixture.configuration())
+        #expect(inventory.files.count == files.count)
+        #expect(inventory.files.allSatisfy { !$0.file.path.hasSuffix(".py") })
+        code[0]["size"] = 1
+        manifest["files"] = files + code
+        try JSONSerialization.data(withJSONObject: manifest).write(to: fixture.manifest)
+        #expect(throws: (any Error).self) {
+            try ACEModelInventory.inspect(fixture.request(), configuration: fixture.configuration())
+        }
     }
 
     @Test("Manifest requires pinned configs, tokenizer, index, and indexed shards")
@@ -308,8 +327,7 @@ struct ACEBackendTests {
             }
             var files: [[String: Any]] = []
             let xl = "checkpoints/acestep-v15-xl-sft/"
-            let paths = ["config.json", "configuration_acestep_v15.py",
-                         "modeling_acestep_v15_xl_base.py", "apg_guidance.py",
+            let paths = ["config.json",
                          "silence_latent.pt", "model.safetensors.index.json",
                          "model-00001-of-00004.safetensors", "model-00002-of-00004.safetensors",
                          "model-00003-of-00004.safetensors", "model-00004-of-00004.safetensors"].map { xl + $0 }

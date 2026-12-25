@@ -1425,13 +1425,13 @@ struct WorkflowLifecycleTests {
         let n = op.definition.makeNode()
         let g = WorkflowGraph(nodes: [n])
         let revision = try #require(try await store.workflowState().archive?.revision)
-        var runs = (0..<4095).map { _ in WorkflowRun(graph: g, targetNodeID: n.id, status: .completed) }
+        var runs = (0..<(ProjectStorageBudget.workflowRuns - 1)).map { _ in WorkflowRun(graph: g, targetNodeID: n.id, status: .completed) }
         let below = try await store.saveWorkflow(graphs: [g], runs: runs, expectedRevision: revision)
         runs.append(WorkflowRun(graph: g, targetNodeID: n.id, status: .completed))
         let full = try await store.saveWorkflow(graphs: [g], runs: runs, expectedRevision: below.revision)
         let controller = WorkflowController(services: initial.services)
         await controller.load()
-        try #require(controller.runs.count == 4096)
+        try #require(controller.runs.count == ProjectStorageBudget.workflowRuns)
         try #require(controller.canEditCanvas && !controller.isRunning && !controller.isSaving)
         try #require(!controller.hasPendingSaves && controller.graph?.id == g.id)
         try #require(controller.graph?.revision == g.revision)
@@ -1443,11 +1443,11 @@ struct WorkflowLifecycleTests {
         } catch let issue as WorkflowIssue {
             #expect(issue.code == "workflow.issue.batchStartUnavailable")
         }
-        #expect(controller.batchStages == previousStages && controller.runs.count == 4096)
+        #expect(controller.batchStages == previousStages && controller.runs.count == ProjectStorageBudget.workflowRuns)
         #expect(try await store.workflowState().archive?.revision == full.revision)
         await controller.run(target: n.id, only: false)
         #expect(controller.errorMessage != nil)
-        #expect(controller.runs.count == 4096 && !controller.hasPendingSaves)
+        #expect(controller.runs.count == ProjectStorageBudget.workflowRuns && !controller.hasPendingSaves)
         #expect(controller.runs.last?.id == full.runs.last?.id)
         #expect(await engine.requests.isEmpty)
         try await controller.close(); try await store.close()

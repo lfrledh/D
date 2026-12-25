@@ -322,8 +322,26 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
     public var id: UUID { record.id }
     public var record: ChatAssistanceRecord
     public let options: ChatAssistanceOptions
-    public let node: WorkflowNode
-    public let messagesJSON: String
+    private var storedNode: ChatFrozenInput.Node
+    private var storedText: ChatFrozenInput.Text
+    public var node: WorkflowNode { storedNode.value }
+    public var messagesJSON: String { storedText.value }
+    var frozenInput: ChatFrozenInput? { storedText.frozen }
+    private enum CodingKeys: String, CodingKey {
+        case storedNode = "node", storedText = "messagesJSON"
+        case record, options, inputs, originalTags, memoryFingerprint, pendingMemoryEntries
+    }
+    var hasMatchingSnapshot: Bool {
+        storedNode.input != nil || storedNode.plain.parameters["messagesJSON"]?.string?.utf8.elementsEqual(storedText.plain.utf8) == true
+    }
+    var validationNode: WorkflowNode { storedNode.plain }
+    func sharing(_ history: ChatFrozenInput?) -> Self {
+        var copy = self, n = storedNode.plain
+        n.parameters["messagesJSON"] = .text("")
+        copy.storedText = .init("", history)
+        copy.storedNode = .init(n, history == nil ? nil : copy.storedText)
+        return copy
+    }
     public let inputs: [String: WorkflowValue]
     public let originalTags: [String]
     public let memoryFingerprint: String
@@ -331,12 +349,12 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
     public var pendingMemoryEntries: [ChatMemoryEntry]?
     public init(record: ChatAssistanceRecord, options: ChatAssistanceOptions, node: WorkflowNode,
                 messagesJSON: String, inputs: [String: WorkflowValue], originalTags: [String], memoryFingerprint: String) {
-        self.record = record; self.options = options; self.node = node
-        self.messagesJSON = messagesJSON; self.inputs = inputs
+        self.record = record; self.options = options; self.storedNode = .init(node)
+        self.storedText = .init(messagesJSON); self.inputs = inputs
         self.originalTags = originalTags; self.memoryFingerprint = memoryFingerprint
     }
     public func validate() throws {
-        try record.validate(); try options.validate(); try ChatState.validateNode(node)
+        try record.validate(); try options.validate(); try ChatState.validateNode(validationNode)
         if let entries = pendingMemoryEntries {
             guard record.status == .completed, record.kind == .memory, entries.count <= 16,
                   Set(entries.map(\.id)).count == entries.count else { throw WorkflowIssue("记忆保存续作无效。", code: "chat.error.invalidMemorySaveContinuation") }
@@ -347,8 +365,7 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
                 }
             }
         }
-        guard node.parameters["messagesJSON"]?.string == messagesJSON,
-              node.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens,
-              messagesJSON.utf8.count <= 16_777_216 else { throw WorkflowIssue("辅助任务的冻结输入不一致。", code: "chat.error.assistanceFrozenInputMismatch") }
+        guard hasMatchingSnapshot,
+              validationNode.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens else { throw WorkflowIssue("辅助任务的冻结输入不一致。", code: "chat.error.assistanceFrozenInputMismatch") }
     }
 }

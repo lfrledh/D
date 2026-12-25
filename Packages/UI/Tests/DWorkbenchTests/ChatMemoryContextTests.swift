@@ -25,6 +25,68 @@ struct ChatMemoryContextTests {
         return session
     }
 
+    @Test func sourceKeepsV1BytesAndIndependentBounds() throws {
+        let defaults = ChatMemoryValidationLimits()
+        #expect(defaults.maxSourceBytes == Int.max)
+        #expect(defaults.maxCoveredMessages == Int.max)
+        #expect(defaults.maxTextBytes == 262_144)
+        let sessionID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let messageID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        var original = ChatSession(id: sessionID)
+        original.messages = [.init(id: messageID, parentID: nil, role: .user, text: "e\u{301}/思")]
+        original.selectedLeafID = messageID
+        // Sorted v1 JSON, including the escaped slash and decomposed accent.
+        let source = try ChatContextSource.capture(session: original, coveredMessageIDs: [messageID],
+                                                   limits: .init(maxSourceBytes: 362))
+        #expect(source.sha256 == "f4af554d34d0fa17f425691506c07dfa48fa02b518b9bc00c97b9d638404f8c0")
+        #expect(throws: WorkflowIssue.self) {
+            try ChatContextSource.capture(session: original, coveredMessageIDs: [messageID],
+                                          limits: .init(maxSourceBytes: 361))
+        }
+        let extended = (0..<1024).map { _ in UUID() } + [messageID]
+        let tooLong = ChatContextSource(sessionID: sessionID, selectedLeafID: messageID, sha256: source.sha256,
+                                        pathMessageIDs: extended, coveredMessageIDs: [messageID])
+        try tooLong.validate(limits: .init(maxCoveredMessages: extended.count))
+        try tooLong.validate()
+        #expect(throws: WorkflowIssue.self) { try tooLong.validate(limits: .init(maxCoveredMessages: 1024)) }
+    }
+
+    @Test func manyRevisionsAreCheckedByIdentity() throws {
+        let original = session()
+        let replyID = original.messages[1].id
+        var choices = ChatContextChoices()
+        choices.revisions = (0...10_000).map { ChatTextRevision(messageID: replyID, text: "edit \($0)") }
+        let selected = try #require(choices.revisions.last)
+        choices.adoptedRevisionIDs = [selected.id]
+        try choices.validate(messages: original.messages)
+        #expect(choices.adopted[replyID] == selected.text)
+        choices.revisions.append(selected)
+        #expect(throws: WorkflowIssue.self) { try choices.validate(messages: original.messages) }
+    }
+
+    @Test func longAdoptedAnswerStillBindsTheExactRevisionAndSource() throws {
+        var original = session()
+        let reply = original.messages[1]
+        let text = String(repeating: "长", count: 350_000)
+        let revision = ChatTextRevision(messageID: reply.id, text: text)
+        var choices = ChatContextChoices()
+        choices.revisions = [revision]
+        choices.adoptedRevisionIDs = [revision.id]
+        try choices.validate(messages: original.messages)
+        let plan = try ChatContextPlan.build(path: original.messages, attempts: original.attempts, prompt: "next",
+                                             attachments: [], system: "", adopted: choices.adopted)
+        #expect(plan.messagesJSON.contains(text))
+        original.contextChoices = choices
+        let source = try ChatContextSource.capture(session: original, coveredMessageIDs: [reply.id])
+        let second = ChatTextRevision(messageID: reply.id, text: "edited")
+        choices.revisions.append(second)
+        choices.adoptedRevisionIDs.append(second.id)
+        #expect(throws: WorkflowIssue.self) { try choices.validate(messages: original.messages) }
+        choices.adoptedRevisionIDs = [second.id]
+        original.contextChoices = choices
+        #expect(throws: WorkflowIssue.self) { try source.validate(current: original) }
+    }
+
     @Test func summaryRoundTripAndExactSourceChanges() throws {
         let original = session()
         let covered = original.messages.map(\.id)

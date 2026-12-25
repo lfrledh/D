@@ -84,6 +84,44 @@ private struct ACEFileFixture: Sendable {
 }
 
 @Suite(.serialized) struct ModelACEPreparationTests {
+    @Test func aceDecoderProvenanceAcceptsOnlyCompletePinnedHistoricalCode() throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let entry = ModelCatalogEntry(id: ModelACEPreparation.catalogID, title: f.entry.title,
+            repository: "ACE-Step/acestep-v15-xl-sft", revision: f.entry.revision, files: f.entry.files,
+            workflowProfileID: f.entry.workflowProfileID, workflowIdentity: f.entry.workflowIdentity)
+        let derived = f.source.appendingPathComponent(ModelACEPreparation.directory)
+        try f.prepare(f.source, derived)
+        let root = try ModelDirectory(f.source)
+        let path = derived.appendingPathComponent("manifest.json")
+        var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
+        var source = try #require(manifest["source"] as? [String: Any])
+        let data = try #require(source["files"] as? [[String: Any]])
+        let code: [[String: Any]] = ModelACEPreparation.legacyCode.map {
+            ["path": $0.path, "size": $0.size, "sha256": $0.sha256, "role": "xl"]
+        }
+        func write(_ rows: [[String: Any]]) throws {
+            source["files"] = rows
+            manifest["source"] = source
+            try JSONSerialization.data(withJSONObject: manifest).write(to: path)
+        }
+        for rows in [data, data + code] {
+            try write(rows)
+            let before = try Data(contentsOf: path)
+            let required = try ModelACEPreparation.requiredFiles(in: root, entry: entry)
+            #expect(required.count == entry.files.count + 34)
+            #expect(required.allSatisfy { !$0.path.hasSuffix(".py") })
+            #expect(try Data(contentsOf: path) == before)
+        }
+        var changed = code
+        changed[0]["sha256"] = String(repeating: "0", count: 64)
+        for rows in [data + changed, data + Array(code.dropLast()), Array(data.dropLast()) + code] {
+            try write(rows)
+            #expect(throws: ModelLibraryError.self) {
+                try ModelACEPreparation.requiredFiles(in: root, entry: entry)
+            }
+        }
+    }
+
     // A queue held for later still reserves its writes when the user decides
     // whether to prepare an original. The two confirmations must agree.
     @Test func r5PreparationQuoteIncludesQueueBesideOriginalAndDerivedWrites() async throws {

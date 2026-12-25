@@ -1,6 +1,13 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Synchronization
+
+/// A validated HTTP body was interrupted by a non-retryable transport
+/// error. Save its prefix without changing the queue's retry policy.
+struct InterruptedModelBody: Error {
+    let failure: ModelLibraryError
+}
 
 struct ModelByteRange: Sendable {
     let url: URL
@@ -9,7 +16,41 @@ struct ModelByteRange: Sendable {
     let total: UInt64
     var credential: ModelDownloadCredential? = nil
     var authorizedPath: String? = nil
+    var validator: ModelRangeValidator? = nil
+    var checkpoints: AsyncStream<ModelFileIdentity>.Continuation? = nil
     var count: UInt64 { end - start + 1 }
+
+    static let fileChanged = ModelLibraryError.integrity("下载文件发生变化。", presentationCode: "model.failure.downloadFileChanged")
+
+    func synchronize(_ descriptor: Int32) throws {
+        guard fsync(descriptor) == 0 else {
+            throw ModelDirectory.failure("保存下载分段", presentationCode: "model.fileFailure.saveDownloadSegment")
+        }
+    }
+}
+
+/// Compare strong ETags locally before appending. Never replay an opaque
+/// server value to a redirect target or store its raw contents in the index.
+/// Untagged sources still require the pinned recipe and final file digest.
+final class ModelRangeValidator: Sendable {
+    private let digest: Mutex<Data?>
+    init(expected: Data?) { digest = Mutex(expected) }
+    var current: Data? { digest.withLock { $0 } }
+
+    func accepts(_ response: HTTPURLResponse) -> Bool {
+        let tag = response.value(forHTTPHeaderField: "ETag")
+        let strong = tag.flatMap { value -> Data? in
+            guard value.utf8.count >= 2, value.first == "\"", value.last == "\"",
+                  value.utf8.dropFirst().dropLast().allSatisfy({ $0 == 33 || (35...126).contains($0) || $0 >= 128 })
+            else { return nil }
+            return Data(SHA256.hash(data: Data(value.utf8)))
+        }
+        return digest.withLock { saved in
+            if let saved { return saved == strong }
+            saved = strong
+            return true
+        }
+    }
 }
 
 protocol ModelRangeTransport: Sendable {
@@ -18,7 +59,11 @@ protocol ModelRangeTransport: Sendable {
 
 struct URLSessionModelRangeTransport: ModelRangeTransport {
     let allowsLocalHTTP: Bool
-    init(allowsLocalHTTP: Bool = false) { self.allowsLocalHTTP = allowsLocalHTTP }
+    let idleTimeout: TimeInterval
+    init(allowsLocalHTTP: Bool = false, idleTimeout: TimeInterval = 60) {
+        self.allowsLocalHTTP = allowsLocalHTTP
+        self.idleTimeout = idleTimeout
+    }
 
     func download(_ range: ModelByteRange, to descriptor: Int32) async throws {
         try Task.checkCancellation()
@@ -41,13 +86,16 @@ struct URLSessionModelRangeTransport: ModelRangeTransport {
         configuration.httpCookieAcceptPolicy = .never
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 180
+        // The request idle timer resets on incoming data. A resource timer
+        // would also terminate healthy transfers (16 MiB at 50 kB/s takes 336 s).
+        configuration.timeoutIntervalForRequest = idleTimeout
+        configuration.timeoutIntervalForResource = .greatestFiniteMagnitude
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: configuration, delegate: receiver, delegateQueue: queue)
         defer { session.invalidateAndCancel() }
-        let request = ModelDownloadRequestPolicy.request(url: range.url, range: range, token: token)
+        var request = ModelDownloadRequestPolicy.request(url: range.url, range: range, token: token)
+        request.timeoutInterval = idleTimeout
         let task = session.dataTask(with: request)
         do {
             try await withTaskCancellationHandler {
@@ -56,6 +104,7 @@ struct URLSessionModelRangeTransport: ModelRangeTransport {
         } catch is CancellationError { throw CancellationError() }
         catch let error as ModelLibraryError { throw error }
         catch let error as ModelTransientDownloadError { throw error }
+        catch let error as InterruptedModelBody { throw error }
         catch { throw ModelLibraryError.download("网络下载失败；请检查连接后重试。", presentationCode: "model.failure.networkDownloadFailed") }
     }
 }
@@ -104,6 +153,7 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
         var task: URLSessionDataTask?
         var continuation: CheckedContinuation<Void, any Error>?
         var received: UInt64 = 0
+        var lastCheckpoint = ContinuousClock.now
         var accepted = false
         var failure: (any Error)?
         var cancelled = false
@@ -155,10 +205,11 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
             ModelDownloadRequestPolicy.redirect(to: request.url, range: range, token: token,
                 mayAuthenticate: &value.redirectMayAuthenticate, allowsLocalHTTP: allowsLocalHTTP)
         }
-        guard let redirected else {
+        guard var redirected else {
             state.withLock { $0.failure = ModelLibraryError.download("下载重定向不安全，已停止。", presentationCode: "model.failure.unsafeDownloadRedirect") }
             completionHandler(nil); task.cancel(); return
         }
+        redirected.timeoutInterval = session.configuration.timeoutIntervalForRequest
         completionHandler(redirected)
     }
 
@@ -189,6 +240,10 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
             state.withLock { $0.failure = ModelLibraryError.download("服务器未返回准确的 206 分段范围或长度，已停止下载。", presentationCode: "model.failure.downloadResponseRangeMismatch") }
             completionHandler(.cancel); return
         }
+        guard range.validator?.accepts(http) != false else {
+            state.withLock { $0.failure = ModelByteRange.fileChanged }
+            completionHandler(.cancel); return
+        }
         state.withLock { $0.accepted = true }
         completionHandler(.allow)
     }
@@ -199,7 +254,23 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
             guard UInt64(data.count) <= range.count - value.received else {
                 value.failure = ModelLibraryError.download("下载内容超过声明的分段长度。", presentationCode: "model.failure.downloadSegmentOversized"); return true
             }
-            do { try ModelDirectory.write(data, to: descriptor); value.received += UInt64(data.count); return false }
+            do {
+                try ModelDirectory.write(data, to: descriptor)
+                value.received += UInt64(data.count)
+                // Slow ranges need durable progress before the next boundary.
+                // Leave the final byte for the drained transfer.
+                if let checkpoints = range.checkpoints, !data.isEmpty, value.received < range.count,
+                   value.lastCheckpoint.duration(to: ContinuousClock.now) >= .seconds(10) {
+                    try range.synchronize(descriptor)
+                    let identity = try ModelDirectory.identity(descriptor, regular: true)
+                    guard identity.size == range.start + value.received else {
+                        throw ModelByteRange.fileChanged
+                    }
+                    checkpoints.yield(identity)
+                    value.lastCheckpoint = ContinuousClock.now
+                }
+                return false
+            }
             catch { value.failure = error; return true }
         }
         if stop { dataTask.cancel() }
@@ -215,11 +286,19 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
                [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .dnsLookupFailed].contains(urlError.code) {
                 return (continuation, ModelTransientDownloadError(status: nil, retryAfter: nil))
             }
-            if error != nil { return (continuation, ModelLibraryError.download("网络下载失败；请检查连接后重试。", presentationCode: "model.failure.networkDownloadFailed")) }
+            if error != nil {
+                let failure = ModelLibraryError.download("网络下载失败；请检查连接后重试。", presentationCode: "model.failure.networkDownloadFailed")
+                if value.accepted, value.received > 0 { return (continuation, InterruptedModelBody(failure: failure)) }
+                return (continuation, failure)
+            }
+            if value.accepted, value.received < range.count {
+                return (continuation, ModelTransientDownloadError(status: nil, retryAfter: nil))
+            }
             guard value.accepted, value.received == range.count else {
                 return (continuation, ModelLibraryError.download("下载分段不完整；已保留前面的完整分段。", presentationCode: "model.failure.downloadSegmentIncomplete"))
             }
-            guard fsync(descriptor) == 0 else { return (continuation, ModelDirectory.failure("保存下载分段", presentationCode: "model.fileFailure.saveDownloadSegment")) }
+            do { try range.synchronize(descriptor) }
+            catch { return (continuation, error) }
             return (continuation, nil)
         }
         if let failure = result.1 { result.0?.resume(throwing: failure) }

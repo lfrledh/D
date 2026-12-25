@@ -9,6 +9,49 @@ import Testing
 struct ProjectBackupTests {
     private enum Interrupted: Error { case now }
 
+    @Test func largeAssetIndexRetainsPathChecksAndIncompleteRestoreConsent() async throws {
+        try await fixture { root in
+            let paths = (0..<(365 * 120)).map { _ in "WorkflowAssets/\(UUID().uuidString)/content.png" }
+            let source = root.appendingPathComponent("fixture")
+            let bytes = Data("fixture".utf8)
+            try bytes.write(to: source)
+            let digest = hash(bytes)
+            let inputs = paths.map {
+                ProjectBackupInput(relativePath: $0, sourceURL: source, data: nil,
+                                   sha256: digest, byteCount: UInt64(bytes.count))
+            }
+            let target = root.appendingPathComponent("interrupted")
+            let plan = ProjectBackupPlan(projectID: UUID(), revision: 1, files: inputs)
+            // Reach the real copy boundary without creating 43,800 files.
+            await #expect(throws: Interrupted.self) {
+                _ = try await ProjectBackup.create(plan, at: target, checkpoint: { _ in throw Interrupted.now })
+            }
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            let duplicate = ProjectBackupPlan(projectID: plan.projectID, revision: 1, files: inputs + [inputs[0]])
+            await #expect(throws: ProjectBackupError.self) {
+                _ = try await ProjectBackup.create(duplicate, at: target, checkpoint: { _ in throw Interrupted.now })
+            }
+            let arbitrary = (0...32_768).map { "Other/\($0)" }
+            let rejected = ProjectBackupPlan(projectID: plan.projectID, revision: 1, files: [], missing: arbitrary)
+            await #expect(throws: ProjectBackupError.self) {
+                _ = try await ProjectBackup.create(rejected, at: target, allowIncomplete: true)
+            }
+            let partial = ProjectBackupPlan(projectID: plan.projectID, revision: 1, files: [], missing: paths)
+            let backup = root.appendingPathComponent("incomplete")
+            _ = try await ProjectBackup.create(partial, at: backup, allowIncomplete: true)
+            let receipt = try await ProjectBackup.verify(at: backup)
+            #expect(!receipt.complete && receipt.missing == paths)
+            let copy = root.appendingPathComponent("copy")
+            do {
+                _ = try await ProjectBackup.restore(at: backup, to: copy)
+                Issue.record("Missing files require explicit confirmation")
+            } catch ProjectBackupError.incompleteRequiresConfirmation(let missing) {
+                #expect(missing == paths)
+            }
+            #expect(!FileManager.default.fileExists(atPath: copy.path))
+        }
+    }
+
     @Test func onlyTypedMissingFilesCanRequestIncompleteRestore() async throws {
         try await fixture { root in
             let data = Data("available".utf8)

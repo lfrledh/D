@@ -115,12 +115,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Range', f'bytes {start+1 if mode == "range" else start}-{end}/{len(data)}')
             if mode != 'missing-length': self.send_header('Content-Length', str(len(body) + (1 if mode == 'length' else 0)))
             if mode == 'encoding': self.send_header('Content-Encoding', 'br')
+            if mode in ('stall', 'tagged', 'changed-tag'):
+                self.send_header('ETag', '"v2"' if mode == 'changed-tag' else '"v1"')
             self.end_headers()
             if mode == 'short': body = body[:max(1, len(body)//2)]
             if mode == 'corrupt': body = bytes([body[0]^1]) + body[1:]
             for i in range(0, len(body), 65536):
                 if mode == 'slow' and start >= 16777216: time.sleep(.03)
+                if mode == 'trickle': time.sleep(.2)
                 self.wfile.write(body[i:i+65536]); self.wfile.flush()
+                if mode == 'stall' and start == 0 and len(body) > 65536 and i == 0:
+                    while json.load(open(control))['mode'] == 'stall': time.sleep(.05)
                 if mode == 'gate' and start >= 16777216 and i == 0:
                     while json.load(open(control))['mode'] == 'gate': time.sleep(.01)
         except (BrokenPipeError, ConnectionResetError): pass

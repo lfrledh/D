@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import sys
 
@@ -22,7 +23,8 @@ def main() -> int:
         core = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(core)
         prepared = core._absolute_directory(args.prepared, "prepared resource set")
-        core.validate_prepared(prepared)
+        release = os.environ.get("CONFIGURATION") == "Release"
+        core.validate_prepared(prepared, inspect_macho=core.ReleaseArchitectures() if release else None)
         if not core._safe_report(sys.stdout, {"status": "verified", "runtimeVerification": "not-run"}):
             return 2
         return 0

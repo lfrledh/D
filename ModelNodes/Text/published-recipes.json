@@ -25,6 +25,11 @@
         "local-ltx-2.3-dev-q8-gemma3-q4-test-v1": "e8fc7d2786d730df840b11efa42bdcb6f068e06430db9d612968ceae4bf066ea"
       },
       "catalogSHA256": "2c064e21445fae5433908211959f6dc5296fcda4240ba82f1036d8a7656e0c6c"
+    },
+    {
+      "source": "D-DATA-01/B6.4 ACE data inventory",
+      "added": {},
+      "catalogSHA256": "20b64506c9c5ed26a95011a06fd35d477db860f112592db351dcf20f42111103"
     }
   ]
 }

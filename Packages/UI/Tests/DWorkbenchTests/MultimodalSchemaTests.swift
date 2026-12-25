@@ -140,7 +140,7 @@ struct MultimodalSchemaTests {
         }
     }
 
-    @Test(arguments: [9, 10, 11, 12])
+    @Test(arguments: [9, 10, 11, 12, 20, 21])
     func declaredDomainsAndRequiredSourcesAreStrict(version: Int) async throws {
         try await withFixture { fixture in
             try await installLegacy(TextSourcesLegacyFixture.project, at: fixture.project)

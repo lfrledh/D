@@ -34,12 +34,16 @@ _NATIVE_MARKERS = tuple(name.encode("ascii") for name in _FORBIDDEN if not name.
 )
 
 
-def _check_binary(stream, relative):
+def _check_binary(stream, relative, inspect_macho):
     # All slices store load commands (including weak imports, IDs and rpaths)
     # as literal strings. Inspect those and tool/symbol markers even when a
     # binary has been renamed, moved, or stripped of its executable bit.
-    if stream.read(4) not in _MACH_MAGICS:
+    magic = stream.read(4)
+    if magic not in _MACH_MAGICS:
         return
+    if inspect_macho is not None:
+        inspect_macho(relative, magic + stream.read(28))
+        stream.seek(4)
     overlap = max(map(len, _NATIVE_MARKERS)) - 1
     tail = b""
     while block := stream.read(1024 * 1024):
@@ -51,7 +55,7 @@ def _check_binary(stream, relative):
         tail = data[-overlap:]
 
 
-def check_media_payload(root):
+def check_media_payload(root, *, inspect_macho=None):
     """Reject media tools anywhere in the supplied tree, without executing them."""
     def unreadable(error):
         raise error
@@ -73,7 +77,7 @@ def check_media_payload(root):
                     opened = os.fstat(stream.fileno())
                     if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
                         raise ValueError(f"media payload changed while opening: {relative}")
-                    _check_binary(stream, relative)
+                    _check_binary(stream, relative, inspect_macho)
             elif not (stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
                 raise ValueError(f"unexpected special file: {relative}")
 

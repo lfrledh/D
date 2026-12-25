@@ -158,6 +158,7 @@ struct ChatKnowledgeWiringTests {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Chat.dproject"), name: "Knowledge")
         if nearLimit {
             var initial = ChatState()
+            initial.storageLimitBytes = 16 * 1024 * 1024
             initial.sessions = (0..<15).map { _ in ChatSession(title: "Full draft") }
             for i in initial.sessions.indices { initial.sessions[i].draft = String(repeating: "a", count: 1_048_576) }
             _ = try await store.saveChatState(initial, expectedRevision: 0)

@@ -2110,7 +2110,7 @@ struct QuickGenerationTests {
         try await seed.flush()
         let draft = try #require(seed.draft)
         var ledger = seed.state
-        ledger.runs = (0..<9_999).map { index in
+        ledger.runs = (0..<(ProjectStorageBudget.quickRuns - 1)).map { index in
             QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: index == 0 ? .failed : .completed,
                            outputs: [:], candidates: [], issue: index == 0 ? "QA" : nil)
         }
@@ -2123,7 +2123,7 @@ struct QuickGenerationTests {
         #expect(await engine.requests.isEmpty)
         quick.setAttempts(1, draftID: draft.id)
         quick.start(); await quick.waitForCompletion()
-        try #require(quick.state.runs.count == 10_000)
+        try #require(quick.state.runs.count == ProjectStorageBudget.quickRuns)
         let kept = try #require(quick.state.runs.last)
         #expect(kept.status == .completed && kept.attemptIndex == 1 && !kept.outputs.isEmpty)
         #expect(quick.errorCode == nil)
@@ -2139,7 +2139,7 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
         let saved = try await reopened.quickCreationState()
-        #expect(saved.runs.count == 10_000 && saved.runs.first == failed && saved.runs.last == kept)
+        #expect(saved.runs.count == ProjectStorageBudget.quickRuns && saved.runs.first == failed && saved.runs.last == kept)
         try await reopened.close()
     }
 
@@ -2166,7 +2166,7 @@ struct QuickGenerationTests {
         try await seed.flush()
         let draft = try #require(seed.draft)
         var ledger = seed.state
-        ledger.runs = (0..<10_000).map { index in
+        ledger.runs = (0..<ProjectStorageBudget.quickRuns).map { index in
             QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: index == 0 ? .failed : .completed,
                            outputs: [:], candidates: [], issue: "QA")
         }
@@ -2174,12 +2174,12 @@ struct QuickGenerationTests {
         let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Unexpected submission") }
         await quick.load()
         let before = quick.state
-        try #require(before.runs.count == 10_000)
+        try #require(before.runs.count == ProjectStorageBudget.quickRuns)
         quick.start(); await quick.waitForCompletion()
         #expect(quick.state.runs.count == before.runs.count)
         #expect(quick.saveIssue == nil)
         quick.retryAttempt(before.runs[0].id); await quick.waitForCompletion()
-        #expect(quick.state.runs.count == 10_000)
+        #expect(quick.state.runs.count == ProjectStorageBudget.quickRuns)
         #expect(await engine.requests.isEmpty)
         try await quick.prepareForTermination()
         try await canvas.close(); try await store.close()

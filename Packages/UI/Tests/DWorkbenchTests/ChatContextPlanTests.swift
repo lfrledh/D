@@ -159,6 +159,73 @@ struct ChatContextPlanTests {
         #expect(try plan(source.node, reasoning).estimatedTokens > 8192)
     }
 
+    @Test func longThinkingHistorySurvivesPlanningRegistryAndRequestValidation() throws {
+        let registry = WorkflowRegistry.standard
+        var node = try #require(registry.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        node.parameters["modelID"] = .text("text:fixture")
+        node.parameters["task"] = .text("")
+        let limit = try #require(node.parameters["maximumPromptTokens"]?.integer)
+        let sessionID = UUID()
+        var path = [ChatMessage](), attempts = [ChatAttempt]()
+        let reasoning = String(repeating: "思", count: 1200)
+        for i in 0..<300 {
+            let user = ChatMessage(parentID: path.last?.id, role: .user, text: "Q\(i)")
+            let reply = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())
+            let response = TextResponse(rawText: "raw", reasoningText: reasoning + "/\(i)",
+                                        finalText: "A\(i)", finishReason: .stop)
+            path += [user, reply]
+            attempts.append(attempt(for: reply, user: user, status: .completed, response: response).rebound(to: sessionID))
+        }
+        let plan = try ChatContextPlan.build(path: path, attempts: attempts, prompt: "next",
+                                             attachments: [], system: "", configuration: node)
+        let bytes = plan.messagesJSON.utf8.count
+        #expect(bytes > 1_048_576)
+        #expect(plan.estimatedTokens > 0 && plan.estimatedTokens <= limit)
+        node.parameters["messagesJSON"] = .text(plan.messagesJSON)
+        try ChatState.validateNode(node)
+        #expect(ChatContextPlan.estimate(plan.messagesJSON, node: node, imageCount: 0, videoCount: 0) == plan.estimatedTokens)
+        var custom = node
+        custom.parameters["chatTemplateOverride"] = .text("custom")
+        #expect(ChatContextPlan.estimate(plan.messagesJSON, node: custom, imageCount: 0, videoCount: 0) == (bytes + 2) / 3)
+
+        let messages = try #require(try WorkflowLanguageMessageForm.messages(plan.messagesJSON, images: [], videos: []))
+        try #require(messages.count == 601)
+        for i in 0..<300 {
+            #expect(messages[2 * i] == TextMessage(role: .user, parts: [.text("Q\(i)")]))
+            #expect(messages[2 * i + 1] == TextMessage(role: .assistant, parts: [.text("A\(i)")],
+                                                       reasoningContent: reasoning + "/\(i)"))
+        }
+        #expect(messages.last == TextMessage(role: .user, parts: [.text("next")]))
+        let capability = TextExecutionCapability(maximumPromptTokens: limit, maximumOutputTokens: 4096,
+                                                  profile: TextExecutionCapability.qwen35VLMProfile)
+        let request = TextRequest(prompt: "", execution: .init(profile: capability.profile, maximumPromptTokens: limit),
+                                  messages: messages)
+        #expect(try capability.resolvedPromptTokens(for: request) == limit)
+        for field in ["task", "toolsJSON", "modelID"] {
+            var invalid = node
+            invalid.parameters[field] = .text(plan.messagesJSON)
+            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+        }
+    }
+
+    @Test func longMessageFormsStillRejectUnknownFieldsAndOversizedToolPayloads() throws {
+        let block = String(repeating: "x", count: 1_048_577)
+        let registry = WorkflowRegistry.standard
+        var node = try #require(registry.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        node.parameters["messagesJSON"] = .text(block)
+        #expect(throws: WorkflowIssue.self) { try registry.validate(node) }
+        let unknown = #"[{"role":"user","parts":[{"type":"text","text":"\#(block)","extra":true}]}]"#
+        let call = #"[{"role":"assistant","parts":[],"toolCalls":[{"id":"a","name":"lookup","arguments":{"q":"\#(block)"}}]}]"#
+        let result = #"[{"role":"tool","toolCallID":"a","parts":[{"type":"text","text":"\#(block)"}]}]"#
+        for json in [unknown, call, result] {
+            #expect(throws: WorkflowIssue.self) {
+                try WorkflowLanguageMessageForm.messages(json, images: [], videos: [])
+            }
+        }
+        let tools = #"[{"name":"lookup","description":"\#(block)","parameters":{"type":"object"}}]"#
+        #expect(throws: WorkflowIssue.self) { try WorkflowLanguageMessageForm.tools(tools) }
+    }
+
     @Test func toolStateCannotBeAdoptedAndCompletedReasoningIsReal() throws {
         let user = ChatMessage(parentID: nil, role: .user, text: "first")
         let assistant = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())

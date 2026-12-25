@@ -739,6 +739,116 @@ struct ModelLibraryTests {
         else { #expect(count < 4096) }
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["trickle", "stall"])
+    func rangeTimeoutTracksInactivityAndRetriesOnlyTheGap(mode: String) async throws {
+        let fixture = try LibraryFixture(payloadBytes: 10 * 65536)
+        defer { fixture.clean() }
+        let server = try await LoopbackServer(fixture, mode: mode)
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [fixture.entry],
+            transport: URLSessionModelRangeTransport(allowsLocalHTTP: true, idleTimeout: 1), sourceBaseURL: server.url)
+        try await library.configureRoot(at: fixture.destination)
+        let id = try await library.install(catalogID: fixture.entry.id)
+        if mode == "stall" {
+            let stopped = try await waitRecord(library, id: id) { $0.state == .failed }
+            #expect(stopped.downloadedBytes == fixture.entry.totalBytes - 9 * 65536)
+        }
+        let record = try await waitRecord(library, id: id) { $0.state == .installed }
+        let task = try #require(await library.snapshot().downloads.first)
+        let rows = try server.eventRows().filter { $0["event"] as? String == "start" && $0["path"] as? String == "weights/payload.bin" }
+        let offsets = rows.compactMap { $0["start"] as? Int }
+        #expect(offsets == (mode == "stall" ? [0, 65536] : [0]))
+        #expect(rows.allSatisfy { $0["end"] as? Int == 10 * 65536 - 1 })
+        #expect(task.automaticRetries == (mode == "stall" ? 1 : 0))
+        #expect(record.downloadedBytes == fixture.entry.totalBytes)
+        let url = try #require(record.directory)
+        #expect(try ModelDirectory(url).verify(fixture.entry.files).count == 2)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["tagged", "changed-tag", "valid"])
+    func cancelledPrefixSurvivesReopenAndRequiresSameStrongTag(mode: String) async throws {
+        let fixture = try LibraryFixture(payloadBytes: 3 * 65536)
+        defer { fixture.clean() }
+        let server = try await LoopbackServer(fixture, mode: "stall")
+        var owner: ModelLibrary? = try await fixture.library(server: server)
+        try await owner!.configureRoot(at: fixture.destination)
+        let task = try await owner!.enqueueDownloads([fixture.entry.id])[0]
+        let id = task.resourceID.modelID
+        let path = fixture.destination.appendingPathComponent(".d-model-library/Staging/" + id.description + "/Content/weights/payload.bin")
+        let config = try #require(fixture.contents["config.json"])
+        _ = try await waitRecord(owner!, id: id) { $0.downloadedBytes >= UInt64(config.count) }
+        for _ in 0..<500 {
+            let size = try? FileManager.default.attributesOfItem(atPath: path.path)[.size] as? NSNumber
+            if size?.intValue == 65536 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await owner!.cancelDownload(task.id, keepPartial: true)
+        let prefix = try Data(contentsOf: path)
+        try #require(prefix.count == 65536)
+        let stopped = await owner!.snapshot()
+        #expect(stopped.downloads.first?.state == .cancelled)
+        #expect(stopped.records.first?.downloadedBytes == fixture.entry.totalBytes - 2 * 65536)
+        try await owner!.shutdown()
+        owner = nil
+        try server.setMode(mode)
+        let reopened = try await fixture.library(server: server)
+        #expect(await reopened.snapshot().records.first?.downloadedBytes == stopped.records.first?.downloadedBytes)
+        try await reopened.resume(id)
+        let result = try await waitRecord(reopened, id: id) { [.failed, .installed].contains($0.state) }
+        let starts = try server.eventRows().filter { $0["event"] as? String == "start" && $0["path"] as? String == "weights/payload.bin" }
+        #expect(starts.compactMap { $0["start"] as? Int } == [0, 65536])
+        if mode == "tagged" {
+            #expect(result.state == .installed)
+            #expect(result.downloadedBytes == fixture.entry.totalBytes)
+        } else {
+            #expect(result.state == .failed)
+            #expect(result.downloadedBytes == stopped.records.first?.downloadedBytes)
+            #expect(try Data(contentsOf: path) == prefix)
+        }
+        try await reopened.shutdown()
+    }
+
+    // Opt-in real-time 50,000 B/s test. The loopback peer serves the standard
+    // large fixture and independently checks both Range headers and elapsed time.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_DATA01_SLOW_PORT"] != nil))
+    func slow50KBMultiRange() async throws {
+        let port = try #require(ProcessInfo.processInfo.environment["D_DATA01_SLOW_PORT"].flatMap { UInt16($0) })
+        let base = try #require(URL(string: "http://127.0.0.1:\(port)"))
+        let fixture = try LibraryFixture(large: true)
+        defer { fixture.clean() }
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [fixture.entry],
+            transport: URLSessionModelRangeTransport(allowsLocalHTTP: true), sourceBaseURL: base)
+        try await library.configureRoot(at: fixture.destination)
+        let start = ContinuousClock.now
+        _ = try await library.enqueueDownloads([fixture.entry.id])
+        var snapshot = await library.snapshot()
+        var previous: UInt64 = 0
+        var sawPartialRange = false
+        while snapshot.downloads.first?.state.isTerminal == false,
+              snapshot.downloads.first?.automaticRetries == 0,
+              start.duration(to: ContinuousClock.now) < .seconds(540) {
+            try await Task.sleep(for: .seconds(1))
+            snapshot = await library.snapshot()
+            let bytes = snapshot.records.first?.downloadedBytes ?? 0
+            #expect(bytes >= previous && bytes <= fixture.entry.totalBytes)
+            if bytes > 65536 && bytes < 16 * 1024 * 1024 { sawPartialRange = true }
+            previous = bytes
+        }
+        try await library.shutdown()
+        let task = try #require(snapshot.downloads.first)
+        #expect(task.attempts == 1 && task.automaticRetries == 0)
+        try #require(task.state == .completed, "\(task.error ?? "")")
+        #expect(start.duration(to: ContinuousClock.now) > .seconds(180))
+        #expect(sawPartialRange)
+        let installed = try #require(snapshot.records.first)
+        #expect(installed.downloadedBytes == fixture.entry.totalBytes)
+        let url = try #require(installed.directory)
+        #expect(try ModelDirectory(url).verify(fixture.entry.files).count == 2)
+        for (path, bytes) in fixture.contents {
+            #expect(try Data(contentsOf: url.appendingPathComponent(path)) == bytes)
+        }
+    }
+
     @Test func installsVerifiedTreeThenOwnedRemoval() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let server = try await LoopbackServer(fixture)
@@ -767,7 +877,8 @@ struct ModelLibraryTests {
         var library: ModelLibrary? = try await fixture.library(server: server)
         try await library!.configureRoot(at: fixture.destination)
         let id = try await library!.install(catalogID: fixture.entry.id)
-        _ = try await waitRecord(library!, id: id) { $0.downloadedBytes >= 16 * 1024 * 1024 && $0.state == .downloading }
+        let config = try #require(fixture.contents["config.json"])
+        _ = try await waitRecord(library!, id: id) { $0.downloadedBytes >= 16 * 1024 * 1024 + UInt64(config.count) && $0.state == .downloading }
         let partial = fixture.destination.appendingPathComponent(".d-model-library/Staging/" + id.description + "/Content/weights/payload.bin")
         for _ in 0..<200 {
             let size = (try FileManager.default.attributesOfItem(atPath: partial.path)[.size] as? NSNumber)?.uint64Value ?? 0
@@ -777,6 +888,8 @@ struct ModelLibraryTests {
         #expect((try FileManager.default.attributesOfItem(atPath: partial.path)[.size] as? NSNumber)?.uint64Value ?? 0 > 16 * 1024 * 1024)
         try await library!.pause(id)
         let paused = try #require(await library!.snapshot().records.first)
+        let savedBytes = try #require(try FileManager.default.attributesOfItem(atPath: partial.path)[.size] as? NSNumber).intValue
+        #expect(paused.downloadedBytes == UInt64(savedBytes + config.count))
         #expect(paused.state == .paused)
         #expect(paused.downloadedBytes < paused.totalBytes)
         try await library!.shutdown(); library = nil
@@ -807,7 +920,7 @@ struct ModelLibraryTests {
         for (path, bytes) in fixture.contents { #expect(try Data(contentsOf: finished.directory!.appendingPathComponent(path)) == bytes) }
         let starts = try server.eventRows().filter { ($0["event"] as? String) == "start" && ($0["path"] as? String) == "weights/payload.bin" }
         #expect(starts.filter { ($0["start"] as? Int) == 0 }.count == 1)
-        #expect(starts.filter { ($0["start"] as? Int) == 16 * 1024 * 1024 }.count >= 1)
+        #expect(starts.compactMap { $0["start"] as? Int } == [0, 16 * 1024 * 1024, savedBytes])
         try await reopened.shutdown()
     }
 

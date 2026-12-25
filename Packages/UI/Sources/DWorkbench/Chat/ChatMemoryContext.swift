@@ -7,8 +7,8 @@ public struct ChatMemoryValidationLimits: Codable, Sendable, Equatable {
     public let maxTextBytes: Int
     public let maxCoveredMessages: Int
 
-    public init(maxSourceBytes: Int = 16_777_216, maxTextBytes: Int = 262_144,
-                maxCoveredMessages: Int = 1_024) {
+    public init(maxSourceBytes: Int = .max, maxTextBytes: Int = 262_144,
+                maxCoveredMessages: Int = .max) {
         self.maxSourceBytes = maxSourceBytes
         self.maxTextBytes = maxTextBytes
         self.maxCoveredMessages = maxCoveredMessages
@@ -100,29 +100,33 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
             attempts.append(attempt)
         }
         let snapshot = Snapshot(format: 1, sessionID: session.id, selectedLeafID: leaf,
-                                path: path, attempts: attempts, systemPrompt: session.systemPrompt,
+                                path: path, attempts: [], systemPrompt: session.systemPrompt,
                                 adoptedRevisions: adopted,
                                 excludedMessageIDs: excluded.sorted { $0.uuidString < $1.uuidString },
                                 coveredMessageIDs: coveredMessageIDs)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        // Bound the aggregate before encoding the entire snapshot at once.
-        var estimatedBytes = 0
-        func account(_ count: Int) throws {
-            guard count <= limits.maxSourceBytes - estimatedBytes else {
+        // Preserve the v1 hash exactly. Its sorted JSON includes every frozen
+        // request twice. Stream that one array into the digest so capturing a
+        // source never allocates the quadratic legacy document.
+        let shell = try encoder.encode(snapshot)
+        guard let slot = shell.range(of: Data(#""attempts":[]"#.utf8)) else { throw ChatLedger.corrupt }
+        var hasher = SHA256(), remaining = limits.maxSourceBytes
+        func feed(_ data: Data) throws {
+            guard data.count <= remaining else {
                 throw WorkflowIssue("聊天来源快照超过设定容量；请缩短所选分支。", code: "chat.error.sourceSnapshotCapacity")
             }
-            estimatedBytes += count
+            remaining -= data.count
+            hasher.update(data: data)
         }
-        try account(encoder.encode(session.systemPrompt).count)
-        for message in path { try account(encoder.encode(message).count) }
-        for attempt in attempts { try account(encoder.encode(attempt).count) }
-        for revision in adopted { try account(encoder.encode(revision).count) }
-        let bytes = try encoder.encode(snapshot)
-        guard bytes.count <= limits.maxSourceBytes else {
-            throw WorkflowIssue("聊天来源快照超过设定容量；请缩短所选分支。", code: "chat.error.sourceSnapshotCapacity")
+        let split = slot.upperBound - 1
+        try feed(shell[..<split])
+        for (i, attempt) in attempts.enumerated() {
+            if i > 0 { try feed(Data([0x2c])) }
+            try feed(encoder.encode(attempt))
         }
-        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        try feed(shell[split...])
+        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         let source = Self(sessionID: session.id, selectedLeafID: leaf, sha256: digest,
                           pathMessageIDs: pathIDs, coveredMessageIDs: coveredMessageIDs)
         try source.validate(limits: limits)

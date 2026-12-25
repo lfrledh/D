@@ -171,17 +171,21 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public var runs: [QuickRunRecord] = []
     public init() {}
     func checkedPublication() throws -> Data {
+        guard drafts.count <= 512, runs.count <= ProjectStorageBudget.quickRuns else {
+            throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(self)
-        guard drafts.count <= 512, runs.count <= 10_000, data.count <= 16 * 1_024 * 1_024 else {
+        guard data.count <= ProjectStorageBudget.quickLimit(runs: runs.count),
+              ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalQuickBytes) else {
             throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
         }
         return data
     }
 
     public func validate() throws {
-        guard version == 1, drafts.count <= 512, runs.count <= 10_000,
+        guard version == 1, drafts.count <= 512, runs.count <= ProjectStorageBudget.quickRuns,
               Set(drafts.map(\.id)).count == drafts.count, Set(runs.map(\.id)).count == runs.count,
               selectedDraftID == nil || drafts.contains(where: { $0.id == selectedDraftID }) else {
             throw WorkflowIssue("快速记录的版本或内容无效，已保留原件。", code: "quick.failure.recordVersionOrContentInvalid")
@@ -198,13 +202,15 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 throw WorkflowIssue("快速分类与所选草稿不一致，原件未改。", code: "quick.failure.categoryDraftMismatch")
             }
         }
-        for draft in drafts + runs.map(\.draft) {
+        func validateDraft(_ draft: QuickDraft) throws {
             guard !draft.id.isEmpty, draft.id.utf8.count <= 2048,
                   (1...8).contains(draft.attempts),
                   WorkflowRegistry.standard.operation(draft.node.operationID)?.definition.modelKind != nil else {
                 throw WorkflowIssue("快速记录包含未知模型操作，不能覆盖。", code: "quick.failure.recordUnknownModelOperation")
             }
         }
+        for draft in drafts { try validateDraft(draft) }
+        for run in runs { try validateDraft(run.draft) }
     }
 }
 

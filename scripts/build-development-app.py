@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import email.parser
 import errno
 import hashlib
@@ -1362,12 +1363,13 @@ def _reject_test_artifacts(app: Path) -> None:
 
 
 def _copy_prepared_app(core: Any, source: Path, destination: Path, run_root: Path,
-                       timeout: float, stages: list[dict[str, Any]]) -> dict[str, Any]:
+                       timeout: float, stages: list[dict[str, Any]], *,
+                       prefix: str = "copy-signed-app-") -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     def run(kind: str, command: list[str]) -> bool:
         remaining = deadline - time.monotonic()
         if remaining <= 0: raise StageError("candidate publication exhausted its stage deadline")
-        name = "copy-signed-app-" + kind
+        name = prefix + kind
         try:
             _run_stage(name, command, dict(os.environ), run_root / (name + ".log"), remaining, stages)
             return True
@@ -1381,6 +1383,53 @@ def _copy_prepared_app(core: Any, source: Path, destination: Path, run_root: Pat
     return core.copy_tree_bounded(source, destination, runner=run)
 
 
+def _thin_release_engines(core, stage: Path, original: dict, universal: list[Path]) -> dict:
+    """Work only on a private copy. Keep the original arm64 signature and verify it."""
+    expected = copy.deepcopy(original)
+    changed = {}
+    for relative in universal:
+        directory, name, *parts = relative.parts
+        if directory != core.ENGINE_DIRECTORY or name not in expected["engines"] or not parts:
+            raise BuildError(f"unexpected universal resource: {relative}")
+        changed.setdefault(name, set()).add(Path(*parts).as_posix())
+    for name, paths in changed.items():
+        root = stage / core.ENGINE_DIRECTORY / name
+        inventory = expected["engines"][name]
+        if core.inspect_engine(root, name) != inventory:
+            raise BuildError("Release copy differs from original: " + name)
+        rows = {item["path"]: item for item in inventory["files"]}
+        manifest = core._read_json(root / "engine.json", name, 16 * 1024 * 1024)
+        for relative in sorted(paths):
+            path = root / relative
+            thin = stage / "thin"
+            subprocess.run(["/usr/bin/lipo", str(path), "-thin", "arm64", "-output", str(thin)],
+                           check=True, timeout=30)
+            thin.chmod(stat.S_IMODE(path.stat().st_mode))
+            subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(thin)], check=True, timeout=30)
+            os.replace(thin, path)
+            rows[relative].update(sizeBytes=path.stat().st_size, sha256=_sha256(path))
+        manifest["files"] = [row for row in inventory["files"] if row["path"] != "engine.json"]
+        updated = stage / "engine.json"
+        core._write_json_new(updated, manifest)
+        updated.chmod(stat.S_IMODE((root / "engine.json").stat().st_mode))
+        rows["engine.json"].update(sizeBytes=updated.stat().st_size, sha256=_sha256(updated))
+        os.replace(updated, root / "engine.json")
+    core._write_json_new(stage / core.RESOURCE_MANIFEST, expected)
+    if core.validate_prepared(stage, inspect_macho=core.ReleaseArchitectures()) != expected:
+        raise BuildError("Release resource inventory differs after thinning")
+    return expected
+
+
+def _check_candidate_payload(core, app: Path, release: bool) -> set[Path]:
+    scan = core.ReleaseArchitectures() if release else None
+    core.check_media_payload(app, inspect_macho=scan)
+    if scan is None:
+        return set()
+    if Path("Contents/MacOS/D") not in scan.arm64:
+        raise BuildError("Release main executable is missing or not arm64 Mach-O")
+    return scan.arm64
+
+
 def _ordinary_cache(root: Path, cfg: dict[str, str], run_root: Path) -> tuple[Path, Any, dict[str, Any]]:
     """One exclusively leased cache per project/toolchain/configuration/purpose."""
     if "buildCacheRoot" not in cfg:
@@ -1392,8 +1441,9 @@ def _ordinary_cache(root: Path, cfg: dict[str, str], run_root: Path) -> tuple[Pa
     toolchain = subprocess.check_output(["xcodebuild", "-version"]).decode().strip()
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-build-version"]).decode().strip()
     common = subprocess.check_output(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"]).decode().strip()
+    debug_archive = "archivePath" in cfg and cfg["configuration"] == "Debug"
     identity = {"schemaVersion": 1, "project": common, "scheme": "D", "purpose": "ordinary-app",
-                "configuration": cfg["configuration"], "architecture": "macOS-default" if "archivePath" in cfg else "arm64", "toolchain": toolchain,
+                "configuration": cfg["configuration"], "architecture": "macOS-default" if debug_archive else "arm64", "toolchain": toolchain,
                 "developerDirectory": os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"]).decode().strip(),
                 "sdk": sdk, "bundleID": cfg["bundleID"], "signingTeam": cfg["signingTeam"]}
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
@@ -1466,7 +1516,12 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     spec = importlib.util.spec_from_file_location("d_prepared_resources", root / "scripts/prepare-development-resources.py")
     if spec is None or spec.loader is None: raise BuildError("resource validator missing")
     core = importlib.util.module_from_spec(spec); spec.loader.exec_module(core)
-    manifest = core.validate_prepared(resources)
+    release = cfg["configuration"] == "Release"
+    scan = core.ReleaseArchitectures(collect_universal=True) if release else None
+    try:
+        original = manifest = core.validate_prepared(resources, inspect_macho=scan)
+    except core.ResourceError as exc:
+        raise BuildError(str(exc)) from exc
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
     info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"])
@@ -1475,15 +1530,11 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     info["DBuildConfiguration"] = cfg["configuration"]
     run_root.mkdir()
     info_path = run_root / "Candidate-Info.plist"
-    info_path.write_bytes(plistlib.dumps(info))
     xcconfig = run_root / "Candidate.xcconfig"
     # Reject control characters/config expansion instead of interpolating arbitrary
     # input as xcconfig source. Paths may contain spaces.
     for value in [str(signing), str(resources), str(info_path)]:
         if any(c in value for c in ['\n', '\r', '"', '$']): raise BuildError("unsafe xcconfig path")
-    xcconfig.write_text(f'#include "{signing}"\nD_DEVELOPMENT_RESOURCES = {resources}\n'
-                        f'CURRENT_PROJECT_VERSION = {info["DBuildLabel"]}\n'
-                        f'PRODUCT_BUNDLE_IDENTIFIER = {cfg["bundleID"]}\nINFOPLIST_FILE = {info_path}\n')
     if "buildCacheRoot" in cfg:
         cache_root = _absolute(cfg["buildCacheRoot"], "buildCacheRoot")
         if any(_overlap(cache_root, path) for path in protected_paths + [output, run_root]):
@@ -1500,11 +1551,14 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
                "-derivedDataPath", str(derived), "-clonedSourcePackagesDirPath", cfg["sourcePackages"],
                "-packageCachePath", cfg["packageCache"], "-disableAutomaticPackageResolution", "-skipPackageUpdates",
                "-onlyUsePackageVersionsFromResolvedFile", "-xcconfig", str(xcconfig)]
+    if release:
+        command.append("ARCHS=arm64")
     command += ["-archivePath", str(archive), "archive"] if archive else ["build"]
-    report = {"mode": "prepared-resources", **identity, "resourceManifestSHA256": resource_digest,
+    report = {"mode": "prepared-resources", "preparedResources": str(resources), **identity, "resourceManifestSHA256": resource_digest,
               "configuration": cfg["configuration"], "bundleID": cfg["bundleID"], "runtimeVerification": "not-run", "stages": [],
               "cache": cache_report, "archive": str(archive) if archive else None}
     report_path = run_root / "build-report.json"
+    release_stage = None
     try:
         resource_size = core.tree_size(resources)
         source_size = core.tree_size(root / "Packages")
@@ -1518,14 +1572,34 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         app_estimate = resource_size["bytes"] + 4 * source_size["bytes"]
         allocations = [(derived, {"compileAndLinkPeak": compile_peak, "resourceStaging": resource_size["bytes"]}),
                        (output, {"publicationFallback": app_estimate, "metadata": resource_size["entries"] * 8192})]
+        if scan and scan.universal:
+            allocations.append((run_root, {"releaseCopy": resource_size["bytes"], "metadata": resource_size["entries"] * 8192,
+                                           "thinOutput": max((resources / p).stat().st_size for p in scan.universal)}))
         if archive: allocations.append((archive, {"archiveApp": app_estimate, "symbols": max(source_size["bytes"] * 4, existing_size // 4)}))
         report["capacityPreflight"] = core.require_space(allocations)
         report["capacityBasis"] = {"measuredCacheBytes": existing_size, "referenceCacheBytes": reference_size,
                                    "sourceBytes": source_size["bytes"], "packageBytes": package_size["bytes"], "compileFactor": 16}
+        if scan and scan.universal:
+            release_stage = Path(tempfile.mkdtemp(prefix="release-", dir=run_root))
+            report["releaseCopy"] = _copy_prepared_app(
+                core, resources / core.ENGINE_DIRECTORY, release_stage / core.ENGINE_DIRECTORY,
+                run_root, timeout, report["stages"], prefix="copy-release-engines-")
+            manifest = _thin_release_engines(core, release_stage, original, scan.universal)
+            report["thinnedResources"] = sorted(map(str, scan.universal))
+            report["originalResourceManifestSHA256"] = resource_digest
+            report["resourceManifestSHA256"] = info["DResourceManifestSHA256"] = hashlib.sha256(
+                json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        info_path.write_bytes(plistlib.dumps(info))
+        xcconfig.write_text(f'#include "{signing}"\nD_DEVELOPMENT_RESOURCES = {release_stage or resources}\n'
+                            f'CURRENT_PROJECT_VERSION = {info["DBuildLabel"]}\n'
+                            f'PRODUCT_BUNDLE_IDENTIFIER = {cfg["bundleID"]}\nINFOPLIST_FILE = {info_path}\n')
         _run_stage("prepared-xcodebuild", command, dict(os.environ), run_root / "xcodebuild.log", timeout, report["stages"])
         if _prepared_source(root, identity["production"], identity["delivery"]) != identity or _sha256(signing) != signing_digest:
             raise BuildError("source or signing input changed during build")
-        if core.validate_prepared(resources) != manifest: raise BuildError("prepared resources changed during build")
+        if core.validate_prepared(resources) != original: raise BuildError("prepared resources changed during build")
+        if release_stage:
+            shutil.rmtree(release_stage)
+            release_stage = None
         built = archive / "Products/Applications/D.app" if archive else derived / "Build/Products" / cfg["configuration"] / "D.app"
         _reject_test_artifacts(built)
         actual_info = plistlib.loads((built / "Contents/Info.plist").read_bytes())
@@ -1537,7 +1611,11 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         for name, expected in manifest["engines"].items():
             if core.inspect_engine(engines / name, name) != expected: raise BuildError("packaged engine inventory mismatch: " + name)
         report["zeroModelWeights"] = core.check_zero_weights(built)
-        core.check_media_payload(built)
+        native = _check_candidate_payload(core, built, release)
+        if release:
+            report["arm64MachOCount"] = len(native)
+            for key in ("LSApplicationCategoryType", "NSHumanReadableCopyright"):
+                if actual_info.get(key) != info[key]: raise BuildError("Release metadata mismatch: " + key)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(built)], check=True)
         signature = subprocess.check_output(["codesign", "-dvv", str(built)], stderr=subprocess.STDOUT).decode()
         if ("Authority=Apple Development:" not in signature or "Signature=adhoc" in signature or
@@ -1555,7 +1633,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         try:
             report["publicationCopy"] = _copy_prepared_app(core, built, staged_app, run_root, timeout, report["stages"])
             _reject_test_artifacts(staged_app)
-            core.check_media_payload(staged_app)
+            if _check_candidate_payload(core, staged_app, release) != native:
+                raise BuildError("copied Release Mach-O inventory differs")
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged_app)], check=True)
             if (staged_app / "Contents/Info.plist").read_bytes() != (built / "Contents/Info.plist").read_bytes():
                 raise BuildError("copied candidate identity differs")
@@ -1582,6 +1661,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         raise BuildError(message) from error
     finally:
         if cache_lease: cache_lease.close()
+        if release_stage and release_stage.exists() and not any(stage.get("cleanupIncomplete") for stage in report["stages"]):
+            shutil.rmtree(release_stage)
     try:
         report_path.write_text(json.dumps(report, indent=2) + "\n")
     except OSError as error:

@@ -1,3 +1,4 @@
+import CryptoKit
 import DInference
 import Foundation
 import Testing
@@ -111,8 +112,14 @@ struct WorkflowExternalVideoRecipeTests {
 private enum VideoAdmissionProbeFailure: Error { case stoppedBeforeModel }
 private actor VideoAdmissionProbe: InferenceEngine {
     private(set) var calls: [(InferenceRequest, String)] = []
+    private let submitFixture: (@Sendable (InferenceRequest) throws -> InferenceRun)?
+    init(submitFixture: (@Sendable (InferenceRequest) throws -> InferenceRun)? = nil) {
+        self.submitFixture = submitFixture
+    }
+
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls.append((request, backendID))
+        if let submitFixture { return try submitFixture(request) }
         throw VideoAdmissionProbeFailure.stoppedBeforeModel
     }
 }
@@ -122,6 +129,142 @@ private actor VideoAdmissionProbe: InferenceEngine {
 /// it does not claim real inference or native GUI.
 @Suite("External video application service boundary", .serialized) @MainActor
 struct WorkflowExternalVideoServicesTests {
+    @Test(arguments: VideoPhotoFixture.allCases)
+    func bothFramePortsFreezeVerifiedPhotosAndReleaseTemporaryFiles(_ photo: VideoPhotoFixture) async throws {
+        let root = try VideoProjectFixture.root()
+        let project = root.appendingPathComponent("frames.dproject")
+        let store = try await ProjectStore.create(at: project, name: "Video frames")
+        let source = root.appendingPathComponent("photo." + String(photo.mediaType.dropFirst(6)))
+        let bytes = try photo.data()
+        try bytes.write(to: source, options: .withoutOverwriting)
+        let original = try await store.importWorkflowMediaFile(at: source)
+        let ref = original.record.reference
+        #expect(original.asset.mediaType == photo.mediaType)
+        let before = await store.snapshot()
+        let engine = VideoAdmissionProbe { request in
+            guard case .video(let video) = request.input else { throw ProjectStoreError.invalidTransition }
+            let first = try #require(video.firstFrame)
+            let last = try #require(video.lastFrame)
+            #expect(first.url != last.url)
+            for frame in [first, last] {
+                try frame.validate()
+                let png = try Data(contentsOf: frame.url)
+                try photo.check(png)
+                #expect(frame.width <= 64 && frame.height <= 64)
+                #expect(frame.byteCount == UInt64(png.count))
+                let digest = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+                #expect(frame.contentSHA256 == digest && digest != ref.sha256)
+            }
+            throw VideoAdmissionProbeFailure.stoppedBeforeModel
+        }
+        let (service, node) = try frameService(store, project: project, engine: engine, profile: .h3BF16Full)
+        try service.beginPlan()
+        do {
+            _ = try await service.executeCall(.init(node: node, stepID: UUID(),
+                inputs: ["firstFrame": .asset(ref), "lastFrame": .asset(ref)]))
+            Issue.record("Frame probe must stop before inference")
+        } catch VideoAdmissionProbeFailure.stoppedBeforeModel {}
+        let calls = await engine.calls
+        try #require(calls.count == 1 && calls[0].1 == ExternalVideoExecutionProfile.h3BF16Full.backendID)
+        guard case .video(let video) = calls[0].0.input else { Issue.record("Missing video"); return }
+        for frame in [video.firstFrame, video.lastFrame].compactMap({ $0 }) {
+            #expect(!FileManager.default.fileExists(atPath: frame.url.path))
+        }
+        #expect(try await store.workflowData(ref) == bytes)
+        #expect(try Data(contentsOf: source) == bytes)
+        #expect(await store.snapshot().assets == before.assets)
+
+        let stale = WorkflowAssetReference(projectID: ref.projectID, assetID: ref.assetID,
+            version: UUID(), kind: .image, sha256: ref.sha256)
+        try service.beginPlan()
+        do {
+            _ = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: ["firstFrame": .asset(stale)]))
+            Issue.record("An unregistered version cannot reach inference")
+        } catch is WorkflowIssue {}
+        #expect(await engine.calls.count == 1)
+        try await store.close()
+    }
+
+    @Test func photoPublicationChecksDimensionsAndKeepsGenerationLimits() async throws {
+        let project = try VideoProjectFixture.root().appendingPathComponent("dimensions.dproject")
+        let store = try await ProjectStore.create(at: project, name: "Image validation")
+        let data = try VideoPhotoFixture.largeJPEG.data()
+        let metadata = MediaMetadata(width: 8064, height: 6048)
+        let result = try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
+            metadata: metadata, name: "Photo", operationID: "d.image.convert")
+        #expect(try await store.workflowData(result.record.reference) == data)
+        await #expect(throws: WorkflowIssue.self) {
+            try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
+                metadata: .init(width: 8064, height: 6047), name: "Mismatch", operationID: "d.image.convert")
+        }
+        for operation in ["d.image.generate", WorkflowModelRoutes.fluxDev] {
+            await #expect(throws: WorkflowIssue.self) {
+                try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
+                    metadata: metadata, name: "Generated", operationID: operation)
+            }
+        }
+        try await store.close()
+    }
+
+    @Test(arguments: VideoPhotoFixture.allCases)
+    func ltxFirstPhotoPublishesConversionAndOriginalIdentity(_ photo: VideoPhotoFixture) async throws {
+        let root = try VideoProjectFixture.root()
+        let project = root.appendingPathComponent("ltx.dproject")
+        let store = try await ProjectStore.create(at: project, name: "LTX frames")
+        let source = root.appendingPathComponent("first." + String(photo.mediaType.dropFirst(6)))
+        try photo.data().write(to: source, options: .withoutOverwriting)
+        let ref = try await store.importWorkflowMediaFile(at: source).record.reference
+        let engine = VideoAdmissionProbe { request in
+            guard case .video(let video) = request.input else { throw ProjectStoreError.invalidTransition }
+            let frame = try #require(video.firstFrame)
+            #expect(video.lastFrame == nil)
+            try photo.check(Data(contentsOf: frame.url))
+            let url = try VideoProjectFixture.output(project: project, runID: request.id)
+            try writeAVFixture(to: url, frames: 9, sampleRate: 48_000)
+            return InferenceRun(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {},
+                outcome: { .completed(.init(artifacts: [.init(url: url, mediaType: "video/mp4")])) })
+        }
+        let (service, node) = try frameService(store, project: project, engine: engine, profile: .ltx23Q8GemmaQ4)
+        try service.beginPlan()
+        let result = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: ["firstFrame": .asset(ref)]))
+        guard case .outputs(let outputs) = result else { Issue.record("Missing video output"); return }
+        let output = try #require(outputs["output"]?.asset)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: project)
+        let snapshot = try await reopened.assetMetadataSnapshot(id: output.assetID, reference: output)
+        let record = try #require(snapshot.record)
+        #expect(record.parents == [ref])
+        #expect(record.metadata["firstFrame.converted"] == "true")
+        #expect(record.metadata["firstFrame.originalSHA256"] == ref.sha256)
+        #expect(record.metadata["firstFrame.originalOrientation"] == (photo == .jpeg || photo == .heic ? "6" : "1"))
+        #expect(record.metadata["firstFrame.normalizedColorSpace"] == "sRGB-8-bit")
+        let request = try #require(record.request)
+        guard case .video(let video) = request.input else { Issue.record("Missing request"); return }
+        let frame = try #require(video.firstFrame)
+        #expect(record.metadata["firstFrame.normalizedSHA256"] == frame.contentSHA256)
+        #expect(!FileManager.default.fileExists(atPath: frame.url.path))
+        #expect(try await reopened.workflowData(ref) == Data(contentsOf: source))
+        try await reopened.close()
+    }
+
+    private func frameService(_ store: ProjectStore, project: URL, engine: VideoAdmissionProbe,
+                              profile: ExternalVideoExecutionProfile) throws -> (WorkflowServices, WorkflowNode) {
+        let session = WorkbenchSession(engine: engine, backendID: "unused.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let recipe = WorkflowVideoRecipe(profile: profile)
+        let service = WorkflowServices(store: store, session: session) { _, identity in
+            .init(identity: identity, reference: .init(directory: project, revision: profile.modelIdentity),
+                backendID: profile.backendID, videoRecipe: recipe)
+        }
+        var node = try #require(WorkflowRegistry.standard.operation(recipe.operationID)?.definition).makeNode()
+        node.parameters["modelID"] = .text("video:" + profile.modelIdentity)
+        node.parameters["width"] = .integer(64)
+        node.parameters["height"] = .integer(64)
+        node.parameters["frameCount"] = .integer(profile == .h3BF16Full ? 22 : 9)
+        return (service, node)
+    }
+
+
     @Test func projectRegistrationRestoresExplicitModelAfterReopen() async throws {
         let base = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]!)
             .appendingPathComponent("video-registration-" + UUID().uuidString)

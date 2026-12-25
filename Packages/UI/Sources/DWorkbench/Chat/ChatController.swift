@@ -425,10 +425,16 @@ public enum ChatGenerationPhase: String, Sendable {
             defer { writingRevision = nil }
             let revision = try await store.saveChatState(snapshot, expectedRevision: diskRevision)
             diskRevision = revision; savedMutation = captured; state.revision = revision; saveIssue = nil
+            storageLimitRequiresDecision = false
             announcePersistedTerminals(snapshot)
         }
         writeTail = task
-        do { try await task.value } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error); throw error }
+        do { try await task.value } catch {
+            saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error)
+            saveIssueArguments = ChatToolIssue.arguments(error)
+            if saveIssueCode == "project.failure.chatRecordSizeLimit" { storageLimitRequiresDecision = true }
+            throw error
+        }
     }
     private func requirePublishedChatResults() throws {
         guard pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else {
@@ -544,7 +550,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 }
                 let revision = diskRevision
                 let result = try await ProjectBackup.create(plan, at: destination)
-                guard state.sessions.count == 512 || plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
+                guard (try storageUsage().isAtLimit) || plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
                 guard captured == mutation, revision == diskRevision, !hasUnwrittenChanges else {
                     throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
                 }
@@ -609,7 +615,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Recovery-only packages and sessions with pending work are never removed here.
     public func retireArchivedSession(_ receipt: RecoveryReceipt) async throws {
         guard !isTemporary, !isBusy, !isDiscarding, !receipt.isDetached, !receipt.needsReload, !receipt.independentFiles,
-              receipt.owner == recoveryOwner, state.sessions.count == 512 else {
+              receipt.owner == recoveryOwner, try storageUsage().isAtLimit else {
             throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
         }
         let activity = try beginExternalActivity()
@@ -796,9 +802,50 @@ public enum ChatGenerationPhase: String, Sendable {
 
     /// Admit a first editor draft as one state publication. Publishing an empty
     /// selected session first would make its native editor discard valid Undo.
+    // Never use a projected size as authority to write. The store repeats
+    // admission using the committed bytes, under its own revision check.
+    @ObservationIgnored private var projectedLedger: ChatLedger?
+    private func projected(_ candidate: ChatState, reserve: Int = 0) throws -> ChatLedger {
+        do {
+            var value = try ProjectStore.chatWrite(candidate, after: admissionBase, reserve: reserve,
+                                                   previous: projectedLedger, inline: isTemporary)
+            value.additions.removeAll()
+            projectedLedger = value
+            storageLimitRequiresDecision = false
+            return value
+        } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" {
+            storageLimitRequiresDecision = true
+            throw issue
+        }
+    }
+
     private func admit(_ candidate: ChatState, startingRequest: Bool = false) throws {
-        try candidate.validate()
-        _ = try ProjectStore.chatWrite(candidate, after: admissionBase, reserve: startingRequest ? 4096 : 0)
+        try candidate.validate(reusing: state)
+        guard candidate.storageLimitBytes != nil else { projectedLedger = nil; return }
+        _ = try projected(candidate, reserve: startingRequest ? 4096 : 0)
+    }
+
+    /// A blocked send is not a submitted request. The editor retains the user's
+    /// draft, and only an explicit retry can generate after the limit changes.
+    public private(set) var storageLimitRequiresDecision = false
+    public func storageUsage() throws -> ChatStorageUsage {
+        try ChatLedger.make(state, previous: projectedLedger, inline: isTemporary).usage()
+    }
+
+    /// Allow recovery from a capacity error, never from an ownership conflict.
+    /// A lower limit cannot discard any already-written or pending content.
+    public func setStorageLimit(bytes: Int?) async throws {
+        guard isLoaded, !isBusy, !isDiscarding, !exportingRecovery, !switchPausesAutosave,
+              saveIssue == nil || saveIssueCode == "project.failure.chatRecordSizeLimit" else {
+            throw WorkflowIssue("Chat unavailable.", code: "chat.error.backupBusy")
+        }
+        var next = state
+        next.storageLimitBytes = bytes
+        try admit(next)
+        state = next
+        changed()
+        try await flush()
+        storageLimitRequiresDecision = false
     }
 
     /// A byte-limit failure happens before publication. Keep all other edits
@@ -814,12 +861,11 @@ public enum ChatGenerationPhase: String, Sendable {
     @discardableResult public func newSession(title: String? = nil, id: UUID = UUID(), initialDraft: String = "") throws -> UUID {
         try requireLoaded()
         let title = title ?? creationText("quick.textWorkspace.newConversation", "New conversation")
-        guard state.sessions.count < 512, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效或数量已达上限。", code: "chat.error.invalidTitleOrLimit") }
         guard !state.sessions.contains(where: { $0.id == id }) else {
             throw WorkflowIssue("The requested chat session identity already exists.", code: "chat.issue.sessionIdentity")
         }
-        guard initialDraft.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         var session = ChatSession(id: id, title: title)
         session.systemPrompt = defaultSystemPrompt; session.draft = initialDraft
         var next = state; next.sessions.append(session); next.selectedSessionID = id
@@ -830,7 +876,7 @@ public enum ChatGenerationPhase: String, Sendable {
     public func selectSession(_ id: UUID) throws {
         try requireLoaded(); _ = try index(id)
         var candidate = state; candidate.selectedSessionID = id
-        try admit(candidate)
+        if candidate.storageLimitBytes != nil { try admit(candidate) }
         invalidatePreparingSendForSelection(id)
         state = candidate; changed()
     }
@@ -855,7 +901,6 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func updateDraft(_ text: String, sessionID: UUID) throws {
         if !canEditDraft(sessionID) { try requireLoaded() }
-        guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         state.sessions[try index(sessionID)].draft = text; changed()
     }
     public func setOutputFormat(_ format: ChatOutputFormat, sessionID: UUID) throws {
@@ -906,7 +951,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let captured = state.sessions[try index(sessionID)]
         let addition = "[Quote · " + quote.sourceKind.rawValue + " · " + quote.sourceID.uuidString + "]\n" + quote.text + "\n[/Quote]\n" + instruction
         let draft = captured.draft + (captured.draft.isEmpty ? "" : "\n\n") + addition
-        guard draft.utf8.count <= 1_048_576, captured.attachments.count < 32, instruction.utf8.count <= 16_384 else { throw WorkflowIssue("引用超过草稿或附件容量；原文未改。", code: "chat.error.quoteCapacity") }
+        guard captured.attachments.count < 32, instruction.utf8.count <= 16_384 else { throw WorkflowIssue("引用超过草稿或附件容量；原文未改。", code: "chat.error.quoteCapacity") }
         let name = creationText("chat.creation.quote", "Quoted Selection")
         let reference = try await saveQuote(quote, sessionID: sessionID, assetID: assetID, name: name)
         try Task.checkCancellation(); try requireLoaded(); let i = try index(sessionID)
@@ -928,16 +973,17 @@ public enum ChatGenerationPhase: String, Sendable {
         let index = try index(sessionID)
         var candidate = state
         candidate.sessions[index].configuration = chatNode
-        try candidate.validate()
+        try candidate.validate(reusing: state)
+        guard let limit = state.storageLimitBytes else { state = candidate; changed(); return }
         // Editing a parameter can change the encoded size on every keystroke.
         // Reuse only the unchanged part of this exact state and target revision.
         let nodeBytes = try JSONEncoder().encode(chatNode).count
         if let budget = configurationBudget, budget.sessionID == sessionID, budget.revision == admissionBase,
-           budget.otherBytes + nodeBytes <= ProjectStore.maximumChatStateBytes {
+           budget.otherBytes + nodeBytes <= limit {
             state = candidate
             configurationBudget = budget
         } else {
-            let size = try ProjectStore.chatWrite(candidate, after: admissionBase).bytes.count
+            let size = try projected(candidate).byteCount
             state = candidate
             configurationBudget = (sessionID, admissionBase, size - nodeBytes)
         }
@@ -972,18 +1018,24 @@ public enum ChatGenerationPhase: String, Sendable {
             rejectedPrompts.removeValue(forKey: sessionID)
             return
         }
+        guard let limit = state.storageLimitBytes else {
+            state.sessions[i].systemPrompt = prompt
+            rejectedPrompts.removeValue(forKey: sessionID)
+            changed()
+            return
+        }
         // During a typing burst only this JSON string changes. Count its escaped
         // bytes, including quotes, using the same encoding as chatWrite.
         let promptBytes = try JSONEncoder().encode(prompt).count
         if let budget = promptBudget, budget.sessionID == sessionID, budget.revision == admissionBase,
-           budget.otherBytes + promptBytes <= ProjectStore.maximumChatStateBytes {
+           budget.otherBytes + promptBytes <= limit {
             state.sessions[i].systemPrompt = prompt
             promptBudget = budget
         } else {
             var candidate = state
             candidate.sessions[i].systemPrompt = prompt
             try candidate.validate()
-            let size = try ProjectStore.chatWrite(candidate, after: admissionBase).bytes.count
+            let size = try projected(candidate).byteCount
             state = candidate
             promptBudget = (sessionID, admissionBase, size - promptBytes)
         }
@@ -1442,7 +1494,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try admit(candidate); state = candidate; changed()
     }
     @discardableResult public func editUserMessage(_ id: UUID, text: String, sessionID: UUID) throws -> UUID {
-        try requireLoaded(); guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息为空或超过1MiB。", code: "chat.error.invalidMessageSize") }
+        try requireLoaded(); guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue("消息为空或超过1MiB。", code: "chat.error.invalidMessageSize") }
         let i = try index(sessionID)
         guard let old = state.sessions[i].messages.first(where: { $0.id == id && $0.role == .user }) else { throw WorkflowIssue("只能编辑已有用户消息。", code: "chat.error.editUserOnly") }
         let sibling = ChatMessage(parentID: old.parentID, role: .user, text: text, attachments: old.attachments, knowledgeExcerpts: old.knowledgeExcerpts)
@@ -1454,7 +1506,7 @@ public enum ChatGenerationPhase: String, Sendable {
         return sibling.id
     }
     @discardableResult public func forkSession(_ id: UUID, leafID: UUID? = nil, titleSuffix: String = " · 分支") throws -> UUID {
-        try requireLoaded(); guard state.sessions.count < 512 else { throw WorkflowIssue("会话数量已达上限。", code: "chat.error.conversationLimit") }
+        try requireLoaded()
         let source = state.sessions[try index(id)]
         let leaf = leafID ?? source.selectedLeafID
         let path = try source.path(to: leaf)
@@ -2001,7 +2053,10 @@ public enum ChatGenerationPhase: String, Sendable {
             _ = try await store.workflowData(excerpt.source)
         }
         let limit = source.parameters["maximumPromptTokens"]?.integer ?? 0
-        guard limit > 0, plan.estimatedTokens <= limit else { throw WorkflowIssue("保守估计输入约\(plan.estimatedTokens) token，超过所选上限\(limit)；这不是精确分词。请显式排除消息或分叉较短路径。", code: "chat.error.contextBudget", arguments: ["estimatedTokens": String(plan.estimatedTokens), "limit": String(limit)]) }
+        // An estimate can overcount a template, a repetitive text or media.
+        // The selected token limit is frozen into execution and enforced by
+        // the backend on the actual rendered input, including comparisons.
+        guard limit > 0 else { throw WorkflowIssue("保守估计输入约\(plan.estimatedTokens) token，超过所选上限\(limit)；这不是精确分词。请显式排除消息或分叉较短路径。", code: "chat.error.contextBudget", arguments: ["estimatedTokens": String(plan.estimatedTokens), "limit": String(limit)]) }
         var node = source
         if CompiledTextRegistration.operation(node.operationID) == nil,
            (node.parameters["seed"]?.string ?? "").isEmpty {
@@ -2164,10 +2219,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try WorkflowRegistry.standard.validate(node)
         let refs = original.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }
-        let videos = refs.filter { $0.kind == .video }.count
-        let estimate = ChatContextPlan.estimate(original.messagesJSON, node: node,
-                                                imageCount: refs.count - videos, videoCount: videos)
-        guard estimate <= (node.parameters["maximumPromptTokens"]?.integer ?? 0) else {
+        guard (node.parameters["maximumPromptTokens"]?.integer ?? 0) > 0 else {
             throw WorkflowIssue("固定比较输入超过所选上下文预算；没有删减原始问题。", code: "chat.error.compareContextBudget")
         }
         try beginInputPreparation(sessionID, frozenComparison: true)
@@ -2292,7 +2344,11 @@ public enum ChatGenerationPhase: String, Sendable {
         attempt.comparisonSourceAttemptID = comparisonSourceAttemptID
         var candidate = state
         if !candidate.sessions[i].messages.contains(where: { $0.id == user.id }) { candidate.sessions[i].messages.append(user) }
-        candidate.sessions[i].messages.append(assistant); candidate.sessions[i].attempts.append(attempt)
+        guard attempt.hasMatchingSnapshot else { throw ChatLedger.corrupt }
+        let previous = candidate.sessions[i].attempts.last?.frozenInput
+        let input = ChatFrozenInput(attempt.messagesJSON, after: previous, previous: previous?.bytes ?? Data())
+        candidate.sessions[i].messages.append(assistant)
+        candidate.sessions[i].attempts.append(attempt.sharing(input))
         if candidate.sessions[i].selectedLeafID == expectedLeafID { candidate.sessions[i].selectedLeafID = assistantID }
         if clearDraft {
             if candidate.sessions[i].draft == user.text && candidate.sessions[i].attachments == user.attachments {
@@ -2453,7 +2509,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let original = speechDrafts[sessionID], let text = original.textSnapshot,
               !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("没有可采用的语音转写。", code: "chat.error.noTranscriptionToAdopt") }
         let updated = state.sessions[i].draft + (state.sessions[i].draft.isEmpty ? "" : "\n") + text
-        guard updated.utf8.count <= 1_048_576, state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("草稿或来源数量已达上限；原转写仍保留。", code: "chat.error.transcriptionDraftLimit") }
+        guard state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("草稿或来源数量已达上限；原转写仍保留。", code: "chat.error.transcriptionDraftLimit") }
         state.sessions[i].draft = updated
         state.sessions[i].attachments.append(original)
         state.sessions[i].pendingSpeechDraft = nil; changed()
@@ -3014,7 +3070,6 @@ public enum ChatGenerationPhase: String, Sendable {
               previous == nil || previous?.source == content.source else {
             throw WorkflowIssue("成果版本或来源已变化；未覆盖已有版本。", code: "chat.error.artifactVersionChanged")
         }
-        guard (state.sessions[i].artifacts?.count ?? 0) < 1024 else { throw WorkflowIssue("成果版本已达保存上限。", code: "chat.error.artifactVersionLimit") }
         let digest = Array(SHA256.hash(data: Data("d.chat.artifact:\(content.id):\(content.revision)".utf8)).prefix(16))
         let assetID = UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
             digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
@@ -3025,10 +3080,8 @@ public enum ChatGenerationPhase: String, Sendable {
             candidate.sessions[current].artifacts = (candidate.sessions[current].artifacts ?? []) + [saved]
             try candidate.validate()
             guard candidate.revision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit") }
-            var disk = candidate; disk.revision += 1
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            guard try encoder.encode(disk).count <= ProjectStore.maximumChatStateBytes else {
-                throw WorkflowIssue("完整聊天及成果超过16MiB；未更改现有版本，请在新的独立项目中保存。", code: "chat.error.projectChatTooLarge")
+            if candidate.storageLimitBytes != nil {
+                _ = try projected(candidate)
             }
             return candidate
         }

@@ -17,7 +17,7 @@ import stat
 import tempfile
 from typing import Any, Callable
 
-from d_audio_ace_contract import ACEContractError
+from d_audio_ace_contract import ACEContractError, model_data_files
 
 CONVERTER = "ace-xl-f32-ssd-v1"
 
@@ -191,7 +191,10 @@ class PreparedDecoder:
         if identity(path)[2] > 1024 * 1024:
             raise ACEContractError("ACE prepared manifest too large", "configuration")
         manifest = json.loads(path.read_text())
-        if manifest.get("schemaVersion") != 1 or (source is not None and manifest.get("source") != source):
+        recorded = manifest.get("source")
+        if source is not None and isinstance(recorded, dict) and isinstance(recorded.get("files"), list):
+            recorded = dict(recorded, files=model_data_files(recorded["files"]))
+        if manifest.get("schemaVersion") != 1 or (source is not None and recorded != source):
             raise ACEContractError("ACE prepared source identity mismatch", "configuration")
         self.count = manifest["layerCount"]
         self.root, self.cancelled = root, cancelled

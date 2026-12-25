@@ -50,7 +50,9 @@ enum WorkflowLanguageMessageForm {
     private struct Part: Decodable { let type: String; let text: String?; let index: Int? }
     static func messages(_ json: String, images: [TextImageReference], videos: [TextVideoReference]) throws -> [TextMessage]? {
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        for object in try objects(json) {
+        let data = Data(json.utf8)
+        var remainingToolBytes = toolByteBudget
+        for object in try objects(data) {
             try keys(object, allowed: ["role", "parts", "reasoningContent", "toolCalls", "toolCallID"])
             if let parts = object["parts"] as? [[String: Any]] {
                 for part in parts { try keys(part, allowed: ["type", "text", "index"]) }
@@ -58,8 +60,18 @@ enum WorkflowLanguageMessageForm {
             if let calls = object["toolCalls"] as? [[String: Any]] {
                 for call in calls { try keys(call, allowed: ["id", "name", "arguments", "validationError"]) }
             }
+            // Bound embedded tool JSON before decoding recursive TextJSONValue arguments.
+            // Ordinary turns and assistant reasoning are not tool payloads.
+            if data.count > toolByteBudget {
+                if object["role"] as? String == "tool" {
+                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: object).count
+                } else if let calls = object["toolCalls"] as? [Any] {
+                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: calls).count
+                }
+                try checkToolBudget(remainingToolBytes)
+            }
         }
-        let forms = try decode([Message].self, json)
+        let forms = try JSONDecoder().decode([Message].self, from: data)
         var usedImages = Set<Int>(), usedVideos = Set<Int>()
         let messages = try forms.map { message in
             let parts = try message.parts.map { part -> TextMessagePart in
@@ -85,9 +97,11 @@ enum WorkflowLanguageMessageForm {
         return messages
     }
     static func tools(_ json: String) throws -> [TextToolDefinition]? {
+        try checkToolBudget(toolByteBudget - json.utf8.count)
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        for object in try objects(json) { try keys(object, allowed: ["name", "description", "parameters"]) }
-        return try decode([TextToolDefinition].self, json)
+        let data = Data(json.utf8)
+        for object in try objects(data) { try keys(object, allowed: ["name", "description", "parameters"]) }
+        return try JSONDecoder().decode([TextToolDefinition].self, from: data)
     }
     static func thinking(_ p: [String: WorkflowScalar]) throws -> TextThinkingOptions? {
         func flag(_ key: String) throws -> Bool? {
@@ -109,13 +123,12 @@ enum WorkflowLanguageMessageForm {
         guard let value = UInt64(text), String(value) == text else { throw WorkflowIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required") }
         return value
     }
-    private static func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
-        guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息或工具声明超过1MiB解析预算。", code: "workflow.issue.messageToolsParsingBudget") }
-        return try JSONDecoder().decode(type, from: Data(text.utf8))
+    private static let toolByteBudget = 1_048_576
+    private static func checkToolBudget(_ remaining: Int) throws {
+        guard remaining >= 0 else { throw WorkflowIssue("消息或工具声明超过1MiB解析预算。", code: "workflow.issue.messageToolsParsingBudget") }
     }
-    private static func objects(_ text: String) throws -> [[String: Any]] {
-        guard text.utf8.count <= 1_048_576,
-              let objects = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else {
+    private static func objects(_ data: Data) throws -> [[String: Any]] {
+        guard let objects = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw WorkflowIssue("消息和工具必须是对象数组，且不超过1MiB。", code: "workflow.issue.messageToolsArrayRequired")
         }
         return objects

@@ -152,7 +152,7 @@ enum WorkflowBatchValidation {
     }
 
     static func validate(_ stages: [WorkflowBatchStage], runs: [WorkflowRun], registry: WorkflowRegistry = .standard) throws {
-        guard stages.count <= 256, Set(stages.map(\.id)).count == stages.count else { throw WorkflowIssue("批次数量或身份无效。", code: "workflow.issue.batchCountIdentityInvalid") }
+        guard stages.count <= ProjectStorageBudget.workflowRuns, Set(stages.map(\.id)).count == stages.count else { throw WorkflowIssue("批次数量或身份无效。", code: "workflow.issue.batchCountIdentityInvalid") }
         let byID = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, $0) })
         var dispatched = Set<UUID>(), owned = Set<UUID>()
         for stage in stages {

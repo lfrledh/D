@@ -20,7 +20,12 @@ public struct TextRequest: Sendable, Codable, Equatable {
     public let images: [TextImageReference]?
     public let video: TextVideoReference?
     public let visualProcessing: TextVisualProcessing?
-    public let messages: [TextMessage]?
+    public private(set) var messages: [TextMessage]?
+    public func replacingMessages(_ value: [TextMessage]?) -> Self {
+        var copy = self
+        copy.messages = value
+        return copy
+    }
     public let tools: [TextToolDefinition]?
     public let thinking: TextThinkingOptions?
     public var thinkingBudgetTokens: Int? { thinking?.thinkingBudgetTokens }
@@ -107,6 +112,7 @@ public struct TextRequest: Sendable, Codable, Equatable {
             }
         }
         var pending = [String]()
+        var toolMessages = [TextMessage]()
         var nextResult = 0
         var used = Set<String>()
         var jsonCount = 0
@@ -150,12 +156,16 @@ public struct TextRequest: Sendable, Codable, Equatable {
                     throw InferenceFailure.invalidRequest("Tool results must answer pending calls in order by ID.")
                 }
                 nextResult += 1
+                toolMessages.append(message)
                 if nextResult == pending.count {
                     pending.removeAll(keepingCapacity: true)
                     nextResult = 0
                 }
             } else if !pending.isEmpty {
                 throw InferenceFailure.invalidRequest("Tool results must follow pending assistant calls.")
+            }
+            if let calls = message.toolCalls {
+                toolMessages.append(.init(role: .assistant, parts: [], toolCalls: calls))
             }
             for call in message.toolCalls ?? [] {
                 guard Self.validIdentifier(call.id), Self.validIdentifier(call.name),
@@ -168,7 +178,10 @@ public struct TextRequest: Sendable, Codable, Equatable {
             }
         }
         guard pending.isEmpty else { throw InferenceFailure.invalidRequest("Missing tool result.") }
-        let payload = ConversationPayload(prompt: prompt, messages: messages, tools: tools)
+        // Only the legacy prompt and tool protocol have a serialized byte budget.
+        // The backend checks the rendered conversation against the selected token limit.
+        if messages != nil && tools == nil && toolMessages.isEmpty { return }
+        let payload = ConversationPayload(prompt: prompt, messages: messages == nil ? nil : toolMessages, tools: tools)
         guard ((try? JSONEncoder().encode(payload).count) ?? Int.max) <= 1_048_576 else {
             throw InferenceFailure.invalidRequest("Text, messages and tools exceed 1 MiB serialized.")
         }

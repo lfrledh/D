@@ -18,8 +18,7 @@ struct ACEModelInventory: Sendable {
         xlRoot + String(format: "model-%05d-of-00004.safetensors", $0)
     })
     private static let requiredFiles: Set<String> = Set([
-        "config.json", "configuration_acestep_v15.py", "modeling_acestep_v15_xl_base.py",
-        "apg_guidance.py", "silence_latent.pt", "model.safetensors.index.json",
+        "config.json", "silence_latent.pt", "model.safetensors.index.json",
     ].map { xlRoot + $0 } + Array(xlShards) + [
         "checkpoints/vae/config.json", "checkpoints/vae/diffusion_pytorch_model.safetensors",
     ] + [
@@ -34,6 +33,16 @@ struct ACEModelInventory: Sendable {
         let sha256: String
         let role: String
     }
+    // Older engine manifests also listed these exact checkpoint files. Only
+    // vendor sourceFiles are code dependencies of the offline provider.
+    static let legacyXLCode: [File] = [
+        .init(path: xlRoot + "apg_guidance.py", size: 8340,
+              sha256: "89ecdc4686e174225d6e6d304939d75892297dc3c19fbb11e04345dc3d4685db", role: "xl"),
+        .init(path: xlRoot + "configuration_acestep_v15.py", size: 13225,
+              sha256: "0d66f38eba6a3d1665c9449a1a52724d68354477bc88dcf02389640e3602a0c7", role: "xl"),
+        .init(path: xlRoot + "modeling_acestep_v15_xl_base.py", size: 105981,
+              sha256: "e367811c6d8cd9162e630da86622dd6edc9d5c2b7f605eadd68e69a227c35e88", role: "xl"),
+    ]
     struct Manifest: Codable, Sendable {
         let schemaVersion: Int
         let profile: String
@@ -177,9 +186,12 @@ struct ACEModelInventory: Sendable {
             roles.insert(role)
             files.append(File(path: path, size: size, sha256: digest, role: role))
         }
-        guard roles == Set(["xl", "vae", "embedding"]), paths.isSuperset(of: requiredFiles) else {
+        let code = files.filter { $0.path.hasSuffix(".py") }
+        guard code.isEmpty || (code.count == legacyXLCode.count && code.allSatisfy({ legacyXLCode.contains($0) })),
+              roles == Set(["xl", "vae", "embedding"]), paths.isSuperset(of: requiredFiles) else {
             throw InferenceFailure.invalidRequest("ACE requires pinned XL, VAE and embedding resources.")
         }
+        files.removeAll { $0.path.hasSuffix(".py") }
         let indexURL = root.appendingPathComponent(xlRoot + "model.safetensors.index.json")
         let indexData = try AudioFileSystem.readRegularFile(indexURL,
             label: "ACE XL shard index", maximumBytes: 2 * 1024 * 1024).0

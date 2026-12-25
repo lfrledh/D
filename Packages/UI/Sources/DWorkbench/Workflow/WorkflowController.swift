@@ -1982,7 +1982,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     ) async throws -> UUID {
         guard canEditCanvas, !isRunning, !isSaving, !hasPendingSaves, bodyPath.isEmpty,
               let original = rootGraph, original.id == expectedGraphID, original.revision == expectedRevision,
-              (1...64).contains(repetitions), runs.count + repetitions <= 4_096 else {
+              (1...64).contains(repetitions), runs.count + repetitions <= ProjectStorageBudget.workflowRuns else {
             throw WorkflowIssue("批次范围已改变、次数超限或仍有未完成保存。", code: "workflow.issue.batchStartUnavailable")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
@@ -2027,7 +2027,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard !closed, !closing, !isRunning, !isSaving, !hasPendingSaves, !externalOperationBusy(),
               readOnlyReason == nil, !toolPublicationBusy, (1...64).contains(repetitions),
               !parentRunIDs.isEmpty, Set(parentRunIDs).count == parentRunIDs.count,
-              parentRunIDs.count <= 256 / repetitions, runs.count + parentRunIDs.count * repetitions <= 4_096 else {
+              parentRunIDs.count <= 256 / repetitions, runs.count + parentRunIDs.count * repetitions <= ProjectStorageBudget.workflowRuns else {
             throw WorkflowIssue("请选择已采用的尝试；每项 1—64 次、单阶段最多 256 次，且先完成保存。", code: "workflow.issue.batchAdoptedSelectionRequired")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
@@ -2727,7 +2727,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard !parentIDs.isEmpty,
               parentIDs.allSatisfy({ id in nextRuns.first(where: { $0.id == id }).map { (try? WorkflowBatchValidation.acceptedPrefix($0)) != nil } == true }) else { return nil }
         guard Set(parentIDs).count == parentIDs.count, parentIDs.count <= 256 / repetitions,
-              nextRuns.count + parentIDs.count * repetitions <= 4096 else { throw WorkflowIssue("Container continuation exceeds the bounded stage size.", code: "workflow.validation.containerStageLimitExceeded") }
+              nextRuns.count + parentIDs.count * repetitions <= ProjectStorageBudget.workflowRuns else { throw WorkflowIssue("Container continuation exceeds the bounded stage size.", code: "workflow.validation.containerStageLimitExceeded") }
         var children: [WorkflowRun] = []
         for id in parentIDs {
             guard let parent = nextRuns.first(where: { $0.id == id }) else { throw WorkflowIssue("Missing parent attempt.", code: "workflow.validation.parentAttemptMissing") }

@@ -28,9 +28,12 @@ public struct ChatContextChoices: Codable, Sendable, Equatable {
     public init() {}
 
     public var adopted: [UUID: String] {
+        guard !adoptedRevisionIDs.isEmpty else { return [:] }
+        var byID: [UUID: ChatTextRevision] = [:]
+        for revision in revisions where byID[revision.id] == nil { byID[revision.id] = revision }
         var result: [UUID: String] = [:]
         for id in adoptedRevisionIDs {
-            if let revision = revisions.first(where: { $0.id == id }) { result[revision.messageID] = revision.text }
+            if let revision = byID[id] { result[revision.messageID] = revision.text }
         }
         return result
     }
@@ -38,9 +41,9 @@ public struct ChatContextChoices: Codable, Sendable, Equatable {
     public func validate(messages: [ChatMessage]) throws {
         let ids = Set(messages.map(\.id)), assistantIDs = Set(messages.filter { $0.role == .assistant }.map(\.id))
         let revisionIDs = Set(revisions.map(\.id))
-        guard revisions.count <= 10_000, revisionIDs.count == revisions.count,
-              Set(adoptedRevisionIDs).count == adoptedRevisionIDs.count,
-              Set(adoptedRevisionIDs).isSubset(of: revisionIDs),
+        let adoptedIDs = Set(adoptedRevisionIDs)
+        guard revisionIDs.count == revisions.count,
+              adoptedIDs.count == adoptedRevisionIDs.count, adoptedIDs.isSubset(of: revisionIDs),
               Set(excludedMessageIDs).count == excludedMessageIDs.count,
               Set(excludedMessageIDs).isSubset(of: ids),
               Set(favoriteMessageIDs).count == favoriteMessageIDs.count,
@@ -48,9 +51,9 @@ public struct ChatContextChoices: Codable, Sendable, Equatable {
               Set(tags).count == tags.count else { throw WorkflowIssue("聊天选择记录的身份或范围无效。", code: "chat.error.invalidContextChoices") }
         var adoptedMessages = Set<UUID>()
         for revision in revisions {
-            guard assistantIDs.contains(revision.messageID), !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  revision.text.utf8.count <= 1_048_576 else { throw WorkflowIssue("人工回答版本无效。", code: "chat.error.invalidAdoptedVersion") }
-            if adoptedRevisionIDs.contains(revision.id), !adoptedMessages.insert(revision.messageID).inserted {
+            guard assistantIDs.contains(revision.messageID),
+                  !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue("人工回答版本无效。", code: "chat.error.invalidAdoptedVersion") }
+            if adoptedIDs.contains(revision.id), !adoptedMessages.insert(revision.messageID).inserted {
                 throw WorkflowIssue("同一消息只能采用一个人工版本。", code: "chat.error.oneAdoptedVersion")
             }
         }

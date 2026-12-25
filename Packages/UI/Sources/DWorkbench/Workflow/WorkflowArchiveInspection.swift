@@ -132,8 +132,14 @@ enum WorkflowArchiveInspection {
     }
 
     static func containsUnknownFields(original: Data, decoded: WorkflowArchive) throws -> Bool {
+        // A byte-identical round trip proves that no fields were discarded.
+        // Avoid materializing two large object trees for canonical store output.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let roundTrip = try encoder.encode(decoded)
+        if original == roundTrip { return false }
         let source = try JSONSerialization.jsonObject(with: original)
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded))
+        let encoded = try JSONSerialization.jsonObject(with: roundTrip)
         func unknown(_ source: Any, _ known: Any, path: [String], depth: Int) throws -> Bool {
             guard depth <= 192 else { throw WorkflowIssue("流程数据层级过深。", code: "workflow.issue.workflowDataDepth") }
             if let object = source as? [String: Any], let recognized = known as? [String: Any] {
@@ -209,25 +215,27 @@ enum WorkflowArchiveInspection {
         guard archive.version >= 3 || (archive.batchStages == nil && !archive.runs.contains(where: { $0.batchParent != nil })) else { throw WorkflowIssue("批次需要流程格式 v3。", code: "workflow.issue.batchFormatVersion") }
         try WorkflowBatchValidation.validate(archive.batchStages ?? [], runs: archive.runs)
         if let submissions = archive.containerSubmissions {
-            guard archive.version >= 4, submissions.count <= 4096,
+            guard archive.version >= 4, submissions.count <= ProjectStorageBudget.workflowRuns,
                   Set(submissions.map(\.id)).count == submissions.count,
                   Set(submissions.map { $0.scope.key }).count == submissions.count else { throw WorkflowIssue("Invalid container submission ledger.", code: "workflow.validation.containerLedgerInvalid") }
+            let byRun = Dictionary(archive.runs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let byStage = Dictionary((archive.batchStages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for submission in submissions {
                 guard (submission.scope.stageID == nil) != (submission.scope.runID == nil), !submission.scope.path.isEmpty else { throw WorkflowIssue("Container scope must identify exactly one stage or run.", code: "workflow.validation.containerScopeInvalid") }
                 guard (1...64).contains(submission.repetitions), !submission.choices.isEmpty,
                       Set(submission.choices.map { $0.call.stepID }).count == submission.choices.count else { throw WorkflowIssue("Invalid container submission choices.", code: "workflow.validation.containerChoicesInvalid") }
                 for choice in submission.choices {
-                    guard let run = archive.runs.first(where: { $0.id == choice.call.address.runID }),
+                    guard let run = byRun[choice.call.address.runID],
                           let call = run.planCheckpoint?.records.first(where: { $0.address == choice.call.address && $0.id == choice.call.stepID }),
                           call.address.path == submission.scope.path,
                           call.step.decision?.selectedItemIDs == choice.selectedIDs else { throw WorkflowIssue("Container submission lost its exact decision.", code: "workflow.validation.containerDecisionMissing") }
                     if let stageID = submission.scope.stageID {
-                        guard archive.batchStages?.contains(where: { $0.id == stageID && $0.attempts.contains(where: { $0.runID == run.id }) }) == true else { throw WorkflowIssue("Container submission crossed stages.", code: "workflow.validation.containerStageMismatch") }
+                        guard byStage[stageID]?.attempts.contains(where: { $0.runID == run.id }) == true else { throw WorkflowIssue("Container submission crossed stages.", code: "workflow.validation.containerStageMismatch") }
                     } else if submission.scope.runID != run.id { throw WorkflowIssue("Container submission crossed runs.", code: "workflow.validation.containerRunMismatch") }
                 }
                 if let nextID = submission.nextStageID {
                     let parents = submission.choices.filter { !$0.selectedIDs.isEmpty }.map { $0.call.address.runID }
-                    guard let next = archive.batchStages?.first(where: { $0.id == nextID }),
+                    guard let next = byStage[nextID],
                           next.parentRunIDs == parents, next.repetitions == submission.repetitions,
                           next.seedStrategy == submission.seedStrategy else { throw WorkflowIssue("Container continuation differs from its saved intent.", code: "workflow.validation.containerIntentMismatch") }
                 }

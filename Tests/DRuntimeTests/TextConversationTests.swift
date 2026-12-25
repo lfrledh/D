@@ -78,6 +78,43 @@ struct TextConversationTests {
         }
     }
 
+    @Test func historyDoesNotConsumeTheLegacyPromptOrToolBudget() throws {
+        let large = String(repeating: "x", count: 1_048_577)
+        let tool = TextToolDefinition(name: "lookup", description: "Lookup", parameters: ["type": .string("object")])
+        func request(argument: String, result: String) -> TextRequest {
+            let call = TextToolCall(id: "a", name: "lookup", arguments: ["q": .string(argument)])
+            return TextRequest(prompt: "", messages: [
+                .init(role: .user, parts: [.text("start")]),
+                .init(role: .assistant, parts: [], reasoningContent: large, toolCalls: [call]),
+                .init(role: .tool, parts: [.text(result)], toolCallID: "a"),
+                .init(role: .user, parts: [.text("continue")])
+            ], tools: [tool])
+        }
+        try vlm.validate(request(argument: "a", result: "b"))
+        #expect(throws: InferenceFailure.self) { try vlm.validate(request(argument: large, result: "b")) }
+        #expect(throws: InferenceFailure.self) { try vlm.validate(request(argument: "a", result: large)) }
+        let oversized = TextToolDefinition(name: "lookup", description: large, parameters: tool.parameters)
+        #expect(throws: InferenceFailure.self) { try vlm.validate(TextRequest(prompt: "", tools: [oversized])) }
+        #expect(throws: InferenceFailure.self) { try vlm.validate(TextRequest(prompt: large)) }
+    }
+
+    @Test func largeOrderedRequestsKeepProfileAndSelectedLimitChecks() throws {
+        let capability = TextExecutionCapability(maximumPromptTokens: 131_072, maximumOutputTokens: 4096,
+                                                  profile: TextExecutionCapability.qwen35VLMProfile)
+        let messages = (0..<10_001).map {
+            TextMessage(role: $0.isMultiple(of: 2) ? .user : .assistant, parts: [.text("Q")])
+        }
+        let selection = TextExecutionSelection(profile: capability.profile, maximumPromptTokens: 100_000)
+        let request = TextRequest(prompt: "", execution: selection, messages: messages)
+        #expect(try capability.resolvedPromptTokens(for: request) == 100_000)
+        for invalid in [TextExecutionSelection(profile: TextExecutionCapability.qwen2Profile, maximumPromptTokens: 1024),
+                        .init(profile: capability.profile, maximumPromptTokens: 131_073)] {
+            #expect(throws: InferenceFailure.self) {
+                try capability.validate(TextRequest(prompt: "", execution: invalid, messages: messages))
+            }
+        }
+    }
+
     @Test func boundedJSONAndFinalResponseRoundtrip() throws {
         let value: TextJSONValue = .object(["list": .array([.null, .bool(true), .int(9), .double(1e100)])])
         #expect(try JSONDecoder().decode(TextJSONValue.self, from: JSONEncoder().encode(value)) == value)

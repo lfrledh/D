@@ -1,3 +1,4 @@
+import CryptoKit
 import DInference
 import Darwin
 import Foundation
@@ -1028,13 +1029,22 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             else { throw WorkflowIssue("视频提示输入需要文字。", code: "workflow.issue.videoPromptType") }
         } else { prompt = p["promptText"]?.string ?? "" }
         let input: VideoRequest
+        var frames: [PreparedVideoFrame] = []
+        // infer waits for the runtime outcome (including cancellation/release).
+        defer { for frame in frames { frame.removeIfOwned() } }
         if let recipe = binding.videoRecipe {
             guard context.node.operationID == recipe.operationID else {
                 throw WorkflowIssue("所选视频模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.videoRecipeMismatch")
             }
-            let first = try await videoFrame(context.inputs["firstFrame"], port: "firstFrame", node: context.node)
-            let last = try await videoFrame(context.inputs["lastFrame"], port: "lastFrame", node: context.node)
-            input = try recipe.request(node: context.node, prompt: prompt, seed: seed, firstFrame: first, lastFrame: last)
+            let target = try recipe.request(node: context.node, prompt: prompt, seed: seed)
+            for port in ["firstFrame", "lastFrame"] {
+                guard let value = context.inputs[port] else { continue }
+                let frame = try await videoFrame(value, port: port, node: context.node, target: target)
+                frames.append(frame)
+            }
+            input = try recipe.request(node: context.node, prompt: prompt, seed: seed,
+                firstFrame: frames.first { $0.port == "firstFrame" }?.reference,
+                lastFrame: frames.first { $0.port == "lastFrame" }?.reference)
         } else {
             guard context.node.operationID == "d.video.generate", let capability = session.videoCapability else {
                 throw WorkflowIssue("指定视频实现尚未准备。", code: "workflow.issue.videoNotPrepared")
@@ -1048,20 +1058,63 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             try capability.validate(input)
         }
         return try await generateMedia(.video(input), mediaType: "video/mp4", parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] },
-            binding: binding, context: context)
+            binding: binding, context: context, frames: frames)
     }
-    private func videoFrame(_ value: WorkflowValue?, port: String, node: WorkflowNode) async throws -> VideoFrameReference? {
-        guard let value else { return nil }
+
+    private func videoFrame(_ value: WorkflowValue, port: String, node: WorkflowNode,
+                            target: VideoRequest) async throws -> PreparedVideoFrame {
+        try checkCancellation()
         let ref = try WorkflowExecution.asset(value, kind: .image, port: port, node: node)
-        let (url, asset) = try await store.workflowMedia(ref)
-        guard asset.mediaType == "image/png", let width = asset.metadata.width, let height = asset.metadata.height else {
-            throw WorkflowIssue("视频参考帧需要尺寸已核验的 PNG；请先通过格式转换节点。", nodeID: node.id, port: port, code: "workflow.validation.videoReferencePNGRequired")
-        }
+        let asset = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).asset
         let bytes = try await store.workflowData(ref)
-        let result = VideoFrameReference(url: url, width: width, height: height,
-            byteCount: UInt64(bytes.count), contentSHA256: ref.sha256)
-        try result.validate()
-        return result
+        return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, target: target)
+    }
+
+    private struct PreparedVideoFrame: Sendable {
+        let port: String
+        let reference: VideoFrameReference
+        let fingerprint: AssetFileFingerprint
+        let details: [String: String]
+
+        static func make(_ bytes: Data, asset: ProjectAsset, original: WorkflowAssetReference,
+                         port: String, target: VideoRequest) async throws -> Self {
+            try Task.checkCancellation()
+            let product = try WorkflowImageProcessor.videoFrame(bytes, mediaType: asset.mediaType,
+                metadata: asset.metadata, targetWidth: target.width, targetHeight: target.height)
+            try Task.checkCancellation()
+            let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent("d-frame-\(UUID().uuidString).png")
+            let digest = SHA256.hash(data: product.data).map { String(format: "%02x", $0) }.joined()
+            let reference = VideoFrameReference(url: url, width: product.metadata.width ?? 0,
+                height: product.metadata.height ?? 0, byteCount: UInt64(product.data.count), contentSHA256: digest)
+            try reference.validate()
+            let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw ProjectFiles.error() }
+            defer { Darwin.close(fd) }
+            var info = stat()
+            do {
+                try product.data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                guard fstat(fd, &info) == 0 else { throw ProjectFiles.error() }
+            } catch {
+                if fstat(fd, &info) == 0 { remove(url, matching: AssetFileFingerprint(info)) }
+                throw error
+            }
+            var details = product.details
+            details["originalSHA256"] = original.sha256
+            details["originalAssetID"] = original.assetID.uuidString
+            details["originalVersion"] = original.version.uuidString
+            details["normalizedSHA256"] = digest
+            return .init(port: port, reference: reference, fingerprint: AssetFileFingerprint(info), details: details)
+        }
+
+        func removeIfOwned() { Self.remove(reference.url, matching: fingerprint) }
+
+        private static func remove(_ url: URL, matching fingerprint: AssetFileFingerprint) {
+            var current = stat()
+            if lstat(url.path, &current) == 0, AssetFileFingerprint(current) == fingerprint {
+                _ = unlink(url.path)
+            }
+        }
     }
     public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
@@ -1076,7 +1129,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         return try await generateMedia(.pitch(input), mediaType: PitchAnalysisResult.mediaType, parents: [reference], binding: binding, context: context)
     }
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
-                               binding: WorkflowModelBinding, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
+                               binding: WorkflowModelBinding, context: WorkflowExecutionContext,
+                               frames: [PreparedVideoFrame] = []) async throws -> WorkflowAssetReference {
         let budget = try context.node.operationID == "d.video.generate"
             ? WorkflowVideoDraftParameters.memoryBudgetBytes(context.node.parameters)
             : WorkflowLanguageMessageForm.memoryBudgetBytes(context.node.parameters)
@@ -1086,8 +1140,12 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let (result, _) = try await infer(request, binding: binding)
         guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == mediaType else { throw WorkflowIssue("模型未交付预期的单个完整媒体。", code: "workflow.issue.incompleteSingleMedia") }
         let data = try await (session.artifactStore ?? store).readWorkflowBackendMedia(artifact, request: request)
+        var details = result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new }
+        for frame in frames {
+            for (key, value) in frame.details { details[frame.port + "." + key] = value }
+        }
         pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: mediaType, metadata: .init(), parents: parents, request: request,
-            details: result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new })
+            details: details)
         return try await publish(context)
     }
 

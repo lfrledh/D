@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 import zlib
 
 public struct ImageReferenceFit: Sendable, Equatable {
@@ -100,7 +101,14 @@ public struct ImageReferencePixels: Sendable {
             throw ImageReferencePixelsError.decodeFailed
         }
         let srgb = try colorSpace(CGColorSpace(name: CGColorSpace.sRGB))
-        if !container.hasColorDescription {
+        try tagUnprofiled(&image, hasColorDescription: container.hasColorDescription, srgb: srgb)
+        let rgb = try render(image, orientation: container.orientation, fit: fit, srgb: srgb)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return (.init(width: fit.width, height: fit.height, rgb: rgb, sourceSHA256: digest), fit)
+    }
+
+    private static func tagUnprofiled(_ image: inout CGImage, hasColorDescription: Bool, srgb: CGColorSpace) throws {
+        if !hasColorDescription {
             // Indexed and CMYK images retain their channel interpretation. ImageIO's
             // CMYK conversion supplies RGB values for an unprofiled four-channel JPEG.
             switch image.colorSpace?.model {
@@ -114,9 +122,6 @@ public struct ImageReferencePixels: Sendable {
             default: break
             }
         }
-        let rgb = try render(image, orientation: container.orientation, fit: fit, srgb: srgb)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        return (.init(width: fit.width, height: fit.height, rgb: rgb, sourceSHA256: digest), fit)
     }
 
     static func checkPixelCount(width: Int, height: Int) throws {
@@ -127,6 +132,10 @@ public struct ImageReferencePixels: Sendable {
     static func mediaType(of data: Data) -> String? {
         if data.starts(with: ReferencePNG.signature) { return "image/png" }
         if data.starts(with: [0xff, 0xd8, 0xff]) { return "image/jpeg" }
+        if data.count >= 12, data.count <= maximumInputBytes,
+           data.dropFirst(4).starts(with: "ftyp".utf8),
+           let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+           CGImageSourceGetType(source) as String? == UTType.heic.identifier { return "image/heic" }
         return nil
     }
 
@@ -145,6 +154,24 @@ public struct ImageReferencePixels: Sendable {
         let bytes = Data(data)
         guard let actualType = Self.mediaType(of: bytes) else { throw ImageReferencePixelsError.unsupportedFormat }
         guard actualType == mediaType else { throw ImageReferencePixelsError.formatMismatch }
+        if actualType == "image/heic" {
+            // HEIC is a single-photo import and video condition. Keep the separate
+            // image-generation reference decoder on its existing PNG/JPEG contract.
+            guard originalAttributes else { throw ImageReferencePixelsError.unsupportedFormat }
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
+                  CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
+                  let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight as String] as? Int else {
+                throw ImageReferencePixelsError.invalid
+            }
+            try checkPixelCount(width: width, height: height)
+            let orientation = properties[kCGImagePropertyOrientation as String] as? Int ?? 1
+            guard (1...8).contains(orientation) else { throw ImageReferencePixelsError.invalid }
+            return (.init(width: width, height: height, orientation: orientation,
+                          hasColorDescription: true, sanitized: bytes), source, properties)
+        }
         let png = actualType == "image/png"
         let type = png ? "public.png" : "public.jpeg"
         let container = try png
@@ -165,6 +192,34 @@ public struct ImageReferencePixels: Sendable {
         return (container, source, properties)
     }
 
+    /// PNG/JPEG validation strips EXIF before ImageIO. Apply the saved orientation
+    /// once, after scaling, including for PNG eXIf that ImageIO may not expose.
+    static func videoThumbnail(_ data: Data, mediaType: String, width: Int, height: Int,
+                               maxPixelSize: Int) throws -> (image: CGImage, orientation: Int) {
+        let (container, source, _) = try imageSource(data, mediaType: mediaType,
+            collectPNGScanlines: true, originalAttributes: true)
+        guard container.width == width, container.height == height else { throw ImageReferencePixelsError.formatMismatch }
+        guard container.preservesColorDescription else { throw ImageReferencePixelsError.unsupportedColor }
+        try container.pngScanlines?.validate()
+        try Task.checkCancellation()
+        let limit = min(maxPixelSize, max(width, height))
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: false,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard var image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              max(image.width, image.height) == limit,
+              let pixels = image.dataProvider?.data, CFDataGetLength(pixels) > 0 else {
+            throw ImageReferencePixelsError.decodeFailed
+        }
+        try tagUnprofiled(&image, hasColorDescription: container.hasColorDescription,
+                          srgb: colorSpace(CGColorSpace(name: CGColorSpace.sRGB)))
+        return (image, container.orientation)
+    }
+
     private static func admitted(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool,
                                  collectPNGScanlines: Bool = false)
         throws -> (ReferenceImageContainer, CGImageSource, fit: ImageReferenceFit) {
@@ -180,10 +235,10 @@ public struct ImageReferencePixels: Sendable {
         return value
     }
 
-    private static func render(_ image: CGImage, orientation: Int, fit: ImageReferenceFit, srgb: CGColorSpace) throws -> Data {
+    static func orientationTransform(_ orientation: Int, image: CGImage) -> CGAffineTransform {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         // EXIF describes a top-left raster. CGContext's image coordinates start at the bottom left.
-        let transform: CGAffineTransform = switch orientation {
+        return switch orientation {
         case 2: .init(a: -1, b: 0, c: 0, d: 1, tx: w, ty: 0)
         case 3: .init(a: -1, b: 0, c: 0, d: -1, tx: w, ty: h)
         case 4: .init(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: h)
@@ -193,6 +248,11 @@ public struct ImageReferencePixels: Sendable {
         case 8: .init(a: 0, b: 1, c: -1, d: 0, tx: h, ty: 0)
         default: .identity
         }
+    }
+
+    private static func render(_ image: CGImage, orientation: Int, fit: ImageReferenceFit, srgb: CGColorSpace) throws -> Data {
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        let transform = orientationTransform(orientation, image: image)
         let pixelCount = fit.width * fit.height
         var rgba = [UInt8](repeating: 255, count: pixelCount * 4)
         let bitmap = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue

@@ -10,6 +10,7 @@ public actor ModelLibrary {
     private struct FileProgress: Codable, Sendable {
         var completed: UInt64
         var identity: ModelFileIdentity
+        var entityTagDigest: Data?
     }
     private struct StoredRecord: Codable, Sendable {
         var record: ModelRecord
@@ -245,13 +246,18 @@ public actor ModelLibrary {
         }
         var migratedWanIDs = Set<ModelID>()
         var correctedACESourceIDs = Set<ModelID>()
+        var updatedACEInventory = false
         for index in disk.records.indices {
             let value = disk.records[index]
-            guard let entry = catalog.first(where: { $0.id == value.record.catalogID }), entry.revision == value.record.revision,
-                  value.files.allSatisfy({ path, progress in entry.files.contains { $0.path == path && progress.completed <= $0.size } }) else {
+            guard let current = catalog.first(where: { $0.id == value.record.catalogID }), current.revision == value.record.revision else {
                 throw ModelLibraryError.integrity("模型索引与固定目录不一致。", presentationCode: "model.failure.modelIndexMismatch")
             }
-            let identity = try Self.recipeIdentity(entry)
+            let legacy = try Self.legacyACEInventory(value, current: current)
+            let entry = legacy ?? current
+            guard value.files.allSatisfy({ path, progress in entry.files.contains { $0.path == path && progress.completed <= $0.size } }) else {
+                throw ModelLibraryError.integrity("模型索引与固定目录不一致。", presentationCode: "model.failure.modelIndexMismatch")
+            }
+            let identity = try Self.recipeIdentity(current)
             if value.record.storage == .foreignLibrary || value.foreignGrant != nil || value.control?.origin == .foreignLibrary {
                 guard value.record.storage == .foreignLibrary, value.control?.origin == .foreignLibrary,
                       let grant = value.foreignGrant, grant.owner != disk.libraryID,
@@ -259,7 +265,7 @@ public actor ModelLibrary {
                       value.bookmark == nil, value.record.directory?.lastPathComponent == grant.installationName,
                       value.verifiedRoot != nil, value.verifiedDirectories != nil,
                       Set(value.verifiedFiles.keys) == Set(entry.files.map(\.path)),
-                      value.recipeIdentity == identity, value.record.state == .installed,
+                      (value.recipeIdentity == identity || legacy != nil), value.record.state == .installed,
                       value.control?.role == .original, value.control?.fileState == .verified,
                       value.control?.executionCopyID == nil, value.control?.executionRevision == nil,
                       value.deletion == nil, value.control?.downloadOwner == nil,
@@ -269,7 +275,13 @@ public actor ModelLibrary {
             }
             if let recorded = value.recipeIdentity {
                 if recorded != identity {
-                    if try Self.isACESourceCorrection(from: recorded, to: entry) {
+                    if try legacy != nil || Self.isACESourceCorrection(from: recorded, to: current) {
+                        if legacy != nil {
+                            updatedACEInventory = true
+                            if !Self.ownsLegacyACECode(value) {
+                                disk.records[index].record = value.record.replacingTotalBytes(current.totalBytes)
+                            }
+                        }
                         correctedACESourceIDs.insert(value.record.id)
                         disk.records[index].precedingRecipeIdentity = recorded
                         disk.records[index].recipeIdentity = identity
@@ -316,6 +328,17 @@ public actor ModelLibrary {
                 disk.records[index].record.error = "上次操作中断；请点击继续，不会自动恢复下载。"; disk.records[index].record.errorCode = "model.failure.previousOperationInterrupted"
             }
         }
+        if !correctedACESourceIDs.isEmpty, let originalIndex {
+            // Recovery can persist records before the final startup write.
+            // Never reuse the backup of the earlier URL-only correction.
+            try checkpoint(updatedACEInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup")
+            let backup = updatedACEInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
+            if try Self.exists(backup, in: directory) {
+                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
+                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.", presentationCode: "model.failure.aceSourceBackupConflict")
+                }
+            } else { try directory.atomicWrite(originalIndex, to: backup) }
+        }
         if let bookmark = disk.rootBookmark {
             do {
                 let scope = try ModelScopedLocation.restore(bookmark)
@@ -346,15 +369,6 @@ public actor ModelLibrary {
                 }
             } else { try directory.atomicWrite(originalIndex, to: backup) }
         }
-        if !correctedACESourceIDs.isEmpty, let originalIndex {
-            try checkpoint("aceSourceCorrection.backup")
-            let backup = "index.ace-source-v1.backup.json"
-            if try Self.exists(backup, in: directory) {
-                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.", presentationCode: "model.failure.aceSourceBackupConflict")
-                }
-            } else { try directory.atomicWrite(originalIndex, to: backup) }
-        }
         if disk.schemaVersion == 1, let originalIndex {
             try checkpoint("migration.backup")
             let backup = "index.v1.backup.json"
@@ -377,14 +391,26 @@ public actor ModelLibrary {
                 task.postActionErrorCode = "model.failure.preparationRecoveryPending"
             }
             let resource = try stored(task.resourceID.modelID)
-            if migratedWanIDs.contains(task.resourceID.modelID) || correctedACESourceIDs.contains(task.resourceID.modelID), task.recipeIdentity == resource.precedingRecipeIdentity,
+            // A journal may have persisted the upgraded resource before the
+            // download queue was rewritten. Resume that exact migration only.
+            let oldACE: ModelCatalogEntry?
+            if resource.record.catalogID == ModelACEPreparation.catalogID, task.recipeIdentity != resource.recipeIdentity {
+                oldACE = try Self.legacyACEInventory(resource, current: catalogEntry(resource.record.catalogID))
+            } else { oldACE = nil }
+            if migratedWanIDs.contains(task.resourceID.modelID) || correctedACESourceIDs.contains(task.resourceID.modelID) || oldACE != nil,
+               task.recipeIdentity == resource.precedingRecipeIdentity,
                !task.state.isTerminal, let recipe = resource.recipeIdentity {
                 task = task.upgradingRecipe(recipe); task.state = .paused
                 disk.downloads![index] = task
                 mutate(task.resourceID.modelID) { $0.control?.downloadOwner = .init(task) }
             }
+            // A terminal receipt can still predate the companion URL correction.
+            let historicalACE = try oldACE.map { old in
+                try task.state.isTerminal && resource.precedingRecipeIdentity == Self.recipeIdentity(old)
+                    && task.recipeIdentity == Self.recipeIdentity(Self.legacyACESourceEntry(old))
+            } ?? false
             guard task.catalogID == resource.record.catalogID,
-                  task.recipeIdentity == resource.recipeIdentity || (task.state.isTerminal && task.recipeIdentity == resource.precedingRecipeIdentity),
+                  task.recipeIdentity == resource.recipeIdentity || (task.state.isTerminal && task.recipeIdentity == resource.precedingRecipeIdentity) || historicalACE,
                   task.attempts >= 0, (0...3).contains(task.automaticRetries) else {
                 throw ModelLibraryError.integrity("下载任务与资源配方不符。", presentationCode: "model.failure.downloadResourceRecipeMismatch")
             }
@@ -1028,14 +1054,19 @@ public actor ModelLibrary {
             _ = try resolved(reusable)
             return id
         }
-        let entry = try entry(for: sourceID)
+        // Copy only today's data inventory from a verified legacy original.
+        let entry = try catalogEntry(original.record.catalogID)
         if ModelACEPreparation.supports(entry) { try requireACELibraryRecoveryCleared() }
         guard let root = libraryRoot else { throw ModelLibraryError.libraryLocationRequired }
         try validateManagedRoot(root)
         let source = try resolved(original)
         let copyFiles = try original.control?.preparationRecipe == ModelACEPreparation.recipe ? ModelACEPreparation.requiredFiles(in: source, entry: entry) : original.control?.role == .execution ? Self.preparedFiles(in: source, entry: entry) : entry.files
         let verifiedSource = try stored(sourceID)
-        let expected = ModelRequiredTree(files: verifiedSource.verifiedFiles, directories: verifiedSource.verifiedDirectories ?? [:])
+        var expectedFiles = verifiedSource.verifiedFiles
+        if try Self.legacyACEInventory(verifiedSource, current: entry) != nil {
+            for file in ModelACEPreparation.legacyCode { expectedFiles.removeValue(forKey: file.path) }
+        }
+        let expected = ModelRequiredTree(files: expectedFiles, directories: verifiedSource.verifiedDirectories ?? [:])
         return try await publishIndependentCopy(original: original, source: source, root: root,
             entry: entry, copyFiles: copyFiles, expected: expected, checkpoint: checkpoint, afterIndexRename: afterIndexRename)
     }
@@ -1747,6 +1778,16 @@ public actor ModelLibrary {
         }
         // Check the remaining queue before writing, but not when verifying
         // an already published installation to recover its missing receipt.
+        if entry.id == ModelACEPreparation.catalogID {
+            // A pre-upgrade stage can retain complete pinned leaves. Never
+            // fetch, truncate or publish a partial historical script.
+            let progress = try stored(id).files
+            guard entry.files.filter({ $0.path.hasSuffix(".py") }).allSatisfy({
+                progress[$0.path]?.completed == $0.size
+            }) else {
+                throw ModelLibraryError.integrity("固定下载配方已改变；保留已有文件，拒绝混合断点。", presentationCode: "model.failure.downloadRecipeChanged")
+            }
+        }
         if activeDownload?.resource == id { try requireQueueSpace() }
         let content = try stagingContent(id, create: true)
         let existing = try content.entries(expectedPaths: Set(entry.files.map(\.path)))
@@ -1813,6 +1854,27 @@ public actor ModelLibrary {
         }
     }
 
+    private func transfer(_ range: ModelByteRange, to fd: Int32,
+                          checkpoints: AsyncStream<ModelFileIdentity>.Continuation) async throws {
+        defer { checkpoints.finish() }
+        var request = range
+        request.checkpoints = checkpoints
+        try await transport.download(request, to: fd)
+    }
+
+    private func saveDownloadProgress(_ file: ModelFile, model id: ModelID, identity: ModelFileIdentity,
+                                      validator: ModelRangeValidator) throws {
+        let offset = UInt64(identity.size)
+        progressMutation = true
+        defer { progressMutation = false }
+        mutate(id) {
+            $0.files[file.path] = .init(completed: offset, identity: identity,
+                                       entityTagDigest: offset < file.size ? validator.current : nil)
+            $0.record.downloadedBytes = $0.files.values.reduce(0) { $0 + $1.completed }
+        }
+        try persist()
+    }
+
     private func download(_ file: ModelFile, model id: ModelID, content: ModelDirectory, entry: ModelCatalogEntry) async throws {
         var offset = try stored(id).files[file.path]!.completed
         if offset == file.size {
@@ -1829,31 +1891,63 @@ public actor ModelLibrary {
               actual.size >= 0, UInt64(actual.size) >= offset, UInt64(actual.size) <= min(file.size, offset + Self.chunkBytes) else {
             throw ModelLibraryError.integrity("断点文件已被替换或大小异常：\(file.path)", presentationCode: "model.failure.partialFileChanged", arguments: ["path": String(describing: file.path)])
         }
-        guard ftruncate(fd, off_t(offset)) == 0, lseek(fd, off_t(offset), SEEK_SET) == off_t(offset) else {
+        // A crash or a rejected transfer can leave an uncommitted tail. Only
+        // resume from the synced ledger, never credit arbitrary file growth.
+        guard (actual.size == offset || ftruncate(fd, off_t(offset)) == 0),
+              lseek(fd, off_t(offset), SEEK_SET) == off_t(offset) else {
             throw ModelDirectory.failure("恢复下载断点", presentationCode: "model.fileFailure.recoverDownloadPartial")
         }
+        let validator = ModelRangeValidator(expected: expected.entityTagDigest)
         while offset < file.size {
             try Task.checkCancellation(); try content.validateLocation()
-            let end = min(offset + Self.chunkBytes, file.size) - 1
+            let remainingInChunk = Self.chunkBytes - offset % Self.chunkBytes
+            let end = offset + min(remainingInChunk, file.size - offset) - 1
             let url = sourceURL(entry: entry, file: file, start: offset)
             var range = ModelByteRange(url: url, start: offset, end: end, total: file.size)
+            range.validator = validator
             if sourceBaseURL == nil, file.source != .githubRaw, let credential = downloadCredential {
                 range.credential = credential
                 range.authorizedPath = url.path
             }
-            try await transport.download(range, to: fd)
-            try Task.checkCancellation()
-            try content.validateLocation()
-            offset = end + 1
-            let current = try ModelDirectory.identity(fd, regular: true)
-            guard current.sameNode(expected.identity), current.size == offset else { throw ModelLibraryError.integrity("下载文件发生变化。", presentationCode: "model.failure.downloadFileChanged") }
-            progressMutation = true
-            defer { progressMutation = false }
-            mutate(id) {
-                $0.files[file.path] = .init(completed: offset, identity: current)
-                $0.record.downloadedBytes = $0.files.values.reduce(0) { $0 + $1.completed }
+            let interruption: (any Error)?
+            do {
+                // The child is drained before closing the descriptor, even when
+                // persisting a checkpoint fails or the parent is cancelled.
+                let (progress, checkpoints) = AsyncStream<ModelFileIdentity>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                let request = range
+                async let result: Void = transfer(request, to: fd, checkpoints: checkpoints)
+                for await saved in progress {
+                    let live = try content.fileIdentity(file.path)
+                    guard saved.sameNode(expected.identity), saved.sameNode(live),
+                          saved.size > offset, saved.size <= end, live.size >= saved.size, live.size <= end + 1 else {
+                        throw ModelByteRange.fileChanged
+                    }
+                    try saveDownloadProgress(file, model: id, identity: saved, validator: validator)
+                    offset = UInt64(saved.size)
+                }
+                try await result
+                interruption = nil
+            } catch {
+                let body = error as? InterruptedModelBody
+                guard body != nil || error is ModelTransientDownloadError || error is CancellationError else { throw error }
+                let cause: any Error = body?.failure ?? error
+                // The delegate has drained. Its dup shares this descriptor's
+                // position, unlike a separate writer appending to the path.
+                guard lseek(fd, 0, SEEK_CUR) > offset else { throw cause }
+                try range.synchronize(fd)
+                interruption = cause
             }
-            try persist()
+            let current = try ModelDirectory.identity(fd, regular: true)
+            guard current.sameNode(expected.identity), current.size == lseek(fd, 0, SEEK_CUR),
+                  current.size > offset, current.size <= end + 1,
+                  interruption != nil || current.size == end + 1,
+                  try content.fileIdentity(file.path) == current else {
+                throw ModelByteRange.fileChanged
+            }
+            offset = UInt64(current.size)
+            try saveDownloadProgress(file, model: id, identity: current, validator: validator)
+            if let interruption { throw interruption }
+            try Task.checkCancellation()
         }
     }
 
@@ -2177,7 +2271,32 @@ public actor ModelLibrary {
     private func catalogEntry(_ id: String) throws -> ModelCatalogEntry {
         guard let value = catalog.first(where: { $0.id == id }) else { throw ModelLibraryError.invalidCatalog("不支持的模型目录条目。", presentationCode: "model.failure.catalogEntryUnsupported") }; return value
     }
-    private func entry(for id: ModelID) throws -> ModelCatalogEntry { try catalogEntry(stored(id).record.catalogID) }
+    private func entry(for id: ModelID) throws -> ModelCatalogEntry {
+        let value = try stored(id), current = try catalogEntry(value.record.catalogID)
+        if Self.ownsLegacyACECode(value), let legacy = try Self.legacyACEInventory(value, current: current) {
+            return legacy
+        }
+        return current
+    }
+
+    private static func ownsLegacyACECode(_ value: StoredRecord) -> Bool {
+        value.record.catalogID == ModelACEPreparation.catalogID && ModelACEPreparation.legacyCode.contains {
+            value.verifiedFiles[$0.path] != nil || value.files[$0.path] != nil
+        }
+    }
+
+    // A managed installation retains its exact verified tree (including old
+    // script inodes). Only the two previously shipped recipes may own them.
+    private static func legacyACEInventory(_ value: StoredRecord, current: ModelCatalogEntry) throws -> ModelCatalogEntry? {
+        guard current.id == ModelACEPreparation.catalogID,
+              current == (try ModelCatalog.entries().first { $0.id == current.id }) else { return nil }
+        let recorded = try value.recipeIdentity == recipeIdentity(current) ? value.precedingRecipeIdentity : value.recipeIdentity
+        guard let recorded else { return nil }
+        let old = ModelACEPreparation.legacyInstallation(current)
+        guard try recorded == recipeIdentity(old) || recorded == recipeIdentity(legacyACESourceEntry(old)) else { return nil }
+        return old
+    }
+
     private static func isWanTokenizerUpgrade(from recorded: String, to entry: ModelCatalogEntry) throws -> Bool {
         guard let frozen = try ModelCatalog.entries().first(where: { $0.id == "wan21-t2v-1.3b-bf16" }),
               entry == frozen, entry.files.count == 7 else { return false }
@@ -6091,7 +6210,7 @@ private extension ModelLibrary {
             throw ModelLibraryError.unavailable("The prepared copy changed.", presentationCode: "modelManagement.targetChanged")
         }
         let directory = try resolved(copy)
-        let files = try ModelACEPreparation.requiredFiles(in: directory, entry: entry)
+        let files = try ModelACEPreparation.requiredFiles(in: directory, entry: self.entry(for: copy.record.id))
         guard Set(files.map(\.path)) == Set(copy.verifiedFiles.keys),
               files.allSatisfy({ copy.verifiedFiles[$0.path]?.size == Int64(exactly: $0.size) }) else {
             throw ModelLibraryError.integrity("Prepared model files changed.", presentationCode: "model.failure.preparedExactModelMismatch")

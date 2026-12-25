@@ -29,6 +29,9 @@ public struct QwenVLMModelInventory: Sendable {
                 }
             } || message.toolCalls != nil
         }) else {
+            if text.messages != nil {
+                throw InferenceFailure.invalidRequest("Empty conversation message.")
+            }
             throw InferenceFailure.invalidRequest("VLM request needs text or visual input, and text is limited to 1 MiB.")
         }
         let fileSet = try LocalModelFileSet.resolve(request.model.revision)

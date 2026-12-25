@@ -472,9 +472,29 @@ def _native_contract():
     return module
 
 
-def check_media_payload(root: Path) -> None:
+class ReleaseArchitectures:
+    """Check every native file during the existing no-follow media scan."""
+
+    def __init__(self, *, collect_universal: bool = False):
+        self.collect_universal = collect_universal
+        self.universal: list[Path] = []
+        self.arm64: set[Path] = set()
+
+    def __call__(self, relative: Path, header: bytes) -> None:
+        # MH_MAGIC_64, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL (not arm64e).
+        if len(header) == 32 and header[:12] == bytes.fromhex("cffaedfe 0c000001 00000000"):
+            self.arm64.add(relative)
+        elif self.collect_universal and header[:4] in (
+            b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"
+        ):
+            self.universal.append(relative)
+        else:
+            raise ResourceError(f"Release needs thin arm64 Mach-O: {relative}")
+
+
+def check_media_payload(root: Path, *, inspect_macho: ReleaseArchitectures | None = None) -> None:
     try:
-        _native_contract().check_media_payload(root)
+        _native_contract().check_media_payload(root, inspect_macho=inspect_macho)
     except (ValueError, OSError) as error:
         raise ResourceError(str(error)) from error
 
@@ -608,7 +628,8 @@ def check_helper_sandboxes(root: Path) -> list[str]:
     finally: sys.path.remove(str(packaging))
 
 
-def validate_prepared(root: Path, expected_config_digest: str | None = None) -> dict[str, Any]:
+def validate_prepared(root: Path, expected_config_digest: str | None = None, *,
+                      inspect_macho: ReleaseArchitectures | None = None) -> dict[str, Any]:
     root = _absolute_directory(str(root), "prepared resource set")
     try:
         root_entries = {entry.name for entry in root.iterdir()}
@@ -656,7 +677,7 @@ def validate_prepared(root: Path, expected_config_digest: str | None = None) -> 
         if actual != recorded:
             raise ResourceError(f"prepared engine inventory differs from its resource manifest: {name}")
     check_zero_weights(root)
-    check_media_payload(root)
+    check_media_payload(root, inspect_macho=inspect_macho)
     check_helper_sandboxes(engine_root)
     return manifest
 

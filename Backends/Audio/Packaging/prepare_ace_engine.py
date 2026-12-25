@@ -62,8 +62,7 @@ def patch_source_copy(staging_vendor: Path, manifest: dict) -> dict:
         descriptors.append({'path': relative, 'baseSHA256': base_sha,
                             'patchedSHA256': item['sha256']})
     patched['sourcePatches'] = descriptors
-    validate_manifest(patched)
-    return patched
+    return validate_manifest(patched)
 
 
 def checked_manifest(path: Path, vendor: Path) -> dict:

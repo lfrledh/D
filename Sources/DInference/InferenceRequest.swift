@@ -64,7 +64,12 @@ public enum InferenceLoadingSelection: String, Sendable, Codable { case automati
 public struct InferenceRequest: Sendable, Codable, Equatable, Identifiable {
     public let id: UUID
     public let model: ModelReference
-    public let input: InferenceInput
+    public private(set) var input: InferenceInput
+    public func replacingInput(_ value: InferenceInput) -> Self {
+        var copy = self
+        copy.input = value
+        return copy
+    }
     /// Explicit caller selection, frozen with the job. Nil uses the host's default.
     /// This is a runtime admission budget, never a measured physical-memory cap.
     /// Backends may explicitly map it to a soft guidance value; video currently does.

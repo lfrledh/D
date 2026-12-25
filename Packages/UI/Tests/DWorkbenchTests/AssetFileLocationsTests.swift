@@ -312,7 +312,7 @@ struct AssetFileLocationsTests {
         let old = try JSONEncoder().encode(legacy); try old.write(to: path)
         let reopened = try await ProjectStore.open(at: store.rootURL)
         let current = await reopened.snapshot()
-        #expect(current.schemaVersion == 20 && current.id == legacy.id && current.effectiveInstanceID == legacy.id)
+        #expect(current.schemaVersion == ProjectManifest.currentSchemaVersion && current.id == legacy.id && current.effectiveInstanceID == legacy.id)
         #expect(try Data(contentsOf: store.rootURL.appendingPathComponent("project.v19.backup.json")) == old)
         try await reopened.close()
     }

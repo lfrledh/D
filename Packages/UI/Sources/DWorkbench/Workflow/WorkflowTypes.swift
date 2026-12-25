@@ -189,15 +189,24 @@ public struct WorkflowAssetRecord: Codable, Sendable, Equatable {
     public var parents: [WorkflowAssetReference]
     public var operationID: String
     public var stepID: UUID?
-    public var request: InferenceRequest?
+    enum CodingKeys: String, CodingKey {
+        case reference, parents, operationID, stepID, storedRequest = "request", metadata, messageEnd
+    }
+    var messageEnd: Int?
+    var storedRequest: WorkflowRecordedRequest?
+    public var request: InferenceRequest? {
+        get { storedRequest?.value }
+        set { storedRequest = newValue.map { WorkflowRecordedRequest($0) } }
+    }
     public var metadata: [String: String]
     public init(reference: WorkflowAssetReference, parents: [WorkflowAssetReference] = [], operationID: String,
                 stepID: UUID? = nil, request: InferenceRequest? = nil, metadata: [String: String] = [:]) {
         self.reference = reference; self.parents = parents; self.operationID = operationID
-        self.stepID = stepID; self.request = request; self.metadata = metadata
+        self.stepID = stepID; self.metadata = metadata; self.request = request
     }
 }
 public struct WorkflowArchive: Codable, Sendable, Equatable {
+    var messageTable: [WorkflowMessageCell]?
     static let supportedVersions = 1...4
     public var containerSubmissions: [WorkflowContainerSubmission]?
     public var assetCollection: WorkflowAssetCollection?

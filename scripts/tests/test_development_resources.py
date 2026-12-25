@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import stat
 import struct
@@ -686,6 +687,121 @@ class MediaPayloadTests(unittest.TestCase):
         rewrite_engine_manifest(engine, name)
         with self.assertRaisesRegex(self.core.ResourceError, "H3 notice identity"):
             self.core.inspect_engine(engine, name)
+
+
+class ReleasePackagingTests(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        for name, source in (("core", PREPARE), ("build", REPOSITORY / "scripts/build-development-app.py")):
+            spec = importlib.util.spec_from_file_location("release_fixture_" + name, source)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            setattr(self, name, module)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.arm = struct.pack("<8I", 0xFEEDFACF, 0x100000C, 0, 6, 0, 0, 0, 0)
+        self.intel = struct.pack("<8I", 0xFEEDFACF, 0x1000007, 3, 6, 0, 0, 0, 0)
+        table = struct.pack(">12I", 0xCAFEBABE, 2, 0x1000007, 3, 4096, 32, 12, 0x100000C, 0, 8192, 32, 12)
+        self.fat = table.ljust(4096, b"\0") + self.intel.ljust(4096, b"\0") + self.arm
+
+    def test_release_checks_main_and_nested_non_executable_code_debug_keeps_universal(self):
+        main = self.root / "Contents/MacOS/D"
+        nested = self.root / "Contents/Frameworks/Helper.bundle/Contents/Resources/opaque"
+        for path in (main, nested):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.arm)
+        check = self.build._check_candidate_payload
+        self.assertEqual(check(self.core, self.root, True), {p.relative_to(self.root) for p in (main, nested)})
+        for path in (main, nested):
+            for data in (self.fat, self.intel, self.arm[:12], self.arm[:8] + b"\x02" + self.arm[9:]):
+                with self.subTest(path=path, header=data[:12]):
+                    path.write_bytes(data)
+                    check(self.core, self.root, False)
+                    with self.assertRaisesRegex(self.core.ResourceError, "arm64.*" + path.name):
+                        check(self.core, self.root, True)
+            path.write_bytes(self.arm)
+        main.write_bytes(b"not native")
+        with self.assertRaisesRegex(self.build.BuildError, "main executable"):
+            check(self.core, self.root, True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses Apple's lipo on synthetic Mach-O data")
+    def test_release_extracts_verified_slice_and_refreshes_only_private_manifests(self):
+        from unittest.mock import patch
+        source = self.root / "source"
+        engines = {name: write_engine(source / "Engines", name) for name in ENGINE_NAMES}
+        name = "AudioEngine.dengine"
+        library = engines[name] / "vendor/opaque"
+        library.write_bytes(self.fat)
+        rewrite_engine_manifest(engines[name], name)
+        inventory = {key: self.core.inspect_engine(path, key) for key, path in engines.items()}
+        original = self.core._resource_manifest("a" * 64, inventory)
+        (source / self.core.RESOURCE_MANIFEST).write_text(json.dumps(original))
+        scan = self.core.ReleaseArchitectures(collect_universal=True)
+        self.assertEqual(self.core.validate_prepared(source, inspect_macho=scan), original)
+        self.assertEqual(scan.universal, [library.relative_to(source)])
+        def preflight(configuration, resources):
+            return subprocess.run(
+                [sys.executable, "-IB", PREPARE.with_name("verify-development-resources.py"), "--prepared", resources],
+                env=dict(os.environ, CONFIGURATION=configuration), capture_output=True, text=True, timeout=15)
+        debug = preflight("Debug", source)
+        self.assertEqual(debug.returncode, 0, debug.stderr)
+        rejected = preflight("Release", source)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("arm64", rejected.stderr)
+
+        run = subprocess.run
+        for valid in (False, True):
+            stage = self.root / ("success" if valid else "failure")
+            shutil.copytree(source / "Engines", stage / "Engines")
+            verified = []
+            def simulate_signature(argv, **kwargs):
+                if argv[0] != "/usr/bin/codesign":
+                    return run(argv, **kwargs)
+                self.assertEqual(argv[1:-1], ["--verify", "--strict"])
+                self.assertTrue(kwargs["check"])
+                verified.append(Path(argv[-1]).read_bytes())
+                if not valid:
+                    raise subprocess.CalledProcessError(1, argv)
+                return subprocess.CompletedProcess(argv, 0)
+
+            with patch.object(subprocess, "run", side_effect=simulate_signature):
+                if valid:
+                    result = self.build._thin_release_engines(self.core, stage, original, scan.universal)
+                    self.assertNotEqual(result, original)
+                    self.assertEqual(result, self.core.validate_prepared(stage))
+                    self.assertEqual((stage / scan.universal[0]).read_bytes(), self.arm)
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.build._thin_release_engines(self.core, stage, original, scan.universal)
+                    self.assertFalse((stage / self.core.RESOURCE_MANIFEST).exists())
+            self.assertEqual(verified, [self.arm])
+            if valid:
+                release = preflight("Release", stage)
+                self.assertEqual(release.returncode, 0, release.stderr)
+            self.assertEqual(self.core.validate_prepared(source), original)
+            self.assertEqual(library.read_bytes(), self.fat)
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses plutil for Xcode and .strings files")
+    def test_target_settings_and_candidate_metadata(self):
+        from unittest.mock import patch
+        def read(path):
+            return plistlib.loads(subprocess.check_output(["/usr/bin/plutil", "-convert", "xml1", "-o", "-", REPOSITORY / path]))
+        objects = read("D.xcodeproj/project.pbxproj")["objects"]
+        app = next(obj for obj in objects.values() if obj["isa"] == "PBXNativeTarget" and obj["name"] == "D")
+        configs = [objects[key] for key in objects[app["buildConfigurationList"]]["buildConfigurations"]]
+        settings = {c["name"]: c["buildSettings"] for c in configs}
+        self.assertEqual(settings["Release"]["ARCHS"], "arm64")
+        self.assertNotIn("ARCHS", settings["Debug"])
+        self.assertNotIn("INFOPLIST_KEY_NSHumanReadableCopyright", settings["Release"])
+        with patch.object(subprocess, "check_output", return_value="1798156800"):
+            info = self.build._prepared_info(REPOSITORY / "D/Info.plist", "a" * 40, "b" * 40)
+        self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.graphics-design")
+        self.assertEqual(info["NSHumanReadableCopyright"], "© 2026 D")
+        self.assertNotIn("ITSAppUsesNonExemptEncryption", info)
+        self.assertEqual(info["CFBundleDocumentTypes"][0]["LSHandlerRank"], "None")
+        english = read("D/en.lproj/InfoPlist.strings")
+        self.assertIn("removable", english["NSRemovableVolumesUsageDescription"].lower())
 
 
 class CapacityAndCloneTests(unittest.TestCase):

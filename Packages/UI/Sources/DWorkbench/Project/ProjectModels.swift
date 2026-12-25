@@ -231,8 +231,10 @@ public struct ProjectDraft: Codable, Sendable, Equatable {
 }
 
 public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
-    public static let currentSchemaVersion = 20
-    public static let readableSchemaVersions = Set(1...12).union([16, 17, 18, 19, 20])
+    public static let currentSchemaVersion = 21
+    public static let readableSchemaVersions = Set(1...12).union(16...currentSchemaVersion)
+    // v9 and v10 were separate branches. The combined format starts at v11.
+    var supportsImageReferences: Bool { schemaVersion == 9 || schemaVersion >= 11 }
     public var schemaVersion: Int
     /// Monotonic committed state version lets the UI discard a late, stale actor response.
     public var revision: UInt64
@@ -300,7 +302,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
             // Current-format omissions are corruption, not a request for legacy defaults.
             _ = try CurrentGenerationFields(from: decoder)
         }
-        if [10, 11, 12, 16, 17, 18, 19, 20].contains(schemaVersion) { _ = try CurrentTextSourcesFields(from: decoder) }
+        if schemaVersion >= 10 { _ = try CurrentTextSourcesFields(from: decoder) }
         revision = try values.decodeIfPresent(UInt64.self, forKey: .revision) ?? 0
         id = try values.decode(UUID.self, forKey: .id)
         instanceID = try values.decodeIfPresent(UUID.self, forKey: .instanceID)
@@ -312,7 +314,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
                                                           forKey: .pendingAudioCaptures) ?? []
         workflowSnapshot = try values.decodeIfPresent(WorkflowSnapshotPointer.self, forKey: .workflowSnapshot)
         if schemaVersion == 1 {
-            // Stable across a crash after the backup but before v2 publication. Object
+            // Stable across a crash after the backup but before publication. Object
             // categories have separate identity spaces; no existing ID is rewritten.
             let legacyDraft = try values.decodeIfPresent(ProjectDraft.self, forKey: .draft) ?? .init()
             documents = [ProjectDocument(id: id, name: "图像探索", draft: legacyDraft,

@@ -1,6 +1,6 @@
 import CoreGraphics
 import CryptoKit
-import DWorkbench
+@testable import DWorkbench
 import Foundation
 import ImageIO
 import Testing
@@ -8,6 +8,35 @@ import UniformTypeIdentifiers
 
 @Suite("Workflow image processor")
 struct WorkflowImageProcessorTests {
+    @Test(arguments: VideoPhotoFixture.allCases)
+    func videoPhotoNormalization(_ photo: VideoPhotoFixture) throws {
+        let original = try photo.data()
+        let metadata = try ImageReferencePixels.originalImageMetadata(original, mediaType: photo.mediaType)
+        let product = try WorkflowImageProcessor.videoFrame(original, mediaType: photo.mediaType,
+            metadata: metadata, targetWidth: 64, targetHeight: 64)
+        try photo.check(product.data)
+        #expect(product.details["converted"] == "true")
+        #expect(product.details["originalFormat"] == photo.mediaType)
+        #expect(product.details["normalizedOrientation"] == "1")
+        #expect(product.details["normalizedColorSpace"] == "sRGB-8-bit")
+        #expect(product.details["backgroundPolicy"] == "white")
+    }
+
+    @Test func largePhotoResizesButCannotMasqueradeAsAnotherFrame() throws {
+        let bytes = try VideoPhotoFixture.largeJPEG.data()
+        let product = try WorkflowImageProcessor.process(bytes, operationID: "d.image.resize",
+            parameters: ["width": .integer(64), "height": .integer(64), "mode": .text("fit")])
+        #expect(try ImageFixture.dimensions(product.data) == .init(width: 64, height: 64))
+        #expect(try ImageFixture.pixel(product.data, x: 32, y: 1).alpha == 0)
+        #expect(try ImageFixture.pixel(product.data, x: 32, y: 32).alpha == 255)
+        for type in ["image/jpeg", "image/heic", "image/png"] {
+            #expect(throws: ImageReferencePixelsError.formatMismatch) {
+                try WorkflowImageProcessor.videoFrame(bytes, mediaType: type,
+                    metadata: .init(width: 6048, height: 8064), targetWidth: 64, targetHeight: 64)
+            }
+        }
+    }
+
     @Test func transparentPNGConvertsToExplicitWhiteAndBlackJPEGBackgrounds() throws {
         let source = try ImageFixture.png(width: 64, height: 32) { x, _ in
             x < 32 ? (0, 0, 0, 0) : (220, 40, 20, 255)
@@ -340,6 +369,79 @@ struct WorkflowImageProcessorTests {
         #expect(throws: WorkflowImageProcessorError.unsupportedOperation("d.image.upscale")) {
             try WorkflowImageProcessor.process(
                 source, operationID: "d.image.upscale", parameters: [:])
+        }
+    }
+}
+
+enum VideoPhotoFixture: String, CaseIterable, Sendable {
+    case jpeg, heic, displayP3, transparent, largeJPEG
+
+    var mediaType: String {
+        switch self {
+        case .jpeg, .largeJPEG: "image/jpeg"
+        case .heic: "image/heic"
+        case .displayP3, .transparent: "image/png"
+        }
+    }
+
+    func data() throws -> Data {
+        switch self {
+        case .largeJPEG:
+            return JPEGReferenceFixture.neutral(width: 8064, height: 6048)
+        case .jpeg:
+            return try ImageFixture.jpeg(width: 128, height: 64, orientation: 6) { x, _ in
+                x < 64 ? (230, 20, 0, 255) : (0, 5, 230, 255)
+            }
+        case .heic:
+            // Local x265 red/blue split, one HEVC item, irot=3. No encoder required at test time.
+            return try #require(Data(base64Encoded:
+                "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAABRm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAA" +
+                "DnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABZgAAACMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABo" +
+                "dmMxAAAAAMppcHJwAAAAq2lwY28AAAB2aHZjQwEBYAAAAJAAAAAAAB7wAPz9+PgAAA8DoAABABhAAQwB//8BYAAAAwCQAAAD" +
+                "AAADAB6VmAmhAAEAKUIBAQFgAAADAJAAAAMAAAMAHqAQIEFllZpJMrwFoCAAAAMAIAAAAwMhogABAAdEAcFytCJAAAAAFGlz" +
+                "cGUAAAAAAAAAgAAAAEAAAAAQcGl4aQAAAAADCAgIAAAACWlyb3QDAAAAF2lwbWEAAAAAAAAAAQABBIECA4QAAAArbWRhdAAA" +
+                "AB8oAa8dgPfPgP/xzB/KXhczla7HU//Uz8eZlH9SZGq+"))
+        case .displayP3:
+            let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3)?.copyICCData()) as Data
+            let profile = Data("fixture-p3\0\0".utf8) + (try PNGFixture.compress(p3))
+            return try PNGFixture.png(colorChunks: [PNGFixture.chunk("iCCP", profile)],
+                scanlines: PNGFixture.solidScanlines([180, 80, 120]))
+        case .transparent:
+            return try ImageFixture.png(width: 64, height: 64) { x, _ in
+                x < 32 ? (0, 0, 0, 0) : (128, 0, 0, 128)
+            }
+        }
+    }
+
+    func check(_ bytes: Data) throws {
+        #expect(bytes.starts(with: PNGFixture.signature))
+        let size = try ImageFixture.dimensions(bytes)
+        let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let space = try #require(image.colorSpace)
+        let srgb = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        #expect(CFEqual(space, srgb))
+        #expect(image.bitsPerComponent == 8)
+        #expect([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
+        let pixel = try ImageFixture.pixel(bytes, x: 8, y: 8)
+        switch self {
+        case .jpeg, .heic:
+            #expect(size == .init(width: 32, height: 64))
+            #expect(pixel.red > 200 && pixel.blue < 40)
+            let bottom = try ImageFixture.pixel(bytes, x: 8, y: 52)
+            #expect(bottom.blue > 200 && bottom.red < 40)
+        case .largeJPEG:
+            #expect(size == .init(width: 64, height: 48))
+            #expect(abs(Int(pixel.red) - 128) <= 2)
+        case .displayP3:
+            #expect(size == .init(width: 64, height: 64))
+            #expect(abs(Int(pixel.red) - 194) <= 2 && abs(Int(pixel.green) - 72) <= 2)
+            #expect(abs(Int(pixel.blue) - 121) <= 2)
+        case .transparent:
+            #expect(pixel.red == 255 && pixel.green == 255 && pixel.blue == 255 && pixel.alpha == 255)
+            let half = try ImageFixture.pixel(bytes, x: 50, y: 8)
+            #expect(half.red == 255 && half.alpha == 255)
+            #expect(abs(Int(half.green) - 127) <= 1 && abs(Int(half.blue) - 127) <= 1)
         }
     }
 }

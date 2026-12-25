@@ -2450,8 +2450,14 @@ extension ChatPresentationTests {
         #expect(chat.selectedSession?.id == id && chat.selectedSession?.draft == "用户原文 👩🏽‍🎨")
         #expect(throws: (any Error).self) { try chat.newSession(id: id, initialDraft: "wrong") }
         #expect(chat.state == admitted)
-        #expect(throws: (any Error).self) { try chat.newSession(initialDraft: String(repeating: "x", count: 1_048_577)) }
-        #expect(chat.state == admitted)
+        let draft = String(repeating: "x", count: 1_048_577)
+        try await chat.setStorageLimit(bytes: 1_048_576)
+        let limited = chat.state
+        #expect(throws: (any Error).self) { try chat.newSession(initialDraft: draft) }
+        #expect(chat.state == limited)
+        try await chat.setStorageLimit(bytes: nil)
+        try chat.newSession(initialDraft: draft)
+        #expect(chat.selectedSession?.draft == draft)
         try await chat.flush(); try await close(store, root: root)
     }
 

@@ -70,8 +70,29 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     public private(set) var sessionID: UUID
     public let userMessageID: UUID
     public let assistantMessageID: UUID
-    public let node: WorkflowNode
-    public let messagesJSON: String
+    private var storedNode: ChatFrozenInput.Node
+    private var storedText: ChatFrozenInput.Text
+    public var node: WorkflowNode { storedNode.value }
+    public var messagesJSON: String { storedText.value }
+    var frozenInput: ChatFrozenInput? { storedText.frozen }
+    private enum CodingKeys: String, CodingKey {
+        case storedNode = "node", storedText = "messagesJSON"
+        case languageEnd, automaticSearch, executionRecords, id, sessionID, userMessageID
+        case assistantMessageID, inputs, systemPrompt, createdAt, replayedAttemptID, comparisonSourceAttemptID
+        case memoryUses, outputFormat, status, rawText, response, output
+        case issue, issueCode, issueArguments
+    }
+    var hasMatchingSnapshot: Bool {
+        storedNode.input != nil || storedNode.plain.parameters["messagesJSON"]?.string?.utf8.elementsEqual(storedText.plain.utf8) == true
+    }
+    var validationNode: WorkflowNode { storedNode.plain }
+    func sharing(_ history: ChatFrozenInput?) -> Self {
+        var copy = self, n = storedNode.plain
+        n.parameters["messagesJSON"] = .text("")
+        copy.storedText = .init("", history)
+        copy.storedNode = .init(n, history == nil ? nil : copy.storedText)
+        return copy
+    }
     public let inputs: [String: WorkflowValue]
     public let systemPrompt: String
     public let createdAt: Date
@@ -117,7 +138,7 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
                 node: WorkflowNode, messagesJSON: String, inputs: [String: WorkflowValue],
                 systemPrompt: String, createdAt: Date = Date(), status: Status = .running) {
         self.id = id; self.sessionID = sessionID; self.userMessageID = userMessageID
-        self.assistantMessageID = assistantMessageID; self.node = node; self.messagesJSON = messagesJSON
+        self.assistantMessageID = assistantMessageID; self.storedNode = .init(node); self.storedText = .init(messagesJSON)
         self.inputs = inputs; self.systemPrompt = systemPrompt; self.createdAt = createdAt
         self.status = status; self.rawText = ""; self.response = nil; self.output = nil; self.issue = nil
     }
@@ -156,6 +177,17 @@ public struct ChatSession: Codable, Sendable, Equatable, Identifiable {
     public var knowledgeExcerpts: [ChatKnowledgeExcerpt]?
     public init(id: UUID = UUID(), title: String = "New conversation") { self.id = id; self.title = title }
 
+    func sharesTranscript(with other: Self) -> Bool {
+        func shared<T>(_ lhs: [T], _ rhs: [T]) -> Bool {
+            lhs.count == rhs.count && lhs.withUnsafeBufferPointer { x in
+                rhs.withUnsafeBufferPointer { y in x.baseAddress == y.baseAddress }
+            }
+        }
+        return shared(messages, other.messages) && shared(attempts, other.attempts)
+            && (assistanceExecutions == nil) == (other.assistanceExecutions == nil)
+            && shared(assistanceExecutions ?? [], other.assistanceExecutions ?? [])
+    }
+
     public func path(to leaf: UUID?) throws -> [ChatMessage] {
         guard let leaf else { return [] }
         let byID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
@@ -182,6 +214,7 @@ public struct ChatPromptPreset: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct ChatState: Codable, Sendable, Equatable {
+    public var storageLimitBytes: Int?
     public var version = 1
     public var revision: UInt64 = 0
     public var selectedSessionID: UUID?
@@ -191,8 +224,10 @@ public struct ChatState: Codable, Sendable, Equatable {
     public var memoryEntries: [ChatMemoryEntry]?
     public init() {}
 
-    public func validate() throws {
-        guard version == 1, sessions.count <= 512, presets.count <= 128,
+    public func validate() throws { try validate(reusing: nil) }
+
+    func validate(reusing previous: ChatState?) throws {
+        guard version == 1, storageLimitBytes.map({ $0 > 0 }) ?? true, presets.count <= 128,
               Set(sessions.map(\.id)).count == sessions.count,
               Set(presets.map(\.id)).count == presets.count,
               selectedSessionID == nil || sessions.contains(where: { $0.id == selectedSessionID }) else {
@@ -219,20 +254,16 @@ public struct ChatState: Codable, Sendable, Equatable {
         guard memories.count <= 1024, Set(memories.map { "\($0.id):\($0.revision)" }).count == memories.count,
               memories.reduce(0, { $0 + $1.text.utf8.count }) <= 2_097_152 else { throw WorkflowIssue("记忆记录容量或版本身份无效。", code: "chat.error.invalidMemoryArchive") }
         for entry in memories { try entry.validate() }
+        let prior = Dictionary(uniqueKeysWithValues: (previous?.sessions ?? []).map { ($0.id, $0) })
         for session in sessions {
             guard !session.title.isEmpty, session.title.utf8.count <= 512,
-                  session.draft.utf8.count <= 1_048_576, session.systemPrompt.utf8.count <= 65_536,
-                  (session.selectionInstruction?.utf8.count ?? 0) <= 16_384,
-                  session.messages.count <= 10_000, session.attempts.count <= 10_000,
-                  Set(session.messages.map(\.id)).count == session.messages.count,
-                  Set(session.attempts.map(\.id)).count == session.attempts.count,
-                  session.selectedLeafID == nil || session.messages.contains(where: { $0.id == session.selectedLeafID }) else {
+                  session.systemPrompt.utf8.count <= 65_536,
+                  (session.selectionInstruction?.utf8.count ?? 0) <= 16_384 else {
                 throw WorkflowIssue("聊天会话内容或分支身份无效；原件保持只读。", code: "chat.error.invalidConversationArchive")
             }
             if let node = session.configuration { try Self.validateNode(node) }
             let artifacts = session.artifacts ?? []
-            guard artifacts.count <= 1024,
-                  Set(artifacts.map { "\($0.id):\($0.revision)" }).count == artifacts.count else {
+            guard Set(artifacts.map { "\($0.id):\($0.revision)" }).count == artifacts.count else {
                 throw WorkflowIssue("成果版本数量或身份无效。", code: "chat.error.invalidArtifactVersions")
             }
             for artifact in artifacts {
@@ -242,12 +273,12 @@ public struct ChatState: Codable, Sendable, Equatable {
                 }
             }
             let reranks = session.knowledgeReranks ?? []
-            guard reranks.count <= 256, Set(reranks.map(\.id)).count == reranks.count else { throw WorkflowIssue("资料重排记录数量或身份无效。", code: "chat.error.invalidRerankHistory") }
+            guard Set(reranks.map(\.id)).count == reranks.count else { throw WorkflowIssue("资料重排记录数量或身份无效。", code: "chat.error.invalidRerankHistory") }
             for record in reranks { try record.validate() }
             try session.outputFormat?.validate()
             try session.assistanceOptions?.validate()
             let assistance = session.assistanceExecutions ?? []
-            guard assistance.count <= 256, Set(assistance.map(\.id)).count == assistance.count else {
+            guard Set(assistance.map(\.id)).count == assistance.count else {
                 throw WorkflowIssue("辅助任务历史数量或身份无效。", code: "chat.error.invalidAssistanceHistory")
             }
             for execution in assistance {
@@ -265,11 +296,11 @@ public struct ChatState: Codable, Sendable, Equatable {
                 throw WorkflowIssue("Imported transcript mapping notes exceed the supported limit.", code: "chat.error.importMappingNotesLimit")
             }
             let activities = session.toolActivities ?? []
-            guard activities.count <= 256, Set(activities.map(\.id)).count == activities.count,
+            guard Set(activities.map(\.id)).count == activities.count,
                   activities.reduce(0, { $0 + ($1.resultJSON?.utf8.count ?? 0) }) <= 8_388_608 else { throw WorkflowIssue("工具历史超过保存预算。", code: "chat.error.toolHistoryStorageBudget") }
             for activity in activities { try activity.validate() }
             let summaries = session.contextSummaries ?? []
-            guard summaries.count <= 256, Set(summaries.map { "\($0.id):\($0.revision)" }).count == summaries.count,
+            guard Set(summaries.map { "\($0.id):\($0.revision)" }).count == summaries.count,
                   (session.memoryScopes?.count ?? 0) <= 2 else { throw WorkflowIssue("摘要历史或记忆范围无效。", code: "chat.error.invalidSummaryMemoryScope") }
             for summary in summaries { try summary.validate() }
             try session.contextChoices?.validate(messages: session.messages)
@@ -286,12 +317,20 @@ public struct ChatState: Codable, Sendable, Equatable {
                 }
             }
             try Self.validateExcerpts(session.knowledgeExcerpts)
+            // Only share validation for identical immutable array storage. Header
+            // and cross-session constraints above are always validated.
+            if let old = prior[session.id], session.selectedLeafID == old.selectedLeafID,
+               session.sharesTranscript(with: old) { continue }
+            guard Set(session.messages.map(\.id)).count == session.messages.count,
+                  Set(session.attempts.map(\.id)).count == session.attempts.count,
+                  session.selectedLeafID == nil || session.messages.contains(where: { $0.id == session.selectedLeafID }) else {
+                throw WorkflowIssue("Invalid conversation.", code: "chat.error.invalidConversationArchive")
+            }
             let byID = Dictionary(uniqueKeysWithValues: session.messages.map { ($0.id, $0) })
             let attempts = Dictionary(uniqueKeysWithValues: session.attempts.map { ($0.id, $0) })
             var reachesRoot = Set<UUID>()
             for message in session.messages {
-                guard message.text.utf8.count <= 1_048_576,
-                      message.parentID == nil || byID[message.parentID!] != nil,
+                guard message.parentID == nil || byID[message.parentID!] != nil,
                       message.parentID != message.id else { throw WorkflowIssue("聊天消息内容或父项无效。", code: "chat.error.invalidMessageArchive") }
                 try message.importedSource?.validate()
                 try Self.validateAttachments(message.attachments)
@@ -334,15 +373,12 @@ public struct ChatState: Codable, Sendable, Equatable {
                       byID[attempt.assistantMessageID]?.role == .assistant,
                       byID[attempt.assistantMessageID]?.attemptID == attempt.id,
                       byID[attempt.assistantMessageID]?.importedSource == nil,
-                      attempt.rawText.utf8.count <= 4_194_304,
-                      (attempt.response?.rawText.utf8.count ?? 0) <= 4_194_304,
-                      attempt.messagesJSON.utf8.count <= 1_048_576,
-                      attempt.node.parameters["messagesJSON"]?.string == attempt.messagesJSON,
+                      attempt.hasMatchingSnapshot,
                       attempt.systemPrompt.utf8.count <= 65_536 else { throw WorkflowIssue("聊天尝试引用或大小无效。", code: "chat.error.invalidAttemptArchive") }
                 guard (attempt.memoryUses?.count ?? 0) <= 1024 else { throw WorkflowIssue("记忆来源数量无效。", code: "chat.error.invalidMemorySourceCount") }
                 for use in attempt.memoryUses ?? [] { guard use.revision > 0 else { throw WorkflowIssue("记忆来源版本无效。", code: "chat.error.invalidMemorySourceVersion") } }
                 try attempt.outputFormat?.validate()
-                try Self.validateNode(attempt.node)
+                try Self.validateNode(attempt.validationNode)
                 for value in attempt.inputs.values {
                     for ref in value.datum?.assetReferences ?? [] { guard [.image, .video].contains(ref.kind) else { throw WorkflowIssue("聊天媒体端口类型无效。", code: "chat.error.invalidMediaPortType") } }
                 }

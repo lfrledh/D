@@ -1786,28 +1786,10 @@
         },
         {
           "digestAlgorithm": "sha256",
-          "path": "checkpoints/acestep-v15-xl-sft/apg_guidance.py",
-          "remotePath": "apg_guidance.py",
-          "sha256": "89ecdc4686e174225d6e6d304939d75892297dc3c19fbb11e04345dc3d4685db",
-          "size": 8340,
-          "sourceRepository": "ACE-Step/acestep-v15-xl-sft",
-          "sourceRevision": "d06de46b4622f781cf07f4a013a67d591ca52819"
-        },
-        {
-          "digestAlgorithm": "sha256",
           "path": "checkpoints/acestep-v15-xl-sft/config.json",
           "remotePath": "config.json",
           "sha256": "174cf8c4afc2c41212546b4dca9afb11e7958f8b1e1a770d7cd009a82d72a6f1",
           "size": 2525,
-          "sourceRepository": "ACE-Step/acestep-v15-xl-sft",
-          "sourceRevision": "d06de46b4622f781cf07f4a013a67d591ca52819"
-        },
-        {
-          "digestAlgorithm": "sha256",
-          "path": "checkpoints/acestep-v15-xl-sft/configuration_acestep_v15.py",
-          "remotePath": "configuration_acestep_v15.py",
-          "sha256": "0d66f38eba6a3d1665c9449a1a52724d68354477bc88dcf02389640e3602a0c7",
-          "size": 13225,
           "sourceRepository": "ACE-Step/acestep-v15-xl-sft",
           "sourceRevision": "d06de46b4622f781cf07f4a013a67d591ca52819"
         },
@@ -1853,15 +1835,6 @@
           "remotePath": "model.safetensors.index.json",
           "sha256": "0a0c7e153a7bb6f6061b155739e9502cf83977bb959186d4df688595302a9474",
           "size": 71471,
-          "sourceRepository": "ACE-Step/acestep-v15-xl-sft",
-          "sourceRevision": "d06de46b4622f781cf07f4a013a67d591ca52819"
-        },
-        {
-          "digestAlgorithm": "sha256",
-          "path": "checkpoints/acestep-v15-xl-sft/modeling_acestep_v15_xl_base.py",
-          "remotePath": "modeling_acestep_v15_xl_base.py",
-          "sha256": "e367811c6d8cd9162e630da86622dd6edc9d5c2b7f605eadd68e69a227c35e88",
-          "size": 105981,
           "sourceRepository": "ACE-Step/acestep-v15-xl-sft",
           "sourceRevision": "d06de46b4622f781cf07f4a013a67d591ca52819"
         },

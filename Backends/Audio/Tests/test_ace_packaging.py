@@ -37,7 +37,7 @@ class ACEPackagingPatchTests(unittest.TestCase):
                 bases.append((relative, digest))
                 manifest["sourceFiles"].append({"path": relative, "size": len(raw), "sha256": digest})
             with (mock.patch.object(packaging, "SOURCE_PATCHES", tuple(bases)),
-                  mock.patch.object(packaging, "validate_manifest")):
+                  mock.patch.object(packaging, "validate_manifest", side_effect=lambda value: value)):
                 deployed = packaging.patch_source_copy(staged, manifest)
             for relative, raw in sources.items():
                 self.assertEqual((original / relative).read_bytes(), raw)

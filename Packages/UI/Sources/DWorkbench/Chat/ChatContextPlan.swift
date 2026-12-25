@@ -6,16 +6,17 @@ public struct ChatContextPlan: Sendable, Equatable {
     public let messagesJSON: String
     public let images: [WorkflowAssetReference]
     public let videos: [WorkflowAssetReference]
-    /// The existing conservative byte estimate, not a tokenizer result.
+    /// A template-aware estimate, not a tokenizer result.
     public let estimatedTokens: Int
     public var memoryUses: [ChatMemoryUse] = []
     public internal(set) var summaryUses: [ChatContextSummary] = []
 
+    // Plans never emit tool calls. A snapshot containing them cannot round-trip
+    // through this shape and therefore uses the full estimate.
     private struct FormMessage: Codable {
         let role: String
         let parts: [FormPart]
         let reasoningContent: String?
-        let toolCalls: [TextToolCall]?
     }
     private struct FormPart: Codable {
         let type: String
@@ -29,10 +30,11 @@ public struct ChatContextPlan: Sendable, Equatable {
                              knowledgeExcerpts: [ChatKnowledgeExcerpt] = [], automaticSearch: ChatAutomaticSearch? = nil,
                              configuration: WorkflowNode? = nil) throws -> Self {
         let pathIDs = Set(path.map(\.id))
+        let assistantIDs: Set<UUID> = adopted.isEmpty ? [] : Set(path.lazy.filter { $0.role == .assistant }.map(\.id))
         guard pathIDs.count == path.count, Set(attempts.map(\.id)).count == attempts.count,
               excluded.isSubset(of: pathIDs), Set(adopted.keys).isDisjoint(with: excluded),
               adopted.keys.allSatisfy({ id in
-                  path.contains { $0.id == id && $0.role == .assistant } &&
+                  assistantIDs.contains(id) &&
                   !(adopted[id]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
               }) else { throw WorkflowIssue("上下文选择含未知、重复或无效的消息身份。", code: "chat.error.invalidContextSelection") }
         let byAttempt = Dictionary(uniqueKeysWithValues: attempts.map { ($0.id, $0) })
@@ -41,7 +43,7 @@ public struct ChatContextPlan: Sendable, Equatable {
         var videos: [WorkflowAssetReference] = []
         if !system.isEmpty {
             messages.append(.init(role: "system", parts: [.init(type: "text", text: system, index: nil)],
-                                  reasoningContent: nil, toolCalls: nil))
+                                  reasoningContent: nil))
         }
         let selected = path.filter { !excluded.contains($0.id) }
         for entry in selected {
@@ -86,7 +88,7 @@ public struct ChatContextPlan: Sendable, Equatable {
                 parts.append(.init(type: "text", text: selectedText, index: nil))
             }
             messages.append(.init(role: entry.role.rawValue, parts: parts,
-                                  reasoningContent: reasoning, toolCalls: nil))
+                                  reasoningContent: reasoning))
         }
         var promptParts: [FormPart] = []
         try appendUserParts(attachments, text: prompt, to: &promptParts,
@@ -94,12 +96,9 @@ public struct ChatContextPlan: Sendable, Equatable {
         if let notice = automaticSearch?.requestNotice {
             promptParts.append(.init(type: "text", text: notice, index: nil))
         }
-        messages.append(.init(role: "user", parts: promptParts, reasoningContent: nil, toolCalls: nil))
+        messages.append(.init(role: "user", parts: promptParts, reasoningContent: nil))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(messages)
-        guard bytes.count <= 1_048_576 else {
-            throw WorkflowIssue("完整聊天消息超过1MiB；请显式开启新会话或分叉较短路径。", code: "chat.error.contextTooLarge")
-        }
         return .init(messagesJSON: String(decoding: bytes, as: UTF8.self), images: images,
                      videos: videos, estimatedTokens: estimate(bytes.count, messages: messages, node: configuration,
                          imageCount: images.count, videoCount: videos.count))
@@ -110,7 +109,7 @@ public struct ChatContextPlan: Sendable, Equatable {
         let count = snapshot.utf8.count
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        if count <= 1_048_576, snapshot.contains("reasoningContent"),
+        if canProject(node),
            let messages = try? JSONDecoder().decode([FormMessage].self, from: Data(snapshot.utf8)),
            let canonical = try? encoder.encode(messages), canonical.elementsEqual(snapshot.utf8) {
             return estimate(count, messages: messages, node: node, imageCount: imageCount, videoCount: videoCount)
@@ -118,29 +117,36 @@ public struct ChatContextPlan: Sendable, Equatable {
         return estimate(count, messages: [], node: node, imageCount: imageCount, videoCount: videoCount)
     }
 
+    private static func canProject(_ node: WorkflowNode?) -> Bool {
+        guard let node, let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition else {
+            return false
+        }
+        return definition.version == node.definitionVersion && definition.skipsPriorReasoningForNewQuery &&
+            (node.parameters["chatTemplateOverride"]?.string ?? "").isEmpty &&
+            (node.parameters["preserveThinking"]?.string ?? "model") == "model" &&
+            (node.parameters["toolsJSON"]?.string ?? "").isEmpty
+    }
+
     private static func estimate(_ count: Int, messages: [FormMessage], node: WorkflowNode?,
                                  imageCount: Int, videoCount: Int) -> Int {
-        var bytes = count
-        // Measure a projection only. Keep the full frozen snapshot, media and
-        // backend limit checks. Charge custom templates, old or noncanonical
-        // snapshots and tool continuations in full.
-        if messages.contains(where: { $0.reasoningContent != nil }),
-           let node, let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition,
-           definition.version == node.definitionVersion, definition.skipsPriorReasoningForNewQuery,
-           (node.parameters["chatTemplateOverride"]?.string ?? "").isEmpty,
-           (node.parameters["preserveThinking"]?.string ?? "model") == "model",
-           (node.parameters["toolsJSON"]?.string ?? "").isEmpty,
-           let last = messages.last, last.role == "user",
-           !last.parts.compactMap(\.text).joined().contains("<tool_response>"),
-           messages.allSatisfy({ $0.role != "tool" && $0.toolCalls == nil }) {
-            let projected = messages.map { message in
-                guard message.role == "assistant" else { return message }
-                return FormMessage(role: message.role, parts: message.parts, reasoningContent: nil,
-                                   toolCalls: message.toolCalls)
-            }
-            if let encoded = try? JSONEncoder().encode(projected) { bytes = encoded.count }
+        let media = imageCount * 1024 + videoCount * 4096
+        guard canProject(node), let last = messages.last, last.role == "user",
+              !last.parts.compactMap(\.text).joined().contains("<tool_response>"),
+              messages.allSatisfy({ ["user", "assistant", "system"].contains($0.role) &&
+                  ($0.role == "assistant" || $0.reasoningContent == nil) }) else {
+            return (count + 2) / 3 + media
         }
-        return (bytes + 2) / 3 + imageCount * 1024 + videoCount * 4096
+        // The pinned template renders role and content, not JSON keys, escapes
+        // or prior reasoning. Allow two boundary tokens and two newlines per
+        // turn, plus an assistant generation prefix including thinking markers.
+        var tokens = media + 12
+        for message in messages {
+            tokens += 4 + (message.role.utf8.count + 2) / 3
+            for part in message.parts {
+                if let text = part.text { tokens += (text.utf8.count + 2) / 3 }
+            }
+        }
+        return tokens
     }
 
     private static func appendUserParts(_ attachments: [ChatAttachment], text: String,

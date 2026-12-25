@@ -2282,6 +2282,88 @@ extension DownloadManagementTests {
         try await reopened.shutdown()
     }
 
+    @Test(arguments: [false, true])
+    func aceDataInventoryMigratesBothQueuedRecipesWithoutNetwork(olderURLs: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let current = try #require(ModelCatalog.entries().first { $0.id == ModelACEPreparation.catalogID })
+        let legacy = ModelACEPreparation.legacyInstallation(current)
+        let old = olderURLs ? ModelLibrary.legacyACESourceEntry(legacy) : legacy
+        let transport = FixtureTransfer([:])
+        var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [old],
+            transport: transport, availableBytesOverride: UInt64.max / 2)
+        try await owner!.configureRoot(at: f.destination)
+        try await owner!.pauseQueue()
+        let request = try await owner!.enqueueDownloads([old.id])[0]
+        #expect(request.recipeIdentity == (olderURLs
+            ? "a46868390457c8b498fb55f1a0ae3a5f312d59315ab4a970e6aa90b251288460"
+            : "d31c393e1b88a29c2b634bcb962da80b938aabe50e8bdd338499f71c1b87360e"))
+        try await owner!.shutdown(); owner = nil
+        let original = try Data(contentsOf: f.state.appendingPathComponent("index.json"))
+        let priorBackup = f.state.appendingPathComponent("index.ace-source-v1.backup.json")
+        try Data("prior".utf8).write(to: priorBackup)
+        for _ in 0..<2 {
+            let library = try await ModelLibrary(stateDirectory: f.state, catalog: [current], transport: transport,
+                availableBytesOverride: UInt64.max / 2)
+            let snapshot = await library.snapshot()
+            let task = try #require(snapshot.downloads.first)
+            #expect(task.id == request.id && task.resourceID == request.resourceID)
+            let currentIdentity = try ModelLibrary.recipeIdentity(current)
+            #expect(task.recipeIdentity == currentIdentity)
+            #expect(task.acquisitionSnapshot == request.acquisitionSnapshot)
+            #expect(snapshot.records.first?.totalBytes == current.totalBytes)
+            #expect(snapshot.queueState == .waitingForResume && task.state == .paused)
+            #expect(try Data(contentsOf: priorBackup) == Data("prior".utf8))
+            #expect(try Data(contentsOf: f.state.appendingPathComponent("index.ace-data-v1.backup.json")) == original)
+            try await library.shutdown()
+        }
+        #expect(await transport.requests == 0)
+    }
+
+    @Test func aceInstalledTreeKeepsOriginalAndManagedFilesAcrossColdOpens() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let current = try #require(ModelCatalog.entries().first { $0.id == ModelACEPreparation.catalogID })
+        let old = ModelACEPreparation.legacyInstallation(current)
+        // Use real filesystem identities for all 22 paths, with tiny stand-ins.
+        // Only the recorded recipe seal is substituted to simulate the old index.
+        let files = try old.files.map { file in
+            let url = f.source.appendingPathComponent(file.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = Data(file.path.utf8)
+            try data.write(to: url)
+            return ModelFile(path: file.path, size: UInt64(data.count),
+                sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        }
+        let tiny = ModelCatalogEntry(id: old.id, title: old.title, repository: old.repository,
+            revision: old.revision, files: files, workflowProfileID: old.workflowProfileID, workflowIdentity: old.workflowIdentity)
+        var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [tiny])
+        try await owner!.configureRoot(at: f.destination)
+        let original = try await owner!.registerExisting(at: f.source, catalogID: tiny.id)
+        let copy = try await owner!.copyExistingToLibrary(original)
+        let managed = try #require(await owner!.snapshot().records.first { $0.id == copy }?.directory)
+        try await owner!.shutdown(); owner = nil
+        let paths = Set(files.map(\.path))
+        let before = try [f.source, managed].map { try ModelDirectory($0).requiredTree(paths: paths) }
+        let url = f.state.appendingPathComponent("index.json")
+        let index = try String(contentsOf: url, encoding: .utf8)
+        let saved = try index.replacingOccurrences(of: ModelLibrary.recipeIdentity(tiny), with: ModelLibrary.recipeIdentity(old))
+        #expect(saved != index)
+        try Data(saved.utf8).write(to: url)
+        for _ in 0..<2 {
+            let library = try await ModelLibrary(stateDirectory: f.state, catalog: [current])
+            for id in [original, copy] {
+                let lease = try await library.acquire(id)
+                let installed = try await library.catalogEntry(for: id)
+                #expect(installed.files == old.files)
+                await library.release(lease)
+            }
+            let snapshot = await library.snapshot()
+            #expect(snapshot.catalog == [current] && snapshot.downloads.isEmpty)
+            try await library.shutdown()
+        }
+        let after = try [f.source, managed].map { try ModelDirectory($0).requiredTree(paths: paths) }
+        #expect(before == after)
+    }
+
     @Test func aceSourceCorrectionKeepsExactFilesTaskAndSnapshot() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
@@ -2300,24 +2382,27 @@ extension DownloadManagementTests {
         #expect(await transport.requests == 0)
         try await reopened.shutdown()
     }
-    @Test(arguments: ["aceSourceCorrection.backup", "state.beforeWrite", "state.afterRename"])
-    func aceSourceCorrectionFailureKeepsRecoverableIndex(point: String) async throws {
+    @Test(arguments: ["backup", "state.beforeWrite", "state.afterRename"], [false, true])
+    func aceSourceCorrectionFailureKeepsRecoverableIndex(point: String, dataInventory: Bool) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
-        let old = ModelLibrary.legacyACESourceEntry(current), transport = FixtureTransfer([:])
+        let old = dataInventory ? ModelACEPreparation.legacyInstallation(current) : ModelLibrary.legacyACESourceEntry(current)
+        let backup = dataInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
+        let backupPoint = dataInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup"
+        let transport = FixtureTransfer([:])
         var first: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [old], transport: transport, availableBytesOverride: UInt64.max / 2)
         try await first!.configureRoot(at: f.destination); try await first!.pauseQueue()
         let task = try await first!.enqueueDownloads([old.id], postAction: .register)[0]
         try await first!.cancelDownload(task.id) // terminal history must retain its frozen recipe
         try await first!.shutdown(); first = nil
         let index = f.state.appendingPathComponent("index.json"), bytes = try Data(contentsOf: f.state.appendingPathComponent("index.json"))
-        let fault = FixtureFault(); fault.arm(point)
+        let fault = FixtureFault(); fault.arm(point == "backup" ? backupPoint : point)
         await #expect(throws: (any Error).self) {
             try await ModelLibrary(stateDirectory: f.state, catalog: [current], transport: transport,
                 availableBytesOverride: UInt64.max / 2, checkpoint: { try fault.check($0) })
         }
         if point != "state.afterRename" { #expect(try Data(contentsOf: index) == bytes) }
-        if point != "aceSourceCorrection.backup" { #expect(try Data(contentsOf: f.state.appendingPathComponent("index.ace-source-v1.backup.json")) == bytes) }
+        if point != "backup" { #expect(try Data(contentsOf: f.state.appendingPathComponent(backup)) == bytes) }
         fault.clear()
         for _ in 0..<2 {
             let cold = try await ModelLibrary(stateDirectory: f.state, catalog: [current], transport: transport, availableBytesOverride: UInt64.max / 2)

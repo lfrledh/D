@@ -4,9 +4,267 @@ import Foundation
 import Testing
 @testable import DWorkbench
 
-@Suite("Durable v1 to v2 project migration")
+@Suite("Durable project migration")
 struct ProjectMigrationTests {
     private enum Interrupted: Error { case afterBoundary }
+
+    // Frozen single-document, text-sources and instance-aware formats. Do not
+    // generate these with the current encoder: omissions and whitespace matter.
+    private static let v1 = Data(#"""
+    {"schemaVersion":1,"name":"Single","id":"11111111-1111-4111-8111-111111111111",
+     "createdAt":1,"updatedAt":2,"assets":[],"jobs":[],
+     "draft":{"prompt":"unsaved","randomSeed":false,"seedText":"-"}}
+    """#.utf8)
+    private static let v20 = Data(#"""
+    {"schemaVersion":20,"revision":7,"name":"Local","createdAt":1,"updatedAt":2,
+     "id":"22222222-2222-4222-8222-222222222222","instanceID":"33333333-3333-4333-8333-333333333333",
+     "assets":[],"jobs":[],"pendingAudioCaptures":[],
+     "activeDocumentID":"44444444-4444-4444-8444-444444444444",
+     "documents":[{"id":"44444444-4444-4444-8444-444444444444","kind":"image","name":"First",
+       "draft":{"prompt":"keep","randomSeed":true,"seedText":"0",
+         "imageSettings":{"executionProfile":{"identifier":"verified512","revision":1},"height":512,"width":512}}}]}
+    """#.utf8)
+    private static let chat = Data(#"""
+    {"version":1,"revision":9,"presets":[],"selectedSessionID":"55555555-5555-4555-8555-555555555555",
+     "sessions":[{"id":"55555555-5555-4555-8555-555555555555","title":"旧会话","archived":false,
+       "draft":"e\u0301\n未提交 / 👩‍💻","attachments":[],"systemPrompt":"keep","attempts":[],
+       "selectedLeafID":"66666666-6666-4666-8666-666666666666",
+       "messages":[{"id":"66666666-6666-4666-8666-666666666666","role":"user","text":"你好","attachments":[]}]}]}
+    """#.utf8)
+
+    private static func install(_ manifest: Data, chat: Data?, at root: URL) throws {
+        for name in ["Tasks", "Audio"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try manifest.write(to: root.appendingPathComponent("project.json"), options: .withoutOverwriting)
+        try chat?.write(to: root.appendingPathComponent("quick-chat.json"), options: .withoutOverwriting)
+    }
+
+    @Test(arguments: [1, 10, 20], ProjectMigrationCheckpoint.allCases)
+    func interruptedUpgradePreservesBothOriginals(version: Int, stop: ProjectMigrationCheckpoint) async throws {
+        try await withFixture { fixture in
+            let original = version == 1 ? Self.v1 : (version == 10 ? TextSourcesLegacyFixture.project : Self.v20)
+            let legacy = try JSONDecoder().decode(ProjectManifest.self, from: original)
+            let state = try JSONDecoder().decode(ChatState.self, from: Self.chat)
+            let root = fixture.project
+            try Self.install(original, chat: Self.chat, at: root)
+            let file = root.appendingPathComponent("project.json")
+            let live = root.appendingPathComponent("quick-chat.json")
+            let backup = root.appendingPathComponent("project.v\(version).backup.json")
+            let chatBackup = root.appendingPathComponent("quick-chat.v\(version).backup.json")
+            var info = stat()
+            try #require(lstat(live.path, &info) == 0)
+            let liveIdentity = AssetFileFingerprint(info)
+            await #expect(throws: Interrupted.self) {
+                _ = try await ProjectStore.open(at: root, migrationCheckpoint: { point in
+                    if point == stop { throw Interrupted.afterBoundary }
+                })
+            }
+            let interrupted = try Data(contentsOf: file)
+            if stop == .publicationDurable {
+                #expect(try JSONDecoder().decode(ProjectManifest.self, from: interrupted).schemaVersion == 21)
+            } else {
+                #expect(interrupted == original)
+            }
+            #expect(try Data(contentsOf: backup) == original)
+            #expect(try Data(contentsOf: live) == Self.chat)
+            if stop == .backupDurable || stop == .chatBackupStaged {
+                #expect(!FileManager.default.fileExists(atPath: chatBackup.path))
+            } else {
+                #expect(try Data(contentsOf: chatBackup) == Self.chat)
+            }
+
+            let migrated = try await ProjectStore.open(at: root)
+            let current = await migrated.snapshot()
+            #expect(current.schemaVersion == 21 && current.revision == legacy.revision + 1)
+            #expect(current.id == legacy.id && current.instanceID == legacy.instanceID)
+            #expect(current.documents == legacy.documents && current.activeDocumentID == legacy.activeDocumentID)
+            #expect(try await migrated.chatState() == state)
+            try await migrated.close()
+            let committed = try Data(contentsOf: file)
+            if stop == .publicationDurable { #expect(committed == interrupted) }
+            let reopened = try await ProjectStore.open(at: root, migrationCheckpoint: { _ in throw Interrupted.afterBoundary })
+            #expect(await reopened.snapshot() == current)
+            #expect(try await reopened.chatState() == state)
+            try await reopened.close()
+            #expect(try Data(contentsOf: file) == committed)
+            #expect(try Data(contentsOf: backup) == original)
+            #expect(try Data(contentsOf: chatBackup) == Self.chat)
+            #expect(try Data(contentsOf: live) == Self.chat)
+            try #require(lstat(live.path, &info) == 0)
+            #expect(AssetFileFingerprint(info) == liveIdentity)
+        }
+    }
+
+    @Test(arguments: Array(2...12) + Array(16...20))
+    func everyMultiDocumentVersionWithoutChatUpgradesDirectly(version: Int) async throws {
+        try await withFixture { fixture in
+            let manifest = ProjectManifest(schemaVersion: version, revision: 4, name: "No chat")
+            let bytes = try JSONEncoder().encode(manifest)
+            try Self.install(bytes, chat: nil, at: fixture.project)
+            let store = try await ProjectStore.open(at: fixture.project)
+            let result = await store.snapshot()
+            #expect(result.schemaVersion == 21 && result.revision == 5)
+            try await store.close()
+            let files = try FileManager.default.contentsOfDirectory(atPath: fixture.project.path)
+            #expect(files.filter { $0.hasSuffix(".backup.json") } == ["project.v\(version).backup.json"])
+            #expect(!files.contains("quick-chat.json"))
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v\(version).backup.json")) == bytes)
+        }
+    }
+
+    @Test(arguments: [13, 14, 15, 22])
+    func unsupportedHeadersFailBeforeReadingPayloadOrBackingUp(version: Int) async throws {
+        try await withFixture { fixture in
+            let bytes = Data("{\"schemaVersion\":\(version)}".utf8)
+            try Self.install(bytes, chat: Self.chat, at: fixture.project)
+            await #expect(throws: ProjectStoreError.unsupportedSchema(version)) {
+                _ = try await ProjectStore.open(at: fixture.project)
+            }
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.json")) == bytes)
+            let names = try FileManager.default.contentsOfDirectory(atPath: fixture.project.path)
+            #expect(!names.contains { $0.hasSuffix(".backup.json") })
+        }
+    }
+
+    @Test(arguments: ["truncated", "invalid", "unknown", "symlink", "hardlink"])
+    func unreadableLegacyChatStopsBeforeMigration(kind: String) async throws {
+        try await withFixture { fixture in
+            let root = fixture.project
+            try Self.install(Self.v20, chat: nil, at: root)
+            let live = root.appendingPathComponent("quick-chat.json")
+            let outside = fixture.directory.appendingPathComponent("other")
+            try Self.chat.write(to: outside)
+            switch kind {
+            case "symlink": try FileManager.default.createSymbolicLink(at: live, withDestinationURL: outside)
+            case "hardlink": try FileManager.default.linkItem(at: outside, to: live)
+            case "truncated": try Self.chat.dropLast().write(to: live)
+            default:
+                var object = try #require(JSONSerialization.jsonObject(with: Self.chat) as? [String: Any])
+                object[kind == "invalid" ? "version" : "futureField"] = 999
+                try JSONSerialization.data(withJSONObject: object).write(to: live)
+            }
+            let before = try Data(contentsOf: live)
+            await #expect(throws: (any Error).self) { _ = try await ProjectStore.open(at: root) }
+            #expect(try Data(contentsOf: live) == before)
+            #expect(try Data(contentsOf: outside) == Self.chat)
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.json")) == Self.v20)
+            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            #expect(!names.contains { $0.hasSuffix(".backup.json") })
+        }
+    }
+
+    @Test(arguments: ["collision", "symlink", "publishRace", "backupEdit", "sameBytes", "appeared", "lock", "moved"])
+    func firstOpenRechecksSourcesAndNeverReplacesForeignFiles(kind: String) async throws {
+        try await withFixture { fixture in
+            let root = fixture.project
+            try Self.install(Self.v20, chat: kind == "appeared" ? nil : Self.chat, at: root)
+            let live = root.appendingPathComponent("quick-chat.json")
+            let backup = root.appendingPathComponent("quick-chat.v20.backup.json")
+            let moved = fixture.directory.appendingPathComponent("Moved.dproject")
+            let other = fixture.directory.appendingPathComponent("foreign")
+            let sentinel = Data("unrelated".utf8)
+            try sentinel.write(to: other)
+            if kind == "collision" { try sentinel.write(to: backup) }
+            if kind == "symlink" { try FileManager.default.createSymbolicLink(at: backup, withDestinationURL: other) }
+            await #expect(throws: ProjectStoreError.self) {
+                _ = try await ProjectStore.open(at: root, migrationCheckpoint: { point in
+                    if point == .chatBackupStaged, kind == "publishRace" {
+                        try sentinel.write(to: backup, options: .withoutOverwriting)
+                    }
+                    guard point == .manifestStaged else { return }
+                    switch kind {
+                    case "backupEdit": try sentinel.write(to: backup, options: .atomic)
+                    case "sameBytes", "appeared": try Self.chat.write(to: live, options: .atomic)
+                    case "lock": try sentinel.write(to: root.appendingPathComponent(".project.lock"), options: .atomic)
+                    case "moved": try FileManager.default.moveItem(at: root, to: moved)
+                    default: break
+                    }
+                })
+            }
+            let actual = kind == "moved" ? moved : root
+            #expect(try Data(contentsOf: actual.appendingPathComponent("project.json")) == Self.v20)
+            #expect(try Data(contentsOf: actual.appendingPathComponent("quick-chat.json")) == Self.chat)
+            #expect(try Data(contentsOf: other) == sentinel)
+            if ["collision", "symlink", "publishRace", "backupEdit"].contains(kind) {
+                #expect(try Data(contentsOf: backup) == sentinel)
+            }
+        }
+    }
+
+    @Test(arguments: [ProjectMigrationCheckpoint.chatBackupStaged, .manifestStaged])
+    func inPlaceEditOfHiddenStagingFileCannotBePublished(stop: ProjectMigrationCheckpoint) async throws {
+        try await withFixture { fixture in
+            let root = fixture.project
+            try Self.install(Self.v20, chat: Self.chat, at: root)
+            await #expect(throws: ProjectStoreError.externalModification) {
+                _ = try await ProjectStore.open(at: root, migrationCheckpoint: { point in
+                    guard point == stop else { return }
+                    let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+                    let partial = try #require(names.first { $0.hasPrefix(".d-") && $0.hasSuffix(".partial") })
+                    let handle = try FileHandle(forWritingTo: root.appendingPathComponent(partial))
+                    try handle.truncate(atOffset: 1)
+                    try handle.close()
+                })
+            }
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.json")) == Self.v20)
+            #expect(try Data(contentsOf: root.appendingPathComponent("quick-chat.json")) == Self.chat)
+            let retry = try await ProjectStore.open(at: root)
+            #expect(await retry.snapshot().schemaVersion == 21)
+            try await retry.close()
+            #expect(try Data(contentsOf: root.appendingPathComponent("quick-chat.v20.backup.json")) == Self.chat)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func chatChangedOrRemovedAfterBackupsCannotBeAdoptedOnRetry(removed: Bool) async throws {
+        try await withFixture { fixture in
+            let root = fixture.project
+            try Self.install(Self.v20, chat: Self.chat, at: root)
+            let live = root.appendingPathComponent("quick-chat.json")
+            let edit = Self.chat + Data("\n".utf8)
+            await #expect(throws: ProjectStoreError.externalModification) {
+                _ = try await ProjectStore.open(at: root, migrationCheckpoint: { point in
+                    guard point == .beforePublication else { return }
+                    if removed { try FileManager.default.removeItem(at: live) }
+                    else { try edit.write(to: live, options: .atomic) }
+                })
+            }
+            await #expect(throws: ProjectStoreError.self) { _ = try await ProjectStore.open(at: root) }
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.json")) == Self.v20)
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.v20.backup.json")) == Self.v20)
+            #expect(try Data(contentsOf: root.appendingPathComponent("quick-chat.v20.backup.json")) == Self.chat)
+            if removed { #expect(!FileManager.default.fileExists(atPath: live.path)) }
+            else { #expect(try Data(contentsOf: live) == edit) }
+        }
+    }
+
+    @Test func restoreVersionTwentyUpgradesInsideIndependentCopy() async throws {
+        try await withFixture { fixture in
+            let legacy = try JSONDecoder().decode(ProjectManifest.self, from: Self.v20)
+            func input(_ path: String, _ data: Data) -> ProjectBackupInput {
+                .init(relativePath: path, sourceURL: nil, data: data, sha256: AssetLocationFiles.hash(data),
+                      byteCount: UInt64(data.count))
+            }
+            let plan = ProjectBackupPlan(projectID: legacy.id, revision: legacy.revision,
+                                         files: [input("project.json", Self.v20), input("quick-chat.json", Self.chat)])
+            let archive = fixture.directory.appendingPathComponent("Old.dbackup")
+            _ = try await ProjectBackup.create(plan, at: archive)
+            _ = try await ProjectStore.restoreBackup(at: archive, to: fixture.project)
+            let store = try await ProjectStore.open(at: fixture.project, migrationCheckpoint: { _ in throw Interrupted.afterBoundary })
+            let current = await store.snapshot()
+            #expect(current.schemaVersion == 21 && current.revision == legacy.revision + 1)
+            #expect(current.id == legacy.id && current.effectiveInstanceID != legacy.effectiveInstanceID)
+            #expect(current.documents == legacy.documents)
+            let expected = try JSONDecoder().decode(ChatState.self, from: Self.chat)
+            #expect(try await store.chatState() == expected)
+            try await store.close()
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v20.backup.json")) == Self.v20)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("quick-chat.v20.backup.json")) == Self.chat)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("quick-chat.json")) == Self.chat)
+            _ = try await ProjectBackup.verify(at: archive)
+        }
+    }
 
     @Test func r52RejectWrongInstanceBeforeMigration() async throws {
         try await withFixture { fixture in

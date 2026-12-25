@@ -18,7 +18,9 @@ public enum FinderOpenTiming {
 #endif
 
 /// Internal fault injection points exercise actual durable migration boundaries in CPU tests.
-enum ProjectMigrationCheckpoint: Sendable { case backupDurable, beforePublication, publicationDurable }
+enum ProjectMigrationCheckpoint: Sendable, CaseIterable {
+    case backupDurable, chatBackupStaged, beforePublication, manifestStaged, publicationDurable
+}
 enum ProjectExportCheckpoint: Sendable { case contentDurable(URL), published(URL) }
 
 /// An in-memory writer's exact read baseline; never persisted or shared between controllers.
@@ -45,7 +47,6 @@ public actor ProjectStore {
         guard manifest.assets.isEmpty, manifest.jobs.isEmpty, try readChatState().bytes == nil else { throw ProjectStoreError.invalidTransition }
         isTemporaryChatStorage = true
     }
-    public static let maximumChatStateBytes = 16 * 1_024 * 1_024
     public static let manifestFilename = "project.json"
     public static let versionOneBackupFilename = "project.v1.backup.json"
     public static let versionTwoBackupFilename = "project.v2.backup.json"
@@ -73,6 +74,8 @@ public actor ProjectStore {
     // is still checked on every read; this only avoids repeating pure archive validation.
     private struct ValidatedWorkflowRead {
         let pointer: WorkflowSnapshotPointer
+        let history: WorkflowHistory?
+        let diskBytes: Data
         let bytes: Data
         let assets: [ProjectAsset]
         let archive: WorkflowArchive
@@ -101,6 +104,7 @@ public actor ProjectStore {
     private var quickLegacyWriteToken: QuickCreationWriteToken?
     private var quickPendingPublication: (ownerID: UUID, baseRevision: UInt64, baseBytes: Data?, bytes: Data, revision: UInt64)?
     private var chatValidatedBytes: Data?
+    private var chatLedger: ChatLedger?
     private var chatWriteBaselineInitialized = false
     private var chatPendingBytes: Data?
     private var chatPendingBaseRevision: UInt64?
@@ -182,7 +186,7 @@ public actor ProjectStore {
             // Reject a replaced package before even creating a lock file in it.
             // The locked read below is authoritative for migration and recovery.
             struct Identity: Decodable { let id: UUID; let instanceID: UUID? }
-            let bytes = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
+            let bytes = try ProjectStorageBudget.readManifest(in: descriptor)
             let identity = try JSONDecoder().decode(Identity.self, from: bytes)
             guard (identity.instanceID ?? identity.id) == expectedInstanceID else { throw ProjectStoreError.externalModification }
         }
@@ -190,7 +194,20 @@ public actor ProjectStore {
         #if DEBUG
         FinderOpenTiming.record("target-lock-acquired")
         #endif
-        let loaded = try loadAndMigrate(in: descriptor, migrationCheckpoint: migrationCheckpoint, expectedInstanceID: expectedInstanceID)
+        let loaded = try loadAndMigrate(in: descriptor, migrationCheckpoint: migrationCheckpoint,
+                                        expectedInstanceID: expectedInstanceID) {
+            // A first open has no actor yet to check its location or lock.
+            let current = try ProjectFiles.openDirectory(root)
+            defer { Darwin.close(current) }
+            var held = stat(), named = stat()
+            guard fstat(descriptor, &held) == 0, fstat(current, &named) == 0,
+                  held.st_dev == named.st_dev, held.st_ino == named.st_ino,
+                  fstat(lock, &held) == 0, held.st_nlink == 1,
+                  fstatat(descriptor, ".project.lock", &named, AT_SYMLINK_NOFOLLOW) == 0,
+                  held.st_dev == named.st_dev, held.st_ino == named.st_ino else {
+                throw ProjectStoreError.externalModification
+            }
+        }
         let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
         // Ownership of both descriptors has moved to the actor before recovery can throw.
         transferred = true
@@ -201,8 +218,12 @@ public actor ProjectStore {
         return recovered
     }
 
-    static func loadAndMigrate(in descriptor: Int32, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?, expectedInstanceID: UUID? = nil) throws -> ProjectManifest {
-        let data = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
+    static func loadAndMigrate(in descriptor: Int32,
+                               migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?,
+                               expectedInstanceID: UUID? = nil, restoringAs: UUID? = nil,
+                               verifyLocation: () throws -> Void = {}) throws -> ProjectManifest {
+        let identity = try ProjectFiles.regularFingerprint(manifestFilename, in: descriptor)
+        let data = try ProjectStorageBudget.readManifest(in: descriptor)
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder()
         let header: Header
@@ -219,45 +240,20 @@ public actor ProjectStore {
         }
         let tasks = try ProjectFiles.openRelativeDirectory("Tasks", in: descriptor)
         Darwin.close(tasks)
-        if loaded.schemaVersion == 1 {
-            loaded = try ProjectFiles.migrateVersionOne(loaded, original: data, in: descriptor,
-                                                      checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 2 {
-            loaded = try ProjectFiles.migrateVersionTwo(loaded, original: data, in: descriptor,
-                                                      checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 3 {
-            loaded = try ProjectFiles.migrateVersionThree(loaded, original: data, in: descriptor,
-                                                        checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 4 {
-            loaded = try ProjectFiles.migrateVersionFour(loaded, original: data, in: descriptor,
-                                                       checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 5 {
-            loaded = try ProjectFiles.migrateVersionFive(loaded, original: data, in: descriptor,
-                                                       checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 6 {
-            loaded = try ProjectFiles.migrateVersionSix(loaded, original: data, in: descriptor,
-                                                      checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 7 {
-            loaded = try ProjectFiles.migrateVersionSeven(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 8 {
-            loaded = try ProjectFiles.migrateVersionEight(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 9 {
-            loaded = try ProjectFiles.migrateVersionNine(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 10 {
-            loaded = try ProjectFiles.migrateVersionTen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 11 {
-            loaded = try ProjectFiles.migrateVersionEleven(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 12 {
-            loaded = try ProjectFiles.migrateVersionTwelve(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 16 {
-            loaded = try ProjectFiles.migrateVersionSixteen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 17 {
-            loaded = try ProjectFiles.migrateVersionSeventeen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 18 {
-            loaded = try ProjectFiles.migrateVersionEighteen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else if loaded.schemaVersion == 19 {
-            loaded = try ProjectFiles.migrateVersionNineteen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
-        } else { try ProjectFiles.validate(loaded) }
+        if let restoringAs {
+            for asset in loaded.assets where asset.fileLocations != nil {
+                throw ProjectStoreError.invalidProject("备份含有外部授权位置；不能当作独立恢复。\(asset.name)", presentationCode: "project.failure.backupExternalLocation", arguments: ["name": String(describing: asset.name)])
+            }
+            loaded.instanceID = restoringAs
+        }
+        if loaded.schemaVersion != ProjectManifest.currentSchemaVersion {
+            return try ProjectFiles.migrate(loaded, original: data, identity: identity, in: descriptor,
+                                            checkpoint: migrationCheckpoint, verifyLocation: verifyLocation)
+        }
+        try ProjectFiles.validate(loaded)
+        if restoringAs != nil {
+            try ProjectFiles.writeManifest(loaded, in: descriptor, replacing: true)
+        }
         return loaded
     }
 
@@ -1456,6 +1452,12 @@ public actor ProjectStore {
         guard let registered = manifest.assets.first(where: { $0.id == asset.id }), registered == asset else {
             throw ProjectStoreError.missingAsset
         }
+        return try registeredAssetURL(for: registered)
+    }
+
+    // Call only with the exact current manifest entry. The backup loop already
+    // holds that entry and must not rescan the whole library for every file.
+    private func registeredAssetURL(for asset: ProjectAsset) throws -> URL {
         try checkLocation()
         if let placements = asset.fileLocations {
             // Consumers receive a verified, task-owned snapshot, never a mutable external URL.
@@ -2140,7 +2142,7 @@ public actor ProjectStore {
 
     @discardableResult
     private func verifyUnchangedManifest() throws -> Data {
-        let data = try ProjectFiles.read(relative: Self.manifestFilename, in: rootFD, limit: 32 * 1_024 * 1_024)
+        let data = try ProjectStorageBudget.readManifest(in: rootFD)
         // A rename can succeed before directory sync reports failure. Only our
         // exact attempted bytes may be reconciled; another writer remains an error.
         if let pending = pendingManifest {
@@ -2604,15 +2606,17 @@ enum ProjectFiles {
     static func manifestData(_ manifest: ProjectManifest) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let limit = 32 * 1_024 * 1_024
-        // A valid compact legacy manifest may have no room for indentation.
-        do {
+        let limit = ProjectStorageBudget.manifestLimit(version: manifest.schemaVersion, assets: manifest.assets.count)
+        // Avoid encoding a large asset library twice. Keep the compact fallback
+        // even for small legacy projects with a large editable document.
+        if manifest.assets.count < 8_192 {
             let pretty = try encoder.encode(manifest)
             if pretty.count <= limit { return pretty }
         }
         encoder.outputFormatting.remove(.prettyPrinted)
         let data = try encoder.encode(manifest)
-        guard data.count <= limit else {
+        guard data.count <= limit,
+              ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalProjectBytes) else {
             throw ProjectStoreError.invalidProject("项目清单超过当前工作台的 32 MiB 上限，请新建项目；本次更改尚未写入。", presentationCode: "project.failure.projectManifestExceedsSizeLimit")
         }
         return data
@@ -2625,103 +2629,76 @@ enum ProjectFiles {
         }
     }
 
-    /// Back up the exact v1 bytes durably before publishing v2. The backup is immutable;
-    /// its equality to the still-current v1 manifest is the restart marker. A crash before
-    /// publication leaves a readable v1 project, and a crash afterwards leaves valid v2.
-    static func migrateVersionOne(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                  checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionOneBackupFilename,
-                    checkpoint: checkpoint)
+    private static func optionalRegularFingerprint(_ name: String, in root: Int32) throws -> AssetFileFingerprint? {
+        var info = stat()
+        guard fstatat(root, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            if errno == ENOENT { return nil }
+            throw error()
+        }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
+        return AssetFileFingerprint(info)
     }
 
-    static func migrateVersionTwo(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                  checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionTwoBackupFilename,
-                    checkpoint: checkpoint)
+    // Apply the v1 reader's semantic and round-trip checks without writing a new encoding.
+    private static func legacyChat(in root: Int32) throws -> Data {
+        // The legacy writer could not produce anything above this bound.
+        let bytes = try read(relative: "quick-chat.json", in: root, limit: 16 * 1_024 * 1_024)
+        let state = try JSONDecoder().decode(ChatState.self, from: bytes)
+        try state.validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let canonical = try encoder.encode(state)
+        func normalized(_ data: Data) throws -> Data {
+            try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: data), options: [.sortedKeys])
+        }
+        if bytes != canonical, try normalized(bytes) != normalized(canonical) {
+            throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues")
+        }
+        return bytes
     }
 
-    static func migrateVersionThree(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                    checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionThreeBackupFilename,
-                    checkpoint: checkpoint)
+    // publish checks ownership of the hidden name. Also reject an in-place edit
+    // on the same inode while we re-read the originals and backups.
+    private static func publishMigrationFile(_ bytes: Data, as name: String, in root: Int32,
+                                             replacing: Bool, beforeRename: () throws -> Void) throws {
+        var staged: Int32 = -1
+        try publish(in: root, name: name, replacing: replacing, beforeRename: {
+            var info = stat()
+            guard fstat(staged, &info) == 0, info.st_size == bytes.count else {
+                throw ProjectStoreError.externalModification
+            }
+            let identity = AssetFileFingerprint(info)
+            try beforeRename()
+            guard fstat(staged, &info) == 0, AssetFileFingerprint(info) == identity else {
+                throw ProjectStoreError.externalModification
+            }
+        }) { descriptor in
+            staged = descriptor
+            try bytes.withUnsafeBytes { try writeAll($0, to: descriptor) }
+        }
     }
 
-    static func migrateVersionFour(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                   checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionFourBackupFilename,
-                    checkpoint: checkpoint)
+    /// Only identical original bytes authorize reusing an interrupted migration's backup.
+    private static func preserve(_ original: Data, as name: String, in root: Int32,
+                                 verifySources: () throws -> Void) throws -> AssetFileFingerprint {
+        if let existing = try optionalRegularFingerprint(name, in: root) {
+            guard existing.byteCount == original.count,
+                  try read(relative: name, in: root, limit: original.count) == original else {
+                throw ProjectStoreError.invalidProject("已有的格式升级备份与当前项目不同，已保留两者；请检查后再升级。", presentationCode: "project.failure.existingUpgradeBackupMismatch")
+            }
+            // The previous opener may have died between rename and directory sync.
+            guard fsync(root) == 0 else { throw error() }
+            return existing
+        }
+        try publishMigrationFile(original, as: name, in: root, replacing: false, beforeRename: verifySources)
+        return try regularFingerprint(name, in: root)
     }
 
-    static func migrateVersionFive(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                   checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionFiveBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionSix(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                  checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionSixBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionSeven(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                    checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionSevenBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionEight(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                    checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionEightBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionNine(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                   checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionNineBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionTen(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                  checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionTenBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionEleven(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                    checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: "project.v11.backup.json", checkpoint: checkpoint)
-    }
-
-    static func migrateVersionTwelve(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                     checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: "project.v12.backup.json", checkpoint: checkpoint)
-    }
-
-    static func migrateVersionSixteen(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                       checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: "project.v16.backup.json", checkpoint: checkpoint)
-    }
-
-    static func migrateVersionSeventeen(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                         checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionSeventeenBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionEighteen(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                       checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: ProjectStore.versionEighteenBackupFilename,
-                    checkpoint: checkpoint)
-    }
-
-    static func migrateVersionNineteen(_ legacy: ProjectManifest, original: Data, in root: Int32,
-                                      checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
-        try migrate(legacy, original: original, in: root, backup: "project.v19.backup.json", checkpoint: checkpoint)
-    }
-
-    private static func migrate(_ legacy: ProjectManifest, original: Data, in root: Int32, backup: String,
-                                checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
+    /// The only commit marker is project.json. Until it changes the old reader
+    /// still owns both live files and a retry can check both immutable originals.
+    fileprivate static func migrate(_ legacy: ProjectManifest, original: Data, identity: AssetFileFingerprint,
+                                    in root: Int32, checkpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?,
+                                    verifyLocation: () throws -> Void) throws -> ProjectManifest {
         try validate(legacy, allowingLegacySchema: true)
         var migrated = legacy
         migrated.schemaVersion = ProjectManifest.currentSchemaVersion
@@ -2738,31 +2715,50 @@ enum ProjectFiles {
         migrated.revision += 1
         migrated.updatedAt = Date()
         try validate(migrated)
-        let baseIdentity = try regularFingerprint(ProjectStore.manifestFilename, in: root)
-        var info = stat()
-        if fstatat(root, backup, &info, AT_SYMLINK_NOFOLLOW) == 0 {
-            guard try read(relative: backup, in: root, limit: 32 * 1_024 * 1_024) == original else {
-                throw ProjectStoreError.invalidProject("已有的格式升级备份与当前项目不同，已保留两者；请检查后再升级。", presentationCode: "project.failure.existingUpgradeBackupMismatch")
-            }
-        } else {
-            guard errno == ENOENT else { throw error() }
-            try publish(in: root, name: backup, replacing: false) { descriptor in
-                try original.withUnsafeBytes { try writeAll($0, to: descriptor) }
+        let backup = "project.v\(legacy.schemaVersion).backup.json"
+        let chatBackup = "quick-chat.v\(legacy.schemaVersion).backup.json"
+        let chatIdentity = try optionalRegularFingerprint("quick-chat.json", in: root)
+        let chat = try chatIdentity.map { _ in try legacyChat(in: root) }
+        func verifySources() throws {
+            try verifyLocation()
+            guard try regularFingerprint(ProjectStore.manifestFilename, in: root) == identity,
+                  try optionalRegularFingerprint("quick-chat.json", in: root) == chatIdentity else {
+                throw ProjectStoreError.externalModification
             }
         }
+        try verifySources()
+        let saved = try preserve(original, as: backup, in: root, verifySources: verifySources)
         try checkpoint?(.backupDurable)
-        guard try read(relative: ProjectStore.manifestFilename, in: root, limit: 32 * 1_024 * 1_024) == original else {
-            throw ProjectStoreError.externalModification
+        try verifySources()
+        let savedChat = try chat.map { bytes in
+            try preserve(bytes, as: chatBackup, in: root) {
+                try checkpoint?(.chatBackupStaged)
+                try verifySources()
+            }
         }
         try checkpoint?(.beforePublication)
         let data = try manifestData(migrated)
-        try publish(in: root, name: ProjectStore.manifestFilename, replacing: true, beforeRename: {
-            guard try read(relative: backup, in: root, limit: 32 * 1_024 * 1_024) == original else {
+        try publishMigrationFile(data, as: ProjectStore.manifestFilename, in: root, replacing: true) {
+            try checkpoint?(.manifestStaged)
+            try verifySources()
+            guard try regularFingerprint(backup, in: root) == saved,
+                  try read(relative: backup, in: root, limit: original.count) == original,
+                  try optionalRegularFingerprint(chatBackup, in: root) == savedChat else {
                 throw ProjectStoreError.externalModification
             }
-            try requireManifestBase(original, identity: baseIdentity, in: root)
-        }) { descriptor in
-            try data.withUnsafeBytes { try writeAll($0, to: descriptor) }
+            if let chat {
+                guard try read(relative: chatBackup, in: root, limit: chat.count) == chat,
+                      try read(relative: "quick-chat.json", in: root, limit: chat.count) == chat else {
+                    throw ProjectStoreError.externalModification
+                }
+            }
+            try requireManifestBase(original, identity: identity, in: root) {
+                try verifySources()
+                guard try regularFingerprint(backup, in: root) == saved,
+                      try optionalRegularFingerprint(chatBackup, in: root) == savedChat else {
+                    throw ProjectStoreError.externalModification
+                }
+            }
         }
         try checkpoint?(.publicationDurable)
         return migrated
@@ -2778,17 +2774,16 @@ enum ProjectFiles {
         }
     }
 
-    fileprivate static func regularFingerprint(_ name: String, in parent: Int32) throws -> AssetFileFingerprint {
-        var info = stat()
-        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw error() }
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
-        return AssetFileFingerprint(info)
+    static func regularFingerprint(_ name: String, in parent: Int32) throws -> AssetFileFingerprint {
+        guard let identity = try optionalRegularFingerprint(name, in: parent) else { throw error() }
+        return identity
     }
 
     fileprivate static func requireManifestBase(_ bytes: Data, identity: AssetFileFingerprint, in root: Int32,
                                                 verifyDependencies: () throws -> Void = {}) throws {
         let name = ProjectStore.manifestFilename
-        guard try read(relative: name, in: root, limit: 32 * 1_024 * 1_024) == bytes else {
+        guard try regularFingerprint(name, in: root) == identity,
+              try read(relative: name, in: root, limit: bytes.count) == bytes else {
             throw ProjectStoreError.externalModification
         }
         try verifyDependencies()
@@ -3184,7 +3179,7 @@ enum ProjectFiles {
                     throw ProjectStoreError.invalidProject("图像任务不属于图像文档。", presentationCode: "project.failure.imageJobDocumentMismatch")
                 }
                 if let reference = image.referenceImage {
-                    guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), let id = job.imageReferenceAssetID,
+                    guard value.supportsImageReferences, let id = job.imageReferenceAssetID,
                           let asset = assets[id], asset.mediaType == "image/png",
                           asset.metadata.imageContentSHA256 != nil,
                           reference.url.path.hasSuffix("/ImageInputs/\(job.id.uuidString)/reference.rgb") else {
@@ -3249,7 +3244,7 @@ enum ProjectFiles {
             let isDeclaredAudio = asset.metadata.audio != nil || asset.mediaType == "audio/wav" ||
                 asset.mediaType == "audio/x-caf" || asset.relativePath.hasPrefix("Audio/")
             if asset.relativePath.hasPrefix("WorkflowAssets/") {
-                guard [16, 17, 18, 19, 20].contains(value.schemaVersion), value.workflowSnapshot != nil,
+                guard value.schemaVersion >= 16, value.workflowSnapshot != nil,
                       asset.jobID == nil, asset.role == .original || asset.role == .result,
                       let format = WorkflowMediaFormat.descriptor(asset.mediaType),
                       asset.relativePath == "WorkflowAssets/\(asset.id.uuidString)/content.\(format.suffix)",
@@ -3348,7 +3343,7 @@ enum ProjectFiles {
             } else if asset.role == .original && asset.metadata.imageContentSHA256 != nil {
                 // Explicitly selecting a legacy original pins its digest without relocating it.
                 // Safe relative paths are validated above; only new import publication owns the UUID layout.
-                guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), asset.jobID == nil, asset.mediaType == "image/png" else {
+                guard value.supportsImageReferences, asset.jobID == nil, asset.mediaType == "image/png" else {
                     throw ProjectStoreError.invalidProject("原参考图的路径或身份无效。", presentationCode: "project.failure.referenceImageIdentityInvalid")
                 }
             } else if asset.role == .result {
@@ -3364,7 +3359,7 @@ enum ProjectFiles {
                 guard dimension > 0 else { throw ProjectStoreError.invalidProject("媒体元数据包含无效尺寸或位深。", presentationCode: "project.failure.mediaDimensionsOrDepthInvalid") }
             }
             if let digest = asset.metadata.imageContentSHA256 {
-                guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), asset.mediaType == "image/png", digest.utf8.count == 64,
+                guard value.supportsImageReferences, asset.mediaType == "image/png", digest.utf8.count == 64,
                       digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
                     throw ProjectStoreError.invalidProject("参考图摘要无效。", presentationCode: "project.failure.referenceImageDigestInvalid")
                 }
@@ -3394,7 +3389,7 @@ enum ProjectFiles {
             }
 
             if let reference = document.draft.referenceImageAssetID {
-                guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), document.kind == .image,
+                guard value.supportsImageReferences, document.kind == .image,
                       let asset = assets[reference], asset.mediaType == "image/png",
                       asset.metadata.imageContentSHA256 != nil else {
                     throw ProjectStoreError.invalidProject("图像草稿的参考来源无效。", presentationCode: "project.failure.imageDraftReferenceInvalid")
@@ -3435,7 +3430,7 @@ enum ProjectFiles {
                     throw ProjectStoreError.invalidProject("文字文档包含无效内容或图像引用。", presentationCode: "project.failure.textDocumentContentsInvalid")
                 }
                 try TextDraftDocument.validate(textDraft.text)
-                if [10, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion) {
+                if value.schemaVersion >= 10 {
                     guard let sources = document.textSources else {
                         throw ProjectStoreError.invalidProject("文字资料记录缺失。", presentationCode: "project.failure.textSourcesRecordMissing")
                     }
@@ -3518,18 +3513,21 @@ extension ProjectStore {
 
     private func readWorkflowState(for manifest: ProjectManifest) throws -> WorkflowStoredState {
         guard let pointer = manifest.workflowSnapshot else { return .init(archive: WorkflowArchive(revision: emptyWorkflowRevision)) }
-        guard pointer.byteCount > 0, pointer.byteCount <= 32 * 1_024 * 1_024,
+        guard pointer.byteCount > 0, pointer.byteCount <= ProjectStorageBudget.workflowBytes,
               PitchSourceIdentity.isDigest(pointer.sha256) else { throw WorkflowIssue("流程快照索引无效。", code: "project.failure.workflowSnapshotIndexInvalid") }
-        let data = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: 32 * 1_024 * 1_024)
-        guard data.count == pointer.byteCount, Self.workflowHash(data) == pointer.sha256 else {
+        let diskBytes = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
+        guard diskBytes.count == pointer.byteCount, Self.workflowHash(diskBytes) == pointer.sha256 else {
             throw WorkflowIssue("流程快照与已保存摘要不符；已停止写入，不覆盖原记录。", code: "project.failure.workflowSnapshotDigestMismatch")
         }
         if let cached = validatedWorkflowRead, cached.pointer == pointer,
-           cached.bytes == data, cached.assets == manifest.assets {
+           cached.diskBytes == diskBytes, cached.assets == manifest.assets {
+            try cached.history?.verify(in: rootFD)
             return .init(archive: cached.archive)
         }
         // A changed or read-only snapshot must not retain a previous validation result.
         validatedWorkflowRead = nil
+        let (data, history) = try WorkflowHistory.read(diskBytes, in: rootFD)
+        try ProjectStorageBudget.checkWorkflow(data)
         struct Header: Decodable { let version: Int }
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(Header.self, from: data) else { throw WorkflowIssue("流程快照已损坏，原件已保留。", code: "project.failure.workflowSnapshotCorrupt") }
@@ -3539,15 +3537,16 @@ extension ProjectStore {
         if let identity = try WorkflowArchiveInspection.unknownOperation(in: data) {
             return .init(archive: nil, readOnlyReason: "未知操作或版本：\(identity)。保留整份原始流程，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.operation", readOnlyArguments: ["identity": identity])
         }
-        let archive: WorkflowArchive
+        var archive: WorkflowArchive
         do { archive = try decoder.decode(WorkflowArchive.self, from: data) }
         catch { throw WorkflowIssue("流程数据无法解码；原始数据已保留。", code: "project.failure.workflowDataDecodeFailed") }
         // Unknown properties must never disappear through Codable's default key ignoring.
         if try WorkflowArchiveInspection.containsUnknownFields(original: data, decoded: archive) {
             return .init(archive: nil, readOnlyReason: "流程包含未识别字段，原件完整保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.fields", readOnlyArguments: [:])
         }
+        try archive.unpackTextHistory()
         try validateWorkflowArchive(archive, assets: manifest.assets)
-        validatedWorkflowRead = .init(pointer: pointer, bytes: data, assets: manifest.assets, archive: archive)
+        validatedWorkflowRead = .init(pointer: pointer, history: history, diskBytes: diskBytes, bytes: data, assets: manifest.assets, archive: archive)
         return .init(archive: archive)
     }
 
@@ -3799,8 +3798,9 @@ extension ProjectStore {
     }
 
     nonisolated static func validateWorkflowLimits(_ archive: WorkflowArchive) throws {
-        guard WorkflowArchive.supportedVersions.contains(archive.version), archive.graphs.count <= 256, archive.runs.count <= 4_096,
-              archive.assets.count <= 32_768, Set(archive.graphs.map(\.id)).count == archive.graphs.count,
+        guard WorkflowArchive.supportedVersions.contains(archive.version), archive.graphs.count <= ProjectStorageBudget.graphs,
+              archive.runs.count <= ProjectStorageBudget.workflowRuns,
+              archive.assets.count <= ProjectStorageBudget.assets, Set(archive.graphs.map(\.id)).count == archive.graphs.count,
               Set(archive.runs.map(\.id)).count == archive.runs.count,
               Set(archive.assets.map { $0.reference.assetID }).count == archive.assets.count else {
             throw WorkflowIssue("流程数量、版本或身份不合法；请另存项目或检查数据。", code: "project.failure.workflowCountVersionOrIdentityInvalid")
@@ -3810,18 +3810,35 @@ extension ProjectStore {
 
     private func validateWorkflowArchive(_ archive: WorkflowArchive, assets: [ProjectAsset]) throws {
         try Self.validateWorkflowLimits(archive)
+        // Each retained source used to scan the whole library twice. These indexes
+        // live only for validation of this exact immutable candidate.
+        let refs = Set(archive.assets.map(\.reference))
+        let registered = Set(manifest.assets.map(\.id))
+        let runs = Dictionary(uniqueKeysWithValues: archive.runs.map { ($0.id, $0) })
+        func validateSource(_ source: WorkflowLibrarySource) throws {
+            switch source {
+            case .asset(let ref):
+                guard ref.projectID == manifest.id, refs.contains(ref), registered.contains(ref.assetID) else {
+                    throw WorkflowIssue("Collection asset version is unavailable.", code: "project.failure.collectionAssetVersionUnavailable")
+                }
+            case .runtime(let value):
+                _ = try value.resolve(in: runs[value.call.address.runID].map { [$0] } ?? [])
+            }
+        }
         if let collection = archive.assetCollection {
-            guard archive.version >= 4, collection.included.count + collection.excluded.count <= 32768,
-                  collection.retained.count <= 32768, collection.legacyAssetIDs.count <= 32768, collection.legacyRuntimeKeys.count <= 32768,
+            guard archive.version >= 4, collection.included.count + collection.excluded.count <= ProjectStorageBudget.assets,
+                  collection.retained.count <= ProjectStorageBudget.assets,
+                  collection.legacyAssetIDs.count <= ProjectStorageBudget.assets,
+                  collection.legacyRuntimeKeys.count <= ProjectStorageBudget.assets,
                   collection.excluded.allSatisfy({ key in
                       (key.hasPrefix("asset:") && UUID(uuidString: String(key.dropFirst(6))) != nil) ||
                       (key.hasPrefix("value:") && PitchSourceIdentity.isDigest(String(key.dropFirst(6))))
                   }),
                   Set(collection.included.keys).isDisjoint(with: collection.excluded),
                   collection.included.allSatisfy({ collection.retained[$0.key] == $0.value }) else { throw WorkflowIssue("Invalid asset collection metadata.", code: "project.failure.assetCollectionMetadataInvalid") }
-            for (key, source) in collection.retained.merging(collection.included, uniquingKeysWith: { _, included in included }) {
+            for (key, source) in collection.retained {
                 guard key == source.key else { throw WorkflowIssue("Asset collection identity mismatch.", code: "project.failure.assetCollectionIdentityMismatch") }
-                try validateCollectionSource(source, archive: archive)
+                try validateSource(source)
             }
         }
 
@@ -3835,20 +3852,20 @@ extension ProjectStore {
                       request.sources.count <= 4096, Set(request.sources.map(\.key)).count == request.sources.count else { throw WorkflowIssue("Collection request identity mismatch.", code: "project.failure.collectionRequestIdentityMismatch") }
                 if let origin = request.origin {
                     guard request.manualID == nil,
-                          let record = archive.runs.first(where: { $0.id == origin.address.runID })?.planCheckpoint?.records.first(where: { $0.id == origin.stepID && $0.address == origin.address }),
+                          let record = runs[origin.address.runID]?.planCheckpoint?.records.first(where: { $0.id == origin.stepID && $0.address == origin.address }),
                           let expected = try WorkflowAssetCollectionRequest.event(record, previous: nil, owner: request.owner),
                           request.id == expected.id, request.sources == expected.sources, request.folderID == expected.folderID, request.tagIDs == expected.tagIDs else { throw WorkflowIssue("Collection request differs from its frozen origin.", code: "project.failure.collectionRequestFrozenOriginMismatch") }
                 } else {
                     guard let manualID = request.manualID,
                           request.id == (try WorkflowAssetCollectionRequest(trigger: "manual:" + manualID.uuidString, owner: request.owner, sources: request.sources, folderID: request.folderID, manualID: manualID)).id else { throw WorkflowIssue("Manual collection identity mismatch.", code: "project.failure.manualCollectionIdentityMismatch") }
                 }
-                for source in request.sources { try validateCollectionSource(source, archive: archive) }
+                for source in request.sources { try validateSource(source) }
             }
         }
 
         if let items = archive.quickCollections {
             let records = Dictionary(archive.assets.map { ($0.reference, $0) }, uniquingKeysWith: { first, _ in first })
-            guard archive.version >= 4, archive.assetCollection != nil, items.count <= 32768,
+            guard archive.version >= 4, archive.assetCollection != nil, items.count <= ProjectStorageBudget.assets,
                   Set(items.map { $0.target.operationID }).count == items.count,
                   Set(items.map(\.destination)).count == items.count,
                   items.allSatisfy({ item in
@@ -3887,7 +3904,6 @@ extension ProjectStore {
                 try ProjectFiles.validateAudioFormat(metadata.format, policy: policy)
             }
         }
-        let refs = Set(archive.assets.map(\.reference))
         func validateRef(_ ref: WorkflowAssetReference) throws {
             guard refs.contains(ref) else { throw WorkflowIssue("流程引用不属于本项目的已发布版本。", code: "project.failure.workflowReferenceNotPublishedInProject") }
         }
@@ -3914,7 +3930,7 @@ extension ProjectStore {
                       sources.count <= 64, Set(sources.map(\.key)).count == sources.count else { throw WorkflowIssue("Invalid source container references.", code: "project.failure.sourceContainerReferencesInvalid") }
                 let values = try sources.map { source -> WorkflowValue in
                     if let cached = resolvedSources[source.key] { return cached }
-                    try validateCollectionSource(source, archive: archive)
+                    try validateSource(source)
                     let value = try WorkflowAssetContainer.sourceValues([source], runs: archive.runs)[0]
                     resolvedSources[source.key] = value; return value
                 }
@@ -3960,9 +3976,18 @@ extension ProjectStore {
     }
 
     nonisolated static func workflowBytes(_ archive: WorkflowArchive, reserve: Int = 0) throws -> Data {
+        return try checkedWorkflowBytes(archive.packingTextHistory(), reserve: reserve)
+    }
+
+    private nonisolated static func checkedWorkflowBytes(_ archive: WorkflowArchive, reserve: Int) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(archive)
-        guard data.count <= 32 * 1_024 * 1_024 - reserve else { throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit") }
+        let limit = ProjectStorageBudget.workflowLimit(runs: archive.runs.count, graphs: archive.graphs.count,
+                                                        assets: archive.assets.count)
+        guard reserve >= 0, reserve <= limit, data.count <= limit - reserve,
+              ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalProjectBytes) else {
+            throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit")
+        }
         return data
     }
 
@@ -4069,7 +4094,7 @@ extension ProjectStore {
         let links = assets.flatMap { $0.fileLocations?.locations ?? [] }
         func valid(_ item: OwnedWorkflowSnapshot, requirePlain: Bool) -> Bool {
             let pointer = item.pointer
-            guard (1...32 * 1024 * 1024).contains(pointer.byteCount),
+            guard (1...ProjectStorageBudget.workflowBytes).contains(pointer.byteCount),
                   let file = try? ProjectFiles.openRelativeFile(pointer.generation.uuidString + ".json", in: directory) else { return false }
             defer { Darwin.close(file) }
             var info = stat()
@@ -4097,6 +4122,16 @@ extension ProjectStore {
         return (url, all, selected)
     }
 
+    private func workflowHistoryInputs(_ bytes: Data) throws -> [ProjectBackupInput] {
+        var entries = [ProjectBackupInput]()
+        let base = rootURL
+        _ = try WorkflowHistory.read(bytes, in: rootFD) { path, hash, count in
+            entries.append(.init(relativePath: path, sourceURL: base.appendingPathComponent(path),
+                                 data: nil, sha256: hash, byteCount: UInt64(count)))
+        }
+        return entries
+    }
+
     /// The UI first asks for a dedicated destination. No file is retired by making a backup.
     public func archiveEarlierSnapshots(at destination: URL) async throws -> HistoryArchive? {
         guard manifest.workflowSnapshot != nil else { return nil }
@@ -4108,9 +4143,18 @@ extension ProjectStore {
         let (ledger, _, selected) = try historySelection(dir)
         guard !selected.isEmpty, let generation = manifest.workflowSnapshot else { return nil }
         let plan = try backupPlan()
-        let extra = selected.map { item in
+        var extra = selected.map { item in
             ProjectBackupInput(relativePath: item.pointer.relativePath, sourceURL: rootURL.appendingPathComponent(item.pointer.relativePath),
                                data: nil, sha256: item.pointer.sha256, byteCount: UInt64(item.pointer.byteCount))
+        }
+        var included = Set(plan.files.map(\.relativePath))
+        for item in selected {
+            let pointer = item.pointer
+            let raw = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
+            guard Self.workflowHash(raw) == pointer.sha256 else { throw ProjectStoreError.externalModification }
+            for segment in try workflowHistoryInputs(raw) where included.insert(segment.relativePath).inserted {
+                extra.append(segment)
+            }
         }
         let recovery = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision, files: plan.files + extra,
                                          modelDependencies: plan.modelDependencies, missing: plan.missing)
@@ -4207,7 +4251,13 @@ extension ProjectStore {
         else if archive.batchStages != nil || archive.runs.contains(where: { $0.batchParent != nil }) { archive.version = 3 }
         else if archive.requiresLanguageVersion { archive.version = 2 }
         try validateWorkflowArchive(archive, assets: assets)
-        let data = try Self.workflowBytes(archive)
+        archive = try archive.packingTextHistory()
+        let full = try Self.checkedWorkflowBytes(archive, reserve: 0)
+        let data: Data, history: WorkflowHistory?
+        if isTemporaryChatStorage { data = full; history = nil }
+        else { (data, history) = try WorkflowHistory.publish(archive, encoded: full, in: rootFD,
+                                                            prior: validatedWorkflowRead?.history) }
+        try archive.unpackTextHistory()
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: Self.workflowHash(data))
         let directory = try ProjectFiles.openOrCreateDirectory("Workflows", in: rootFD)
         defer { Darwin.close(directory) }
@@ -4259,7 +4309,8 @@ extension ProjectStore {
             // Only the original writer identity below can authorize retirement.
             let name = pointer.generation.uuidString + ".json"
             let observed = try ProjectFiles.regularFingerprint(name, in: directory)
-            guard try ProjectFiles.read(relative: name, in: directory, limit: 32 * 1_024 * 1_024) == data,
+            try history?.verify(in: rootFD)
+            guard try ProjectFiles.read(relative: name, in: directory, limit: data.count) == data,
                   try ProjectFiles.regularFingerprint(name, in: directory) == observed,
                   ProjectFiles.matchesDirectory(directory, named: "Workflows", in: rootFD) else {
                 throw ProjectStoreError.externalModification
@@ -4268,7 +4319,7 @@ extension ProjectStore {
         // The committed pointer still has to pass every filesystem and digest check in
         // workflowState(). Cache only the pure archive validation that just succeeded,
         // and only after the manifest has durably published this exact encoding.
-        validatedWorkflowRead = .init(pointer: pointer, bytes: data, assets: manifest.assets, archive: archive)
+        validatedWorkflowRead = .init(pointer: pointer, history: history, diskBytes: data, bytes: full, assets: manifest.assets, archive: archive)
         trackWorkflowCommit(pointer, written: written, previous: previous, directory: directory)
     }
 
@@ -4354,16 +4405,26 @@ extension ProjectStore {
                 metadata.colorSpace = metadata.colorSpace ?? inspected.colorSpace
             }
         } else if format.kind == .image {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            let generated = WorkflowModelRoutes.isImage(operationID) || request?.input.capability == .imageGeneration
+            guard let source = CGImageSourceCreateWithData(data as CFData, options),
                   CGImageSourceGetCount(source) == 1,
                   CGImageSourceGetStatus(source) == .statusComplete,
-                  (CGImageSourceGetType(source) as String?) == (mediaType == "image/png" ? "public.png" : "public.jpeg"),
-                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+                  let type = CGImageSourceGetType(source),
+                  WorkflowImageProcessor.mediaType(for: type as String) == mediaType,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
                   let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
                   let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
-                  width > 0, height > 0, width <= 8192, height <= 8192, width * height <= 32 * 1_024 * 1_024,
                   metadata.width == width, metadata.height == height,
-                  CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch") }
+                  (try? ImageReferencePixels.checkPixelCount(width: width, height: height)) != nil,
+                  !generated || (width <= 8192 && height <= 8192 && width * height <= 32 * 1_024 * 1_024),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 256,
+                      kCGImageSourceShouldCacheImmediately: true,
+                  ] as CFDictionary),
+                  let pixels = thumbnail.dataProvider?.data, CFDataGetLength(pixels) > 0,
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch") }
         }
         if format.kind == .audio {
             let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes,
@@ -5048,19 +5109,27 @@ extension ProjectStore {
             guard errno == ENOENT else { throw ProjectFiles.error() }
             return (ChatState(), nil)
         }
-        let data = try ProjectFiles.read(relative: "quick-chat.json", in: rootFD, limit: 16 * 1_024 * 1_024)
-        let state = try JSONDecoder().decode(ChatState.self, from: data)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let reencoded = try encoder.encode(state)
-        func normalized(_ value: Data) throws -> Data {
-            try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
+        let data = try ProjectFiles.read(relative: "quick-chat.json", in: rootFD, limit: Int.max)
+        if let cached = chatLedger, cached.bytes == data {
+            try cached.verify(in: rootFD)
+            return (cached.state, data)
         }
-        if data != reencoded, try normalized(data) != normalized(reencoded) {
-            throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues")
-        }
-        try state.validate()
-        return (state, data)
+        let ledger = try ChatLedger.decode(data, in: rootFD)
+        if !chatWriteBaselineInitialized { chatLedger = ledger }
+        return (ledger.state, data)
     }
+
+    /// Count only committed pages reachable from this exact index. A foreign
+    /// writer cannot grant us a new publication baseline through inspection.
+    public func chatStorageUsage() throws -> ChatStorageUsage {
+        let read = try readChatState()
+        if let bytes = read.bytes {
+            if let ledger = chatLedger, ledger.bytes == bytes { return try ledger.usage() }
+            return try ChatLedger.decode(bytes, in: rootFD).usage()
+        }
+        return .init(usedBytes: 0, largestSessionID: nil, largestSessionBytes: 0, limitBytes: nil)
+    }
+
     /// Older forks omitted terminal facts. Reconcile only an exact historical
     /// attempt. Never substitute the parent's current selection or save status.
     private func recoveringForkEvidence(_ state: ChatState) -> ChatState {
@@ -5108,15 +5177,17 @@ extension ProjectStore {
     /// Admission and publication use exactly the same revision and escaping.
     /// Reserve applies only to new work, never to saving an existing result.
     nonisolated static func chatWrite(_ state: ChatState, after baseRevision: UInt64,
-                                      reserve: Int = 0) throws -> (bytes: Data, revision: UInt64) {
+                                      reserve: Int = 0, previous: ChatLedger? = nil,
+                                      inline: Bool = false) throws -> ChatLedger {
         guard baseRevision < UInt64.max else {
             throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit")
         }
         var value = state; value.revision = baseRevision + 1
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(value)
-        guard data.count <= Self.maximumChatStateBytes - reserve else { throw WorkflowIssue("聊天记录超过16MiB，原件未被替换。", code: "project.failure.chatRecordSizeLimit") }
-        return (data, value.revision)
+        let ledger = try ChatLedger.make(value, previous: previous, inline: inline)
+        if let limit = value.storageLimitBytes {
+            guard reserve >= 0, reserve <= limit, ledger.byteCount <= limit - reserve else { throw ChatLedger.full }
+        }
+        return ledger
     }
 
     struct HistoryRetirement: Sendable {
@@ -5168,7 +5239,7 @@ extension ProjectStore {
     func saveChatState(_ state: ChatState, expectedRevision: UInt64,
                        retiring: HistoryRetirement? = nil,
                        afterPublication: (@Sendable () throws -> Void)?) throws -> UInt64 {
-        try checkLocation(); try state.validate()
+        try checkLocation(); try state.validate(reusing: chatLedger?.state)
         try verifyUnchangedManifest()
         let expectedBytes = chatValidatedBytes
         let read = try readChatState()
@@ -5182,8 +5253,9 @@ extension ProjectStore {
         // A failed acknowledgement does not necessarily mean a failed rename.
         // Only sync our exact bytes. A newer edit still needs its own revision.
         if ownPublishedFailure, previous.revision > expectedRevision,
-           try Self.chatWrite(state, after: previous.revision - 1).bytes == read.bytes {
+           try Self.chatWrite(state, after: previous.revision - 1, inline: isTemporaryChatStorage).bytes == read.bytes {
             guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
+            if let bytes = read.bytes { chatLedger = try ChatLedger.decode(bytes, in: rootFD) }
             chatValidatedBytes = read.bytes; chatWriteBaselineInitialized = true
             chatPendingBytes = nil; chatPendingBaseRevision = nil
             return previous.revision
@@ -5191,7 +5263,9 @@ extension ProjectStore {
         guard previous.revision == expectedRevision || ownPublishedFailure, previous.revision < UInt64.max else {
             throw ProjectStoreError.externalModification
         }
-        let value = try Self.chatWrite(state, after: previous.revision)
+        let prior = chatLedger
+        var value = try Self.chatWrite(state, after: previous.revision, previous: prior, inline: isTemporaryChatStorage)
+        try value.stage(in: rootFD, prior: prior)
         let data = value.bytes
         var info = stat()
         let exists = fstatat(rootFD, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0
@@ -5202,13 +5276,22 @@ extension ProjectStore {
                 if let retiring { try requireRetirement(retiring) }
                 try verifyUnchangedManifest()
                 guard try readChatState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
+                try value.verify(in: rootFD)
                 if retiring != nil { try Task.checkCancellation() }
             }, afterRename: { published = true }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: rootFD, bytes: data) }
             }
+            let publishedIndex = try ProjectFiles.regularFingerprint("quick-chat.json", in: rootFD)
             try afterPublication?()
             if retiring != nil { try confirmRetirement("quick-chat.json", bytes: data) }
+            try checkLocation()
+            try verifyUnchangedManifest()
+            guard try ProjectFiles.read(relative: "quick-chat.json", in: rootFD, limit: data.count) == data,
+                  try ProjectFiles.regularFingerprint("quick-chat.json", in: rootFD) == publishedIndex else {
+                throw ProjectStoreError.externalModification
+            }
+            try value.verify(in: rootFD)
         } catch {
             // A failure before rename leaves any preceding unacknowledged write intact.
             if published {
@@ -5218,6 +5301,8 @@ extension ProjectStore {
             throw error
         }
         chatValidatedBytes = data; chatWriteBaselineInitialized = true
+        chatLedger = value
+        prior?.retire(replacedBy: value, in: rootFD)
         chatPendingBytes = nil; chatPendingBaseRevision = nil
         return value.revision
     }
@@ -5245,7 +5330,8 @@ extension ProjectStore {
             guard errno == ENOENT else { throw ProjectFiles.error() }
             return (QuickCreationState(), nil)
         }
-        let data = try ProjectFiles.read(relative: "quick-creation.json", in: rootFD, limit: 16 * 1_024 * 1_024)
+        let data = try ProjectFiles.read(relative: "quick-creation.json", in: rootFD, limit: ProjectStorageBudget.quickBytes)
+        try ProjectStorageBudget.checkQuick(data)
         let state = try JSONDecoder().decode(QuickCreationState.self, from: data)
         // Unknown schema-one fields must not disappear during a later normal save.
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -5743,12 +5829,16 @@ extension ProjectStore {
         }
         if let pointer = manifest.workflowSnapshot {
             _ = try workflowState()
-            let bytes = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: 32 * 1024 * 1024)
+            let bytes = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
             guard bytes.count == pointer.byteCount, AssetLocationFiles.hash(bytes) == pointer.sha256 else { throw ProjectStoreError.externalModification }
             inline(pointer.relativePath, bytes)
+            inputs += try workflowHistoryInputs(bytes)
         }
         if let bytes = try readQuickCreationState().bytes { inline("quick-creation.json", bytes) }
-        if let bytes = try readChatState().bytes { inline("quick-chat.json", bytes) }
+        if let bytes = try readChatState().bytes {
+            inline("quick-chat.json", bytes)
+            try ChatLedger.includeHistory(for: bytes, in: rootFD, inline)
+        }
         try Self.includeRecoveredConversation(in: rootFD, inline)
         for index in manifest.assets.indices {
             try Task.checkCancellation()
@@ -5765,7 +5855,7 @@ extension ProjectStore {
                     asset.metadata.audio?.contentSHA256, asset.metadata.video?.contentSHA256,
                     asset.metadata.pitch?.contentSHA256].compactMap { $0 }
                 guard expected.allSatisfy({ $0 == digest }) else { throw ProjectStoreError.externalModification }
-                let url = try assetURL(for: asset)
+                let url = try registeredAssetURL(for: asset)
                 inputs.append(.init(relativePath: asset.relativePath, sourceURL: url, data: nil,
                                     sha256: digest, byteCount: UInt64(data.count)))
             } catch is CancellationError { throw CancellationError() }
@@ -5799,7 +5889,7 @@ extension ProjectStore {
             throw ProjectBackupError.integrity("Recovery/conversation.json")
         }
         let raw = try ProjectFiles.read(relative: "conversation.json", in: directory,
-                                        limit: 32 * 1_024 * 1_024, cancellable: true)
+                                        limit: Int.max, cancellable: true)
         let chat = try JSONDecoder().decode(ChatState.self, from: raw)
         try chat.validate()
         let encoder = JSONEncoder()
@@ -5840,13 +5930,14 @@ extension ProjectStore {
         guard chatWriteBaselineInitialized, chatPendingBytes == nil else {
             throw ProjectStoreError.externalModification
         }
-        let local = try chatValidatedBytes.map { try JSONDecoder().decode(ChatState.self, from: $0) } ?? ChatState()
+        let local = chatLedger?.state ?? ChatState()
+        guard chatLedger?.bytes == chatValidatedBytes else { throw ProjectStoreError.externalModification }
         guard local.revision == revision else { throw ProjectStoreError.externalModification }
         return recoveringForkEvidence(local)
     }
 
     private func conflictStamp(chat: Data?) throws -> ProjectBackupPlan.ConflictStamp {
-        let bytes = try ProjectFiles.read(relative: Self.manifestFilename, in: rootFD, limit: 32 * 1_024 * 1_024)
+        let bytes = try ProjectStorageBudget.readManifest(in: rootFD)
         return .init(manifest: AssetLocationFiles.hash(bytes), chat: chat.map { AssetLocationFiles.hash($0) })
     }
 
@@ -5935,8 +6026,7 @@ extension ProjectStore {
                                 code: "project.failure.requiredArchiveAssets", arguments: ["count": String(missing.count)])
         }
         try validateWorkflowArchive(archive, assets: assets)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let archiveData = try encoder.encode(archive)
+        let archiveData = try Self.workflowBytes(archive)
         return (assets, files, archiveData)
     }
 
@@ -5973,7 +6063,10 @@ extension ProjectStore {
         var subset = WorkflowArchive(revision: original.revision, assets: original.assets.filter { ids.contains($0.reference.assetID) })
         subset.version = original.version
         let (assets, packaged, data) = try portableArchive(subset)
-        guard data.count <= 32 * 1_024 * 1_024 else { throw WorkflowIssue("Quick recovery exceeds the archive limit.", code: "project.failure.quickRecordSizeLimit") }
+        guard data.count <= ProjectStorageBudget.workflowLimit(runs: 0, graphs: 0, assets: subset.assets.count),
+              ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalProjectBytes) else {
+            throw WorkflowIssue("Quick recovery exceeds the archive limit.", code: "project.failure.quickRecordSizeLimit")
+        }
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: AssetLocationFiles.hash(data))
         var portable = ProjectManifest(revision: manifest.revision, id: manifest.id,
                                        name: manifest.name, createdAt: manifest.createdAt, assets: assets)
@@ -6061,10 +6154,13 @@ extension ProjectStore {
         // Keep an oversized tree outside the live sidecar. It is a rescue copy,
         // never a license to admit a bigger state or silently truncate an answer.
         var portableChat = selection.chat
+        portableChat.storageLimitBytes = chat.storageLimitBytes
         let chatData: Data
         do {
             _ = try Self.chatWrite(portableChat, after: portableChat.revision, reserve: 1)
-            chatData = try encoder.encode(portableChat)
+            let compact = try ChatLedger.make(portableChat)
+            for (sha, bytes) in compact.additions { inline("ChatHistory/" + sha + ".json", bytes) }
+            chatData = compact.bytes
         } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" {
             let session = portableChat.sessions[0]
             inline("Recovery/conversation.json", try encoder.encode(portableChat))
@@ -6077,12 +6173,13 @@ extension ProjectStore {
                 inline("Recovery/attempts/\(attempt.id).txt", Data(attempt.rawText.utf8))
             }
             portableChat = ChatState()
+            portableChat.storageLimitBytes = chat.storageLimitBytes
             let fresh = ChatSession(title: session.title)
             portableChat.sessions = [fresh]
             portableChat.selectedSessionID = fresh.id
             chatData = try encoder.encode(portableChat)
         }
-        guard archiveData.count <= 32 * 1_024 * 1_024, chatData.count <= Self.maximumChatStateBytes else {
+        guard archiveData.count <= ProjectStorageBudget.workflowBytes else {
             throw WorkflowIssue("会话包超出既有存储预算；原会话未改变。", code: "project.failure.sessionPackageStorageBudgetExceeded")
         }
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: archiveData.count,
@@ -6116,18 +6213,8 @@ extension ProjectStore {
                                      allowIncomplete: Bool = false) async throws -> ProjectBackupReceipt {
         _ = try ProjectFiles.projectURL(destination)
         return try await ProjectBackup.restore(at: backup, to: destination, allowIncomplete: allowIncomplete) { fd in
-            let bytes = try ProjectFiles.read(relative: Self.manifestFilename, in: fd, limit: 32 * 1024 * 1024)
-            var restored = try JSONDecoder().decode(ProjectManifest.self, from: bytes)
-            guard restored.schemaVersion == ProjectManifest.currentSchemaVersion else {
-                throw ProjectStoreError.unsupportedSchema(restored.schemaVersion)
-            }
-            restored.instanceID = UUID()
-            for asset in restored.assets where asset.fileLocations != nil {
-                throw ProjectStoreError.invalidProject("备份含有外部授权位置；不能当作独立恢复。\(asset.name)", presentationCode: "project.failure.backupExternalLocation", arguments: ["name": String(describing: asset.name)])
-            }
-            try ProjectFiles.validate(restored)
             for name in ["Tasks", "Audio"] { let directory = try ProjectFiles.openOrCreateDirectory(name, in: fd); Darwin.close(directory) }
-            try ProjectFiles.writeManifest(restored, in: fd, replacing: true)
+            _ = try loadAndMigrate(in: fd, migrationCheckpoint: nil, restoringAs: UUID())
         }
     }
 

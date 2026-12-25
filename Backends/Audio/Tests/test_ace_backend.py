@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Python"))
 import d_audio_ace_backend as backend
 import d_audio_ace_contract as contract
 import d_ace_offline_runtime as runtime
+from d_ace_ssd import CONVERTER, PreparedDecoder
 
 
 def sha(raw: bytes) -> str:
@@ -125,6 +126,61 @@ class ACEBackendTests(unittest.TestCase):
         (self.vendor / "acestep/handler.py").write_bytes(b"changed")
         with self.assertRaises(contract.ACEContractError):
             runtime.verify_runtime_view(view, self.model, self.vendor, self.manifest)
+
+    def test_legacy_checkpoint_code_is_never_needed_or_copied(self):
+        code = [dict(path=path, size=size, sha256=digest, role="xl")
+                for path, (size, digest) in contract.LEGACY_XL_CODE.items()]
+        legacy = dict(self.manifest, files=self.manifest["files"] + code)
+        self.manifest_path.write_text(json.dumps(legacy))
+        data = contract.validate_manifest(legacy)
+        self.assertEqual(data, self.manifest)
+        self.assertFalse(any(item["path"].endswith(".py") for item in data["files"]))
+        original = self.model / code[0]["path"]
+        original.write_bytes(b"raise RuntimeError('untrusted')")
+        before = original.stat()
+        record = contract.capture_verified_record(data, self.manifest_path, self.model, self.vendor)
+        contract.verify_manifest_files(data, self.model)
+        contract.verify_source_files(data, self.vendor)
+        view = runtime.prepare_runtime_view(self.run, self.model, self.vendor, data, record)
+        for item in code:
+            source = self.vendor / "acestep/models/xl_sft" / Path(item["path"]).name
+            self.assertEqual((view / item["path"]).read_bytes(), source.read_bytes())
+        self.assertEqual(original.stat(), before)
+        self.assertEqual(original.read_bytes(), b"raise RuntimeError('untrusted')")
+        for bad in [code[:-1], code + code[:1], [dict(code[0], size=1)] + code[1:],
+                    [dict(code[0], path=contract.XL_ROOT + "other.py")] + code[1:]]:
+            with self.assertRaises(contract.ACEContractError):
+                contract.validate_manifest(dict(legacy, files=data["files"] + bad))
+        missing = "acestep/models/xl_sft/apg_guidance.py"
+        with self.assertRaises(contract.ACEContractError):
+            contract.validate_manifest(dict(legacy, sourceFiles=[
+                item for item in legacy["sourceFiles"] if item["path"] != missing]))
+
+    def test_prepared_decoder_accepts_exact_old_source_without_editing_it(self):
+        files = [item for item in self.manifest["files"] if item["role"] == "xl"]
+        expected = dict(converter=CONVERTER, files=files)
+        code = [dict(path=path, size=size, sha256=digest, role="xl")
+                for path, (size, digest) in contract.LEGACY_XL_CODE.items()]
+        prepared = self.model / "D-ACE-F32-v1"
+        prepared.mkdir()
+        shards = []
+        for name in ("resident.safetensors", "layer-000.safetensors"):
+            (prepared / name).write_bytes(b"fixture")
+            shards.append(dict(name=name, size=7, sha256=sha(b"fixture")))
+        path = prepared / "manifest.json"
+        def write(rows):
+            path.write_text(json.dumps(dict(schemaVersion=1, layerCount=1, files=shards,
+                                            source=dict(expected, files=rows))))
+        for rows in (files, files + code):
+            write(rows)
+            before = path.read_bytes()
+            PreparedDecoder(prepared, expected, lambda: False)
+            self.assertEqual(path.read_bytes(), before)
+        for rows in (files[:-1] + code, files + code[:-1],
+                     [dict(files[0], sha256="0" * 64)] + files[1:] + code):
+            write(rows)
+            with self.assertRaises(contract.ACEContractError):
+                PreparedDecoder(prepared, expected, lambda: False)
 
     def test_manifest_rejects_missing_source_and_unknown_fields(self):
         bad = dict(self.manifest)
