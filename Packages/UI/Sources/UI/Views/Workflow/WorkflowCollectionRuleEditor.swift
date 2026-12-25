@@ -106,12 +106,12 @@ struct WorkflowCollectionRuleEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle(t(review ? "collectConfirmed" : "collectNew"), isOn: $draft.enabled)
                         .disabled(draft.applied || draft.saving)
-                    Text(t("ruleFutureOnly")).font(.caption).foregroundStyle(.workbenchDetail)
-                    Text(t("ruleSaveFailure")).font(.caption).foregroundStyle(.workbenchDetail)
-                    Text(t("ruleOffKeepsSaved")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("ruleFutureOnly")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("ruleSaveFailure")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("ruleOffKeepsSaved")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     if let old = draft.baseline?.folderID, !draft.editsTags {
                         Text(t("legacyFolder").replacingOccurrences(of: "{name}", with: library?.metadata.folders[old]?.name ?? old.uuidString))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                     DisclosureGroup(t("editTags")) {
                         HStack {

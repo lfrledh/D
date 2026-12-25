@@ -7,12 +7,17 @@ struct WorkflowPanelResizeHandle: View {
     let leading: Bool
     var maximum: CGFloat = 560
     @State private var initialWidth: CGFloat?
+    @State private var hovering = false
     @Environment(\.dLanguageStore) private var language
 
     var body: some View {
-        Capsule().fill(.secondary.opacity(0.25)).frame(width: 3, height: 38)
+        let visible = hovering || initialWidth != nil
+        // Fade only the ink. Keep the entire ten-point strip interactive and exposed to AX.
+        Capsule().fill(.secondary.opacity(visible ? 0.25 : 0)).frame(width: 3, height: 38)
+            .workbenchMotion(value: visible)
             .frame(width: 10).frame(maxHeight: .infinity)
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .onChanged { value in
                     if initialWidth == nil { initialWidth = width }

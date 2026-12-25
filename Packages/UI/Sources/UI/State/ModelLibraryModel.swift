@@ -815,7 +815,7 @@ public final class ModelLibraryModel {
         guard connected, canContinueDownload(task) else { return .init() }
         if !space, !hasActiveWork, resource.record.activeLeaseCount == 0,
            ["model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch",
-            "model.failure.downloadFileChanged"].contains(code) {
+            "model.failure.downloadFileChanged", "model.failure.downloadSourceChanged"].contains(code) {
             return .init([.retry, .restart])
         }
         return .init([.retry])

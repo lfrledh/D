@@ -1,4 +1,4 @@
-"NSMicrophoneUsageDescription" = "D records humming or sound ideas after you choose Start Recording and saves them in the local project.";
-"NSRemovableVolumesUsageDescription" = "D reads and saves projects, media, and models in locations you choose on removable drives.";
-"NSSpeechRecognitionUsageDescription" = "Convert speech you explicitly select or record into a draft on this Mac. It is not automatically sent to chat.";
+"NSRemovableVolumesUsageDescription" = "D reads and saves projects, media and models in locations you choose on removable drives.";
+"NSMicrophoneUsageDescription" = "After you choose Start Recording, D records humming or sound and saves it in the project on this Mac.";
+"NSSpeechRecognitionUsageDescription" = "D turns speech you choose or record into text on this Mac. It isn’t sent automatically.";
 "D 创作项目" = "D Creation Project";

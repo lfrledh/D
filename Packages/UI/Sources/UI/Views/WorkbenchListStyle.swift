@@ -6,8 +6,8 @@ extension View {
         modifier(WorkbenchListStyle())
     }
 
-    func workbenchListRow(selected: Bool) -> some View {
-        modifier(WorkbenchListRow(selected: selected))
+    func workbenchListRow(selected: Bool, highlightsHover: Bool = true) -> some View {
+        modifier(WorkbenchListRow(selected: selected, highlightsHover: highlightsHover))
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -29,6 +29,7 @@ private struct WorkbenchListStyle: ViewModifier {
 
 private struct WorkbenchListRow: ViewModifier {
     let selected: Bool
+    let highlightsHover: Bool
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
@@ -36,7 +37,7 @@ private struct WorkbenchListRow: ViewModifier {
 
     func body(content: Content) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
-        let opacity = selected ? WorkbenchDesign.Ink.listSelected : (enabled && hovering ? WorkbenchDesign.Ink.hover : 0)
+        let opacity = selected ? WorkbenchDesign.Ink.listSelected : (highlightsHover && enabled && hovering ? WorkbenchDesign.Ink.hover : 0)
         content
             .foregroundStyle(palette.foregroundColor, palette.secondaryColor)
             .environment(\.backgroundProminence, .standard)

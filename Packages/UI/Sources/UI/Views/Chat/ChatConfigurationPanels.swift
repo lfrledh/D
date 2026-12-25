@@ -12,7 +12,7 @@ struct ChatSettingSwitch: View {
         HStack(spacing: WorkbenchDesign.Space.block) {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.cornerInset) {
                 Text(title)
-                if let detail { Text(detail).font(.caption).foregroundStyle(.workbenchDetail) }
+                if let detail { Text(detail).workbenchSettingNote() }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -215,10 +215,11 @@ struct ChatPresetsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsHeading { Text(CommonText.chatPresets.text(language)).font(.headline) }
+            if showsHeading { Text(CommonText.chatPresets.text(language)).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold) }
             HStack {
                 Text(text("future"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSettingNote()
+                    .accessibilityIdentifier("settings-presets-note")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 let add = text("new") + "\n" + text("import")
                 WorkbenchMenu(text("presetActions"), keyboardFocusable: true) {
@@ -247,7 +248,7 @@ struct ChatPresetsPanel: View {
                         Text(preset.configuration == nil
                             ? text("promptOnly")
                             : text("withSettings"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSettingNote()
                     }
                     Spacer(minLength: 8)
                     Button(text("apply")) {
@@ -269,7 +270,6 @@ struct ChatPresetsPanel: View {
                         .menuStyle(.borderlessButton)
                         .accessibilityLabel(text("presetActions") + ": " + preset.name)
                 }
-                .padding(.horizontal, WorkbenchDesign.Space.block)
                 .frame(minHeight: WorkbenchDesign.Height.row)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .background {
@@ -280,9 +280,8 @@ struct ChatPresetsPanel: View {
                 }
             }.disabled(closeSaveApplied)
             if editorOpen { editor }
-            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(saving)
         .workbenchCloseProtection(isDirty: closeSaveApplied || (draftLoaded && (name != (original?.name ?? "") || prompt != (original?.prompt ?? "") || selectionInstruction != (original?.selectionInstruction ?? "") || captureConfiguration)), isSaving: saving, allowsDiscard: !closeSaveApplied, save: saveAndFlush)
@@ -324,7 +323,7 @@ struct ChatPresetsPanel: View {
                         .disabled(session?.configuration == nil)
                     if invalidCapture {
                         Text(text("invalid"))
-                            .font(.caption).foregroundStyle(.red)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                     }
                 }.disabled(closeSaveApplied)
                 WorkbenchActionRow(text("restore"), icon: "arrow.uturn.backward", opens: false) { load(original) }
@@ -410,7 +409,7 @@ struct ChatComparisonPanel: View {
                 WorkbenchScrollView {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
                         Text(text("fixedInput"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         DisclosureGroup(text("input")) {
                             if let user = session.messages.first(where: { $0.id == source.userMessageID }) {
                                 Text(text("question") + ": " + user.text)
@@ -423,7 +422,7 @@ struct ChatComparisonPanel: View {
                                      WorkflowCanvasPresentation.portTitle(operationID: source.node.operationID, portID: key,
                                          fallback: key, input: true, language: language)
                                  }.joined(separator: ", ")))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                         ScrollView(.horizontal) {
                             HStack(alignment: .top, spacing: WorkbenchDesign.Space.block) {
@@ -433,10 +432,10 @@ struct ChatComparisonPanel: View {
                             }.padding(.vertical, 4)
                         }
                         Text(text("draft"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         if let originalError = source.issue {
                             Text(text("sourceIssue") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
-                                .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -462,7 +461,7 @@ struct ChatComparisonPanel: View {
                 Text(text("missing"))
                     .foregroundStyle(.workbenchDetail)
             }
-            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -478,16 +477,16 @@ struct ChatComparisonPanel: View {
             Text(attempt.id == source.id ? text("source") :
                 text("candidate"))
                 .font(.subheadline.weight(selected ? .semibold : .regular))
-            Text(status(attempt)).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(status(attempt)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
             }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
             Text(text("model") + ": " + (descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? workflowText(language, "chat.clarity.notRecorded")))
-            ModelSpecificationFields(descriptor: descriptor, font: .caption)
-                .font(.caption).textSelection(.enabled)
+            ModelSpecificationFields(descriptor: descriptor, font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             Text(text("seed") + ": " +
                  (attempt.node.parameters["seed"]?.string ?? "—"))
-                .font(.caption).textSelection(.enabled)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             DisclosureGroup(text("settings")) {
                 ForEach(attempt.node.parameters.keys.sorted().filter {
                     !["modelID", "seed", "messagesJSON", "task", "outputMode"].contains($0)
@@ -496,7 +495,7 @@ struct ChatComparisonPanel: View {
                         let definition = WorkflowRegistry.standard.operation(attempt.node.operationID)?.definition
                         let field = definition?.fields.first { $0.id == key }
                         let title = field.map { WorkflowCanvasPresentation.fieldTitle(operationID: attempt.node.operationID, field: $0, language: language) } ?? key
-                        Text(title + ": " + (value.string.map { WorkflowCanvasPresentation.choiceTitle(fieldID: key, value: $0, language: language) } ?? scalar(value))).font(.caption).textSelection(.enabled)
+                        Text(title + ": " + (value.string.map { WorkflowCanvasPresentation.choiceTitle(fieldID: key, value: $0, language: language) } ?? scalar(value))).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     }
                 }
             }
@@ -505,7 +504,7 @@ struct ChatComparisonPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(idealHeight: CGFloat(preferences.textPointSize) * 12, maxHeight: CGFloat(preferences.textPointSize) * 18)
             if let issue = attempt.issue {
-                WorkbenchIssueText(raw: issue, key: attempt.issueCode, arguments: attempt.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: issue, key: attempt.issueCode, arguments: attempt.issueArguments ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             WorkbenchActionRow(text("choose"), icon: "checkmark", opens: false) {
                 perform { try ChatConfigurationActions.choose(attempt, sessionID: sessionID, chat: chat) }

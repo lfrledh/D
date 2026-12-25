@@ -385,7 +385,7 @@ struct QuickInputImportTests {
         #expect(result.message?.contains("取消") == true)
         #expect(quick.draft?.inputs == draft.inputs)
         #expect(quick.draft?.inputs[port.id] == nil)
-        #expect((await destination.snapshot()).assets.map(\.name) == ["Clipboard PNG"])
+        #expect((await destination.snapshot()).assets.map(\.name) == [workflowText(nil, "chat.creation.clipboardPNG")])
         #expect((await source.snapshot()).assets == before.assets)
         try await quick.flush(); try await destination.close(); try await source.close()
     }

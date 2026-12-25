@@ -120,12 +120,7 @@ public struct WorkbenchSettingsView: View {
         case .files:
             fileSettings
         case .models:
-            WorkbenchSheetForm {
-                if let lowMemoryDecisions {
-                    SwiftUI.Section { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
-                }
-                SwiftUI.Section { ModelStorageDownloadSettings(model: library) }
-            }
+            ModelStorageDownloadSettings(model: library, lowMemoryDecisions: lowMemoryDecisions)
         case .network:
             WorkbenchSheetForm {
                 if let chat {
@@ -148,8 +143,11 @@ public struct WorkbenchSettingsView: View {
                     if let chat {
                         ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid)
                             .disabled(!isChatContextValid())
-                    } else { unavailableChat }
+                    } else {
+                        unavailableChat.padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .voice:
             WorkbenchSheetForm {
@@ -333,6 +331,7 @@ public struct WorkbenchSettingsView: View {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                 HStack {
                     Text(title(selected)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
+                        .accessibilityIdentifier("settings-page-title")
                     Spacer()
                     WorkbenchFeatureGuideButton(store: featureHelp)
                         .background(WorkbenchPanelTitleControl())
@@ -342,10 +341,10 @@ public struct WorkbenchSettingsView: View {
                         .accessibilityLabel(CommonText.closePanel.text(language))
                         .accessibilityIdentifier("child-panel-close")
                         .background(WorkbenchPanelTitleControl())
-                }.padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                }.padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
                 .background(WorkbenchPanelTitleControl(titleRegion: true))
                 if chat != nil && !isChatContextValid() {
-                    Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                    Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
                 }
                 ZStack {
                     ForEach(Section.allCases.filter { visited.contains($0) }, id: \.self) { section in
@@ -365,7 +364,7 @@ public struct WorkbenchSettingsView: View {
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }.padding(.top, WorkbenchDesign.Sheet.bodyTopInset).padding(.trailing, WorkbenchDesign.Sheet.bodyTrailingInset)
+            }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.workbenchHelpStore, featureHelp)
             .workbenchNoticesSheet(isPresented: $noticesVisible, language: language)

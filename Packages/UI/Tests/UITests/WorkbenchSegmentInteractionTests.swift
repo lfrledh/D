@@ -395,7 +395,7 @@ import UniformTypeIdentifiers
     }
 
     @Test func migratedCommandsResolveThroughBothLanguageResources() throws {
-        let keys = ["quick", "workflow", "models", "nodeLibrary", "assetLibrary", "expandNodes", "expandAssets", "importAsset", "save", "projectFiles", "workspaceFiles", "independent", "quickDestination", "enableQuick", "legacy", "saveFilter", "exportLocation", "addDocument", "manageNodes", "project", "currentContent", "recent", "advanced", "currentProject", "temporary", "switchHelp", "legacyHelp", "noProject", "temporaryHelp", "exportHelp", "documentHelp", "noDocument", "staleImport", "libraryScope", "legacyChanged"]
+        let keys = ["quick", "workflow", "models", "nodeLibrary", "assetLibrary", "expandNodes", "expandAssets", "importAsset", "save", "projectFiles", "independent", "quickDestination", "enableQuick", "legacy", "saveFilter", "exportLocation", "addDocument", "manageNodes", "project", "currentContent", "recent", "advanced", "currentProject", "temporary", "switchHelp", "legacyHelp", "noProject", "temporaryHelp", "exportHelp", "documentHelp", "noDocument", "staleImport", "libraryScope", "legacyChanged"]
         for locale in ["zh-Hans", "en"] {
             let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
             for key in keys {

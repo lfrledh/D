@@ -90,8 +90,19 @@ public struct ImageReferencePixels: Sendable {
 
     static func prepare(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool)
         throws -> (pixels: Self, fit: ImageReferenceFit) {
-        let (container, source, fit) = try admitted(data, mediaType: mediaType, autoFit: autoFit,
-                                                     quick: quick, collectPNGScanlines: true)
+        let (original, originalSource, fit) = try admitted(data, mediaType: mediaType, autoFit: autoFit,
+                                                           quick: quick, collectPNGScanlines: true)
+        let container: ReferenceImageContainer, source: CGImageSource
+        if mediaType == "image/heic" {
+            // Plan in displayed source coordinates first. Decode only up to the planned
+            // long edge, then center-crop the upright sRGB raster using the same fit.
+            let product = try WorkflowImageProcessor.videoFrame(data, mediaType: mediaType,
+                metadata: .init(width: original.width, height: original.height),
+                targetWidth: fit.scaledWidth, targetHeight: fit.scaledHeight)
+            (container, source, _) = try imageSource(product.data, mediaType: "image/png", collectPNGScanlines: true)
+        } else {
+            (container, source) = (original, originalSource)
+        }
         try container.pngScanlines?.validate()
         try Task.checkCancellation()
         guard var image = CGImageSourceCreateImageAtIndex(
@@ -126,7 +137,7 @@ public struct ImageReferencePixels: Sendable {
 
     static func checkPixelCount(width: Int, height: Int) throws {
         guard width > 0, height > 0 else { throw ImageReferencePixelsError.invalid }
-        guard width <= maximumPixelCount / height else { throw ImageReferencePixelsError.resourceLimitExceeded }
+        guard width <= maximumPixelCount / height else { throw ImageReferencePixelsError.dimensionsTooLarge }
     }
 
     static func mediaType(of data: Data) -> String? {
@@ -155,12 +166,13 @@ public struct ImageReferencePixels: Sendable {
         guard let actualType = Self.mediaType(of: bytes) else { throw ImageReferencePixelsError.unsupportedFormat }
         guard actualType == mediaType else { throw ImageReferencePixelsError.formatMismatch }
         if actualType == "image/heic" {
-            // HEIC is a single-photo import and video condition. Keep the separate
-            // image-generation reference decoder on its existing PNG/JPEG contract.
-            guard originalAttributes else { throw ImageReferencePixelsError.unsupportedFormat }
             let options = [kCGImageSourceShouldCache: false] as CFDictionary
-            guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
-                  CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, options) else {
+                throw ImageReferencePixelsError.invalid
+            }
+            let count = CGImageSourceGetCount(source)
+            guard count <= 1 else { throw ImageReferencePixelsError.animated }
+            guard count == 1, CGImageSourceGetStatus(source) == .statusComplete,
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
                   let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
                   let height = properties[kCGImagePropertyPixelHeight as String] as? Int else {
@@ -182,7 +194,7 @@ public struct ImageReferencePixels: Sendable {
               (CGImageSourceGetType(source) as String?) == type else { throw ImageReferencePixelsError.invalid }
         let count = CGImageSourceGetCount(source)
         guard count > 0 else { throw ImageReferencePixelsError.invalid }
-        guard count == 1 else { throw ImageReferencePixelsError.unsupportedFormat }
+        guard count == 1 else { throw ImageReferencePixelsError.animated }
         guard CGImageSourceGetStatus(source) == .statusComplete,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
               properties[kCGImagePropertyPixelWidth as String] as? Int == container.width,
@@ -264,8 +276,10 @@ public struct ImageReferencePixels: Sendable {
             let excessHeight = fit.scaledHeight - fit.height
             context.translateBy(x: -CGFloat((fit.scaledWidth - fit.width) / 2),
                                 y: -CGFloat(excessHeight - excessHeight / 2))
-            context.scaleBy(x: CGFloat(fit.scaledWidth) / CGFloat(fit.sourceWidth),
-                            y: CGFloat(fit.scaledHeight) / CGFloat(fit.sourceHeight))
+            // A normalized thumbnail may already include scaling and rotation.
+            let swapped = (5...8).contains(orientation)
+            context.scaleBy(x: CGFloat(fit.scaledWidth) / (swapped ? h : w),
+                            y: CGFloat(fit.scaledHeight) / (swapped ? w : h))
             context.concatenate(transform)
             context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
@@ -320,6 +334,8 @@ public struct ImageReferencePixels: Sendable {
 
 public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendable {
     case inputTooLarge
+    case dimensionsTooLarge
+    case animated
     case resourceLimitExceeded
     case invalid
     case unsupportedFormat
@@ -334,10 +350,13 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
         let code: String
         var arguments: [String: String] = [:]
         switch self {
-        case .inputTooLarge: code = "image.reference.inputTooLarge"
+        case .inputTooLarge:
+            code = "rc.image.bytes"
+            arguments["limit"] = "\(ImageReferencePixels.maximumInputBytes / 1_048_576) MiB"
+        case .dimensionsTooLarge: code = "rc.image.dimensions"
+        case .animated: code = "rc.image.animated"
         case .resourceLimitExceeded: code = "image.reference.resourceLimitExceeded"
-        case .invalid: code = "image.reference.invalid"
-        case .unsupportedFormat: code = "image.reference.unsupportedFormat"
+        case .invalid, .unsupportedFormat, .decodeFailed: code = "rc.image.unreadable"
         case .unsupportedDimensions(let width, let height, let quick):
             code = quick ? "image.reference.unsupportedDimensionsQuick" : "image.reference.unsupportedDimensions"
             arguments = ["width": String(width), "height": String(height)]
@@ -348,7 +367,6 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
             code = "image.reference.tooNarrow"
             arguments = ["width": String(width), "height": String(height)]
         case .unsupportedColor: code = "image.reference.unsupportedColor"
-        case .decodeFailed: code = "image.reference.decodeFailed"
         case .formatMismatch: code = "image.reference.formatMismatch"
         }
         return .init(localizedDescription, code: code, arguments: arguments)
@@ -356,10 +374,11 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
 
     public var errorDescription: String? {
         switch self {
-        case .inputTooLarge: "参考图超过 64 MB，无法读取。请换一张较小的图片。"
+        case .inputTooLarge: "这张图片太大，最大 64 MiB。"
+        case .dimensionsTooLarge: "这张图片的尺寸太大。先缩小，再拖进来。"
+        case .animated: "动图不能直接用。先存成一张静态图，再拖进来。"
         case .resourceLimitExceeded: "参考图的数据量超出安全处理范围。请换一张图片，或先在其他应用中另存一份。"
-        case .invalid: "参考图已损坏或不完整，无法读取。请换一张图片。"
-        case .unsupportedFormat: "参考图只能是单帧的 PNG 或 JPEG。"
+        case .invalid, .unsupportedFormat, .decodeFailed: "这张图片读不出来。"
         case .unsupportedDimensions(let width, let height, let quick):
             "参考图尺寸不符合要求（\(width)×\(height)）：宽、高都需在 256–2048 像素之间，且为 32 的倍数。可以先裁剪或缩放这张图；也可以打开"
             + (quick ? "图像参数里的" : "此节点的")
@@ -368,7 +387,6 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
         case .tooSmall(let width, let height): "参考图太小（\(width)×\(height)）。短边至少需要 256 像素。"
         case .tooNarrow(let width, let height): "参考图的长宽比太悬殊（\(width)×\(height)），缩小后短边不足 256 像素。请先裁剪。"
         case .unsupportedColor: "无法把参考图的颜色转换为 sRGB。请在其他应用中另存为 sRGB 的 PNG 或 JPEG。"
-        case .decodeFailed: "无法读取参考图的像素。请换一张图片。"
         case .formatMismatch: "参考图的文件内容与项目记录的格式不一致。未做任何更改。"
         }
     }
@@ -552,7 +570,7 @@ private enum ReferencePNG {
                 default: throw ImageReferencePixelsError.unsupportedColor
                 }
             case "acTL", "fcTL", "fdAT":
-                throw ImageReferencePixelsError.unsupportedFormat
+                throw ImageReferencePixelsError.animated
             case "eXIf":
                 guard orientation == nil else { throw ImageReferencePixelsError.invalid }
                 orientation = try readOrientation(payload)

@@ -50,11 +50,20 @@ struct ChatEmptyConversationView: View {
             Text(workflowText(language, hasModel ? "refinement.chat.beginReady" : "refinement.chat.beginModel"))
                 .foregroundStyle(.workbenchDetail).multilineTextAlignment(.center)
             if !hasModel {
-                Button(workflowText(language, "chat.start.choose"), action: onNew)
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("chat-empty-choose")
+                ChatChooseModelButton(onNew: onNew)
             }
         }.frame(maxWidth: .infinity).padding(.vertical, 44)
+    }
+}
+
+struct ChatChooseModelButton: View {
+    let onNew: () -> Void
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        Button(workflowText(language, "chat.start.choose"), action: onNew)
+            .buttonStyle(WorkbenchPrimaryButtonStyle())
+            .accessibilityIdentifier("chat-empty-choose")
     }
 }
 
@@ -146,7 +155,7 @@ struct ChatMessageContent: View {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                     if notice?.emptyAnswer == true {
                         HStack {
-                            Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.workbenchDetail)
+                            Text(workflowText(language, "partial.reasoning")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             copyReasoningButton(reasoning)
                         }
                         ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
@@ -159,7 +168,7 @@ struct ChatMessageContent: View {
                 }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
             if !stopped, let notice, !notice.emptyAnswer {
-                Text(notice.text(language)).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(notice.text(language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,7 +215,7 @@ struct ChatMessageContent: View {
                             VStack(alignment: .leading) {
                                 Text(call.name).font(.subheadline.bold())
                                 Text(String(data: (try? JSONEncoder().encode(call)) ?? Data(), encoding: .utf8) ?? "")
-                                    .font(.system(size: WorkbenchDesign.Font.caption, design: .monospaced)).textSelection(.enabled)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                             }
                         }
                     }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
@@ -221,7 +230,7 @@ struct ChatMessageContent: View {
                         Text(attachment.name).lineLimit(1).help(attachment.name)
                         Button(label("preview", "预览")) { onPreview(attachment.reference) }
                     }
-                    .font(.caption).padding(WorkbenchDesign.Space.iconLabelGap).modifier(ChatContentBlock())
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).padding(WorkbenchDesign.Space.iconLabelGap).modifier(ChatContentBlock())
                 }
             }
         }

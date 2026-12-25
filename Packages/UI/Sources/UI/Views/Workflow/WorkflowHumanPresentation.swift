@@ -116,11 +116,11 @@ struct WorkflowTechnicalDetails: View {
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         DisclosureGroup(metadataText(language, "technicalDetails")) {
-            Text(value).font(.caption2.monospaced()).textSelection(.enabled)
+            Text(value).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
             Button(metadataText(language, "copyDetails")) {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string)
             }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
-        }.font(.caption)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption)
     }
 }
 

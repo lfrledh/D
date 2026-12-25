@@ -17,7 +17,7 @@ struct ChatTemplatePanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(workflowText(language, "chat.templatePanel.templateAndTokenPreview")).font(.headline)
             Text(workflowText(language, "chat.templatePanel.readsTheInstalledTokenizerOnlyMediaPlaceholdersPrecedeVisionProcessing"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             VStack(alignment: .leading, spacing: 0) {
                 WorkbenchActionRow(workflowText(language, "chat.templatePanel.previewCurrentRequest"), icon: "doc.text.magnifyingglass", opens: false) {
                     error = nil; result = nil
@@ -43,13 +43,13 @@ struct ChatTemplatePanel: View {
             if let error { Text(ChatErrorText.display(error, code: errorCode, arguments: errorArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             if let result {
                 DisclosureGroup(workflowText(language, "chat.templatePanel.installedSource")) {
-                    WorkbenchScrollView { Text(result.sourceTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
+                    WorkbenchScrollView { Text(result.sourceTemplate).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
                 }
                 DisclosureGroup(workflowText(language, "chat.templatePanel.renderedRequest")) {
-                    WorkbenchScrollView { Text(result.renderedTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
+                    WorkbenchScrollView { Text(result.renderedTemplate).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
                 }
                 Text(workflowText(language, "chat.templatePanel.templateTokens") + String(result.templateTokenIDs.count))
-                Text(result.diagnostics.joined(separator: "\n")).font(.caption).textSelection(.enabled)
+                Text(result.diagnostics.joined(separator: "\n")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             }
         }.onChange(of: chat.state.sessions.first(where: { $0.id == sessionID })) { _, _ in
             task?.cancel(); result = nil; error = nil

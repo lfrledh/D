@@ -135,7 +135,7 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
     let choices: [(Value,String)]
     var body: some View {
         WorkbenchMenu(title) { WorkbenchMenuOptions(title, selection: $selection, choices: choices) } label: {
-            HStack(spacing: 5) { Text(choices.first { $0.0 == selection }?.1 ?? title).lineLimit(2); Image(systemName:"chevron.down").font(.caption) }
+            HStack(spacing: 5) { Text(choices.first { $0.0 == selection }?.1 ?? title).lineLimit(2); Image(systemName:"chevron.down").workbenchSheetFont(WorkbenchDesign.Font.caption) }
         }.accessibilityLabel(title)
     }
 }
@@ -245,7 +245,7 @@ struct WorkbenchPicker<Value:Hashable>:View {
     init(_ title:String,selection:Binding<Value>,@WorkbenchChoiceBuilder<Value> content:()->WorkbenchChoiceRows<Value>) { self.title=title;self.selection=selection;choices=content() }
     var body:some View {
         WorkbenchMenu(title) { WorkbenchPickerOptions(title,selection:selection) { choices } } label: {
-            HStack(spacing:5) { if !hidesLabel { Text(title).foregroundStyle(.workbenchDetail); Spacer(minLength: 8) }; Text(choices.choices.first { $0.value == selection.wrappedValue }?.title ?? title).lineLimit(2);Image(systemName:"chevron.down").font(.caption) }
+            HStack(spacing:5) { if !hidesLabel { Text(title).foregroundStyle(.workbenchDetail); Spacer(minLength: 8) }; Text(choices.choices.first { $0.value == selection.wrappedValue }?.title ?? title).lineLimit(2);Image(systemName:"chevron.down").workbenchSheetFont(WorkbenchDesign.Font.caption) }
         }.accessibilityLabel(title)
     }
 }

@@ -176,6 +176,119 @@ import Testing
         #expect(scroll.contentView.layer?.mask === owned)
     }
 
+    @Test func canvasTracksFollowShellWithoutChangingEitherScrollRange() throws {
+        let scroll = fixture(CGSize(width: 900, height: 600), native: false)
+        let clip = scroll.contentView
+        let marker = WorkbenchCanvasScrollGeometry.Marker()
+        let center = CGRect(x: 30, y: 20, width: 160, height: 95)
+        let area = WorkbenchCanvasScrollGeometry.tracks(in: center, above: 100)
+        #expect(area.maxY == 100 - WorkbenchDesign.Space.gap)
+        marker.update(scroll, area: area)
+        let overlay = WorkbenchScrollOverlay(scroll, style: always)
+        defer { overlay.detach() }
+        let vertical = try #require(bars(overlay).first { $0.frame.height > $0.frame.width })
+        let horizontal = try #require(bars(overlay).first { $0.frame.width > $0.frame.height })
+        #expect(vertical.frame.minY == area.minY && vertical.frame.maxX == area.maxX)
+        #expect(horizontal.frame.minX == area.minX && horizontal.frame.maxY == area.maxY)
+        #expect(vertical.frame.maxY == horizontal.frame.minY && horizontal.frame.maxX == vertical.frame.minX)
+        #expect(overlay.hitTest(CGPoint(x: 255, y: 60)) == nil)
+        vertical.doubleValue = 0.25
+        #expect(vertical.sendAction(vertical.action, to: vertical.target))
+        horizontal.doubleValue = 0.5
+        #expect(horizontal.sendAction(horizontal.action, to: horizontal.target))
+        #expect(clip.bounds == CGRect(x: 320, y: 120, width: 260, height: 120))
+        let before = clip.bounds
+        marker.update(scroll, area: center)
+        #expect(horizontal.frame.maxY == center.maxY)
+        marker.update(scroll, area: WorkbenchCanvasScrollGeometry.tracks(in: center, above: 12))
+        #expect(bars(overlay).isEmpty)
+        marker.update(nil, area: .zero)
+        #expect(vertical.frame.maxX == overlay.bounds.maxX)
+        #expect(horizontal.frame.maxY == overlay.bounds.maxY)
+        #expect(clip.bounds == before)
+    }
+
+    private func thumb(_ bar: NSScroller) throws -> CALayer {
+        try #require(bar.layer?.sublayers?.first { $0.name == "workbench-scroll-thumb" })
+    }
+
+    @Test func hoverRequiresTheFrontmostHitEvenWhileInsideTheSameTrack() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 280),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = try #require(window.contentView)
+        let scroll = fixture(CGSize(width: 260, height: 600), native: false)
+        root.addSubview(scroll)
+        let overlay = WorkbenchScrollOverlay(scroll, style: automatic)
+        defer { overlay.detach() }
+        let bar = try #require(bars(overlay).first)
+        let ink = try thumb(bar)
+        let point = bar.convert(CGPoint(x: bar.bounds.midX, y: bar.bounds.midY), to: nil)
+        let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        let button = NSButton(frame: bar.convert(bar.bounds, to: root))
+        root.addSubview(button, positioned: .above, relativeTo: scroll)
+        bar.mouseEntered(with: event)
+        bar.mouseExited(with: event)
+        #expect(ink.opacity == 0)
+        button.isHidden = true
+        bar.mouseMoved(with: event)
+        #expect(ink.opacity == 1 && ink.frame.width == 7)
+        button.isHidden = false
+        bar.mouseMoved(with: event)
+        #expect(ink.frame.width == 4)
+    }
+
+    @Test func presentationImmediatelyHidesBackgroundEvenWithAlwaysShow() async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1080, height: 740),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = try #require(window.contentView)
+        let scroll = fixture(CGSize(width: 260, height: 600), native: false)
+        root.addSubview(scroll)
+        let anchor = ScrollOverlayRegistration(frame: .zero)
+        anchor.style = always
+        root.addSubview(anchor)
+        defer { anchor.removeFromSuperview() }
+        await settle()
+        let overlay = try #require(scroll.subviews.compactMap { $0 as? WorkbenchScrollOverlay }.first)
+        let bar = try #require(bars(overlay).first)
+        let ink = try thumb(bar)
+        #expect(ink.opacity == 1)
+        let panel = try #require(WorkbenchChildPanelHandle(owner: window, title: "Panel",
+            content: AnyView(Text("Content")), preferences: ChatDisplayPreferencesState(), language: nil))
+        defer { panel.close() }
+        #expect(ink.opacity == 0)
+        #expect(overlay.hitTest(CGPoint(x: 255, y: 60)) == nil)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 30))
+        overlay.refresh(always)
+        #expect(ink.opacity == 0)
+        let surface = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+        let inner = fixture(CGSize(width: 260, height: 600), native: false)
+        surface.addSubview(inner)
+        NotificationCenter.default.post(name: NSView.didUpdateTrackingAreasNotification, object: inner)
+        await settle()
+        let innerOverlay = try #require(inner.subviews.compactMap { $0 as? WorkbenchScrollOverlay }.first)
+        let innerBar = try #require(bars(innerOverlay).first)
+        let innerInk = try thumb(innerBar)
+        #expect(innerInk.opacity == 1)
+        let menu = try #require(WorkbenchPopupOverlay.present(from: inner, contextID: "scroll", title: "Menu",
+            items: [.init(id: "one", title: "One", action: {})],
+            style: .init(owner: nil, palette: .defaultLight, strength: 0.55, drawsGlass: true,
+                         legacyFill: nil, readability: .init()), validContext: { true }))
+        #expect(innerInk.opacity == 0 && ink.opacity == 0)
+        menu.cancel()
+        #expect(innerInk.opacity == 1 && ink.opacity == 0)
+        panel.close()
+        #expect(ink.opacity == 1 && scroll.contentView.bounds.minY == 30)
+        NotificationCenter.default.post(name: NSWindow.willBeginSheetNotification, object: window)
+        #expect(ink.opacity == 0)
+        NotificationCenter.default.post(name: NSWindow.didEndSheetNotification, object: window)
+        #expect(ink.opacity == 1)
+    }
+
     @Test func windowRegistrationCoalescesRootsAndFindsLateNestedContent() async throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 500, height: 320),
                               styleMask: [.borderless], backing: .buffered, defer: false)

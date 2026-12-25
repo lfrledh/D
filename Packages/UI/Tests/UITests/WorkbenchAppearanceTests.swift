@@ -7,6 +7,113 @@ import Testing
 
 @Suite("Workbench appearance preferences")
 @MainActor struct WorkbenchAppearanceTests {
+    @Test func onlyStandaloneRowsPaintAnIdlePlate() throws {
+        for scheme: ColorScheme in [.light, .dark] {
+            let palette = WorkbenchAppearance().palette(for: scheme)
+            let row = Button {} label: {
+                Color.clear.frame(width: 120, height: 32)
+            }.buttonStyle(WorkbenchRowButtonStyle())
+            func snapshot(_ content: some View) throws -> NSBitmapImageRep {
+                let renderer = ImageRenderer(content: content.frame(width: 180)
+                    .background(palette.panelColor).environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            }
+            let card = try snapshot(WorkbenchSheetRows { row })
+            let single = try snapshot(row)
+            func sharesBackground(_ image: NSBitmapImageRep) throws -> Bool {
+                let y = image.pixelsHigh / 2
+                let inside = try #require(image.colorAt(x: image.pixelsWide / 2, y: y))
+                let outside = try #require(image.colorAt(x: 12, y: y))
+                return inside == outside
+            }
+            #expect(try sharesBackground(card))
+            #expect(try !sharesBackground(single))
+        }
+    }
+
+    /// Sample the rendered label against its own plate. The inset excludes
+    /// the rounded ends and the strongest ink samples exclude antialiasing.
+    private func buttonContrast(_ image: NSBitmapImageRep) throws -> Double {
+        let width = image.pixelsWide, height = image.pixelsHigh
+        try #require(width > 20 && height > 12)
+        func luminance(_ x: Int, _ y: Int) -> Double? {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                  color.alphaComponent >= 0.99 else { return nil }
+            func linear(_ channel: CGFloat) -> Double {
+                let value = Double(channel)
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+                + 0.0722 * linear(color.blueComponent)
+        }
+        let plate = try #require(luminance(4, height / 2))
+        var ratios: [Double] = []
+        for y in (height / 4)..<(height * 3 / 4) {
+            for x in (width / 4)..<(width * 3 / 4) {
+                guard let ink = luminance(x, y) else { continue }
+                ratios.append((max(ink, plate) + 0.05) / (min(ink, plate) + 0.05))
+            }
+        }
+        // A single bright pixel (edge, focus ring or noise) cannot pass.
+        try #require(ratios.count >= 5)
+        return ratios.sorted(by: >)[4]
+    }
+
+    @Test func inactiveWindowButtonTextContrastInBothSchemes() throws {
+        HostingControlClick.attachAccessibilityClient()
+        for scheme: ColorScheme in [.light, .dark] {
+            let palette = WorkbenchAppearance().palette(for: scheme)
+            let row = Button {} label: {
+                Text("Details").frame(width: 120, height: 32)
+            }.buttonStyle(WorkbenchRowButtonStyle())
+            let controls = VStack(spacing: 8) {
+                ChatEmptyConversationView(onNew: {})
+                HStack {
+                    Button("Continue") {}.buttonStyle(WorkbenchPrimaryButtonStyle())
+                        .accessibilityIdentifier("fixture-primary")
+                    Button("Cancel") {}.buttonStyle(WorkbenchGlassButtonStyle())
+                        .accessibilityIdentifier("fixture-secondary")
+                }
+                row.accessibilityIdentifier("fixture-single")
+                WorkbenchSheetRows {
+                    row.accessibilityIdentifier("fixture-grouped")
+                }
+                WorkbenchChildSections(size: .ask) {
+                    Text("Question")
+                } actions: {
+                    Button("Cancel", role: .cancel) {}.accessibilityIdentifier("fixture-cancel")
+                    Button("Continue") {}.accessibilityIdentifier("fixture-accept")
+                }
+                .background(palette.panelColor)
+            }
+            .frame(width: 480, height: 560)
+            .workbenchTheme()
+            .environment(\.colorScheme, scheme)
+            .environment(\.appearsActive, false)
+            let host = NSHostingView(rootView: controls)
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 480, height: 560),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            window.orderBack(nil)
+            HostingControlClick.pumpRunLoop(for: 0.1)
+            host.layoutSubtreeIfNeeded()
+            try #require(!window.isKeyWindow && host.window === window)
+            for id in ["chat-empty-choose", "fixture-primary", "fixture-secondary", "fixture-single",
+                       "fixture-grouped", "fixture-cancel", "fixture-accept"] {
+                let element = try #require(HostingControlClick.control(id, in: host), "\(scheme) \(id)")
+                let frame = host.convert(window.convertFromScreen(element.frame), from: nil)
+                try #require(!frame.isEmpty && host.bounds.contains(frame))
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
+                host.cacheDisplay(in: frame, to: bitmap)
+                let ratio = try buttonContrast(bitmap)
+                #expect(ratio >= 4.5, "\(scheme) \(id) contrast \(ratio)")
+            }
+        }
+    }
+
     @Test func singleSelectedListRowSurvivesNativeStyleReload() async throws {
         let host = NSHostingView(rootView: List(selection: .constant(Int?.some(1))) {
             Text("One").tag(1).workbenchListRow(selected: true)
@@ -786,6 +893,61 @@ import Testing
         #expect(state.preferences.resolvedAppearance.lightweight)
         #expect(state.preferences.resolvedAppearance.backgroundTransparency == 0.4)
         #expect(state.preferences.textPointSize == 22 && state.preferences.theme == .system)
+    }
+
+    @Test(arguments: [false, true], ["zh-Hans", "en"])
+    func inactiveButtonTextContrast(dark: Bool, locale: String) throws {
+        let language = UILanguageStore(preferredLanguages: [locale])
+        let scheme: ColorScheme = dark ? .dark : .light
+        let palette = ChatDisplayPreferences().resolvedAppearance.palette(for: scheme)
+        let title = workflowText(language, "workbench.startup.retry")
+        let inset = WorkbenchDesign.Space.contentInset
+
+        func check(_ name: String, _ button: some View) throws {
+            let renderer = ImageRenderer(content: button
+                .foregroundStyle(palette.foregroundColor)
+                .background(palette.canvasColor)
+                .environment(\.colorScheme, scheme)
+                .environment(\.dLanguageStore, language)
+                .environment(\.appearsActive, false))
+            renderer.scale = 3
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            func luminance(_ x: Int, _ y: Int) throws -> Double {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                    throw CocoaError(.coderReadCorrupt)
+                }
+                func linear(_ value: CGFloat) -> Double {
+                    let v = Double(value)
+                    return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+                    + 0.0722 * linear(color.blueComponent)
+            }
+            // Sample the plate within the label padding. Exclude corners and
+            // require a core of contrasting glyph pixels, ignoring antialiased edges.
+            let margin = Int(inset * renderer.scale)
+            let width = bitmap.pixelsWide, height = bitmap.pixelsHigh
+            try #require(width > 2 * margin && height > 0)
+            let plate = try luminance(margin / 2, height / 2)
+            var corePixels = 0
+            scan: for y in (height / 4)..<(height * 3 / 4) {
+                for x in margin..<(width - margin) {
+                    let ink = try luminance(x, y)
+                    if (max(ink, plate) + 0.05) / (min(ink, plate) + 0.05) >= 4.5 {
+                        corePixels += 1
+                        if corePixels == 12 { break scan }
+                    }
+                }
+            }
+            #expect(corePixels >= 12, "\(name) needs 4.5:1 in the inactive window")
+        }
+        try check("chat", ChatChooseModelButton(onNew: {}))
+        try check("startup", Button(title) {}.workbenchStartupPrimaryButton())
+        try check("ordinary", Button(title) {}.buttonStyle(WorkbenchGlassButtonStyle()))
+        try check("row", Button {} label: { Text(title).padding(.horizontal, inset) }
+            .buttonStyle(WorkbenchRowButtonStyle()))
+        try check("chrome", Button {} label: { Text(title).padding(.horizontal, inset) }
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .block)))
     }
 
     @Test func hexValidationAndCompositeContrast() {

@@ -18,7 +18,7 @@ struct ModelAccessTokenEditor: View {
                     SecureField(t("accessToken"), text: $token).textFieldStyle(WorkbenchGlassTextFieldStyle())
                         .accessibilityIdentifier("model-access-token")
                     Toggle(t("saveKeychain"), isOn: $persistent).toggleStyle(WorkbenchCheckboxStyle())
-                    Text(t("tokenLifetime")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("tokenLifetime")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     if let failure { ModelFailureText(failure: failure).foregroundStyle(.red).textSelection(.enabled) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -41,7 +41,7 @@ struct ModelAccessTokenEditor: View {
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                 .disabled(token.isEmpty || !model.canChangeDownloadCredential)
             }
-        }.padding(20).disabled(saving)
+        }.workbenchSheetTextPadding().disabled(saving)
         .workbenchCloseProtection(isDirty: !token.isEmpty || persistent, isSaving: saving)
         .onDisappear { token = "" }
     }

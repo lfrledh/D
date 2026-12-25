@@ -1229,7 +1229,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireEditableAttachments(sessionID)
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
         try Task.checkCancellation()
-        let name = creationText("chat.creation.clipboardPNG", "Clipboard PNG")
+        let name = creationText("chat.creation.clipboardPNG", "Clipboard image")
         let asset = try await store.importWorkflowPNG(data, name: name)
         try Task.checkCancellation()
         return try await addAttachment(asset.record.reference, name: name, sessionID: sessionID)

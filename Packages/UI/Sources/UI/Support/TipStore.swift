@@ -201,6 +201,9 @@ public enum TipProducts {
         if unmatchedPurchaseKey != nil { return .recorded }
         return nil
     }
+    // Presence only for the panel's offline copy. Never project unverified receipts.
+    var hasLocalTipRecords: Bool { !journal.isEmpty }
+    var localTipRecordsUnreadable: Bool { journalIssue != nil }
     public var capacityLimitReached: Bool { journal.count >= 4096 || attempts.count >= 1024 }
     public var canRetrySave: Bool { needsRetrySave && !purchasing }
     /// Unknown outcomes can be acknowledged explicitly; persistence, verification,

@@ -25,6 +25,23 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
         self.init(.legacy(CGSize(width: width, height: height), download: download))
     }
 
+    /// The host owns the page margin. Only browsers and settings align
+    /// outside text to the inside of a card, rather than its outer edge.
+    var pageInset: CGFloat {
+        switch kind {
+        case .ask, .form, .read: 20
+        case .browse, .settings, .media, .popover, .legacy: WorkbenchDesign.Sheet.contentInset
+        }
+    }
+
+    var textInsetWithinPage: CGFloat {
+        switch kind {
+        case .ask, .form, .read: 0
+        case .browse, .settings: WorkbenchDesign.Sheet.blockLeading
+        case .media, .popover, .legacy: WorkbenchDesign.Sheet.headingInset
+        }
+    }
+
     func resolve(in parent: CGSize) -> CGSize {
         resolve(in: parent, content: .zero)
     }

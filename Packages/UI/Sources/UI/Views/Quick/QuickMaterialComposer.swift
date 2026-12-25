@@ -135,7 +135,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         }
         .contentShape(Rectangle())
         .coordinateSpace(name: drop.space)
-        .onDrop(of: [.workflowCanvasItem, .fileURL, .image], delegate: delegate)
+        .mediaDrop(delegate: delegate)
         .background {
             QuickFilePromiseDrop(enabled: editable && !ports.isEmpty,
                 hover: delegate.promiseHover, leave: { drop.leave() },
@@ -741,7 +741,7 @@ private struct QuickMaterialAssetChip: View {
 
     func validateDrop(info: DropInfo) -> Bool {
         guard current, !ports.isEmpty, drop.releaseID == nil else { return false }
-        return info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL, .image])
+        return info.hasItemsConforming(to: StillImageDrop.dropTypes)
     }
 
     func dropEntered(info: DropInfo) {
@@ -777,8 +777,8 @@ private struct QuickMaterialAssetChip: View {
                 item.string(forType: .fileURL).flatMap(URL.init(string:))
             }.filter(\.isFileURL) ?? []
             drop.destinations = urls.isEmpty
-                ? (info.hasItemsConforming(to: [.image]) ? compatiblePorts([.image]) : ports)
-                : compatiblePorts(urls.map(Self.fileKind))
+                ? (info.hasItemsConforming(to: StillImageDrop.types) ? compatiblePorts([.image]) : ports)
+                : compatiblePorts(urls.map { Self.fileKind($0, released: false) } + [.image])
         }
         updateHover(info)
     }
@@ -802,8 +802,8 @@ private struct QuickMaterialAssetChip: View {
         guard validateDrop(info: info), let draft = scope.draft else { return false }
         guard drop.hoverScope == scope else { return false }
         let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
-        if !info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL]), info.hasItemsConforming(to: [.image]) {
-            let providers = info.itemProviders(for: [.image])
+        if !info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL]), info.hasItemsConforming(to: StillImageDrop.types) {
+            let providers = StillImageDrop.providers(info)
             do {
                 guard let reads = try QuickDropFileRead.beginImages(providers) else { return false }
                 return receiveFiles(reads, at: info.location)
@@ -822,7 +822,7 @@ private struct QuickMaterialAssetChip: View {
                 let urls = bytes.compactMap { URL(dataRepresentation: $0, relativeTo: nil) }.filter(\.isFileURL)
                 guard urls.count == bytes.count else { return }
                 items = urls.map(QuickInputImport.Item.file)
-                kinds = urls.map(Self.fileKind)
+                kinds = urls.map { Self.fileKind($0, released: true) }
             }
             guard !Task.isCancelled, current else { return }
             let candidates = compatiblePorts(kinds, requireAll: type == .workflowCanvasItem)
@@ -927,10 +927,12 @@ private struct QuickMaterialAssetChip: View {
         }
     }
 
-    private static func fileKind(_ url: URL) -> WorkflowDataKind? {
+    private static func fileKind(_ url: URL, released: Bool) -> WorkflowDataKind? {
+        // Suffix is only a hover suggestion. On release let the importer validate the bytes.
+        if released, ImportedStillImage.hasImageHeader(at: url) { return .image }
+        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) { return .image }
         let ext = url.pathExtension.lowercased()
         switch ext {
-        case "png", "jpg", "jpeg", "heic": return .image
         case "mp4": return .video
         case "wav", "caf": return .audio
         case "pdf", "docx": return .document

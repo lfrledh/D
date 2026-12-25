@@ -19,7 +19,7 @@ struct ChatAnswerFieldSheet: View {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
                     Text(workflowText(copyLanguage, "chat.answerFieldSheet.savesTheSelectedAnswerVersionAndTypedFieldWorkflowReceives"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     WorkbenchPicker(workflowText(copyLanguage, "workflow.operation.d.value.field.title"), selection: $selected) {
                         WorkbenchChoiceForEach(choices.indices, id: \.self) { index in
                             WorkbenchChoice(choices[index].path.isEmpty ? workflowText(copyLanguage, "chat.answerFieldSheet.entireStructure") : pathLabel(choices[index].path), value:index)
@@ -29,8 +29,8 @@ struct ChatAnswerFieldSheet: View {
                         Text(WorkflowDatumSnapshotText.render(choices[selected].value, language: language)).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         DisclosureGroup(workflowText(copyLanguage, "chat.answerFieldSheet.workflowData")) {
                             Text(workflowText(copyLanguage, "chat.answerFieldSheet.workflowDataHelp"))
-                            Text(technicalPath(choices[selected].path)).font(.caption.monospaced()).textSelection(.enabled)
-                            Text(preview(choices[selected].value)).font(.caption.monospaced()).textSelection(.enabled)
+                            Text(technicalPath(choices[selected].path)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                            Text(preview(choices[selected].value)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                         }
                     }
                     if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
@@ -41,7 +41,7 @@ struct ChatAnswerFieldSheet: View {
                 Button(workflowText(copyLanguage, "chat.answerFieldSheet.saveAndSendToWorkflow")) { save(true) }
                 if task != nil { ProgressView().controlSize(.small) }
             }.disabled(task != nil || !choices.indices.contains(selected))
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.workbenchSheetTextPadding().frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchCloseProtection(isDirty: issue != nil, isSaving: task != nil)
             .onDisappear { task?.cancel() }
     }

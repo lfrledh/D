@@ -12,7 +12,23 @@ struct ModelSummaryRow: View {
     var selected = false
     @Environment(\.dLanguageStore) private var language
 
-    private var purpose: String {
+    // Download IDs, workflow identities and descriptor IDs differ. Use the same
+    // exact route as the detail sheet, including prepared video and pitch.
+    private static let purposeKeys: [String: String] = {
+        var keys: [String: String] = [:]
+        for entry in (try? ModelCatalog.entries()) ?? [] where WorkbenchModelAvailability.offers(catalogID: entry.id) {
+            guard let descriptor = ModelAcquisitionInformation.descriptor(entry) else { continue }
+            keys[descriptor.id] = "modelManagement.catalog." + entry.id + ".purpose"
+        }
+        return keys
+    }()
+
+    static func purpose(for descriptor: ModelNodeDescriptor, language: UILanguageStore?) -> String? {
+        guard let key = purposeKeys[descriptor.id], ModelNodeUILocalization.isCanonical(descriptor) else { return nil }
+        return workflowText(language, key, fallback: ModelNodeUILocalization.summary(descriptor, language: language))
+    }
+
+    private var originalPurpose: String {
         let summary = descriptor.map { ModelNodeUILocalization.summary($0, language: language) } ?? ""
         if !summary.isEmpty && summary != name { return summary }
         if !fallbackPurpose.isEmpty && fallbackPurpose != name { return fallbackPurpose }
@@ -33,7 +49,8 @@ struct ModelSummaryRow: View {
     }
 
     var body: some View {
-        let summary = purpose
+        let purpose = descriptor.flatMap { Self.purpose(for: $0, language: language) }
+        let summary = purpose ?? originalPurpose
         let size = bytes.flatMap { $0 > 0 ? ModelLibraryModel.formatBytes($0) : nil }
             ?? workflowText(language, "files.unknown")
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
@@ -49,7 +66,7 @@ struct ModelSummaryRow: View {
                 }
             }
             Text(summary).workbenchSheetFont(WorkbenchDesign.Font.caption)
-                .foregroundStyle(.workbenchDetail).lineLimit(2).help(summary)
+                .foregroundStyle(.workbenchDetail).lineLimit(purpose == nil ? 2 : nil).help(summary)
             if !status.isEmpty {
                 Text(status).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: selected ? .semibold : .regular)
             }

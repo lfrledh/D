@@ -102,7 +102,7 @@ struct QuickBackgroundStatus: View {
     var body: some View {
         if quick.isRunning, quick.activeCategory != .text {
             Text(QuickRunStatus.text(quick, language: language))
-                .font(.caption).foregroundStyle(.workbenchDetail).monospacedDigit()
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).monospacedDigit()
         }
     }
 }
@@ -302,7 +302,7 @@ struct QuickGenerationView: View {
                             if quick.category == .audio, definition != nil { QuickAudioSettings(quick: quick) }
                             else { settings }
                             if let result = inputImportResult, result.display(language) != nil {
-                                QuickInputImportIssueText(result: result).font(.caption).foregroundStyle(.red)
+                                QuickInputImportIssueText(result: result).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                             }
                         }
                     }
@@ -572,7 +572,7 @@ struct QuickGenerationView: View {
             DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                     Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     ForEach(definition.fields.filter {
                         WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
                     }) { field in
@@ -733,7 +733,7 @@ struct QuickGenerationView: View {
 
     @ViewBuilder private var audioOutputWarning: some View {
         if quick.visibleRuns.contains(where: QuickAudioPresentation.hasUnexpectedOutput) {
-            Text(audioText("outputMismatch")).font(.caption).foregroundStyle(.red)
+            Text(audioText("outputMismatch")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
         }
     }
 
@@ -1242,8 +1242,8 @@ struct QuickGenerationView: View {
                 let feedback = collectionFeedback?.origin == origin ? collectionFeedback : nil
                 Text(workflowText(language, "quick.collect.history", arguments: [
                     "name": asset?.name ?? target.name
-                ])).font(.caption)
-                collectionStatus(feedback ?? .init(receipt: receipt, origin: origin)).font(.caption)
+                ])).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                collectionStatus(feedback ?? .init(receipt: receipt, origin: origin)).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
         }
     }
@@ -1503,14 +1503,14 @@ struct QuickGenerationView: View {
         if let feedback = exportFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
             if detail, case .success(let url) = feedback.result {
                 Label(url.lastPathComponent, systemImage: "checkmark.circle")
-                    .font(.caption).help(url.lastPathComponent)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).help(url.lastPathComponent)
                     .accessibilityLabel(workflowText(language, "quick.export.success"))
             } else {
-                exportStatus(feedback).font(.caption)
+                exportStatus(feedback).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
         }
         if let feedback = feedbackFor(reference, .card(runID, detail: detail)) {
-            collectionStatus(feedback, inlineActions: !detail).font(.caption)
+            collectionStatus(feedback, inlineActions: !detail).workbenchSheetFont(WorkbenchDesign.Font.caption)
         }
     }
 
@@ -1609,8 +1609,8 @@ struct QuickGenerationView: View {
         let assets = references(run)
         let primary = selectedResults[quick.category].flatMap { assets.contains($0) ? $0 : nil } ?? assets.first
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.labelInset) {
-            HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run)).font(.caption) }
-            if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).font(.caption).foregroundStyle(.workbenchDetail) }
+            HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+            if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
             if WorkflowModelRoutes.isLanguage(run.draft.node.operationID) {
                 WorkflowLanguageResultView(store: quick.store, reference: assets.first { $0.kind == .text },
                     transient: quick.presentedLanguageRunID == run.id ? quick.presentedLanguageResult : nil,
@@ -1648,7 +1648,7 @@ struct QuickGenerationView: View {
                 let nonExecution = LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords)
                 if !stopped, let code = nonExecution {
                     WorkbenchIssueText(raw: run.issue ?? "", key: code)
-                        .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
                 let failedCandidates = run.candidates.filter { candidate in
                     candidate.error != nil && !(stopped && candidate.errorCode == "workflow.stepStatus.cancelled")
@@ -1657,11 +1657,11 @@ struct QuickGenerationView: View {
                     ForEach(failedCandidates) { candidate in
                         WorkbenchIssueText(raw: candidate.error ?? "", key: candidate.errorCode,
                             arguments: (candidate.errorArguments ?? [:]).merging(["candidateID": candidate.id.uuidString, "seed": candidate.seed]) { current, _ in current })
-                            .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                     }
                 } else if !stopped, let issue = run.issue, nonExecution == nil {
                     WorkbenchIssueText(raw: issue, key: run.issueCode, arguments: run.issueArguments ?? [:])
-                        .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
             }
             if !single, assets.isEmpty, !runActions(run).items.isEmpty {
@@ -1670,10 +1670,10 @@ struct QuickGenerationView: View {
             if single, QuickAudioPresentation.requiresWorkflow(run.draft) {
                 Button(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(run.draft) }
             }
-            if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).font(.caption).foregroundStyle(.workbenchDetail) }
+            if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
             DisclosureGroup(baselineText(language, "label.inputsAndSettingsForThisGeneration")) {
                 Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")
-                    .font(.caption.monospaced()).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
             }
         }.padding(.vertical, single ? WorkbenchDesign.Space.contentInset : WorkbenchDesign.Space.groupInset).padding(.horizontal, single ? WorkbenchDesign.Space.wideLabelInset : WorkbenchDesign.Space.groupInset).workbenchPanel(cornerRadius: single ? WorkbenchDesign.Radius.panel : WorkbenchDesign.Radius.sheetBlock)
     }
@@ -1721,9 +1721,6 @@ struct QuickGenerationView: View {
     }
     private func importInput(port: WorkflowPortDefinition, draft: QuickDraft, ticket: UUID) async {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false
-        if ["firstFrame", "lastFrame"].contains(port.id), port.kinds == [.image] {
-            panel.allowedContentTypes = [.png, .jpeg, .heic]
-        }
         panel.allowsMultipleSelection = true
         guard await panel.begin() == .OK else { return }
         let urls = panel.urls
@@ -1902,7 +1899,7 @@ private struct QuickReferenceAdjustmentDetails: View {
                 DisclosureGroup(CommonText.technicalInformation.text(language)) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, arguments in
                         Text(workflowText(language, "image.reference.adjustedDetail", arguments: arguments))
-                            .font(.caption).textSelection(.enabled)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     }
                 }
             }
@@ -2015,11 +2012,11 @@ struct QuickParameterField: View {
                 }.labelsHidden()
                 if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) {
                     Text(workflowText(language, value.string == "automatic" ? "memory.automaticHelp" : "memory.fixedHelp"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if field.id == "loadingStrategy", WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: "ssdLayered") {
                     Text(workflowText(language, "workflow.loading.quantizedRestriction"))
-                        .font(.caption).foregroundStyle(value.string == "ssdLayered" ? .orange : .secondary)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(value.string == "ssdLayered" ? .orange : .secondary)
                 }
             case .flag: Toggle(title, isOn: Binding(get: { if case .flag(let b) = value { b } else { false } }, set: { onChange(.flag($0)) }))
                     .labelsHidden().toggleStyle(WorkbenchCheckboxStyle())

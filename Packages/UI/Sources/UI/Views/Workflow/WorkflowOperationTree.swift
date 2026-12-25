@@ -12,7 +12,7 @@ struct WorkflowOperationTreeDisclosureStyle: DisclosureGroupStyle {
             Button { configuration.isExpanded.toggle() } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).frame(width: 12)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).frame(width: 12)
                         .accessibilityHidden(true)
                     configuration.label
                 }.frame(maxWidth: .infinity, alignment: .leading)

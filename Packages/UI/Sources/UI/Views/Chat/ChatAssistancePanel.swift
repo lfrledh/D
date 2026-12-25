@@ -58,7 +58,7 @@ struct ChatAssistancePanel: View {
                 let changed = loaded && hasChanges
                 HStack(alignment: .top) {
                     Text(workflowText(copyLanguage, "chat.assistancePanel.offByDefaultEnabledTasksRunAfterCompleteAnswersWith"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if changed {
                         let more = workflowText(copyLanguage, "chat.messageActionsShort")
@@ -70,10 +70,10 @@ struct ChatAssistancePanel: View {
                 }
                 settings
                 Text(workflowText(copyLanguage, changed ? "chat.outputFormatPanel.changesAreNotApplied" : "chat.assistancePanel.showingSavedSettings"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 runActions
                 if let phase = phaseText {
-                    Text(phase).font(.caption)
+                    Text(phase).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     if [.failed, .savePending, .retained].contains(chat.assistanceDisplayPhase), !chat.assistancePhase.isEmpty {
                         DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) { WorkbenchIssueText(raw: chat.assistancePhase, key: chat.assistancePhaseCode, arguments: chat.assistancePhaseArguments ?? [:]).textSelection(.enabled) }
                     }
@@ -98,8 +98,8 @@ struct ChatAssistancePanel: View {
                         }
                         DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
                             Text(workflowText(copyLanguage, "chat.assistancePanel.executionIdentifier", arguments: ["id": execution.id.uuidString]))
-                                .font(.caption).textSelection(.enabled)
-                            Text(workflowText(copyLanguage, "chat.assistancePanel.source") + execution.record.source.sha256).font(.caption).textSelection(.enabled)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+                            Text(workflowText(copyLanguage, "chat.assistancePanel.source") + execution.record.source.sha256).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         }
                     }
                 }
@@ -136,7 +136,7 @@ struct ChatAssistancePanel: View {
                 }.frame(minHeight: WorkbenchDesign.Height.row)
                 if memoryMode != .off {
                     Text(workflowText(copyLanguage, "chat.assistancePanel.recordingAndReadingAreSeparateNewEntriesAreNotInjected"))
-                        .font(.caption).foregroundStyle(.workbenchDetail).padding(.bottom, WorkbenchDesign.Space.block)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).padding(.bottom, WorkbenchDesign.Space.block)
                     WorkbenchDivider()
                     WorkbenchPicker(workflowText(copyLanguage, "chat.memoryPanel.saveScope"), selection: $personal) {
                         WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopeProjectChoice"), value: false)
@@ -162,7 +162,7 @@ struct ChatAssistancePanel: View {
     private var runActions: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(workflowText(copyLanguage, "chat.assistancePanel.theRunCommandBelowRunsAllSavedEnabledTasksIncluding"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkbenchActionRow(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation"),
                                icon: "play", opens: false) {
                 do { try chat.runAssistance(sessionID: session.id); error = nil }

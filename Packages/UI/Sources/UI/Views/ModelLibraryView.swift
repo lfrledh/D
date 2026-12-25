@@ -185,7 +185,7 @@ public struct ModelLibraryView: View {
                     } else { inventoryList }
                 }
                 Text(text("logical", "大小为逻辑文件字节，不保证等量释放空间。"))
-                    .font(.caption).foregroundStyle(.workbenchDetail).padding(16)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).padding(16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -299,7 +299,7 @@ public struct ModelLibraryView: View {
                         }.disabled(model.rootURL == nil || model.queueCommandPending)
                             .help(text("background", "关闭面板后，下载继续。"))
                     }
-                }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 8)
+                }.workbenchSheetFont(WorkbenchDesign.Font.caption).buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 8)
             }
         }
     }
@@ -358,7 +358,7 @@ public struct ModelLibraryView: View {
                         let seconds = Double(resource.record.totalBytes > resource.record.downloadedBytes ? resource.record.totalBytes - resource.record.downloadedBytes : 0) / speed
                         if seconds.isFinite, seconds > 0 { Text(workflowText(language, "modelManagement.remaining", arguments: ["seconds": String(Int(ceil(seconds)))])) }
                     }
-                }.font(.caption.monospacedDigit()).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
+                }.workbenchSheetFont(WorkbenchDesign.Font.caption).monospacedDigit().foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 if resource != nil, task.error != nil || task.postActionError != nil {
@@ -449,10 +449,10 @@ public struct ModelLibraryView: View {
                                         selected: model.selectedResource == resource.id)
                         if model.snapshot?.aceRecoveryModelIDs.contains(resource.record.id) == true {
                             Text(workflowText(language, "model.failure.recoveryPendingForModel"))
-                                .font(.caption).foregroundStyle(.orange)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
                         }
                         let location = [entry?.repository, shortLocation(resource)].compactMap { $0 }.joined(separator: " · ")
-                        Text(location).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(location).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             .lineLimit(1).truncationMode(.middle).help(location)
                     }.padding(.vertical, 7).tag(resource.id).contentShape(Rectangle())
                         .onTapGesture { model.selectedResource = resource.id; narrowDetail = true }
@@ -462,14 +462,16 @@ public struct ModelLibraryView: View {
                     Section(text("configured", "已有配置 · 只读")) {
                         ForEach(configurations) { item in
                             VStack(alignment: .leading, spacing: 5) {
-                                let descriptor = ModelNodeCatalog.entries.first { $0.id == item.identity }
+                                let descriptor = model.catalog.first { $0.workflowIdentity == item.identity }
+                                    .flatMap { ModelAcquisitionInformation.descriptor($0) }
+                                    ?? ModelNodeCatalog.entries.first { $0.id == item.identity }
                                 ModelSummaryRow(name: item.title, descriptor: descriptor, bytes: nil, status: text("configured"))
-                                ModelSpecificationFields(descriptor: descriptor, font: .caption)
+                                ModelSpecificationFields(descriptor: descriptor, font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                 WorkflowTechnicalDetails(value: item.identity)
-                                Text(item.location?.path ?? text("locationUnread", "位置尚未读取")).font(.caption).textSelection(.enabled)
-                                Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).font(.caption).foregroundStyle(.workbenchDetail)
+                                Text(item.location?.path ?? text("locationUnread", "位置尚未读取")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+                                Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                 let offered = WorkbenchModelAvailability.offers(configurationIdentity: item.identity)
-                                if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.caption) }
+                                if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                                 if offered, let location = item.location {
                                     WorkbenchActionRow(text("local.add") + "…", icon: "plus.circle") {
                                         guard presentLocalFiles() else { return }
@@ -567,7 +569,7 @@ public struct ModelLibraryView: View {
             }
             ModelSpecificationSummary(descriptor: descriptor(entry))
             if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.workbenchDetail) }
-            Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.workbenchDetail)
+            Text(entry.map { catalogText($0, field: "memory") } ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkbenchSheetRows {
                 field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
                 field("ownership", "文件控制", record.storage == .foreignLibrary ? text("foreignOwnership") :
@@ -628,7 +630,7 @@ public struct ModelLibraryView: View {
                     }
                     WorkbenchActionRow(text("relink"), icon: "folder") { Task { await model.relink(record.id) } }.disabled(!model.canChooseRoot)
                 } else if record.storage == .foreignLibrary {
-                    Text(text("local.foreignHelp")).font(.caption)
+                    Text(text("local.foreignHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 } else if record.availability != .available, !recoveryPending {
                     WorkbenchActionRow(text("relink"), icon: "folder") { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                 }
@@ -661,16 +663,16 @@ public struct ModelLibraryView: View {
                     field("actualPaths", "此副本已记录的必要文件", paths.joined(separator: "\n"))
                 }
                 if let entry {
-                    Text(text("sourceRecipeFiles", "源配方组件及摘要（不代表准备输出的摘要）")).font(.caption)
+                    Text(text("sourceRecipeFiles", "源配方组件及摘要（不代表准备输出的摘要）")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     ForEach(entry.files, id: \.path) { file in
-                        Text(file.path).font(.caption.bold()).textSelection(.enabled)
+                        Text(file.path).workbenchSheetFont(WorkbenchDesign.Font.caption).bold().textSelection(.enabled)
                         WorkflowTechnicalDetails(value: file.sha256 + "\n" + String(describing: file.digestAlgorithm))
-                        Text((file.sourceRepository ?? entry.repository) + " @ " + (file.sourceRevision ?? entry.revision) + " / " + (file.remotePath ?? file.path)).font(.caption).textSelection(.enabled)
+                        Text((file.sourceRepository ?? entry.repository) + " @ " + (file.sourceRevision ?? entry.revision) + " / " + (file.remotePath ?? file.path)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     }
                 }
             }
             ForEach(resource.control.events.reversed()) { event in
-                Text(text("event." + event.action, event.action) + " · " + (event.date?.formatted() ?? text("unknown", "未知"))).font(.caption)
+                Text(text("event." + event.action, event.action) + " · " + (event.date?.formatted() ?? text("unknown", "未知"))).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
         }.task(id: "\(record.id):\(record.state):\(resource.control.fileState)") {
             preparableResource = nil
@@ -681,7 +683,7 @@ public struct ModelLibraryView: View {
     }
     private func downloadDetail(_ task: ModelDownloadTask) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            ModelSpecificationFields(descriptor: descriptor(downloadEntry(task)), font: .caption)
+            ModelSpecificationFields(descriptor: descriptor(downloadEntry(task)), font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
             WorkbenchSheetRows {
                 field("postAction", "下载完成后", task.postAction == .filesOnly ? text("filesOnly", "仅下载文件") : text("downloadRegister", "下载后登记"))
                 if let deadline = task.earliestRetry { field("earliest", "最早重试", deadline.formatted()) }
@@ -713,9 +715,9 @@ public struct ModelLibraryView: View {
                     }, recheck: { checkAccess(task, scope: scope) })
                 }
                 if accessChecks.checking == scope { ProgressView().controlSize(.small) }
-                if accessChecks.result(for: scope) == .verified { Text(text("accessChecked")).font(.caption) }
+                if accessChecks.result(for: scope) == .verified { Text(text("accessChecked")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                 if case .failed(let failure) = accessChecks.result(for: scope) {
-                    ModelFailureText(failure: failure).font(.caption)
+                    ModelFailureText(failure: failure).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }
             }
 
@@ -748,7 +750,7 @@ public struct ModelLibraryView: View {
     }
 
     private func field(_ key: String, _ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) { Text(text(key, title)).font(.caption).foregroundStyle(.workbenchDetail); Text(value).font(.callout).textSelection(.enabled) }
+        VStack(alignment: .leading, spacing: 4) { Text(text(key, title)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail); Text(value).font(.callout).textSelection(.enabled) }
     }
     private func registration(_ state: ModelRegistrationState) -> String { text("registration." + state.rawValue, state.rawValue) }
     private func fileState(_ resource: ModelResource) -> String {
@@ -786,7 +788,7 @@ public struct ModelLibraryView: View {
     @ViewBuilder private func taskPrimary(_ task: ModelDownloadTask) -> some View {
         if model.pendingDownloadAction(for: task) != nil { ProgressView().controlSize(.small) }
         else if model.currentDownloadResource(for: task) == nil {
-            Text(text("historicalDownload", "历史记录")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(text("historicalDownload", "历史记录")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 .help(text("historicalDownloadHelp", "此记录不代表当前下载；请在模型管理中查看当前文件。"))
         } else if task.preparationRunning == true {
             Button(text("cancel")) { Task { await model.cancelTask(task, keepPartial: true) } }
@@ -898,7 +900,7 @@ public struct ModelLibraryView: View {
                     }
                 }.disabled(busy || model.currentDownloadResource(for: task) == nil)
             }
-        }.padding(20).buttonStyle(WorkbenchGlassButtonStyle())
+        }.workbenchSheetTextPadding().buttonStyle(WorkbenchGlassButtonStyle())
     }
 
     private func deleteRecord(_ task: ModelDownloadTask, clean: Bool) {
@@ -1018,7 +1020,7 @@ public struct ModelLibraryView: View {
                             Text(verbatim: file.path + " · " + String(describing: file.digestAlgorithm) + "\n" + file.sha256)
                         }
                     }
-                }.font(.caption).textSelection(.enabled)
+                }.workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             } else { Text(text("unknownLocation")) }
         }
     }
@@ -1093,87 +1095,113 @@ struct ExistingModelButton: View {
 struct ModelStorageDownloadSettings: View {
     @State private var tokenVisible = false
     @Bindable var model: ModelLibraryModel
+    let lowMemoryDecisions: LowMemoryDecisionStore?
     @Environment(\.dLanguageStore) private var language
+
     private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
+
     var body: some View {
-        if let issue = model.indexIssue {
-            ModelIndexNotice(issue: issue)
-        } else {
-            settings
+        WorkbenchSheetForm {
+            if let lowMemoryDecisions {
+                Section { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
+            }
+            if let issue = model.indexIssue {
+                Section { ModelIndexNotice(issue: issue) }
+            } else {
+                Section {
+                    if let status = model.storageStatus {
+                        VStack(alignment: .leading, spacing: 0) {
+                            locationRow(status)
+                            // Keep the recovery sheet mounted while inspection updates the error.
+                            ModelRecoveryPanel(model: model)
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                    WorkbenchSettingRow(workflowText(language, "start.storage.existing"),
+                                        note: Self.existingModelsNote(model.storageStatus, language: language),
+                                        noteIdentifier: "settings-existing-models-note") {
+                        ExistingModelButton(model: model) { _ in Task { await model.refreshStorageStatus() } }
+                    }
+                }
+                Section {
+                    credentialRow
+                    WorkbenchSettingRow(text("credentialFile"), note: text("credentialFileHelp"),
+                                        noteIdentifier: "settings-credential-file-note") {
+                        Button(workflowText(language, "start.storage.choose")) {
+                            Task { await model.chooseDownloadCredential() }
+                        }
+                        .disabled(!model.canChangeDownloadCredential)
+                        .accessibilityLabel(text("credentialChoose"))
+                        .help(text("credentialChoose"))
+                        .accessibilityIdentifier("model-credential-file")
+                    }
+                } footer: {
+                    if let error = model.errorMessage, model.recovery == nil {
+                        WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments)
+                            .foregroundStyle(.orange).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .buttonStyle(WorkbenchGlassButtonStyle())
+        .task { await model.refreshStorageStatus() }
+        .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .form) {
+            ModelAccessTokenEditor(model: model)
         }
     }
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.groupInset) {
-            if let status = model.storageStatus {
-                LabeledContent {
-                    if status.state == .connected, let root = status.rootURL {
-                        Button {
-                            guard let current = model.storageStatus, status.sameTarget(as: current),
-                                  model.isConnectedRoot(root) else { return }
-                            NSWorkspace.shared.activateFileViewerSelecting([root])
-                        } label: { Image(systemName: "folder") }
-                        .buttonStyle(WorkbenchIconButtonStyle())
-                        .accessibilityLabel(CommonText.showInFinder.text(language))
-                        .help(CommonText.showInFinder.text(language) + "\n" + root.path)
-                    }
-                    if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
-                        let label = status.state == .connected ? "start.storage.change" :
-                            (status.state == .disconnected ? "start.storage.reselect" : "start.storage.choose")
-                        Button(workflowText(language, label)) {
-                            Task { await model.chooseRoot(); await model.refreshStorageStatus() }
-                        }.disabled(!model.canChooseRoot)
-                            .help(text(status.state == .unconfigured ? "chooseRoot" : "rootHelp"))
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                        Text(workflowText(language, "start.storage.title")).font(.headline)
-                        let location = storageLocationText(status, language: language, download: false)
-                        Text(location).font(.caption).foregroundStyle(.workbenchDetail)
-                            .textSelection(.enabled).help(status.rootURL?.path ?? location)
-                    }
-                }
-                ModelRecoveryPanel(model: model)
-            } else { ProgressView() }
-            LabeledContent {
-                ExistingModelButton(model: model) { _ in Task { await model.refreshStorageStatus() } }
-            } label: {
-                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                    Text(workflowText(language, "start.storage.existing")).font(.headline)
-                    if let status = model.storageStatus {
-                        Text(workflowText(language, "start.storage.external", arguments: ["count": String(status.external.count)]))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
-                        if !status.foreign.isEmpty {
-                            Text(workflowText(language, "start.storage.foreign", arguments: ["count": String(status.foreign.count)]))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
-                        }
-                    }
-                }
+
+    static func existingModelsNote(_ status: ModelStorageStatus?, language: UILanguageStore?) -> String? {
+        guard let status else { return nil }
+        let inPlace = workflowText(language, "start.storage.external", arguments: ["count": String(status.external.count)])
+        guard !status.foreign.isEmpty else { return inPlace }
+        let foreign = workflowText(language, "start.storage.foreign", arguments: ["count": String(status.foreign.count)])
+        return inPlace + "\n" + foreign
+    }
+
+    private func locationRow(_ status: ModelStorageStatus) -> some View {
+        let location = storageLocationText(status, language: language, download: false)
+        let note = status.state == .unconfigured ? workflowText(language, "start.storage.notChosen") : location
+        return WorkbenchSettingRow(workflowText(language, "start.storage.title"), note: note,
+                                   noteIdentifier: "settings-download-location-note") {
+            if status.state == .connected, let root = status.rootURL {
+                Button {
+                    guard let current = model.storageStatus, status.sameTarget(as: current),
+                          model.isConnectedRoot(root) else { return }
+                    NSWorkspace.shared.activateFileViewerSelecting([root])
+                } label: { Image(systemName: "folder") }
+                .buttonStyle(WorkbenchIconButtonStyle())
+                .accessibilityLabel(CommonText.showInFinder.text(language))
+                .help(CommonText.showInFinder.text(language) + "\n" + root.path)
             }
-            LabeledContent {
-                Button(text("setAccessToken")) { tokenVisible = true }.disabled(!model.canChangeDownloadCredential)
-                WorkbenchMenu(consistencyText(language, "copy.more"), keyboardFocusable: true) {
-                    WorkbenchMenuAction(text("credentialRemove")) { Task { await model.removeDownloadCredential() } }
-                        .disabled(!model.canChangeDownloadCredential).accessibilityIdentifier("model-credential-remove")
-                } label: { Image(systemName: "ellipsis") }
-                    .buttonStyle(WorkbenchIconButtonStyle())
-                    .help(consistencyText(language, "copy.more")).accessibilityLabel(consistencyText(language, "copy.more"))
-            } label: {
-                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                    Text(text("accessToken")).font(.headline)
-                    Text(model.downloadCredentialConnected ? text("credentialConnected") : text("credentialMissing"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
-                    Text(text("credentialHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+            if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
+                let label = status.state == .connected ? "start.storage.change" :
+                    (status.state == .disconnected ? "start.storage.reselect" : "start.storage.choose")
+                Button(workflowText(language, label)) {
+                    Task { await model.chooseRoot(); await model.refreshStorageStatus() }
                 }
+                .disabled(!model.canChooseRoot)
+                .help(text(status.state == .unconfigured ? "chooseRoot" : "rootHelp"))
+                .accessibilityIdentifier("settings-download-location")
             }
-            DisclosureGroup(text("credentialAdvanced")) {
-                WorkbenchActionRow(text("credentialChoose"), icon: "doc") { Task { await model.chooseDownloadCredential() } }
-                    .disabled(!model.canChangeDownloadCredential)
-            }
-            if let error = model.errorMessage, model.recovery == nil { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
-        }.buttonStyle(WorkbenchGlassButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, WorkbenchDesign.Space.groupInset)
-        .task { await model.refreshStorageStatus() }
-        .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .form) { ModelAccessTokenEditor(model: model) }
+        }
+        .textSelection(.enabled)
+        .help(status.rootURL?.path ?? location)
+    }
+
+    private var credentialRow: some View {
+        let note = text(model.downloadCredentialConnected ? "credentialConnected" : "credentialMissing")
+        return WorkbenchSettingRow(text("accessToken"), note: note, noteIdentifier: "settings-credential-note") {
+            Button(text("credentialSetup")) { tokenVisible = true }
+                .disabled(!model.canChangeDownloadCredential)
+                .accessibilityIdentifier("model-credential-setup")
+            WorkbenchMenu(consistencyText(language, "copy.more"), keyboardFocusable: true) {
+                WorkbenchMenuAction(text("credentialRemove")) { Task { await model.removeDownloadCredential() } }
+                    .disabled(!model.canChangeDownloadCredential).accessibilityIdentifier("model-credential-remove")
+            } label: { Image(systemName: "ellipsis") }
+                .buttonStyle(WorkbenchIconButtonStyle())
+                .help(consistencyText(language, "copy.more")).accessibilityLabel(consistencyText(language, "copy.more"))
+        }
     }
 }
 
@@ -1194,7 +1222,7 @@ public struct ModelFailureText: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workflowText(language, failure.summaryKey, arguments: failure.arguments))
             DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                Text(verbatim: failure.diagnostic).font(.caption)
+                Text(verbatim: failure.diagnostic).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
         }.textSelection(.enabled)
     }
@@ -1256,7 +1284,7 @@ private struct ModelReuseForm: View {
     var body: some View {
         VStack(alignment: .leading) {
             Text(workflowText(language, "modelRecovery.libraryOptions"))
-            Text(workflowText(language, "modelRecovery.conversion")).font(.caption)
+            Text(workflowText(language, "modelRecovery.conversion")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             if !model.ownsReuse(request) {
                 Text(workflowText(language, "modelManagement.targetChanged"))
             } else if inspecting {
@@ -1272,7 +1300,7 @@ private struct ModelReuseForm: View {
                     .id(model.localFileSelection?.directory)
             }
         }
-        .padding(20)
+        .workbenchSheetTextPadding()
         .task {
             await model.inspectReuse(request)
             inspecting = false

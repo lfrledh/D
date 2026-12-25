@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 public enum ImageCodecRegistryError: Error, Sendable, Equatable {
     case invalidFormatID
@@ -16,6 +17,7 @@ public struct ImageCodecRegistry: Sendable {
     ])
 
     private let codecs: [any ImageCodec]
+    private let acceptsHEIC: Bool
 
     public init(codecs: [any ImageCodec]) throws {
         var formatIDs = Set<String>()
@@ -36,6 +38,7 @@ public struct ImageCodecRegistry: Sendable {
             }
         }
         self.codecs = codecs
+        self.acceptsHEIC = false
     }
 
     public var formatIDs: [String] {
@@ -58,7 +61,18 @@ public struct ImageCodecRegistry: Sendable {
         return matches[0]
     }
 
+    // HEIC is an original asset, not an encoding choice. Explicitly injected
+    // registries still control the entire set of input and output formats.
+    func inputFormat(for data: Data) throws -> (formatID: String, typeIdentifier: String) {
+        if acceptsHEIC, ImageReferencePixels.mediaType(of: data) == "image/heic" {
+            return ("heic", UTType.heic.identifier)
+        }
+        let codec = try codec(detecting: data)
+        return (codec.formatID, codec.typeIdentifier)
+    }
+
     private init(validatedCodecs: [any ImageCodec]) {
         codecs = validatedCodecs
+        acceptsHEIC = true
     }
 }

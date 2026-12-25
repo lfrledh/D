@@ -233,6 +233,29 @@ struct ModelNodeViewsTests {
 
 @Suite("Resize model summary boundaries") @MainActor
 struct ModelSummaryProjectionTests {
+    @Test func cardPurposeFollowsEachFrozenConfigurationInBothLanguages() throws {
+        let entries = try ModelCatalog.entries()
+        for locale in ["zh-Hans", "en"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            var purposes: Set<String> = []
+            for entry in entries {
+                let descriptor = try #require(ModelAcquisitionInformation.descriptor(entry))
+                let purpose = ModelSummaryRow.purpose(for: descriptor, language: language)
+                if entry.id == "stable-audio-small-music" {
+                    #expect(!WorkbenchModelAvailability.offers(catalogID: entry.id))
+                    #expect(purpose == nil)
+                    continue
+                }
+                let key = "modelManagement.catalog." + entry.id + ".purpose"
+                let expected = language.text(key, fallback: "")
+                #expect(!expected.isEmpty && purpose == expected, "\(locale) \(entry.id)")
+                purposes.insert(expected)
+            }
+            // Only the two pairs of Qwen2.5 sizes share wording.
+            #expect(purposes.count == 17)
+        }
+    }
+
     @Test func sameIDWithChangedContentRemainsUserOwned() throws {
         let original = try #require(ModelNodeCatalog.entries.first)
         for summary in ["用户第一次说明", "Updated user explanation"] {
@@ -242,6 +265,7 @@ struct ModelSummaryProjectionTests {
                 availability: original.availability, deploymentNote: original.deploymentNote,
                 operations: original.operations, notes: original.notes, evidencePaths: original.evidencePaths)
             #expect(ModelNodeUILocalization.summary(changed, language: UILanguageStore(preferredLanguages: ["en"])) == summary)
+            #expect(ModelSummaryRow.purpose(for: changed, language: nil) == nil)
         }
     }
     @Test func summaryMatchesFullDetailsInBothLanguages() {

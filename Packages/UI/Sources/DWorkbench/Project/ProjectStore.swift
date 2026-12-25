@@ -4456,7 +4456,12 @@ extension ProjectStore {
             try DocumentTextExtractor.validateOriginal(data, mediaType: mediaType)
         } else if format.kind == .image, operationID == "d.asset.import" || copiesPinnedImage {
             // A pinned copy carries the exact verified source bytes, including large originals.
-            let inspected = try ImageReferencePixels.originalImageMetadata(data, mediaType: mediaType)
+            let inspected: MediaMetadata
+            do {
+                inspected = try ImageReferencePixels.originalImageMetadata(data, mediaType: mediaType)
+            } catch is ImageReferencePixelsError where operationID == "d.asset.import" && details["convertedFromImageFormat"] != nil {
+                throw ImportedStillImage.unreadable
+            }
             guard metadata.width == nil || metadata.width == inspected.width,
                   metadata.height == nil || metadata.height == inspected.height else {
                 throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch")
@@ -4767,16 +4772,41 @@ extension ProjectStore {
         return ref
     }
 
-    /// Explicit MP4 selection uses the same full decoder as generated video; other
-    /// formats retain the synchronous import path. No model request is invented.
+    /// Probe oversized inputs before a misleading audio/video suffix can grant
+    /// a larger read budget. The prefix can only reject, never admit a file.
+    private func importWorkflowRead(_ source: URL, maximum: Int) throws -> AssetLocationFiles.Read {
+        try Task.checkCancellation()
+        let parent = try ProjectFiles.openDirectory(source.deletingLastPathComponent())
+        defer { Darwin.close(parent) }
+        let fd = try ProjectFiles.openRelativeFile(source.lastPathComponent, in: parent)
+        defer { Darwin.close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw ProjectFiles.error() }
+        if info.st_size > ImageReferencePixels.maximumInputBytes {
+            var header = [UInt8](repeating: 0, count: ImportedStillImage.probeBytes)
+            var count: Int
+            repeat { count = Darwin.read(fd, &header, header.count) } while count < 0 && errno == EINTR
+            guard count >= 0 else { throw ProjectFiles.error() }
+            if ImportedStillImage.isImage(Data(header.prefix(count))) || ImportedStillImage.hasImageExtension(source) {
+                throw ImportedStillImage.byteLimit
+            }
+        }
+        let frozen = try AssetLocationFiles.read(source, maximum: maximum)
+        guard frozen.fingerprint == AssetFileFingerprint(info) else { throw ProjectStoreError.externalModification }
+        return frozen
+    }
+
+    /// Keep the full MP4 decoder, but route images from the same immutable
+    /// snapshot before video staging or external bookmark registration.
     public func importWorkflowMediaFile(at source: URL, mode: AssetImportMode = .copy) async throws -> WorkflowPublishedAsset {
         guard source.pathExtension.lowercased() == "mp4" else { return try importWorkflowFile(at: source, mode: mode) }
         try checkLocation()
         let format = WorkflowMediaFormat.descriptor("video/mp4")!
-        let parent = try ProjectFiles.openDirectory(source.deletingLastPathComponent())
-        defer { Darwin.close(parent) }
-        let frozen = try AssetLocationFiles.read(source, maximum: format.maximumBytes)
+        let frozen = try importWorkflowRead(source, maximum: format.maximumBytes)
         let data = frozen.data
+        if ImportedStillImage.isImage(data) {
+            return try importWorkflowImage(frozen, at: source, mode: mode)
+        }
         let placement = mode == .reference ? try AssetLocationFiles.register(source, read: frozen, role: .externalOriginal) : nil
         let id = UUID(), url = try stageWorkflowMedia(data, assetID: id, suffix: format.suffix, limit: format.maximumBytes)
         let metadata = try await VideoMediaInspector.inspectImported(at: url)
@@ -4787,25 +4817,64 @@ extension ProjectStore {
             assetID: id, checkpoint: nil, verifiedVideo: metadata, externalLocation: placement)
     }
 
-    /// Explicit clipboard snapshot, using the same image validation/publication as file import.
+    /// Historical name. Route clipboard and promised bytes by content.
     public func importWorkflowPNG(_ data: Data, name: String) throws -> WorkflowPublishedAsset {
-        guard data.count <= ImageReferencePixels.maximumInputBytes else { throw ImageReferencePixelsError.inputTooLarge }
-        guard ImageReferencePixels.mediaType(of: data) != nil else {
-            throw WorkflowIssue("Clipboard image is not a supported PNG.", code: "project.failure.clipboardPNGUnsupported")
+        try checkLocation()
+        let image = try ImportedStillImage.prepare(data)
+        try Task.checkCancellation()
+        var details = image.details
+        details["origin"] = "explicit-clipboard-snapshot"
+        return try publishWorkflowAsset(data: image.data, mediaType: image.mediaType, metadata: image.metadata,
+            name: name, operationID: "d.asset.import", details: details)
+    }
+
+    private func importWorkflowImage(_ frozen: AssetLocationFiles.Read, at source: URL,
+                                     mode: AssetImportMode) throws -> WorkflowPublishedAsset {
+        let image = try ImportedStillImage.prepare(frozen.data)
+        try Task.checkCancellation()
+        let placement: AssetFileLocation?
+        if mode == .reference, image.data == frozen.data {
+            placement = try AssetLocationFiles.register(source, read: frozen, role: .externalOriginal)
+        } else {
+            placement = nil
         }
-        return try publishWorkflowAsset(data: data, mediaType: "image/png",
-            name: name, operationID: "d.asset.import", details: ["origin": "explicit-clipboard-snapshot"])
+        var details = image.details
+        details["origin"] = placement == nil ? "explicit-file-snapshot" : "explicit-file-reference"
+        details["sourceName"] = source.lastPathComponent
+        return try publishWorkflowAsset(data: image.data, mediaType: image.mediaType, metadata: image.metadata,
+            name: source.lastPathComponent, parents: [], operationID: "d.asset.import", stepID: nil, request: nil,
+            details: details, assetID: UUID(), checkpoint: nil, externalLocation: placement)
     }
 
     /// Import snapshots approved files. Subsequent source changes do not change the published version.
+    /// Keep audio and music sidecars out of chat. Image admission uses the same
+    /// frozen bytes as publication so changing a suffix cannot bypass the check.
+    public func importChatAttachment(at source: URL) async throws -> WorkflowPublishedAsset {
+        guard source.isFileURL else { throw WorkflowIssue("chat.fileOnly", code: "chat.fileOnly") }
+        if source.pathExtension.lowercased() == "mp4" {
+            return try await importWorkflowMediaFile(at: source)
+        }
+        return try importWorkflowFile(at: source, mode: .copy, chat: true)
+    }
+
     public func importWorkflowFile(at source: URL, mode: AssetImportMode = .copy) throws -> WorkflowPublishedAsset {
+        try importWorkflowFile(at: source, mode: mode, chat: false)
+    }
+
+    private func importWorkflowFile(at source: URL, mode: AssetImportMode, chat: Bool) throws -> WorkflowPublishedAsset {
         try checkLocation()
-        let parent = try ProjectFiles.openDirectory(source.deletingLastPathComponent())
-        defer { Darwin.close(parent) }
         let audioImport = ["wav", "caf"].contains(source.pathExtension.lowercased())
-        let readLimit = audioImport ? AudioInspectionPolicy.workflowOriginal.maximumBytes : 64 * 1_024 * 1_024
-        let frozen = try AssetLocationFiles.read(source, maximum: readLimit)
+        let readLimit = audioImport && !chat ? AudioInspectionPolicy.workflowOriginal.maximumBytes : ImageReferencePixels.maximumInputBytes
+        let frozen = try importWorkflowRead(source, maximum: readLimit)
         let data = frozen.data
+        if ImportedStillImage.isImage(data) {
+            return try importWorkflowImage(frozen, at: source, mode: mode)
+        }
+        if ImportedStillImage.hasImageExtension(source) { throw ImportedStillImage.unreadable }
+        if chat, !["pdf", "docx"].contains(source.pathExtension.lowercased()),
+           !DocumentTextExtractor.supportsPlainText(fileExtension: source.pathExtension) {
+            throw WorkflowIssue("chat.supportedDocuments", code: "chat.supportedDocuments")
+        }
         let placement = mode == .reference ? try AssetLocationFiles.register(source, read: frozen, role: .externalOriginal) : nil
         func publish(_ mediaType: String) throws -> WorkflowPublishedAsset {
             try publishWorkflowAsset(data: data, mediaType: mediaType, metadata: .init(), name: source.lastPathComponent,
@@ -4814,9 +4883,6 @@ extension ProjectStore {
                 assetID: UUID(), checkpoint: nil, externalLocation: placement)
         }
         if audioImport { return try publish(source.pathExtension.lowercased() == "wav" ? "audio/wav" : "audio/x-caf") }
-        if let mediaType = ImageReferencePixels.mediaType(of: data) {
-            return try publish(mediaType)
-        }
         if source.pathExtension.lowercased() == "pdf" { return try publish("application/pdf") }
         if source.pathExtension.lowercased() == "docx" { return try publish(DocumentTextExtractor.docxMediaType) }
         if source.lastPathComponent.hasSuffix(".notes.json") || source.lastPathComponent.hasSuffix(".chords.json") || source.lastPathComponent.hasSuffix(".tempo.json") {

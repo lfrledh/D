@@ -94,7 +94,7 @@ public struct ModelNodeDetail: View {
                 parametersSection
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .workbenchSheetTextPadding()
             .modelNodeMeasured("model-node-detail-content-\(node.id)", probe: layoutProbe)
         }
         .accessibilityIdentifier("model-node-detail-\(node.id)")
@@ -132,10 +132,10 @@ public struct ModelNodeDetail: View {
     private var tagsSection: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.159"), identifier: "tags") {
             Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.160"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if !tagEditor.isEditable {
                 Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.161"))
-                    .font(.caption).foregroundStyle(.red)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                     .accessibilityIdentifier("model-node-tags-corrupt-\(node.id)")
                     .modelNodeMeasured("model-node-tags-corrupt-\(node.id)", probe: layoutProbe)
             } else if tagEditor.tags.isEmpty {
@@ -175,7 +175,7 @@ public struct ModelNodeDetail: View {
                     .modelNodeMeasured("model-node-tag-add-\(node.id)", probe: layoutProbe)
             }
             if let error = tagEditor.errorMessage {
-                WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).font(.caption).foregroundStyle(.red)
+                WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                     .accessibilityIdentifier("model-node-tag-error-\(node.id)")
             }
         }
@@ -197,7 +197,7 @@ public struct ModelNodeDetail: View {
                                        emptyText: workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.168"))
                         .modelNodeMeasured("model-node-ports-\(node.id)-\(operation.id)-outputs", probe: layoutProbe)
                     Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.169"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 .padding(14)
                 .background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -209,7 +209,7 @@ public struct ModelNodeDetail: View {
     private var parametersSection: some View {
         ModelNodeSection(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.170"), identifier: "parameters") {
             Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.171"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             let parameters = displayNode.operations.flatMap(\.parameters)
             if parameters.isEmpty {
                 Text(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.172")).foregroundStyle(.workbenchDetail)
@@ -223,7 +223,7 @@ public struct ModelNodeDetail: View {
                                 Text(parameter.title).font(.callout.weight(.semibold))
                                 Spacer(minLength: 8)
                                 Text(ModelNodeUILocalization.usesRegistry(node) ? ModelNodeUILocalization.owned("modelNode.owned.extra5", language: legacyLanguage) : parameter.isAdjustable ? workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.173") : workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.174"))
-                                    .font(.caption).foregroundStyle(.workbenchDetail)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             }
                             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.175"), value: parameter.defaultValue)
                             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.176"), value: parameter.acceptedValues)
@@ -337,9 +337,9 @@ private struct ModelNodeListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(displayNode.title).font(.callout.weight(isSelected ? .semibold : .medium)).lineLimit(2).help(displayNode.title)
-            Text(displayNode.summary).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2).help(displayNode.summary)
-            ModelSpecificationFields(descriptor: node, font: .caption)
-            Text(ModelNodeUILocalization.availability(node.availability, language: legacyLanguage)).font(.caption2.weight(.medium)).foregroundStyle(.workbenchDetail)
+            Text(displayNode.summary).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).lineLimit(2).help(displayNode.summary)
+            ModelSpecificationFields(descriptor: node, font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
+            Text(ModelNodeUILocalization.availability(node.availability, language: legacyLanguage)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .medium).foregroundStyle(.workbenchDetail)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -384,7 +384,7 @@ private struct ModelNodeMetadataRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.workbenchDetail)
+            Text(title).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).foregroundStyle(.workbenchDetail)
             Text(value).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -405,20 +405,20 @@ private struct ModelNodePortGroup: View {
             Label(title, systemImage: isInput ? "arrow.down.circle" : "arrow.up.circle")
                 .font(.subheadline.weight(.semibold))
             if ports.isEmpty {
-                Text(emptyText).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(emptyText).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             ForEach(ports) { port in
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(port.title).font(.callout.weight(.medium))
-                        Text("\(direction) · \(port.dataType)").font(.caption).foregroundStyle(.workbenchDetail)
-                        Text(port.detail).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text("\(direction) · \(port.dataType)").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                        Text(port.detail).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         if let condition = port.requirement.condition {
-                            Text(condition).font(.caption).foregroundStyle(.workbenchDetail)
+                            Text(condition).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                     Spacer(minLength: 8)
-                    Text(ModelNodeUILocalization.requirement(port.requirement, language: legacyLanguage)).font(.caption2.weight(.semibold))
+                    Text(ModelNodeUILocalization.requirement(port.requirement, language: legacyLanguage)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
                         .padding(.horizontal, 7).padding(.vertical, 4)
                         .background(requirementColor(port.requirement).opacity(0.14), in: Capsule())
                         .foregroundStyle(requirementColor(port.requirement))

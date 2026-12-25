@@ -258,7 +258,7 @@ struct WorkflowHumanTaskForm: View {
                         state.updateEditorValidity(isInvalid: invalid, taskID: task.id)
                     }
                 if task.kind == .approve {
-                    Text(workflowText(languageStore, "workflow.language.form.approvalHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(workflowText(languageStore, "workflow.language.form.approvalHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 HStack {
                     Button(workflowText(languageStore, WorkflowHumanSubmission.key(task.kind))) { submit() }
@@ -330,7 +330,7 @@ struct WorkflowHumanTaskForm: View {
                         Text(item.id).font(.body.monospaced())
                         Spacer()
                         Text(humanTaskSchemaName(item.value.schema))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))

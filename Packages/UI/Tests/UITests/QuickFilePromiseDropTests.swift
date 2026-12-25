@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import DWorkbench
 import Synchronization
 import Testing
 import UniformTypeIdentifiers
@@ -122,6 +123,24 @@ struct QuickFilePromiseDropTests {
         return directory.root
     }
 
+    @Test func oversizeSourceRejectedBeforeStaging() throws {
+        let parent = try folder()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let directory = try QuickDropStagingDirectory(parent: parent)
+        let file = parent.appendingPathComponent("large.png")
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: UInt64(ImportedStillImage.maximumBytes + 1))
+        try handle.close()
+        do {
+            _ = try directory.stage(file)
+            Issue.record("Oversize source was copied")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "rc.image.bytes" && issue.arguments?["limit"] == "64 MiB")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.root.path) == ["Incoming"])
+    }
+
     @Test func failedCopyRemovesPartiallyWrittenDestinationAndRejectsSymlinks() throws {
         let parent = try folder()
         defer { try? FileManager.default.removeItem(at: parent) }
@@ -225,6 +244,153 @@ struct QuickFilePromiseDropTests {
         let files = try await QuickDropFileRead.consume(reads, isCurrent: { true })
         let file = try #require(files.first)
         #expect(try Data(contentsOf: file.url) == bytes)
+    }
+
+    private func offering(_ identifiers: [String]) -> DeferredDropProvider {
+        let source = DeferredDropProvider()
+        for identifier in identifiers {
+            source.registerDataRepresentation(forTypeIdentifier: identifier, visibility: .all) { _ in nil }
+        }
+        return source
+    }
+
+    @Test func hoverAndRejectionNeverLoadURLsFilesOrInternalTransfers() throws {
+        let link = offering([UTType.url.identifier, UTType.html.identifier, UTType.plainText.identifier])
+        let file = offering([UTType.fileURL.identifier, UTType.png.identifier])
+        let image = offering([UTType.tiff.identifier])
+        let local = offering([UTType.workflowCanvasItem.identifier, UTType.jpeg.identifier, UTType.url.identifier])
+        #expect(!StillImageDrop.types.contains(.url))
+        #expect(!StillImageDrop.types.contains(.fileURL))
+        #expect(!StillImageDrop.webOnly([]))
+        #expect(StillImageDrop.webOnly([link]))
+        #expect(!StillImageDrop.webOnly([link, file]))
+        #expect(!StillImageDrop.webOnly([link, image]))
+        #expect(!StillImageDrop.webOnly([link, local]))
+        #expect(try QuickDropFileRead.beginImages([link]) == nil)
+        #expect(try QuickDropFileRead.beginImages([file]) == nil)
+        #expect(try QuickDropFileRead.beginImages([image, link, local]) == nil)
+        #expect([link, image, file, local].allSatisfy { $0.requested.isEmpty })
+    }
+
+    @Test func browserFormatsKeepEncodedBytesAndIgnoreCompanionLinks() async throws {
+        let identifiers = [UTType.jpeg.identifier, UTType.heic.identifier, UTType.webP.identifier,
+                           "public.avif", UTType.gif.identifier, UTType.tiff.identifier, UTType.bmp.identifier]
+        let link = offering([UTType.url.identifier])
+        let images = identifiers.map { offering([UTType.url.identifier, $0]) }
+        let providers = [link] + images
+        #expect(!StillImageDrop.webOnly(providers))
+        #expect(providers.allSatisfy { $0.requested.isEmpty })
+        let reads = try #require(try QuickDropFileRead.beginImages(providers))
+        #expect(link.requested.isEmpty)
+        #expect(images.map(\.requested) == identifiers.map { [$0] })
+        let payloads = identifiers.map { Data($0.utf8) }
+        for index in images.indices.reversed() { images[index].finishData(payloads[index]) }
+        let files = try await QuickDropFileRead.consume(reads, isCurrent: { true })
+        #expect(try files.map { try Data(contentsOf: $0.url) } == payloads)
+    }
+
+    @Test func directTIFFDataNextToLinkSurvivesProviderCallback() async throws {
+        let bytes = Data([0x49, 0x49, 42, 0])
+        let link = offering([UTType.url.identifier])
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.tiff.identifier, visibility: .all) { finish in
+            finish(bytes, nil)
+            return nil
+        }
+        let reads = try #require(try QuickDropFileRead.beginImages([link, provider]))
+        let files = try await QuickDropFileRead.consume(reads, isCurrent: { true })
+        let file = try #require(files.first)
+        #expect(try Data(contentsOf: file.url) == bytes)
+        #expect(link.requested.isEmpty)
+    }
+
+    @Test func renderedPreviewDoesNotHideEncodedGIFOrMaskReadFailure() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = NSPasteboardItem()
+        let gif = Data("GIF89a".utf8)
+        item.setData(Data([1]), forType: .tiff)
+        item.setData(gif, forType: .init(UTType.gif.identifier))
+        board.writeObjects([item])
+        #expect(StillImageDrop.clipboard(board) == gif)
+
+        let source = offering([UTType.url.identifier, UTType.tiff.identifier, UTType.gif.identifier])
+        let reads = try #require(try QuickDropFileRead.beginImages([source]))
+        #expect(source.requested == [UTType.gif.identifier])
+        source.finishData(Data())
+        do {
+            _ = try await QuickDropFileRead.consume(reads, isCurrent: { true })
+            Issue.record("Empty image silently accepted")
+        } catch { #expect((error as NSError).code == CocoaError.fileReadUnknown.rawValue) }
+        #expect(source.requested == [UTType.gif.identifier])
+    }
+
+    @Test func clipboardOnlyReadsAdvertisedImageBytes() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func link() -> NSPasteboardItem {
+            let item = NSPasteboardItem()
+            item.setString("https://example.invalid/photo.png", forType: .URL)
+            return item
+        }
+        board.writeObjects([link()])
+        #expect(StillImageDrop.webOnly(board))
+        #expect(StillImageDrop.clipboard(board) == nil)
+        for type in [UTType.png, .jpeg, .tiff, .heic, .gif, .webP, .bmp] {
+            let item = NSPasteboardItem()
+            let data = Data(type.identifier.utf8)
+            item.setData(data, forType: .init(type.identifier))
+            board.clearContents()
+            board.writeObjects([link(), item])
+            #expect(!StillImageDrop.webOnly(board))
+            #expect(StillImageDrop.clipboard(board) == data)
+        }
+        let mixed = link()
+        mixed.setData(Data([1]), forType: .png)
+        mixed.setData(Data([2]), forType: .init(UTType.workflowCanvasItem.identifier))
+        board.clearContents()
+        board.writeObjects([mixed])
+        #expect(!StillImageDrop.webOnly(board))
+        #expect(StillImageDrop.clipboard(board) == nil)
+    }
+
+    @Test func promisedBrowserFormatsAreNotWebOnlyAndHoverNeverRequestsFiles() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let delegate = DropPromiseDelegate()
+        for identifier in [UTType.webP.identifier, "public.avif", UTType.heic.identifier] {
+            let link = NSPasteboardItem()
+            link.setString("https://example.invalid/", forType: .URL)
+            let provider = NSFilePromiseProvider(fileType: identifier, delegate: delegate)
+            board.clearContents()
+            board.writeObjects([link, provider])
+            #expect(!StillImageDrop.webOnly(board))
+            #expect(QuickFilePromiseAdmission.accepts(board, external: true))
+            #expect(!QuickFilePromiseAdmission.accepts(board, external: false))
+            #expect(delegate.writes.withLock { $0 } == 0)
+        }
+    }
+
+    @Test func promisedFilesMustBeDirectUnlinkedChildrenOfOriginalInbox() throws {
+        let parent = try folder()
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: parent) }
+        let directory = try QuickDropStagingDirectory(parent: parent)
+        let outside = parent.appendingPathComponent("outside.heic")
+        try Data([42]).write(to: outside)
+        let link = directory.incoming.appendingPathComponent("link.heic")
+        try manager.createSymbolicLink(at: link, withDestinationURL: outside)
+        let hardLink = directory.incoming.appendingPathComponent("alias.heic")
+        try manager.linkItem(at: outside, to: hardLink)
+        for url in [outside, link, hardLink] {
+            #expect(throws: (any Error).self) { try directory.stagePromise(url) }
+        }
+        try manager.removeItem(at: hardLink)
+        try manager.moveItem(at: directory.incoming, to: directory.root.appendingPathComponent("old"))
+        try manager.createSymbolicLink(at: directory.incoming, withDestinationURL: parent)
+        let redirected = directory.incoming.appendingPathComponent(outside.lastPathComponent)
+        #expect(throws: (any Error).self) { try directory.stagePromise(redirected) }
+        #expect(try Data(contentsOf: outside) == Data([42]))
     }
 
     @Test func promisedFilesSurviveHandoffButNotCancellationOrFailure() async throws {

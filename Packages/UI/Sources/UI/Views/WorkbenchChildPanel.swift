@@ -207,6 +207,7 @@ public extension View {
             page.isHidden = !visible
             if page.size != .popover { visible = false }
         }
+        ScrollOverlayRegistration.presentationChanged(on: window)
     }
     /// A removed/folded editor can leave the window/root as responder. Only that
     /// orphaned path needs a fallback; live child controls, menus and composition
@@ -877,19 +878,24 @@ private struct WorkbenchChildSurface: View {
         .background(WorkbenchPanelTitleControl())
     }
 
-    private func heading(_ text: String, exit: Bool) -> some View {
-        HStack(alignment: .top, spacing: WorkbenchDesign.Space.block) {
-            if exit && gate.showsBack { exitButton }
+    private func heading(_ text: String, category: WorkbenchChildPanelSize, exit: Bool) -> some View {
+        // Nested readers and browsers keep the same title edge as their
+        // top-level counterparts. Media retains its leading back control.
+        let leadingBack = exit && gate.showsBack && category != .read && category != .browse
+        return HStack(alignment: .top, spacing: WorkbenchDesign.Space.block) {
+            if leadingBack { exitButton }
             Text(verbatim: text)
                 .workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                 .lineLimit(2).help(text)
+                .accessibilityIdentifier("child-panel-title")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if exit && !gate.showsBack { exitButton }
+            if exit && !leadingBack { exitButton }
         }
-        .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
         .padding(.bottom, WorkbenchDesign.Space.block)
         .fixedSize(horizontal: false, vertical: true)
         .background { if !gate.asksToClose { WorkbenchPanelTitleControl(titleRegion: true) } }
+        .padding(.leading, category.textInsetWithinPage)
+        .padding(.trailing, category == .browse ? 0 : category.textInsetWithinPage)
         .layoutPriority(2)
     }
 
@@ -900,7 +906,11 @@ private struct WorkbenchChildSurface: View {
         let ratio = category == .media ? aspect : nil
         return ChildMeasurementLayout(category: category) {
             VStack(alignment: .leading, spacing: 0) { page() }
-                .padding(WorkbenchDesign.Sheet.contentInset)
+                .padding(category.pageInset)
+                .environment(\.workbenchSheetTextInset, category.textInsetWithinPage)
+                // A presenting action can itself be inside a card. Its row
+                // context ends here even when the visual bridge inherits it.
+                .environment(\.workbenchGroupedRow, false)
             Color.clear.allowsHitTesting(false).accessibilityHidden(true)
                 .onGeometryChange(for: ChildMeasurement.self) { geometry in
                     ChildMeasurement(category: category, content: geometry.size, fontSize: font,
@@ -914,7 +924,7 @@ private struct WorkbenchChildSurface: View {
     var body: some View {
         ZStack {
             measured(settings ? .settings : size, prompt: false) {
-                if !settings && (hasExit || !title.isEmpty) { heading(title, exit: hasExit) }
+                if !settings && (hasExit || !title.isEmpty) { heading(title, category: size, exit: hasExit) }
                 content.frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .opacity(gate.asksToClose ? 0 : 1)
@@ -930,7 +940,7 @@ private struct WorkbenchChildSurface: View {
             .environment(\.workbenchContentClosesSheet, settings)
             if gate.asksToClose {
                 measured(.ask, prompt: true) {
-                    heading(t(gate.save == nil ? "unsubmitted" : "unsaved"), exit: false)
+                    heading(t(gate.save == nil ? "unsubmitted" : "unsaved"), category: .ask, exit: false)
                     WorkbenchChildSections(size: .ask) {
                         if let failure = gate.failure {
                             WorkbenchIssueText(raw: failure, key: gate.failureKey, arguments: gate.failureArguments)

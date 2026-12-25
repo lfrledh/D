@@ -14,6 +14,46 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         return false
     }
 
+    @MainActor func testModelSettingsAlignNotesAndControls() throws {
+        continueAfterFailure = false
+        for language in ["en", "zh-Hans"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["D_UI_TEST_SESSION"] = UUID().uuidString
+            app.launchArguments = ["-workbench.projectBookmark.v1", "UI-test-no-project",
+                                   "-ApplePersistenceIgnoreState", "YES", "-D.UILanguage.Selection", language]
+            app.launch()
+            defer { app.terminate() }
+            let window = app.windows.matching(identifier: "workbench").firstMatch
+            let items = window.descendants(matching: .any)
+            let settings = items["workbench-global-settings"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 15))
+            XCTAssertTrue(awaitValue { settings.isEnabled && settings.isHittable })
+            settings.click()
+            let models = items["settings-models"].firstMatch
+            XCTAssertTrue(models.waitForExistence(timeout: 5))
+            models.click()
+
+            func frame(_ id: String) -> CGRect {
+                let item = items[id].firstMatch
+                XCTAssertTrue(item.waitForExistence(timeout: 5), id)
+                let frame = item.frame
+                XCTAssertFalse(frame.isEmpty, id)
+                return frame
+            }
+            let location = frame("settings-download-location")
+            let heading = frame("settings-page-title")
+            for id in ["settings-low-memory-note", "settings-download-location-note",
+                       "settings-existing-models-note", "settings-credential-note", "settings-credential-file-note"] {
+                XCTAssertEqual(frame(id).minX, heading.minX, accuracy: 0.5, id)
+            }
+            for id in ["add-existing-model", "model-credential-file"] {
+                XCTAssertEqual(frame(id).maxX, location.maxX, accuracy: 0.5, id)
+            }
+            XCTAssertLessThan(frame("settings-low-memory-note").maxX, frame("settings-low-memory-preference").minX)
+            XCTAssertLessThan(frame("settings-credential-note").maxX, frame("model-credential-setup").minX)
+        }
+    }
+
     @MainActor func testQuickMediaSidebarRoundTrips() throws {
         continueAfterFailure = false
         for language in ["en", "zh-Hans"] {

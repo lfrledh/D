@@ -84,7 +84,8 @@ struct DApp: App {
                         Label(bootstrap.languageStore.text("workbench.startup.failed", fallback: "—"), systemImage: "externaldrive.badge.exclamationmark")
                             .font(.title2)
                         WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).textSelection(.enabled).multilineTextAlignment(.center)
-                        Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { bootstrap.requestStart() }.buttonStyle(.glassProminent)
+                        Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { bootstrap.requestStart() }
+                            .workbenchStartupPrimaryButton()
                         if bootstrap.canCopyProjectAfterLibraryFailure {
                             Button(bootstrap.languageStore.text("refinement.shell.project", fallback: "—") + " · " +
                                    bootstrap.languageStore.text("common.action.duplicate", fallback: "—")) {
@@ -107,7 +108,7 @@ struct DApp: App {
                         ForEach(Array((bootstrap.audioEngineIssues + bootstrap.videoEngineIssues).enumerated()), id: \.offset) { _, issue in
                             WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                         }
-                    }.font(.caption).textSelection(.enabled)
+                    }.workbenchEngineNoticeFont(model: bootstrap.quickModel ?? bootstrap.model).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .modifier(DOpaqueNoticePlate())
                 }

@@ -154,7 +154,7 @@ enum WorkflowLibraryDropAdmission: Equatable {
     let makeHit: () -> (CGPoint) -> WorkflowLibraryDropTarget
     let assess: (WorkflowCanvasTransfer?, WorkflowPortIdentity) -> WorkflowLibraryDropAdmission
     let perform: ([NSItemProvider], CGPoint) -> Bool
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL, .image]) }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: StillImageDrop.dropTypes) }
     func dropEntered(info: DropInfo) {
         preview.begin(info.itemProviders(for: [.workflowCanvasItem]).first, scope: scope, hit: makeHit(), assess: assess)
         preview.move(to: info.location)
@@ -167,8 +167,7 @@ enum WorkflowLibraryDropAdmission: Equatable {
     func dropExited(info: DropInfo) { preview.clear() }
     func performDrop(info: DropInfo) -> Bool {
         guard preview.consume(scope: scope) else { return false }
-        let external: UTType = info.hasItemsConforming(to: [.fileURL]) ? .fileURL : .image
-        return perform(WorkflowCanvasTransfer.dropProviders(info, external: external), info.location)
+        return perform(StillImageDrop.providers(info), info.location)
     }
 }
 
@@ -191,7 +190,7 @@ struct WorkflowLibraryDropFeedback: View {
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         if let point = preview.location, let admission = preview.feedback {
-            Text(workflowText(language, admission.key)).font(.caption)
+            Text(workflowText(language, admission.key)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .padding(6).workbenchPanel(cornerRadius: 6)
                 .foregroundStyle(admission.permitsDrop ? Color.primary : .red)
                 .fixedSize().offset(x: point.x + 16, y: point.y - 32)
@@ -272,7 +271,7 @@ struct WorkflowLibraryDropIssueView: View {
             WorkbenchIssueText(raw: message, key: code, arguments: arguments).foregroundStyle(.orange)
             Button(CommonText.closePanel.text(language), systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
-        }.font(.caption).padding(10).frame(maxWidth: 420)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption).padding(10).frame(maxWidth: 420)
             .workbenchPanel(cornerRadius: 10).padding(.horizontal, 20)
             .accessibilityIdentifier("workflow-asset-drop-issue")
     }

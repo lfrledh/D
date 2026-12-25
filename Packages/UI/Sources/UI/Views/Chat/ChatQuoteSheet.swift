@@ -19,10 +19,10 @@ struct ChatQuoteSheet: View {
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         VStack(alignment: .leading, spacing: 12) {
             Text(workflowText(language, "chat.quoteSheet.thisAddsAnEditableQuotationToTheOriginalConversationNothing"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if let presetInstruction {
                 Text(workflowText(language, "chat.quoteSheet.appliedSelectionInstruction") + presetInstruction)
-                    .font(.caption).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             }
             ChatQuoteSelectionView(source: source) { selection, action in
                 guard task == nil else { return }
@@ -51,7 +51,7 @@ struct ChatQuoteSheet: View {
             }.disabled(task != nil)
             if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             if task != nil { ProgressView().controlSize(.small) }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.workbenchSheetTextPadding().frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchCloseProtection(isDirty: issue != nil, isSaving: task != nil)
             .onDisappear { task?.cancel() }
     }

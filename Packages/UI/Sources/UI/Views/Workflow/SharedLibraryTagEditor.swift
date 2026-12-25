@@ -37,15 +37,15 @@ struct SharedLibraryTagSection: View {
             if let store {
                 let ids = store.metadata.tagAssignments[target.key] ?? []
                 Text(store.metadata.tags.values.filter { ids.contains($0.id) }.map(\.name).sorted().joined(separator: " · ").nilIfEmpty ?? text("none", "无共享标签"))
-                    .font(.caption).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                 if !store.metadata.importedLegacyKeys.contains(target.key), !target.legacy.isEmpty {
-                    Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
-                if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).font(.caption).foregroundStyle(.orange) }
+                if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange) }
                 WorkbenchActionRow(text("edit", "编辑标签…"), icon: "tag") { editing = true }
                     .accessibilityIdentifier("organization-tags-edit")
                     .workbenchSheet(isPresented: $editing, title: workflowText(language, "canvas.library.editTags"), size: .form) { SharedLibraryTagEditor(store: store, targets: [target], validateTarget: validateTarget) }
-            } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .font(.caption).foregroundStyle(.workbenchDetail) }
+            } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
         }
     }
 }
@@ -88,8 +88,8 @@ struct SharedLibraryTagEditor: View {
         }) {
             let titles = targets.map(\.title).joined(separator: " · ")
             Text(titles).lineLimit(3).help(titles)
-            if targets.contains(where: { !$0.isRuntime }) { Text(text("storage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
-            if targets.contains(where: \.isRuntime) { Text(text("runtimeStorage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
+            if targets.contains(where: { !$0.isRuntime }) { Text(text("storage", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
+            if targets.contains(where: \.isRuntime) { Text(text("runtimeStorage", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
             ForEach(targets) { SharedLibrarySystemTags(target: $0) }
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(orderedTags) { tag in
@@ -104,7 +104,7 @@ struct SharedLibraryTagEditor: View {
                 ForEach(targets.filter { !baseline.integratedKeys.contains($0.key) }) { target in
                     if !target.legacy.isEmpty {
                         Text(target.title + " · " + text("legacy", "旧标签（尚未整合）")).font(.subheadline)
-                        Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         ForEach(target.legacy.indices, id: \.self) { index in
                             Toggle(target.legacy[index], isOn: Binding(get: { selectedLegacy[target.id]?.contains(index) == true }, set: { value in
                                 if value { selectedLegacy[target.id, default: []].insert(index) }
@@ -133,8 +133,8 @@ struct SharedLibraryTagEditor: View {
                     name = ""
                 }
             }
-            if invalidName { Text(text("invalidName", "")).foregroundStyle(.red).font(.caption) }
-            if let error { SharedLibraryIssueText(error: error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            if invalidName { Text(text("invalidName", "")).foregroundStyle(.red).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+            if let error { SharedLibraryIssueText(error: error).foregroundStyle(.red).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
         }
         .toggleStyle(WorkbenchCheckboxStyle())
         .interactiveDismissDisabled()
@@ -211,7 +211,7 @@ struct WorkflowAssetMetadataHost: View {
         VStack(alignment: .leading, spacing: 8) {
             if source != nil { Button(metadataText(language, "backResult")) { source = nil } }
             if state.identity == identity, let failure = state.failure {
-                Text(workbenchIssueSummary(failure, language: language)).font(.caption).foregroundStyle(.orange)
+                Text(workbenchIssueSummary(failure, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
             }
             if state.identity == identity, let snapshot = state.snapshot {
                 SharedAssetMetadataPanel(snapshot: snapshot, library: metadata,
@@ -261,7 +261,7 @@ private struct SharedLibrarySystemTags: View {
                 if let kind = target.contentKind { Text(WorkflowCanvasPresentation.kind(kind, language: language)) }
                 if !target.inputs.isEmpty { row("metadata.tags.inputs", target.inputs) }
                 if !target.outputs.isEmpty { row("metadata.tags.outputs", target.outputs) }
-            }.font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
+            }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
         }
     }
     private func row(_ key: String, _ kinds: Set<WorkflowDataKind>) -> some View {

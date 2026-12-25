@@ -392,8 +392,8 @@ struct ContainerProjectionIdentity: Equatable {
 
         }
         if let otherWaitingCall {
-            Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.workbenchDetail)
-            Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.workflowNodeControl(node.id).font(.caption)
+            Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.workflowNodeControl(node.id).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
         }
         if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.workbenchDetail) }
@@ -488,7 +488,7 @@ struct ContainerProjectionIdentity: Equatable {
                         HStack {
                             let message = CommonText.savedToProjectAssetLibrary.text(language)
                             let show = CommonText.showInProjectAssetLibrary.text(language)
-                            Text(message).font(.caption).foregroundStyle(.workbenchDetail).help(message)
+                            Text(message).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).help(message)
                             Button(show) {
                                 guard savedLocation == location else { error = .init("Container target changed.", code: "container.stale"); return }
                                 navigation?.reveal(location)
@@ -667,12 +667,12 @@ struct ContainerProjectionIdentity: Equatable {
                         Text(item.concept.map { WorkflowValueCompatibility.conceptTitle($0, language: language) }
                              ?? WorkflowCanvasPresentation.kind(value.kind, language: language)).foregroundStyle(.workbenchDetail)
                         Text(workflowText(language, "workflow.compatibility.producer") + " · " +
-                             (item.producer?.title ?? workflowText(language, "metadata.panel.unknown"))).font(.caption)
+                             (item.producer?.title ?? workflowText(language, "metadata.panel.unknown"))).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         ForEach(item.consumers) { match in
                             Text(match.displayTitle(language) + " · " + match.displayPort(language) + " · " +
-                                 workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).font(.caption).lineLimit(2)
+                                 workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption).lineLimit(2)
                         }
-                        if item.consumers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")).font(.caption) }
+                        if item.consumers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     }
                 }
                 if let failure = item.failure { WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:]).foregroundStyle(.red) }
@@ -911,7 +911,7 @@ private struct WorkflowContainerStructuredAssetInfo: View {
             }
             if receivers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")) }
             if let failure { WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red) }
-        }.font(.caption).foregroundStyle(.workbenchDetail)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         .task(id: Identity(reference: reference, instanceID: controller.projectInstanceID, visible: visible)) {
             concept = nil; producerID = nil; receivers = []; failure = nil
             guard visible else { return }

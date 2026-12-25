@@ -1550,6 +1550,50 @@
     "refinement.workflow.typeLegend"
   ],
   "exceptions": [
+  {
+    "rule": "forbidden_term",
+    "reason": "D-RC-01 定稿 §2 项目文件，五处含单复数的原文采用素材。",
+    "entries": [
+      [
+        "files.findFolder.note",
+        "素材"
+      ],
+      [
+        "files.summary.inside",
+        "素材"
+      ],
+      [
+        "files.summary.insideOne",
+        "素材"
+      ],
+      [
+        "files.summary.outside",
+        "素材"
+      ],
+      [
+        "files.summary.outsideOne",
+        "素材"
+      ]
+    ]
+  },
+  {
+    "rule": "unused_key",
+    "reason": "D-RC-01 之前保存的图片导入和推理失败仍以稳定错误码读取，保留现有翻译。",
+    "entries": [
+      [
+        "image.reference.invalid",
+        ""
+      ],
+      [
+        "project.failure.clipboardPNGUnsupported",
+        ""
+      ],
+      [
+        "workflow.issue.imageInputFormat",
+        ""
+      ]
+    ]
+  },
     {
       "rule": "duplicate_command",
       "reason": "同一动作在不同面板的就地按钮，按 TEXT-04 统一译法",

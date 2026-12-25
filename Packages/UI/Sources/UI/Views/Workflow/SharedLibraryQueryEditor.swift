@@ -102,7 +102,7 @@ struct SharedLibraryFilterEditor: View {
         SharedLibraryForm(primary: workflowText(language, "workflow.language.control.apply"),
                           cancelHelp: "QUERY-CANCEL", primaryHelp: "QUERY-APPLY",
                           cancel: close, submit: { applyRequest += 1 }) {
-            Text(t("draftFilters")).font(.caption)
+            Text(t("draftFilters")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             if !scopeTitle.isEmpty { Text(scopeTitle).font(.subheadline) }
             if allowsScopeEditing { SharedLibraryScopeControls(query: $draft.query, items: items, context: context) }
             TextField(t("searchResults"), text: $draft.query.text)
@@ -137,7 +137,7 @@ struct SharedLibraryFilterEditor: View {
             }
             let matches = store.metadata.tags.values.filter { tagSearch.isEmpty || $0.name.localizedStandardContains(tagSearch) }
             if matches.isEmpty && draft.query[keyPath: path].isEmpty {
-                Text(workflowText(language, "baseline02.library.empty")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(workflowText(language, "baseline02.library.empty")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             ForEach(matches.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
                 Toggle(tag.name, isOn: Binding(get: { draft.query[keyPath: path].contains(tag.id) }, set: { included in
@@ -148,7 +148,7 @@ struct SharedLibraryFilterEditor: View {
     }
     private func group<T: Hashable>(_ title: String, _ values: [T], _ path: WritableKeyPath<SharedLibraryQuery, Set<T>>, label: @escaping (T) -> String) -> some View {
         DisclosureGroup(title + " (\(draft.query[keyPath: path].count))") {
-            if values.isEmpty { Text(workflowText(language, "baseline02.library.empty")).font(.caption).foregroundStyle(.workbenchDetail) }
+            if values.isEmpty { Text(workflowText(language, "baseline02.library.empty")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
             ForEach(values, id: \.self) { value in
                 Toggle(label(value), isOn: Binding(get: { draft.query[keyPath: path].contains(value) }, set: { included in
                     if included { draft.query[keyPath: path].insert(value) } else { draft.query[keyPath: path].remove(value) }
@@ -191,7 +191,7 @@ struct SharedLibrarySaveQuerySheet: View {
                 SharedLibraryQuerySummary(query: request.query)
                 WorkflowTechnicalDetails(value: (try? String(data: JSONEncoder().encode(request.query), encoding: .utf8)) ?? "—")
             }
-            Text(t("saveQueryImpact")).font(.caption)
+            Text(t("saveQueryImpact")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             if let failure { Text(sharedLibraryErrorText(failure, language: language)).foregroundStyle(.red) }
         }
         .workbenchCloseProtection(isDirty: !name.isEmpty, save: { _ = try store.createSavedQuery(name: name, query: request.query) })
@@ -225,7 +225,7 @@ struct SharedLibraryQuerySummary: View {
                 if let value = p.model { Text(t("model") + ": " + (value.kind == .localReference ? URL(fileURLWithPath: value.value).lastPathComponent : t("modelNameUnrecorded")) + " · " + (value.revision == nil ? t("allVersions") : t("exactRecordedVersion"))) }
                 if p.directParent != nil { Text(t("recordedSource")) }
             }
-        }.font(.caption)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption)
     }
     private func range(_ value: SharedLibraryNumberRange) -> String { (value.minimum.map(String.init) ?? "…") + " – " + (value.maximum.map(String.init) ?? "…") + " px" }
     private func dimensions<T: Hashable>(_ values: Set<T>, path: WritableKeyPath<SharedLibraryQuery, Set<T>>, title: String, label: @escaping (T) -> String) -> some View {

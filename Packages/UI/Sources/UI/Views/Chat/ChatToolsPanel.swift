@@ -37,10 +37,27 @@ struct ChatToolsPanel: View {
     publish("chart.svg", "svg", '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect x="20" y="20" width="40" height="80" fill="steelblue"/><rect x="80" y="40" width="40" height="60" fill="orange"/></svg>')
     """
 
+    private func toolMenu<Value: Hashable>(_ title: String, selection: Binding<Value>,
+        @WorkbenchChoiceBuilder<Value> choices: () -> WorkbenchChoiceRows<Value>) -> some View {
+        let rows = choices()
+        let value = rows.choices.first { $0.value == selection.wrappedValue }?.title ?? title
+        return WorkbenchMenu(title) {
+            WorkbenchPickerOptions(title, selection: selection) { rows }
+        } label: {
+            HStack(spacing: WorkbenchDesign.Space.block) {
+                Text(title).foregroundStyle(.workbenchDetail)
+                Spacer(minLength: 0)
+                ChatSettingsMenuLabel(title: value)
+            }.frame(minHeight: WorkbenchDesign.Height.row)
+        }
+        .buttonStyle(WorkbenchChromeButtonStyle(shape: .block))
+        .accessibilityLabel(title).accessibilityValue(value)
+    }
+
     var body: some View {
         Group {
             VStack(alignment: .leading, spacing: 8) {
-                WorkbenchPicker(workflowText(copyLanguage, "chat.toolsPanel.task"), selection: $tool) {
+                toolMenu(workflowText(copyLanguage, "chat.toolsPanel.task"), selection: $tool) {
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.webSearch"), value:"web")
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.calculator"), value:"calculator")
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.units"), value:"units")
@@ -48,7 +65,7 @@ struct ChatToolsPanel: View {
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.cSVStatistics"), value:"csv")
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.pythonAnalysis"), value:"python")
                     WorkbenchChoice(workflowText(copyLanguage, "chat.mCPPanel.externalToolsMCP"), value:"mcp")
-                }.pickerStyle(.menu).accessibilityIdentifier("chat-tool-kind")
+                }.accessibilityIdentifier("chat-tool-kind")
                 if chat.isToolRunning {
                     WorkbenchActionRow(workflowText(copyLanguage, tool == "mcp" ? "chat.mCPPanel.stopCall" : "chat.toolsPanel.stopTool"),
                                        icon: "stop", opens: false) { Task { await chat.cancelTool() } }
@@ -74,19 +91,19 @@ struct ChatToolsPanel: View {
                     .padding(.top, WorkbenchDesign.Space.block)
                 ChatSettingSwitch(title: workflowText(copyLanguage, "chat.toolsPanel.showHistoryForAllTasks"), isOn: $showAllHistory)
                 if (session.toolActivities ?? []).filter({ showAllHistory || family($0.request) == tool }).isEmpty {
-                    Text(workflowText(copyLanguage, "chat.toolsPanel.noRecordsForThisTask")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(workflowText(copyLanguage, "chat.toolsPanel.noRecordsForThisTask")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
-                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }
                 ForEach((session.toolActivities ?? []).filter { showAllHistory || family($0.request) == tool }.reversed()) { activity in
                     DisclosureGroup(taskTitle(activity.request) + " · " + status(activity.status)) {
                         DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.inputsAndTechnicalDetails")) {
-                            Text(activity.request.identifier).font(.caption.monospaced()).textSelection(.enabled)
-                            Text(requestText(activity.request)).font(.caption).textSelection(.enabled)
+                            Text(activity.request.identifier).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                            Text(requestText(activity.request)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         }
                         if activity.request.hasTransientResult, activity.status == .completed {
                             if let preview = chat.searchResponse(activityID: activity.id, sessionID: session.id) {
                                 Text(workflowText(copyLanguage, "chat.toolsPanel.searchSummariesOnlyReadAPageToObtainSourceText"))
-                                    .font(.caption).foregroundStyle(.workbenchDetail)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                 if preview.rejectedCount > 0 {
                                     Text(workflowText(copyLanguage, "chat.toolsPanel.skippedUnsafeResults", arguments: ["count": String(preview.rejectedCount)]))
                                 }
@@ -98,19 +115,19 @@ struct ChatToolsPanel: View {
                                 ForEach(Array(preview.results.enumerated()), id: \.offset) { _, result in
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(result.title).font(.subheadline).textSelection(.enabled)
-                                        Text(result.url.absoluteString).font(.caption).textSelection(.enabled)
-                                        Text(result.snippet).font(.caption).textSelection(.enabled)
+                                        Text(result.url.absoluteString).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+                                        Text(result.snippet).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                                         let unavailable = pageReadIssue(result.url)
                                         WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.readPage"), icon: "doc.text", opens: false) { run(.pageRead(result.url)) }
                                             .disabled(chat.isToolRunning || session.webOptions?.allowed != true || unavailable != nil)
                                         if let unavailable {
-                                            Text(unavailable).font(.caption).foregroundStyle(.workbenchDetail)
+                                            Text(unavailable).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                         }
                                     }
                                 }
                             } else {
                                 Text(workflowText(copyLanguage, "chat.toolsPanel.temporarySearchSummariesAreNoLongerAvailableSearchAgainExplicitly"))
-                                    .font(.caption).foregroundStyle(.workbenchDetail)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             }
                         }
                         if let json = activity.resultJSON {
@@ -138,14 +155,14 @@ struct ChatToolsPanel: View {
                                 if case .calculator = activity.request,
                                    let result = try? JSONDecoder().decode(ChatDeterministicTools.ArithmeticResult.self, from: Data(json.utf8)) {
                                     Text(workflowText(copyLanguage, "chat.toolsPanel.result") + result.decimal).font(.headline).textSelection(.enabled)
-                                    if result.mayBeRounded { Text(workflowText(copyLanguage, "chat.toolsPanel.thisResultMayBeRounded")).font(.caption) }
+                                    if result.mayBeRounded { Text(workflowText(copyLanguage, "chat.toolsPanel.thisResultMayBeRounded")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                                 } else {
-                                    Text(workflowText(copyLanguage, "chat.toolsPanel.savedResultExpandToInspectBeforeAdopting")).font(.caption).foregroundStyle(.workbenchDetail)
+                                    Text(workflowText(copyLanguage, "chat.toolsPanel.savedResultExpandToInspectBeforeAdopting")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                 }
                                 DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.resultDetailsOriginalData")) {
-                                    Text(String(json.prefix(8_192))).font(.caption.monospaced()).textSelection(.enabled)
+                                    Text(String(json.prefix(8_192))).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                                     if json.count > 8_192 {
-                                        Text(workflowText(copyLanguage, "chat.toolsPanel.previewShowsTheFirst8192CharactersTheCompleteSaved")).font(.caption).foregroundStyle(.workbenchDetail)
+                                        Text(workflowText(copyLanguage, "chat.toolsPanel.previewShowsTheFirst8192CharactersTheCompleteSaved")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                     }
                                 }
                                 WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.addFullResultToNextMessage"), icon: "paperclip", opens: false) {
@@ -154,9 +171,9 @@ struct ChatToolsPanel: View {
                             }
                         }
                         if activity.remoteOutcomeUnconfirmed == true {
-                            Label(workflowText(copyLanguage, "chat.mCPPanel.serverUnknown"), systemImage: "exclamationmark.triangle").font(.caption)
+                            Label(workflowText(copyLanguage, "chat.mCPPanel.serverUnknown"), systemImage: "exclamationmark.triangle").workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
-                        if let failure = activity.issue { WorkbenchIssueText(raw: failure, key: activity.issueCode, arguments: activity.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                        if let failure = activity.issue { WorkbenchIssueText(raw: failure, key: activity.issueCode, arguments: activity.issueArguments ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }
                     }
                 }
             }.padding(.top, 6)
@@ -185,9 +202,9 @@ struct ChatToolsPanel: View {
         switch tool {
         case "mcp": EmptyView()
         case "python":
-            Text(workflowText(copyLanguage, "chat.toolsPanel.pythonHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.pythonHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.pythonLimits")) {
-                Text(workflowText(copyLanguage, "chat.toolsPanel.runsOnlyInBundledCPythonWASINoNetworkHostFiles")).font(.caption)
+                Text(workflowText(copyLanguage, "chat.toolsPanel.runsOnlyInBundledCPythonWASINoNetworkHostFiles")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
             ForEach(session.attachments.filter { $0.reference.kind == .text }) { item in
                 let checked = pythonInputs.contains(item.id)
@@ -204,19 +221,19 @@ struct ChatToolsPanel: View {
             ForEach(Array(selectedPythonInputs.enumerated()), id: \.element.id) { index, item in
                 Text(workflowText(copyLanguage, "chat.toolsPanel.inputMapping", arguments: [
                     "path": "/inputs/input-\(index + 1).csv", "name": item.name
-                ])).font(.caption.monospaced()).textSelection(.enabled)
+                ])).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
             }
             NativeTextEditor(value: pythonCode, editEpoch: 0, isEditable: !chat.isToolRunning,
                 accessibilityIdentifier: "chat-python-code", onEdit: { pythonCode = $0 }, pointSize: CGFloat(preferences.textPointSize))
                 .frame(minHeight: CGFloat(preferences.textPointSize) * 12).workbenchInputSurface()
             DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.pythonExamples")) {
-                Text(workflowText(copyLanguage, "chat.toolsPanel.useCsvStatisticsFromPythonSStandardLibraryDResult")).font(.caption)
+                Text(workflowText(copyLanguage, "chat.toolsPanel.useCsvStatisticsFromPythonSStandardLibraryDResult")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
             WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.runSelectedCode"), icon: "play", opens: false) {
                 run(.python(code: pythonCode, inputs: selectedPythonInputs.map(\.reference)))
             }.disabled(chat.isToolRunning).accessibilityIdentifier("chat-python-run")
         case "web":
-            WorkbenchPicker(workflowText(copyLanguage, "chat.toolsPanel.searchService"), selection: Binding(get: { session.webOptions?.provider }, set: { value in
+            toolMenu(workflowText(copyLanguage, "chat.toolsPanel.searchService"), selection: Binding(get: { session.webOptions?.provider }, set: { value in
                 updateWeb { $0.provider = value; $0.allowed = false; $0.automaticSearch = false }
             })) {
                 WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.chooseAService"), value:nil as ChatSearchProvider?)
@@ -226,7 +243,7 @@ struct ChatToolsPanel: View {
             if let provider = session.webOptions?.provider {
                 Text(chat.configuredSearchProviders.contains(provider)
                     ? workflowText(copyLanguage, "chat.organization.credentials.connected")
-                    : workflowText(copyLanguage, "chat.toolsPanel.credentialNotConfigured")).font(.caption).foregroundStyle(.workbenchDetail)
+                    : workflowText(copyLanguage, "chat.toolsPanel.credentialNotConfigured")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.manageCredentialsInSettings"), icon: "key") { chooseSearchCredential(provider) }
             }
 
@@ -238,13 +255,13 @@ struct ChatToolsPanel: View {
                 detail: workflowText(copyLanguage, "chat.toolsPanel.automaticHelp"), isOn: Binding(get: { session.webOptions?.automaticSearch == true }, set: { value in updateWeb { $0.automaticSearch = value } }))
                 .disabled(session.webOptions?.allowed != true || session.webOptions?.provider == nil)
             Text(workflowText(copyLanguage, "chat.toolsPanel.onlyTheVisibleQueryGoesToTheSelectedSearchService"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.searchQuery"), text: $query)
             WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.manualSearch"), icon: "magnifyingglass", opens: false) {
                 if let provider = session.webOptions?.provider { run(.providerSearch(query: query, provider: provider)) }
             }.disabled(chat.isToolRunning || session.webOptions?.allowed != true || query.isEmpty || session.webOptions?.provider == nil)
                 .help(workflowText(copyLanguage, "chat.toolsPanel.manualSearchHelp"))
-            Text(workflowText(copyLanguage, "chat.toolsPanel.transientHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.transientHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         case "calculator":
             VStack(alignment: .leading, spacing: 0) {
                 ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.leftNumber"), text: $left, numeric: true)
@@ -258,7 +275,7 @@ struct ChatToolsPanel: View {
                 WorkbenchDivider()
                 ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.rightNumber"), text: $right, numeric: true)
             }
-            Text(workflowText(copyLanguage, "chat.ToolsPanel.Divisioncanberoundedtheresultrecordsthis")).font(.caption)
+            Text(workflowText(copyLanguage, "chat.ToolsPanel.Divisioncanberoundedtheresultrecordsthis")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.calculate"), icon: "equal", opens: false) { run(.calculator(.init(arithmetic, left: left, right: right))) }.disabled(chat.isToolRunning)
         case "units":
             ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.value"), text: $left, numeric: true)
@@ -275,7 +292,7 @@ struct ChatToolsPanel: View {
             ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.dateTime"), text: $instant)
             WorkbenchDivider()
             ChatSettingField(title: workflowText(copyLanguage, "chat.toolsPanel.timeZone"), text: $zone)
-            Text(workflowText(copyLanguage, "chat.toolsPanel.timeHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(workflowText(copyLanguage, "chat.toolsPanel.timeHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkbenchActionRow(workflowText(copyLanguage, "chat.toolsPanel.convertFromUTC"), icon: "clock", opens: false) { run(.time(.init(instant: instant, sourceTimeZone: "UTC", targetTimeZone: zone))) }.disabled(chat.isToolRunning)
         default:
             WorkbenchPicker(workflowText(copyLanguage, "chat.toolsPanel.selectedTextAttachmentCSV"), selection: $csvID) {

@@ -19,7 +19,7 @@ struct ChatKnowledgeDirectorySheet: View {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                     Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.onlySelectedDirectFilesAreImportedFoldersLinksAndUnsupported"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     ForEach(inventory.entries) { entry in
                         let checked = selected.contains(entry.url)
                         Toggle(entry.name + " · \(entry.byteCount) B", isOn: Binding(get: { checked }, set: {
@@ -29,7 +29,7 @@ struct ChatKnowledgeDirectorySheet: View {
                         .fontWeight(checked ? .semibold : .regular)
                         .help(entry.name).disabled(importing)
                     }
-                    ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.workbenchDetail) }
+                    ForEach(inventory.excluded, id: \.self) { Text($0).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
                     if let issue {
                         Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language))
                             .foregroundStyle(.red).textSelection(.enabled)
@@ -54,7 +54,7 @@ struct ChatKnowledgeDirectorySheet: View {
                 }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                     .disabled(importing || selected.isEmpty)
             }
-        }.padding(20)
+        }.workbenchSheetTextPadding()
             .workbenchCloseProtection(isDirty: !selected.isEmpty, isSaving: importing).interactiveDismissDisabled(importing)
     }
 }

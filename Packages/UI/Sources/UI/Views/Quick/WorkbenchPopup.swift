@@ -516,6 +516,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
             container.addSubview(popup, positioned: .above, relativeTo: content)
         }
         opened.setObject(popup, forKey: window); popup.addPane(popup.entries, parent: nil)
+        ScrollOverlayRegistration.presentationChanged(on: window)
         guard window.makeFirstResponder(popup) else { popup.cancel(restoreFocus: false); return nil }
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] { NotificationCenter.default.addObserver(popup, selector: #selector(windowUnavailable), name: name, object: window) }
         NotificationCenter.default.addObserver(popup, selector: #selector(windowUnavailable), name: NSApplication.didResignActiveNotification, object: NSApp)
@@ -683,6 +684,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
             if window.firstResponder === self { window.makeFirstResponder(nil) }
         }
         removeFromSuperview()
+        if let window { ScrollOverlayRegistration.presentationChanged(on: window) }
         if let restoreKeyboardTrigger, let restored, let window, window.isKeyWindow,
            window.firstResponder === restored, let trigger, trigger.window === window, validContext() {
             restoreKeyboardTrigger()

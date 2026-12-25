@@ -78,7 +78,7 @@ public enum WorkflowImageProcessor {
     }
 
 
-    private static let maximumInputBytes = 64 * 1_024 * 1_024
+    private static let maximumInputBytes = ImageReferencePixels.maximumInputBytes
     private static let maximumSide = 8_192
     private static let maximumPixels = 32 * 1_024 * 1_024
 
@@ -115,6 +115,37 @@ public enum WorkflowImageProcessor {
         ])
     }
 
+    // Import retains the full raster and alpha. Use the embedded RGB space
+    // for rotation, and color-manage non-RGB models that PNG cannot store.
+    static func importPNG(_ source: CGImageSource, width: Int, height: Int, orientation: Int) throws -> Data {
+        try Task.checkCancellation()
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0,
+                [kCGImageSourceShouldCache: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              image.width == width, image.height == height else {
+            throw WorkflowImageProcessorError.decodeFailed
+        }
+        try Task.checkCancellation()
+        let raster: CGImage
+        let model = image.colorSpace?.model
+        if orientation == 1, model == .rgb || model == .monochrome {
+            raster = image
+        } else {
+            let swapped = orientation >= 5
+            raster = try render(width: swapped ? height : width, height: swapped ? width : height,
+                                workingSpace: model == .rgb ? image.colorSpace : nil,
+                                depth: image.bitsPerComponent > 8 ? 16 : 8) { context in
+                context.interpolationQuality = .none
+                context.setBlendMode(.copy)
+                context.concatenate(ImageReferencePixels.orientationTransform(orientation, image: image))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            }
+        }
+        try Task.checkCancellation()
+        let png = PNGImageCodec()
+        return try png.encode(raster, options: png.encodingOptions(quality: nil, background: nil))
+    }
+
     public static func process(
         _ data: Data,
         operationID: String,
@@ -146,7 +177,7 @@ private extension WorkflowImageProcessor {
         let image: CGImage
         let sourceWidth: Int
         let sourceHeight: Int
-        let codec: any ImageCodec
+        let formatID: String
         let originalOrientation: String
         let originalColorSpace: String
         let hadAlpha: Bool
@@ -170,9 +201,9 @@ private extension WorkflowImageProcessor {
         guard data.count <= maximumInputBytes else {
             throw WorkflowImageProcessorError.inputTooLarge
         }
-        let detectedCodec: any ImageCodec
+        let detectedCodec: (formatID: String, typeIdentifier: String)
         do {
-            detectedCodec = try codecs.codec(detecting: data)
+            detectedCodec = try codecs.inputFormat(for: data)
         } catch let error as ImageCodecRegistryError {
             switch error {
             case .unsupportedFormat:
@@ -239,7 +270,7 @@ private extension WorkflowImageProcessor {
                                               width: oriented.width, height: oriented.height))
         }
         return DecodedImage(image: normalized, sourceWidth: expectedWidth, sourceHeight: expectedHeight,
-                            codec: detectedCodec,
+                            formatID: detectedCodec.formatID,
                             originalOrientation: rawOrientation.map { String($0) } ?? "unknown",
                             originalColorSpace: originalColorSpace, hadAlpha: originalAlpha)
     }
@@ -379,14 +410,15 @@ private extension WorkflowImageProcessor {
     }
 
     static func render(width: Int, height: Int, opaque: Bool = false,
+                       workingSpace: CGColorSpace? = nil, depth: Int = 8,
                        drawing: (CGContext) -> Void) throws -> CGImage {
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+        guard let colorSpace = workingSpace ?? CGColorSpace(name: CGColorSpace.sRGB) else {
             throw WorkflowImageProcessorError.decodeFailed
         }
-        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue
+        let bitmapInfo = (depth == 16 ? CGBitmapInfo.byteOrder16Little : .byteOrder32Big).rawValue
             | (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue
         guard let context = CGContext(data: nil, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      bitsPerComponent: depth, bytesPerRow: width * 4 * (depth / 8),
                                       space: colorSpace, bitmapInfo: bitmapInfo) else {
             throw WorkflowImageProcessorError.decodeFailed
         }
@@ -454,7 +486,7 @@ private extension WorkflowImageProcessor {
     static func commonDetails(input: DecodedImage,
                               output: any ImageCodec) -> [String: String] {
         [
-            "originalFormat": input.codec.formatID,
+            "originalFormat": input.formatID,
             "originalOrientation": input.originalOrientation,
             "originalColorSpace": input.originalColorSpace,
             "colorConversion": "\(input.originalColorSpace)-to-sRGB-8-bit",

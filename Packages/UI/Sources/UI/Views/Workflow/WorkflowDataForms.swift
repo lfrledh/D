@@ -580,11 +580,11 @@ private struct WorkflowNumberDatumEditor: View {
                     }
                 ))
             } else if let unit {
-                Text(unit).font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
+                Text(unit).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
             }
             if state.error != nil {
                 Text(workflowFormText(languageStore, "workflow.language.form.invalidNumber", fallback: "Enter a complete finite number."))
-                    .font(.caption).foregroundStyle(.red)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
         }
         .preference(key: WorkflowDatumInvalidEditKey.self, value: state.error != nil)
@@ -636,7 +636,7 @@ private struct WorkflowEnumerationDatumEditor: View {
                     languageStore,
                     "workflow.language.form.enumIncomplete",
                     fallback: "Add unique options and explicitly select one."
-                )).font(.caption).foregroundStyle(.red)
+                )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
         }
     }
@@ -669,7 +669,7 @@ private struct WorkflowRecordDatumEditor: View {
                         Text(field.name).font(.callout.weight(.medium))
                         if !field.required {
                             Text(workflowFormText(languageStore, "workflow.language.form.optional", fallback: "Optional"))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                         Spacer()
                         if allowsSchemaEditing {
@@ -711,7 +711,7 @@ private struct WorkflowRecordDatumEditor: View {
                         .disabled(newFieldName.isEmpty || fields.contains(where: { $0.name == newFieldName }))
                 }
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
     }
 
@@ -810,11 +810,11 @@ private struct WorkflowListDatumEditor: View {
                 "workflow.language.form.listElement",
                 fallback: "Element: {type}",
                 arguments: ["type": workflowFormSchemaName(element, language: languageStore)]
-            )).font(.caption).foregroundStyle(.workbenchDetail)
+            )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(item.id).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(item.id).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                         Spacer()
                         Button { setItems(WorkflowFormSupport.moved(items, from: index, by: -1)) } label: { Image(systemName: "arrow.up") }
                             .disabled(index == 0)
@@ -848,7 +848,7 @@ private struct WorkflowListDatumEditor: View {
                     beginAddingItem()
                 }
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
     }
 
@@ -987,7 +987,7 @@ private struct WorkflowOptionalDatumEditor: View {
             } else if isPresent {
                 AnyView(WorkflowDatumValueEditor(value: $value, schema: inner, depth: depth + 1))
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
     }
 
@@ -1014,14 +1014,14 @@ private struct WorkflowReadOnlyDatum: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(value.map { workflowFormSchemaName($0.schema, language: languageStore) } ?? "—")
-                .font(.caption.monospaced()).textSelection(.enabled)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
             Text(workflowFormText(
                 languageStore,
                 reasonKey,
                 fallback: reasonKey.hasSuffix("depthLimit")
                     ? "Nested data at depth 8 or greater is preserved read-only."
                     : "This value is available as a read-only preview."
-            )).font(.caption).foregroundStyle(.workbenchDetail)
+            )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         }
     }
 }
@@ -1053,9 +1053,9 @@ private struct WorkflowSchemaEditor: View {
         VStack(alignment: .leading, spacing: 7) {
             if WorkflowFormSupport.isReadOnlyDepth(depth) {
                 Text(draftSchema.map { workflowFormSchemaName($0, language: languageStore) } ?? "—")
-                    .font(.caption.monospaced()).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                 Text(workflowFormText(languageStore, "workflow.language.form.depthLimit", fallback: "Nested data at depth 8 or greater is preserved read-only."))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             } else {
                 WorkbenchMenu(draftSchema.map { workflowFormSchemaName($0, language: languageStore) } ?? workflowFormText(
                     languageStore, "workflow.language.form.chooseSchema", fallback: "Choose schema"
@@ -1199,12 +1199,12 @@ private struct WorkflowSchemaRecordFieldRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(field.name).font(.callout.weight(.medium)).textSelection(.enabled)
                     Text(workflowFormSchemaName(field.type, language: languageStore))
-                        .font(.caption.monospaced()).textSelection(.enabled)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                     Text(workflowFormText(
                         languageStore,
                         "workflow.language.form.depthLimit",
                         fallback: "Nested data at depth 8 or greater is preserved read-only."
-                    )).font(.caption).foregroundStyle(.workbenchDetail)
+                    )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 5) {
@@ -1231,7 +1231,7 @@ private struct WorkflowSchemaRecordFieldRow: View {
                             languageStore,
                             "workflow.language.form.invalidName",
                             fallback: "Names must be nonempty and unique; the previous name was preserved."
-                        )).font(.caption).foregroundStyle(.red)
+                        )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                     }
                 }
             }
@@ -1358,7 +1358,7 @@ private struct WorkflowTemplateFallbackEditor: View {
                     languageStore,
                     "workflow.language.form.templateScalarOnly",
                     fallback: "Template fallbacks support only Text, Number, Bool, and Enum fields."
-                )).font(.caption).foregroundStyle(.red)
+                )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
         }
     }
@@ -1403,7 +1403,7 @@ private struct WorkflowRecordNodeEditor: View {
                 Button(workflowFormText(languageStore, "workflow.language.form.addField", fallback: "Add field")) { addField() }
                     .disabled(nameDraft.isEmpty || configuration.fields.contains(where: { $0.name == nameDraft }))
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
     }
 
@@ -1516,7 +1516,7 @@ private struct WorkflowConfiguredFieldRow: View {
                         languageStore,
                         "workflow.language.form.invalidEdit",
                         fallback: "The edit is invalid; the previous valid configuration was preserved."
-                    )).font(.caption).foregroundStyle(.red)
+                    )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                 }
             }
             .padding(8).foregroundStyle(.workbenchPrimary)
@@ -1627,9 +1627,9 @@ private struct WorkflowPathEditor: View {
             }
             if pathRequired && path.isEmpty {
                 Text(workflowFormText(languageStore, "workflow.language.form.pathRequired", fallback: "Add at least one literal path component."))
-                    .font(.caption).foregroundStyle(.orange)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
     }
 }
@@ -1660,7 +1660,7 @@ private struct WorkflowListNodeEditor: View {
                 "workflow.language.form.listMode",
                 fallback: "Mode: {mode}",
                 arguments: ["mode": mode]
-            )).font(.caption).foregroundStyle(.workbenchDetail)
+            )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkflowSchemaEditor(schema: Binding(get: { schemaDraft }, set: { next in
                 schemaDraft = next
                 if let next { commitSchema(next) }
@@ -1688,7 +1688,7 @@ private struct WorkflowListNodeEditor: View {
                     languageStore,
                     "workflow.language.form.invalidEdit",
                     fallback: "The edit is invalid; the previous valid configuration was preserved."
-                )).font(.caption).foregroundStyle(.red)
+                )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
         }
     }
@@ -1753,7 +1753,7 @@ private struct WorkflowListPortRow: View {
                         get: { rowState.nameDraft }, set: { rename($0) }
                     ))
                     Text(workflowFormSchemaName(field.type, language: languageStore))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     Toggle(workflowFormText(languageStore, "workflow.language.form.required", fallback: "Required"), isOn: Binding(
                         get: { field.required }, set: {
                             configuration.fields[index] = WorkflowRecordField(field.name, field.type, required: $0)
@@ -1769,7 +1769,7 @@ private struct WorkflowListPortRow: View {
                         languageStore,
                         "workflow.language.form.invalidName",
                         fallback: "Names must be nonempty and unique; the previous name was preserved."
-                    )).font(.caption).foregroundStyle(.red)
+                    )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                 }
             }
         }

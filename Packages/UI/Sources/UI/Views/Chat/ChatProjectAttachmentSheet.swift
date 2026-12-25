@@ -89,7 +89,7 @@ struct ChatProjectAttachmentSheet: View {
             List(selection: $selected) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                     Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     if !loaded { ProgressView() }
                     else if choices.isEmpty {
                         Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.noSupportedPublishedAssetsInThisProject"))
@@ -102,9 +102,9 @@ struct ChatProjectAttachmentSheet: View {
                     VStack(alignment: .leading) {
                         Text(choice.name).fontWeight(selected == choice.id ? .semibold : .regular).help(choice.name)
                         Text(WorkflowCanvasPresentation.kind(choice.reference.kind, language: copyLanguage))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
-                            Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
+                            Text(choice.reference.version.uuidString).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         }
                     }.tag(choice.id)
                         .workbenchListRow(selected: selected == choice.id)
@@ -126,7 +126,7 @@ struct ChatProjectAttachmentSheet: View {
                 .disabled(task != nil || selected == nil)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-project-attachment-add")
-        }.padding(20)
+        }.workbenchSheetTextPadding()
             .workbenchCloseProtection(isDirty: false, isSaving: task != nil)
             .task {
                 do { choices = try await ChatProjectAttachmentChoice.load(from: chat.store) }

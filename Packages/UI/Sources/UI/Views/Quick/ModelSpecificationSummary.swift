@@ -30,16 +30,23 @@ import SwiftUI
     }
 }
 
+private struct SpecificationFont: ViewModifier {
+    let font: Font?
+    func body(content: Content) -> some View {
+        if let font { content.font(font) } else { content }
+    }
+}
+
 struct ModelSpecificationFields: View {
     let descriptor: ModelNodeDescriptor?
-    var font: Font = .callout
+    var font: Font? = .callout
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         let values = ModelSpecificationPresentation(descriptor: descriptor, language: language)
         VStack(alignment: .leading, spacing: 4) {
             field(values.parameterLabel, values.parameterValue, id: "parameter-count")
             field(values.precisionLabel, values.precisionValue, id: "quantization-precision")
-        }.font(font)
+        }.modifier(SpecificationFont(font: font))
     }
     private func field(_ label: String, _ value: String, id: String) -> some View {
         (Text(label + ": ").fontWeight(.semibold) + Text(value))
@@ -56,14 +63,14 @@ struct ModelSpecificationSummary: View {
             ModelSpecificationFields(descriptor: descriptor)
             if let descriptor {
                 DisclosureGroup(workspaceText(language, "modelSpecification")) {
-                    Text(ModelNodeUILocalization.owned(descriptor.precision, language: language, arguments: descriptor.localizationArguments)).font(.caption).textSelection(.enabled)
-                    if descriptor.modelIdentity == "black-forest-labs/FLUX.2-dev" && descriptor.revision == "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c" { Text(workflowText(language, "model.spec.guidanceDistillation")).font(.caption) }
-                    if let reason = descriptor.unrecordedScaleReasonKey { Text(workflowText(language, reason)).font(.caption) }
+                    Text(ModelNodeUILocalization.owned(descriptor.precision, language: language, arguments: descriptor.localizationArguments)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+                    if descriptor.modelIdentity == "black-forest-labs/FLUX.2-dev" && descriptor.revision == "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c" { Text(workflowText(language, "model.spec.guidanceDistillation")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+                    if let reason = descriptor.unrecordedScaleReasonKey { Text(workflowText(language, reason)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     if let scale = descriptor.parameterScale {
-                        if let note = scale.noteKey { Text(workflowText(language, note)).font(.caption).textSelection(.enabled) }
-                        Text(workspaceText(language, "activeUnknown")).font(.caption)
+                        if let note = scale.noteKey { Text(workflowText(language, note)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
+                        Text(workspaceText(language, "activeUnknown")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         ForEach(scale.sourceURLs, id: \.self) { source in
-                            if let url = URL(string: source) { Link(workspaceText(language, "scaleSource"), destination: url).font(.caption) }
+                            if let url = URL(string: source) { Link(workspaceText(language, "scaleSource"), destination: url).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                         }
                     }
                 }

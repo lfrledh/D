@@ -17,6 +17,67 @@ public struct TipPresenter: ViewModifier {
                 }
     }
 }
+/// Project the three independent StoreKit states without treating a failed
+/// history lookup as evidence of a payment.
+@MainActor struct TipPanelNotices {
+    let catalog: String?
+    let payment: String?
+    let unconfirmed: String?
+    let thanks: Bool
+    let history: String?
+
+    init(_ owner: TipStore) {
+        let offline = [.notConfigured, .unavailable].contains(owner.catalogStatus)
+        let unresolved = !owner.purchasing && owner.needsAdditionalConfirmation
+        let history = Self.historyKey(owner, offline: offline, unresolved: unresolved)
+        self.history = history
+
+        switch owner.catalogStatus {
+        case .notConfigured, .unavailable:
+            catalog = history == "tips.records.failed" ? nil : "tips.unavailable"
+        case .loading: catalog = "tips.loading"
+        case .partial: catalog = "tips.partial"
+        case .idle, .available: catalog = nil
+        }
+
+        let payment: String?
+        switch owner.status {
+        case .recorded: payment = "tips.recorded"
+        case .uncertain:
+            payment = owner.localTipRecordsUnreadable || owner.canCreateRequest ? nil : "tips.uncertain"
+        case .failed, .cancelled:
+            payment = offline && !unresolved && !owner.hasLocalTipRecords ? nil : (owner.status == .failed ? "tips.failed" : "tips.cancelled")
+        case .unavailable: payment = offline || history == "tips.unavailable" ? nil : "tips.unavailable"
+        case .loading: payment = owner.catalogStatus == .loading ? nil : "tips.loading"
+        case .idle, .thanked, .purchasing, .pending: payment = nil
+        }
+        self.payment = payment
+        // A confirmed additional purchase can coexist with an older pending
+        // one. Do not call the confirmed transaction "your last tip" here.
+        thanks = unresolved && owner.hasConfirmedLatestPurchase
+        if unresolved && !owner.localTipRecordsUnreadable && payment != "tips.recorded" && payment != "tips.uncertain" {
+            unconfirmed = thanks ? "tips.additional.unconfirmed" : "tips.pending"
+        } else {
+            unconfirmed = nil
+        }
+    }
+
+    private static func historyKey(_ owner: TipStore, offline: Bool, unresolved: Bool) -> String? {
+        if owner.localTipRecordsUnreadable { return "tips.records.storage" }
+        if owner.recoveryStatus == .loading { return "tips.records.loading" }
+        guard owner.recoveryStatus == .failed else { return nil }
+        switch owner.recoveryFailure {
+        case .storage: return "tips.records.storage"
+        case .credentials: return "tips.records.credentials"
+        case .capacity: return "tips.records.capacity"
+        case .platform, .verification, nil:
+            if owner.hasLocalTipRecords { return "tips.records.failed" }
+            if offline || unresolved { return nil }
+            return owner.recoveryFailure == .verification ? "tips.records.verification" : "tips.unavailable"
+        }
+    }
+}
+
 struct TipPanel: View {
     let owner: TipStore
     @Environment(\.dLanguageStore) private var language
@@ -83,9 +144,6 @@ struct TipPanel: View {
             }
             #endif
             if !owner.products.isEmpty { tiers }
-            if ![.idle, .available].contains(owner.catalogStatus) {
-                Text(catalogNotice).accessibilityIdentifier("tip-catalog-status")
-            }
             paymentNotices
             if needsReloadRow && ![.notConfigured, .unavailable].contains(owner.catalogStatus) {
                 WorkbenchActionRow(text("reload"), icon: "arrow.clockwise", opens: false, action: reload)
@@ -140,48 +198,22 @@ struct TipPanel: View {
         .accessibilityElement(children: .contain).accessibilityLabel(text("choose"))
     }
 
-    private var catalogNotice: String {
-        switch owner.catalogStatus {
-        case .notConfigured, .unavailable: text("unavailable")
-        case .loading: text("loading")
-        case .partial: text("partial")
-        case .idle, .available: ""
-        }
-    }
-
-    private var paymentNotice: String {
-        switch owner.status {
-        case .failed: text("failed")
-        case .loading: text("loading")
-        case .cancelled: text("cancelled")
-        case .recorded: text("recorded")
-        case .uncertain: text("uncertain")
-        case .pending: text("pending")
-        case .unavailable: text("unavailable")
-        case .idle, .thanked, .purchasing: ""
-        }
-    }
-
     @ViewBuilder private var paymentNotices: some View {
-        if owner.capacityLimitReached { Text(text("records.capacity")) }
-        if ![.idle, .thanked, .purchasing].contains(owner.status)
-            && !(owner.canCreateRequest && [.pending, .uncertain].contains(owner.status)) {
-            Text(paymentNotice).accessibilityIdentifier("tip-status")
+        let notices = TipPanelNotices(owner)
+        if let catalog = notices.catalog {
+            Text(workflowText(language, catalog)).accessibilityIdentifier("tip-catalog-status")
         }
-        // The current dispatch is itself protected, but is not a previous tip.
-        if !owner.purchasing && owner.needsAdditionalConfirmation {
-            if owner.hasConfirmedLatestPurchase { Text(text("thanked")) }
-            Text(text("additional.unconfirmed")).accessibilityIdentifier("tip-unconfirmed")
+        if owner.capacityLimitReached && notices.history != "tips.records.capacity" { Text(text("records.capacity")) }
+        if let payment = notices.payment {
+            Text(workflowText(language, payment)).accessibilityIdentifier("tip-status")
         }
-        if owner.recoveryStatus == .loading {
-            Text(text("records.loading")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+        if notices.thanks { Text(text("thanked")) }
+        if let unconfirmed = notices.unconfirmed {
+            Text(workflowText(language, unconfirmed)).accessibilityIdentifier("tip-unconfirmed")
+        }
+        if let history = notices.history {
+            Text(workflowText(language, history)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .accessibilityIdentifier("tip-record-sync")
-        } else if owner.recoveryStatus == .failed {
-            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-                Text(text("records.failed"))
-                if let failure = owner.recoveryFailure { Text(text("records." + failure.rawValue)) }
-            }
-            .workbenchSheetFont(WorkbenchDesign.Font.caption).accessibilityIdentifier("tip-record-sync")
         }
     }
 
@@ -210,7 +242,7 @@ struct TipPanel: View {
                 .accessibilityIdentifier("tip-cancel")
                 if [.notConfigured, .unavailable].contains(owner.catalogStatus) {
                     Button(action: reload) {
-                        Text(workflowText(language, "workbench.startup.retry")).frame(minWidth: 0, maxWidth: .infinity)
+                        Text(text("reload")).frame(minWidth: 0, maxWidth: .infinity)
                     }
                     .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("tip-reload")

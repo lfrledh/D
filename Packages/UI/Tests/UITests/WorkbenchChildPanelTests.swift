@@ -5,6 +5,113 @@ import DWorkbench
 @testable import UI
 
 @Suite(.serialized) @MainActor struct WorkbenchChildPanelTests {
+    /// Measure native layout rectangles, not the glyph bounds reported by VoiceOver.
+    private struct Ruler: NSViewRepresentable {
+        let name: String
+        init(_ name: String) { self.name = name }
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView()
+            view.identifier = NSUserInterfaceItemIdentifier(name)
+            return view
+        }
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+
+    /// Exercise the mounted title and the first actual child, including the
+    /// extra hosting boundary used when returning to a parent panel.
+    @Test func childTitleAndFirstLineShareTheirLeadingEdge() async throws {
+        typealias Size = WorkbenchChildPanelSize
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 680),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        HostingControlClick.attachAccessibilityClient()
+        window.center()
+        HostingControlClick.presentKeyWindow(window)
+        let preferences = ChatDisplayPreferencesState()
+        let first = Text(verbatim: "First").accessibilityIdentifier("fixture-first").background(Ruler("fixture-first"))
+        let form = WorkbenchSheetForm {
+            Section {
+                first
+            } header: {
+                Text(verbatim: "Section").accessibilityIdentifier("fixture-heading").background(Ruler("fixture-heading"))
+            } footer: {
+                Text(verbatim: "Note").accessibilityIdentifier("fixture-note").background(Ruler("fixture-note"))
+            }
+        }
+        let question = WorkbenchChildSections(size: .ask) {
+            first
+        } actions: {
+            Button("Cancel", role: .cancel) {}.accessibilityIdentifier("fixture-cancel").background(Ruler("fixture-cancel"))
+            Button("OK") {}.accessibilityIdentifier("fixture-accept").background(Ruler("fixture-accept"))
+        }
+        let cases: [(Size, AnyView)] = [
+            (.ask, AnyView(question)), (.form, AnyView(first)), (.read, AnyView(first)),
+            (.browse, AnyView(form)), (.settings, AnyView(form))
+        ]
+        for (points, title) in [(12, "Title"), (28, "标题")] {
+            var value = preferences.preferences
+            value.textPointSize = points
+            value.appearance?.motion = 0
+            try #require(preferences.update(value))
+            let parent = try #require(WorkbenchChildPanelHandle(owner: window, title: "Parent",
+                content: AnyView(Text("Parent")), preferences: preferences, language: nil, size: .browse))
+            defer { parent.close() }
+            for (size, content) in cases {
+                let child = try #require(WorkbenchChildPanelHandle(owner: window, title: title, content: content,
+                    preferences: preferences, language: nil, size: size))
+                defer { child.close() }
+                let overlay = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+                let host = try #require(overlay.subviews.compactMap { $0 as? WorkbenchChildHostingView }.first)
+                let titleID = size == .settings ? "fixture-heading" : "child-panel-title"
+                func locate(_ id: String, in view: NSView) -> NSView? {
+                    if id == "child-panel-title",
+                       let anchor = view as? WorkbenchPanelTitleControl.Anchor, anchor.titleRegion { return anchor }
+                    if view.identifier?.rawValue == id { return view }
+                    for subview in view.subviews {
+                        if let match = locate(id, in: subview) { return match }
+                    }
+                    return nil
+                }
+                var lastFrame: CGRect?
+                for _ in 0..<50 {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    overlay.layoutSubtreeIfNeeded()
+                    host.layoutSubtreeIfNeeded()
+                    HostingControlClick.pumpRunLoop(for: 0.01)
+                    if lastFrame == host.frame, locate(titleID, in: host) != nil,
+                       let row = locate("fixture-first", in: host), !row.bounds.isEmpty { break }
+                    lastFrame = host.frame
+                    await Task.yield()
+                }
+                func frame(_ id: String) throws -> CGRect {
+                    let element = try #require(locate(id, in: host), "\(size) \(id)")
+                    let rect = host.convert(element.bounds, from: element)
+                    try #require(!rect.isEmpty && host.bounds.intersects(rect))
+                    return rect
+                }
+                // Settings supplies its own title. Check the shared form's
+                // section heading instead of expecting a second host title.
+                let heading = try frame(titleID)
+                let row = try frame("fixture-first")
+                let grouped = size == .settings || size == .browse
+                let expected: CGFloat = grouped ? 26 : 20
+                print("sheet-alignment", size, points, "title", heading.minX, "first", row.minX, "target", expected)
+                #expect(abs(heading.minX - expected) <= 0.5, "\(size) at \(points) pt")
+                #expect(abs(heading.minX - row.minX) <= 0.5, "\(size) at \(points) pt")
+                if grouped {
+                    let section = try frame("fixture-heading"), note = try frame("fixture-note")
+                    #expect(abs(section.minX - row.minX) <= 0.5 && abs(note.minX - row.minX) <= 0.5)
+                }
+                if size == .ask {
+                    let cancel = try frame("fixture-cancel"), accept = try frame("fixture-accept")
+                    #expect(abs(cancel.minX - expected) <= 0.5)
+                    #expect(abs(host.bounds.maxX - accept.maxX - expected) <= 0.5)
+                }
+            }
+        }
+    }
+
     @Test func dirtyCloseNeverDiscardsAndFailureKeepsDraft() async {
         let gate = WorkbenchChildCloseGate()
         var closes = 0, saves = 0

@@ -47,6 +47,11 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
 
 @MainActor final class ScrollOverlayRegistration: NSView {
     private static let windows = NSMapTable<NSWindow, ScrollOverlayWindow>.weakToWeakObjects()
+    // Called synchronously by the panel and popup stacks, including keyboard presentation.
+    static func presentationChanged(on window: NSWindow) {
+        windows.object(forKey: window)?.presentationChanged()
+    }
+
     private var registration: ScrollOverlayWindow?
     var style: WorkbenchScrollStyle? {
         didSet {
@@ -88,11 +93,16 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
     private var style: WorkbenchScrollStyle?
     private var scheduled = false
     private var scan = false
+    private var sheetPresented: Bool
 
     init(_ window: NSWindow) {
         self.window = window
+        sheetPresented = window.attachedSheet != nil
         super.init()
         let center = NotificationCenter.default
+        for name in [NSWindow.willBeginSheetNotification, NSWindow.didEndSheetNotification] {
+            center.addObserver(self, selector: #selector(sheetChanged(_:)), name: name, object: window)
+        }
         // Filter by source type before any hierarchy work. No window update or pointer polling.
         for name in [NSView.didUpdateTrackingAreasNotification, NSView.frameDidChangeNotification,
                      NSScrollView.willStartLiveScrollNotification] {
@@ -128,6 +138,31 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
     }
 
     @objc private func preferenceChanged(_ note: Notification) { reapply() }
+
+    @objc private func sheetChanged(_ note: Notification) {
+        sheetPresented = note.name == NSWindow.willBeginSheetNotification
+        presentationChanged()
+    }
+
+    func presentationChanged() {
+        for case let overlay as WorkbenchScrollOverlay in overlays.objectEnumerator()?.allObjects ?? [] {
+            overlay.setCovered(isCovered(overlay))
+        }
+    }
+
+    private func isCovered(_ view: NSView) -> Bool {
+        guard let window, view.window === window, !sheetPresented else { return true }
+        if WorkbenchPopupOverlay.isPresented(on: window) {
+            var ancestor = view.superview
+            while let current = ancestor {
+                if current is WorkbenchPopupOverlay { return false }
+                ancestor = current.superview
+            }
+            return true
+        }
+        guard let panel = WorkbenchChildPanels.frontmostSurface(on: window) else { return false }
+        return !view.isDescendant(of: panel)
+    }
 
     private func reapply() {
         // Let AppKit finish applying the device's preferred style before repairing it.
@@ -174,9 +209,11 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
         for scroll in candidates where scroll.window === window {
             if (scroll.documentView as? NSTextView)?.isFieldEditor == true { continue }
             if let existing = overlays.object(forKey: scroll), existing.superview === scroll {
+                existing.setCovered(isCovered(scroll))
                 existing.refresh(style)
             } else {
                 let overlay = WorkbenchScrollOverlay(scroll, style: style)
+                overlay.setCovered(isCovered(scroll))
                 overlays.setObject(overlay, forKey: scroll)
             }
         }
@@ -333,6 +370,16 @@ struct WorkbenchScrollRange: Equatable {
         if scroll.scrollerStyle == .overlay && originalStyle != .overlay { scroll.scrollerStyle = originalStyle }
     }
 
+    func setCovered(_ covered: Bool) {
+        vertical.setCovered(covered)
+        horizontal.setCovered(covered)
+    }
+
+    func trackAreaChanged() {
+        guard !updating, !isHidden else { return }
+        render()
+    }
+
     @objc private func changed(_ note: Notification) {
         guard !updating, let scroll, !isHidden else { return }
         if !matches(scroll) {
@@ -374,10 +421,14 @@ struct WorkbenchScrollRange: Equatable {
         let moved = lastOrigin != nil && lastOrigin != viewport.origin
         lastOrigin = viewport.origin
         let width = ScrollOverlayBar.trackWidth
-        let right = CGRect(x: max(0, bounds.width - width), y: 0, width: min(width, bounds.width),
-                           height: max(0, bounds.height - (x == nil ? 0 : width)))
-        let bottom = CGRect(x: 0, y: max(0, bounds.height - width),
-                            width: max(0, bounds.width - (y == nil ? 0 : width)), height: min(width, bounds.height))
+        // Only shorten the tracks. The full native clip still owns the range and camera.
+        let area = scroll.flatMap { WorkbenchCanvasScrollGeometry.Marker.area(for: $0) } ?? bounds
+        let intersection = bounds.intersection(area)
+        let tracks = intersection.isEmpty ? CGRect.zero : intersection
+        let right = CGRect(x: max(tracks.minX, tracks.maxX - width), y: tracks.minY,
+                           width: min(width, tracks.width), height: max(0, tracks.height - (x == nil ? 0 : width)))
+        let bottom = CGRect(x: tracks.minX, y: max(tracks.minY, tracks.maxY - width),
+                            width: max(0, tracks.width - (y == nil ? 0 : width)), height: min(width, tracks.height))
         vertical.update(y, frame: right, style: style, moved: moved)
         horizontal.update(x, frame: bottom, style: style, moved: moved)
         fade(clip, range: y)
@@ -429,6 +480,7 @@ struct WorkbenchScrollRange: Equatable {
     private var range: WorkbenchScrollRange?
     private var style: WorkbenchScrollStyle?
     private var paintedExpanded: Bool?
+    private var covered = false
     private var near = false
     private var dragging = false
     private var deadline: CFTimeInterval = 0
@@ -446,7 +498,7 @@ struct WorkbenchScrollRange: Equatable {
         thumb.opacity = 0
         layer?.addSublayer(thumb)
         isHidden = true
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp,
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp,
             .inVisibleRect], owner: self))
     }
 
@@ -484,6 +536,16 @@ struct WorkbenchScrollRange: Equatable {
         }
     }
 
+    func setCovered(_ value: Bool) {
+        guard covered != value else { return }
+        covered = value
+        near = false
+        deadline = 0
+        if covered { thumb.removeAnimation(forKey: "fade") }
+        paint()
+        setVisible(!covered && !isHidden && style?.persistent == true, animated: false)
+    }
+
     func update(_ next: WorkbenchScrollRange?, frame: CGRect, style: WorkbenchScrollStyle, moved: Bool) {
         let styleChanged = self.style != style
         if styleChanged { paintedExpanded = nil }
@@ -496,12 +558,19 @@ struct WorkbenchScrollRange: Equatable {
             setVisible(false, animated: false)
             return
         }
-        if self.frame != frame { self.frame = frame }
+        if self.frame != frame {
+            self.frame = frame
+            // A sidebar can move the track away without a pointer event.
+            if near, let window, !visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+                setNear(false)
+            }
+        }
         if isHidden { isHidden = false }
         if !isEnabled { isEnabled = true }
         if knobProportion != next.proportion { knobProportion = next.proportion }
         if doubleValue != Double(next.fraction) { doubleValue = Double(next.fraction) }
         paint()
+        guard !covered else { return }
         if moved { reveal() }
         else if styleChanged || style.persistent { setVisible(style.persistent || near || dragging, animated: false) }
     }
@@ -534,31 +603,55 @@ struct WorkbenchScrollRange: Equatable {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard near || dragging || thumb.opacity > 0 else { return nil }
+        guard !covered, near || dragging || thumb.opacity > 0 else { return nil }
         return super.hitTest(point)
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        near = true
+    // Tracking areas also fire behind siblings. Start at the common presentation
+    // root, then stop at the first scroll owner or intervening interactive view.
+    private func ownsPointer(at location: NSPoint) -> Bool {
+        guard !covered, !isHiddenOrHasHiddenAncestor, let owner else { return false }
+        guard let window else { return true }
+        guard let content = window.contentView, visibleRect.contains(convert(location, from: nil)) else { return false }
+        let root = content.superview ?? content
+        var hit = root.hitTest(root.superview?.convert(location, from: nil) ?? location)
+        while let view = hit {
+            if view === self || view === native || view === owner || view === owner.documentView { return true }
+            if view is NSScrollView || view is NSControl || view is NSTextView ||
+                view is WorkflowPortDragView || view is WorkflowConnectionHitView { return false }
+            hit = view.superview
+        }
+        return false
+    }
+
+    private func setNear(_ value: Bool) {
+        guard near != value else { return }
+        near = value
         paint()
         reveal()
-        if native != nil { owner?.flashScrollers() }
+        if near, native != nil { owner?.flashScrollers() }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setNear(ownsPointer(at: event.locationInWindow))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        setNear(ownsPointer(at: event.locationInWindow))
     }
 
     override func mouseExited(with event: NSEvent) {
-        near = false
-        paint()
-        reveal()
+        setNear(false)
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let scroll = owner, range != nil else { return }
+        guard !covered, let scroll = owner, range != nil else { return }
         dragging = true
         paint()
         reveal()
         defer {
             dragging = false
-            near = visibleRect.contains(convert(event.window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow, from: nil))
+            near = ownsPointer(at: event.window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow)
             paint()
             reveal()
         }
@@ -612,7 +705,7 @@ struct WorkbenchScrollRange: Equatable {
     }
 
     private func reveal() {
-        guard !isHidden else { return }
+        guard !isHidden, !covered else { return }
         setVisible(true, animated: false)
         guard style?.persistent == false, !near, !dragging else { return }
         deadline = CACurrentMediaTime() + 1

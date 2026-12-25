@@ -19,7 +19,7 @@ struct ChatRunFeedbackView: View {
                         row("chat.runFeedbackView.backendElapsed", feedback.generationSeconds.map { WorkbenchDisplayFormat.seconds($0, decimals: 3, language: language) })
                         row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy.map { workflowText(language, "workflow.loading.\($0)") })
                     } else { Text(reading.issue.map { workbenchIssueSummary($0, language: language) } ?? workflowText(language, "chat.runFeedbackView.reading")) }
-                }.font(.caption).textSelection(.enabled)
+                }.workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     .task(id: attempt.output) {
                         await reading.load { try await chat.runFeedback(for: attempt) }
                     }

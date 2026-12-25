@@ -482,14 +482,14 @@ struct WorkflowControlEditor: View {
                 conflictMessage
             }
             if let error {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
             if !canOpenNestedContent, draft.control != nil {
                 Text(text(
                     "workflow.language.control.applyBeforeOpen",
                     "Apply this draft before opening nested content. Reload first if the controlled value changed."
                 ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
             }
             controlFields
@@ -548,7 +548,7 @@ struct WorkflowControlEditor: View {
                 value: Binding(get: { maximumIterations }, set: replaceLoopMaximum),
                 in: 1...1_000
             )
-            Text(text("workflow.language.control.until", "Stop rule")).font(.caption.weight(.semibold))
+            Text(text("workflow.language.control.until", "Stop rule")).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
             WorkflowControlRuleEditor(rule: Binding(get: { until }, set: replaceLoopRule))
             Button(text("workflow.language.control.openLoop", "View loop steps")) { onOpenBody("body") }
                 .disabled(!canOpenNestedContent)
@@ -564,7 +564,7 @@ struct WorkflowControlEditor: View {
             Text(text(
                 "workflow.language.control.externalChange",
                 "The controlled value changed outside this form. Reload before applying this draft."
-            )).font(.caption).foregroundStyle(.orange)
+            )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
             Button(text("workflow.language.control.reload", "Reload"), action: reload)
         }
     }
@@ -597,7 +597,7 @@ struct WorkflowControlEditor: View {
                 Text(text("workflow.language.control.missingTool", "Missing or changed fixed tool"))
                     .foregroundStyle(.red)
                 Text("\(reference.id.uuidString) v\(reference.version) · \(reference.digest)")
-                    .font(.caption.monospaced()).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
             }
             toolMenu
             Button(text("workflow.language.control.openTool", "View internal workflow")) { onOpenBody("tool") }
@@ -767,7 +767,7 @@ private struct WorkflowControlSchemaSampleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(schema.map(schemaName) ?? text("workflow.language.control.noSchema", "No schema selected"))
-                .font(.caption.monospaced())
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced()
             WorkbenchMenu(text("workflow.language.control.chooseSchema", "Choose schema from sample")) {
                 WorkbenchMenuAction(text("workflow.language.control.type.text", "Text")) { choose(.text("")) }
                 WorkbenchMenuAction(text("workflow.language.control.type.number", "Number")) { choose(.number(0, unit: nil)) }
@@ -788,7 +788,7 @@ private struct WorkflowControlSchemaSampleEditor: View {
                 set: accept
             ), allowsTypeSelection: false)
             .id(editorToken)
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
         }
         .onChange(of: schema) { _, next in
             guard next != observedSchema else { return }
@@ -873,10 +873,10 @@ struct WorkflowGraphInterfaceEditor: View {
                 Text(text(
                     "workflow.language.control.externalChange",
                     "The controlled value changed outside this form. Reload before applying this draft."
-                )).font(.caption).foregroundStyle(.orange)
+                )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
                 Button(text("workflow.language.control.reload", "Reload"), action: reload)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
 
             Text(text("workflow.language.control.inputs", "Public inputs")).font(.headline)
             ForEach($draft.inputs) { $row in

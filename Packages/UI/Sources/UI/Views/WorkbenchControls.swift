@@ -19,6 +19,7 @@ struct WorkbenchActionRow: View {
     let title: String
     let icon: String
     let value: String?
+    @Environment(\.workbenchGroupedRow) private var grouped
     let opens: Bool
     let action: () -> Void
     @Environment(\.chatDisplayPreferences) private var display
@@ -36,10 +37,10 @@ struct WorkbenchActionRow: View {
                 Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let value { Text(value).foregroundStyle(.workbenchDetail).lineLimit(1).help(value) }
-                if opens { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.workbenchDetail).accessibilityHidden(true) }
+                if opens { Image(systemName: "chevron.right").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).accessibilityHidden(true) }
             }
             .font(.system(size: size))
-            .padding(.horizontal, 10).padding(.vertical, 4)
+            .padding(.horizontal, grouped ? 0 : 10).padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: max(40, size + 16), alignment: .leading)
             .contentShape(Rectangle())
         }

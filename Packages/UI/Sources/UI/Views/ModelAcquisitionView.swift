@@ -152,7 +152,7 @@ struct ModelAcquisitionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !confirming {
-                WorkbenchSearchField(label: t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).padding(20)
+                WorkbenchSearchField(label: t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).workbenchSheetTextPadding()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in
@@ -186,8 +186,8 @@ struct ModelAcquisitionView: View {
                             if let extra = entry.additionalPreparationBytes {
                                 let kind = entry.preparation == .none ? "aceDerived"
                                     : entry.id == "wan21-t2v-1.3b-bf16" ? "conversionHelp" : "packagingHelp"
-                                Text(workflowText(language, "modelManagement.local." + kind)).font(.caption)
-                                Text(workflowText(language, "modelManagement.local.copyHelp")).font(.caption)
+                                Text(workflowText(language, "modelManagement.local." + kind)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                Text(workflowText(language, "modelManagement.local.copyHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                 LabeledContent(workflowText(language, "modelManagement.local.retainedBytes"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra))
                                 let download = ModelLibraryModel.additionalDownloadBytes(entry, resource: resource(entry))
                                 LabeledContent(workflowText(language, "modelManagement.local.requiredSpace"), value: download.map { ModelLibraryModel.formatBytes($0 + extra + 64 * 1024 * 1024) } ?? t("unknownBytes"))
@@ -205,18 +205,18 @@ struct ModelAcquisitionView: View {
                             if !target.isCurrent() { Text(t("targetChanged")).foregroundStyle(.orange) }
                         }
                         DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                            Text(t("queueNotice")).font(.caption)
+                            Text(t("queueNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
                         if needsAgreement {
                             Toggle(workflowText(language, "start.picker.agree"), isOn: $agreed)
                                 .toggleStyle(WorkbenchCheckboxStyle())
                         }
-                        if held { Text(t("queuePaused")).font(.caption) }
+                        if held { Text(t("queuePaused")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                         if available.count != selected.count {
-                            Text(t("available", ["selected": String(selected.count), "available": String(available.count)])).font(.caption)
+                            Text(t("available", ["selected": String(selected.count), "available": String(available.count)])).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
                         ModelRecoveryPanel(model: model)
-                    }.padding(20)
+                    }.workbenchSheetTextPadding()
                 }
             }
             WorkbenchDivider()
@@ -299,10 +299,10 @@ struct ModelAcquisitionView: View {
         if matchingResources(entry).count > 1 {
             WorkbenchActionRow(t("viewExisting"), icon: "shippingbox") { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }
         } else if let current = task(entry) {
-            Text(t(ModelAcquisitionPresentation.taskMessageKey(current.state))).font(.caption)
+            Text(t(ModelAcquisitionPresentation.taskMessageKey(current.state))).workbenchSheetFont(WorkbenchDesign.Font.caption)
             WorkbenchActionRow(t(ModelAcquisitionPresentation.taskActionKey(current.state)), icon: "arrow.down.circle") { stayInManager(); model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }
         } else if let current = resource(entry), current.control.fileState == .verified {
-            Text(t("existingFiles")).font(.caption)
+            Text(t("existingFiles")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             WorkbenchActionRow(t("viewExisting"), icon: "shippingbox") { viewResource(current) }
         } else if let date = resource(entry)?.control.retryNotBefore, date > Date() {
             Text(workflowText(language, "modelManagement.retryAfter", arguments: ["time": date.formatted()]))
@@ -316,9 +316,9 @@ struct ModelAcquisitionView: View {
                 if accessRequired(entry) { accessButtons(entry, primary: selected.count == 1 ? false : nil) }
                 if accessChecks.checking == scope { ProgressView().controlSize(.small) }
             }
-            if accessChecks.result(for: scope) == .verified { Text(t("accessVerified")).font(.caption) }
+            if accessChecks.result(for: scope) == .verified { Text(t("accessVerified")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
             if case .failed(let error) = accessChecks.result(for: scope) {
-                ModelFailureText(failure: error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                ModelFailureText(failure: error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
         }
     }
@@ -411,7 +411,7 @@ struct ModelAcquisitionInformation: View {
         let disclosure = entry.acquisitionDisclosure ?? .unknown
         VStack(alignment: .leading, spacing: 8) {
             if showsSummary { Text(entry.title).font(.headline) }
-            Text(entry.repository).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(entry.repository).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
             if showsSummary, let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
             Text(t("licenseAccess")).font(.headline).padding(.top, 8)
@@ -420,8 +420,8 @@ struct ModelAcquisitionInformation: View {
             field("access", "access." + disclosure.access.rawValue)
             Text(workflowText(language, disclosure.summaryKey)).font(.callout).textSelection(.enabled)
             WorkbenchActionRow(t("sources") + "…", icon: "doc.text") { sourcesVisible = true }
-            Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).font(.caption).foregroundStyle(.workbenchDetail)
-            if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).font(.caption) }
+            Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
         }.frame(maxWidth: .infinity, alignment: .leading)
         .workbenchSheet(isPresented: $sourcesVisible, title: t("sources"), size: .read) {
             ScrollView {
@@ -433,7 +433,7 @@ struct ModelAcquisitionInformation: View {
                             Text(component.license ?? t("unverified"))
                             Text(workflowText(language, component.summaryKey)).textSelection(.enabled)
                             ForEach(Array(component.sources.enumerated()), id: \.offset) { _, source in
-                                Text(t("evidence." + source.evidence)).font(.caption)
+                                Text(t("evidence." + source.evidence)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                 Link(source.url.host ?? t("source"), destination: source.url)
                                 WorkflowTechnicalDetails(value: [source.url.absoluteString, source.revision, source.sha256].compactMap { $0 }.joined(separator: "\n"))
                             }
@@ -441,7 +441,7 @@ struct ModelAcquisitionInformation: View {
                     }
                     if disclosure.components.isEmpty { Text(t("unverified")) }
                     WorkflowTechnicalDetails(value: [entry.id, entry.revision, disclosure.checkedAt].joined(separator: "\n"))
-                }.padding(20)
+                }.workbenchSheetTextPadding()
             }
         }
     }

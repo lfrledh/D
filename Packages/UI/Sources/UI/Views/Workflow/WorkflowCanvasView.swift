@@ -70,6 +70,7 @@ private struct WorkflowCanvasFitScope<Content: View>: View {
 /// Zooming changes the percentage label's width. Keep that measurement here so
 /// it repositions the tools without rebuilding the canvas shell and libraries.
 private struct WorkflowCornerToolsPlacement<Content: View>: View {
+    @Binding var top: CGFloat?
     let frame: (CGFloat) -> CGRect
     @ViewBuilder let content: () -> Content
     @State private var width: CGFloat = 0
@@ -78,6 +79,7 @@ private struct WorkflowCornerToolsPlacement<Content: View>: View {
         content()
             .fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .position(x: placed.midX, y: placed.midY)
+            .onChange(of: placed.minY, initial: true) { _, y in top = y }
     }
 }
 
@@ -153,7 +155,7 @@ public struct WorkflowCanvasView: View {
     private let onImport: (UUID) -> Void
     private let onRecord: (UUID) -> Void
     private let onImportAsset: () -> Void
-    private let onDropFile: (URL) -> Bool
+    private let onDropFile: (URL) async -> Bool
     private let onDropCanvasFile: @MainActor (URL, CGPoint) async -> Bool
     private let onQuickUse: ((WorkflowNode) -> Void)?
     private let libraryContent: ((WorkflowCanvasLibraryMode, @escaping () -> CGPoint?, @escaping () -> Void) -> AnyView)?
@@ -212,6 +214,8 @@ public struct WorkflowCanvasView: View {
     @Environment(\.colorScheme) private var colorScheme
     private var palette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
     @State private var runDockWidth: CGFloat = 0
+    @State private var dockStackHeight = WorkbenchDesign.Height.runDock + 16
+    @State private var cornerToolsTop: CGFloat?
     @State private var captureWidth: CGFloat = 0
     @State private var nodeToolDetails: WorkflowFixedToolPresentation?
     @State private var filterInspector: WorkflowFilterInspectorProjection?
@@ -274,7 +278,7 @@ public struct WorkflowCanvasView: View {
         nodeTags: ModelNodeTagStore? = nil,
         metadata: SharedLibraryStore? = nil,
         onImportAsset: @escaping () -> Void = {},
-        onDropFile: @escaping (URL) -> Bool = { _ in false },
+        onDropFile: @escaping (URL) async -> Bool = { _ in false },
         onDropCanvasFile: @escaping @MainActor (URL, CGPoint) async -> Bool = { _, _ in false },
         onQuickUse: ((WorkflowNode) -> Void)? = nil,
         libraryContent: ((WorkflowCanvasLibraryMode, @escaping () -> CGPoint?, @escaping () -> Void) -> AnyView)? = nil,
@@ -626,6 +630,7 @@ public struct WorkflowCanvasView: View {
                 let measuredContext = viewContext
                 WorkflowGraphSurface(controller: controller, graph: controller.graph,
                     visibleOperationRect: shell.center.offsetBy(dx: -(width - targetCanvasWidth) / 2, dy: 0),
+                    scrollLimitY: min(height - dockStackHeight, cornerToolsTop ?? height),
                     zoom: zoom,
                     tool: $canvasTool,
                     navigationRequest: $navigationRequest,
@@ -739,9 +744,10 @@ public struct WorkflowCanvasView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { runDockWidth = $0 }
                     .frame(maxWidth: max(1, shell.center.width - WorkbenchDesign.Workflow.toolbarSideReserve))
             }.padding(.bottom, 16).offset(x: shell.center.midX - width / 2)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockStackHeight = $0 }
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
-            WorkflowCornerToolsPlacement { toolsWidth in
+            WorkflowCornerToolsPlacement(top: $cornerToolsTop) { toolsWidth in
                 WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: runDockWidth,
                     toolsWidth: toolsWidth,
                     runPanelHeight: workspaceDraft != nil || runSettingsVisible || activityVisible ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0,
@@ -1095,7 +1101,7 @@ public struct WorkflowCanvasView: View {
                 choices: WorkflowResourceCategory.allCases.map { ($0, $0.title(languageStore)) },
                 helpPrefix: "WORKSPACE-RESOURCE-", fillsResourceRow: true, measurementScope: "workflow-resource")
             if let context = resourceContext {
-                Text(workspaceText(languageStore, context.isCurrent(in: controller) ? "locationQuery" : "locationUnavailable", "", "")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(workspaceText(languageStore, context.isCurrent(in: controller) ? "locationQuery" : "locationUnavailable", "", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             ZStack {
                 ForEach(WorkflowResourceCategory.allCases,id:\.self) { tab in
@@ -1178,7 +1184,7 @@ public struct WorkflowCanvasView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).lineLimit(1).help(title)
-                    Text(source + " · " + call).font(.caption).lineLimit(1).help(source + " · " + call)
+                    Text(source + " · " + call).workbenchSheetFont(WorkbenchDesign.Font.caption).lineLimit(1).help(source + " · " + call)
                 }
                 Spacer(minLength: 0)
                 Button(workspaceText(languageStore, "viewReadonly"), systemImage: "arrow.up.right.square") {
@@ -1291,7 +1297,7 @@ public struct WorkflowCanvasView: View {
                                     Button(port,systemImage:"arrow.up.right.square") { openValue(value,.init(address:record.address,stepID:record.id),record.step.node.title+" · "+port, port: port, side: .input) }
                                 }
                             }
-                            Text(String(describing:record.step.node.parameters)).font(.caption).textSelection(.enabled)
+                            Text(String(describing:record.step.node.parameters)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         }
                         LowMemoryExecutionDetails(records: record.step.executionRecords ?? [])
                         WorkflowTechnicalDetails(value:String(describing:record.address)+"\n"+record.id.uuidString)
@@ -1350,7 +1356,7 @@ public struct WorkflowCanvasView: View {
                             panelsState.selectResult(node: record.step.node.id, call: .init(address: record.address, stepID: record.id))
                         } label: {
                             HStack {
-                                VStack(alignment: .leading) { Text(WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)); Text(WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)).font(.caption2) }
+                                VStack(alignment: .leading) { Text(WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)); Text(WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                                 Spacer()
                                 WorkflowStatusBadge(status: record.step.status, comparison: .matching)
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -1780,7 +1786,7 @@ public struct WorkflowCanvasView: View {
                         ForEach(0..<4) { mode in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(dockText("range." + String(mode)))
-                                Text(dockText("rangeHelp." + String(mode))).font(.caption).foregroundStyle(.workbenchDetail)
+                                Text(dockText("rangeHelp." + String(mode))).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             }.tag(mode)
                         }
                     }.pickerStyle(.radioGroup).labelsHidden().accessibilityIdentifier("workflow-run-range")
@@ -1795,9 +1801,9 @@ public struct WorkflowCanvasView: View {
                             Text(workspaceText(languageStore, "seedFixed")).tag(WorkflowBatchSeedStrategy.fixed)
                             Text(workspaceText(languageStore, "seedAutomatic")).tag(WorkflowBatchSeedStrategy.automatic)
                         }.pickerStyle(.radioGroup).labelsHidden().disabled(!runOptions.batch || !seedSupported)
-                        Text(workspaceText(languageStore, "seedEffect")).font(.caption)
+                        Text(workspaceText(languageStore, "seedEffect")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         if !runOptions.batch || !seedSupported {
-                            Text(dockText(!runOptions.batch ? "seedBatchOnly" : "seedUnsupported")).font(.caption).foregroundStyle(.workbenchDetail)
+                            Text(dockText(!runOptions.batch ? "seedBatchOnly" : "seedUnsupported")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1848,7 +1854,7 @@ public struct WorkflowCanvasView: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(title).font(.subheadline).fontWeight(selected ? .semibold : nil)
                                             if let seconds = controller.batchStages.lazy.flatMap(\.attempts).first(where: { $0.runID == run.id })?.activeSeconds {
-                                                Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).font(.caption)
+                                                Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                     }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
@@ -2392,7 +2398,7 @@ private struct WorkflowNodeInspector: View {
                             "workflow.videoPresets.\(preset.id).detail",
                             fallback: "\(preset.width)×\(preset.height) · \(preset.frameCount)帧 · \(preset.frameRate)fps · \(preset.steps)步 · CFG \(preset.guidance.formatted()) · shift \(preset.scheduleShift.formatted())"
                         ))
-                            .font(.caption)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption)
                             .foregroundStyle(.workbenchDetail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -2416,14 +2422,14 @@ private struct WorkflowNodeInspector: View {
                 "workflow.videoPresets.applyNotice",
                 fallback: "只在明确选择时更新七项参数；不会运行，也不改变模型、提示、种子或内存预算。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.videoPresets.qualityNotice",
                 fallback: "4步仅检查链路；完整短预览不保证成片质量；官方480p起点未在本机本轮验证。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
         }
     }
@@ -2437,28 +2443,28 @@ private struct WorkflowNodeInspector: View {
                 "workflow.musicCapabilities.conditioning",
                 fallback: "25Hz（40ms）条件编码音高、起音和延续；同音声部合并，非零力度不编码，鼓当前不受约束。条件服从为近似，不保证精确复现。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.optionalNotes",
                 fallback: "音符和和声均未提供时不约束音符；无和声时显式空音符列表发送所有音高OFF条件，而不是省略条件，但不保证静音；连接和声时仍与音符条件合并。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.output",
                 fallback: "输出限WAV、48kHz、双声道、最长16秒。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
             Text(workflowText(
                 languageStore,
                 "workflow.musicCapabilities.sampling",
                 fallback: "固定采样：温度1.3、Top-k 40、MusicCoCa CFG 3、音符/鼓 CFG 1。"
             ))
-                .font(.caption)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .foregroundStyle(.workbenchDetail)
         }
     }
@@ -2752,18 +2758,18 @@ private struct WorkflowNodeInspector: View {
                         )).font(.system(size: WorkbenchDesign.Font.body))
                         Text(WorkflowCanvasPresentation.portSummary(port, language: languageStore))
                             .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         if incoming.isEmpty {
                             Text(port.required
                                  ? workflowText(languageStore, "workflow.port.notConnected")
                                  : workflowText(languageStore, "workflow.port.notProvided"))
-                                .font(.caption)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption)
                                 .foregroundStyle(port.required ? Color.orange : Color.secondary)
                         }
                         ForEach(incoming) { connection in
                             HStack {
                                 let title = WorkflowConnectionPresentation.title(connection, graph: controller.graph, registry: controller.registry, tools: controller.tools, language: languageStore)
-                                Text(title).font(.caption.monospaced()).lineLimit(1).help(title)
+                                Text(title).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().lineLimit(1).help(title)
                                 Spacer()
                                 Button(workflowText(languageStore, "workflow.action.disconnect"),
                                        systemImage: "link.badge.minus") {
@@ -2791,7 +2797,7 @@ private struct WorkflowNodeInspector: View {
                         Spacer()
                         Text(WorkflowCanvasPresentation.portSummary(port, language: languageStore))
                             .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
             }
@@ -2807,7 +2813,7 @@ private struct WorkflowNodeInspector: View {
                 HStack {
                     WorkflowStatusBadge(status: step.status, comparison: comparison)
                     Spacer()
-                    Text(step.node.title).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(step.node.title).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if case .unavailable(let diagnostic) = comparison { WorkflowTechnicalDetails(value: diagnostic) }
                 if let error = step.error {
@@ -2848,7 +2854,7 @@ private struct WorkflowNodeInspector: View {
                                    values: step.inputs, operationID: node.operationID, portsAreInputs: true,
                                    controller: controller, onReturnText: onReturnText,
                                    allowsReturn: false, metadata: metadata)
-                    Text(String(describing: step.node.parameters)).font(.caption.monospaced()).textSelection(.enabled)
+                    Text(String(describing: step.node.parameters)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                 }
             } else {
                 Text(workflowText(languageStore, "workflow.execution.noRuns"))
@@ -2967,7 +2973,7 @@ private struct WorkflowFixedToolSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).font(.caption)
+                    Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
                     if let tool {
                         Text(tool.name).font(.headline)
@@ -2999,12 +3005,12 @@ private struct WorkflowFixedToolSheet: View {
                                     tools: controller.tools, language: language)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(identity.title).font(.callout.weight(.medium))
-                                    Text(identity.detail ?? "").font(.caption).foregroundStyle(.workbenchDetail)
+                                    Text(identity.detail ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                     WorkflowTechnicalDetails(value: node.operationID + "\n" + node.id.uuidString)
                                     if let definition {
                                         Text(definition.inputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: true, language: language) }.joined(separator: ", ") + " → "
                                             + definition.outputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: false, language: language) }.joined(separator: ", "))
-                                            .font(.caption).foregroundStyle(.workbenchDetail)
+                                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                     }
                                 }
                             }
@@ -3016,7 +3022,7 @@ private struct WorkflowFixedToolSheet: View {
                             }
                             ForEach(tool.graph.connections) { connection in
                                 Text(WorkflowConnectionPresentation.title(connection, graph: tool.graph, registry: controller.registry, tools: controller.tools, language: language))
-                                    .font(.caption.monospaced()).textSelection(.enabled)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                             }
                         }
                     } else {
@@ -3035,7 +3041,7 @@ private struct WorkflowFixedToolSheet: View {
                 }
             }
         }
-        .padding(20)
+        .workbenchSheetTextPadding()
         .accessibilityIdentifier("canvas-fixed-tool-sheet")
     }
 }
@@ -3157,11 +3163,11 @@ private struct WorkflowFieldEditor: View {
             .disabled(readOnly)
             if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) {
                 Text(workflowText(languageStore, value.string == "automatic" ? "memory.automaticHelp" : "memory.fixedHelp"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             if field.id == "loadingStrategy", WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: "ssdLayered") {
                 Text(workflowText(languageStore, "workflow.loading.quantizedRestriction"))
-                    .font(.caption).foregroundStyle(value.string == "ssdLayered" ? .orange : .secondary)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(value.string == "ssdLayered" ? .orange : .secondary)
             }
         }
     }
@@ -3269,10 +3275,10 @@ private struct WorkflowConnectionInspection: View {
             }
             let snapshots = WorkflowConnectionPresentation.snapshots(connection, graphID: controller.graph?.id ?? UUID(), runs: controller.history(for: connection.targetNode))
             Text(workflowText(language, "workflow.connection.history"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if snapshots.isEmpty {
                 Text(workflowText(language, "workflow.connection.noData"))
-                    .font(.caption)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
             ForEach(snapshots.reversed()) { snapshot in
                 DisclosureGroup(WorkflowHumanPresentation.run(snapshot.run, in: controller.runs, stages: controller.batchStages, language: language) + " · " + WorkflowHumanPresentation.call(snapshot.call, in: WorkflowWorkspacePanels.records(in: snapshot.run), language: language)) {
@@ -3317,7 +3323,7 @@ private struct WorkflowCanvasConnectionInspector: View {
                     Text(targetName + " · " + WorkflowCanvasPresentation.portTitle(operationID: target.operationID, portID: connection.targetPort, fallback: targetDefinition?.inputs.first(where: { $0.id == connection.targetPort })?.title ?? connection.targetPort, input: true, language: language))
                     if let port = sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort }) {
                         Text(WorkflowCanvasPresentation.portDetail(port, language: language))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                     if let step = controller.latestStep(for: source.id),
                        let value = step.outputs[connection.sourcePort] {
@@ -3325,7 +3331,7 @@ private struct WorkflowCanvasConnectionInspector: View {
                             $0.comparison == .matching ? workflowText(language, "canvas.connection.saved")
                                 : WorkflowOutputComparisonText.title($0.comparison, language: language)
                         } ?? workflowText(language, "canvas.connection.saved"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         WorkflowStepValues(title: sourceTitle,
                             values: [connection.sourcePort: value], operationID: source.operationID,
                             portsAreInputs: false, controller: controller,
@@ -3394,7 +3400,7 @@ private struct WorkflowStepValues: View {
                             fallback: port,
                             input: portsAreInputs,
                             language: languageStore
-                        )).font(.caption).foregroundStyle(.workbenchDetail)
+                        )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         switch value {
                         case .asset(let reference):
                             WorkflowAssetPreview(controller: controller, reference: reference)
@@ -3593,7 +3599,7 @@ struct WorkflowAssetPreview: View {
                     "workflow.preview.provenance",
                     fallback: "来源与实际执行参数（本地记录）"
                 )) {
-                    WorkbenchScrollView { Text(sourceMetadata).font(.caption2.monospaced()).textSelection(.enabled) }
+                    WorkbenchScrollView { Text(sourceMetadata).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled) }
                         .frame(maxHeight: 180)
                 }
             }
@@ -3637,7 +3643,7 @@ struct WorkflowCandidatePreview: View {
                         "workflow.candidate.seed",
                         fallback: "seed {seed}",
                         arguments: ["seed": candidate.seed]
-                    )).font(.caption.monospaced())
+                    )).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced()
                     Spacer()
                     if selected {
                         Label(workflowText(languageStore, "workflow.candidate.highlighted"),
@@ -3893,7 +3899,7 @@ private struct WorkflowMetadataRow: View {
             Spacer(minLength: 8)
             Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
         }
-        .font(.caption)
+        .workbenchSheetFont(WorkbenchDesign.Font.caption)
     }
 }
 
@@ -3980,7 +3986,7 @@ private func workflowTemplateMenu(_ entries: [WorkbenchGenerationCommand], langu
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title(key)).font(.headline)
                         Text(title(detail)).font(.body)
-                        Text(title(need)).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(title(need)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(10).contentShape(Rectangle())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))

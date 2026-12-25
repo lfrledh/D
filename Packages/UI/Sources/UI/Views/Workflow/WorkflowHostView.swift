@@ -45,7 +45,7 @@ struct WorkflowHostView: View {
                     onImportAsset: onImportLibraryAsset ?? { Task { await importAsset(controller) } },
                     onDropFile: { url in
                         guard model.projectSession.workflow === controller, controller.canEditCanvas else { return false }
-                        Task { await importAssetURL(url, controller: controller) }; return true
+                        await importAssetURL(url, controller: controller); return true
                     }, onDropCanvasFile: { url, point in
                         guard model.projectSession.workflow === controller, !model.isChangingProject,
                               let owner = controller.assetLibraryOwner, let target = controller.canvasInsertionTarget() else { return false }
@@ -428,7 +428,7 @@ private struct WorkflowMediaPreviewPanel: View {
                 }
             } else { Text(controller.errorMessage != nil ? workflowText(languageStore, controller.errorCode ?? "workflow.stepStatus.failed", arguments: controller.errorArguments ?? [:]) : workflowText(languageStore, "workflow.preview.preparing")) }
         }
-        .padding(20)
+        .workbenchSheetTextPadding()
         .task(id: reference) { ready = await session.prepareWorkflowPreview(reference, controller: controller, requestID: requestID) != nil }
         .onDisappear { session.endWorkflowPreview(reference, requestID: requestID) }
     }

@@ -63,7 +63,7 @@ struct ChatMemoryPanel: View {
         DisclosureGroup(workflowText(copyLanguage, "chat.memoryPanel.summariesAndMemory")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(copyLanguage, "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 ChatAssistancePanel(chat: chat, session: session, section: .summary, wording: wording)
                 ForEach(summaries) { summary in
                     let provenance = ChatProvenancePresentation(summary: summary)
@@ -71,7 +71,7 @@ struct ChatMemoryPanel: View {
                         change { try chat.setSummaryEnabled(summary.id, enabled: value, sessionID: session.id) }
                     }))
                     provenanceDetails(provenance)
-                    Text(summary.text).lineLimit(4).font(.caption).textSelection(.enabled)
+                    Text(summary.text).lineLimit(4).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     WorkbenchActionRow(workflowText(copyLanguage, "chat.memoryPanel.editANewRevision"), icon: "pencil", opens: false) { summaryText = summary.text; editingSummary = summary.id }
                 }
                 NativeTextEditor(value: summaryText, editEpoch: 0, isEditable: true,
@@ -85,7 +85,7 @@ struct ChatMemoryPanel: View {
                     .help(workflowText(copyLanguage, editingSummary == nil ? "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff" : "chat.memoryPanel.editSummaryHelp"))
                 if !chat.isTemporary {
                 WorkbenchDivider()
-                Text(workflowText(copyLanguage, "chat.memoryPanel.permissionHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(workflowText(copyLanguage, "chat.memoryPanel.permissionHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 ChatAssistancePanel(chat: chat, session: session, section: .memory, wording: wording)
                 Toggle(workflowText(copyLanguage, "chat.memoryPanel.usePersonalMemories"), isOn: scopeBinding(.personal))
                 if let id = chat.projectIdentity { Toggle(workflowText(copyLanguage, "chat.memoryPanel.useThisProjectSMemories"), isOn: scopeBinding(.project(id))) }
@@ -93,7 +93,7 @@ struct ChatMemoryPanel: View {
                     let provenance = ChatProvenancePresentation(memory: entry)
                     VStack(alignment: .leading) {
                         Text(entry.text)
-                            .font(.caption).textSelection(.enabled)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         provenanceDetails(provenance)
                         if entry.forgottenAt == nil {
                             HStack {
@@ -116,7 +116,7 @@ struct ChatMemoryPanel: View {
                                     .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
                                     .help(more).accessibilityLabel(more)
                             }
-                        } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).font(.caption).foregroundStyle(.workbenchDetail) }
+                        } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
                     }
                 }
                 WorkbenchPicker(workflowText(copyLanguage, "chat.memoryPanel.saveScope"), selection: $personal) {
@@ -135,8 +135,8 @@ struct ChatMemoryPanel: View {
                         return try .manual(text: memoryText, scope: personal ? .personal : .project(projectID))
                     }
                 }.disabled(memoryText.isEmpty)
-                } else { Text(workflowText(copyLanguage, "chat.memoryPanel.temporaryChatDoesNotReadOrWriteLongTermMemory")).font(.caption) }
-                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+                } else { Text(workflowText(copyLanguage, "chat.memoryPanel.temporaryChatDoesNotReadOrWriteLongTermMemory")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
             }.padding(.top, 6)
         }.workbenchConfirmation(workflowText(copyLanguage, "close04.chat.stopMemoryQuestion"), isPresented: Binding(
             get: { pendingDeactivation != nil }, set: { if !$0 { pendingDeactivation = nil } })) {
@@ -184,7 +184,7 @@ struct ChatMemoryPanel: View {
                     ForEach(source.coveredMessageIDs, id: \.self) { Text($0.uuidString) }
                 }
             }
-        }.font(.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).textSelection(.enabled)
     }
     private func scopeBinding(_ scope: ChatMemoryScope) -> Binding<Bool> {
         Binding(get: { session.memoryScopes?.contains(scope) == true }, set: { value in

@@ -269,8 +269,8 @@ struct ImageReferenceProjectTests {
                 ("image/jpeg", Data(jpeg.dropLast()), .invalid),
                 ("image/png", badCRC, .invalid),
                 ("image/png", jpeg, .formatMismatch),
-                ("image/png", animated, .unsupportedFormat),
-                ("image/png", huge, .resourceLimitExceeded),
+                ("image/png", animated, .animated),
+                ("image/png", huge, .dimensionsTooLarge),
                 ("image/png", png, .inputTooLarge),
             ]
             try FileManager.default.createDirectory(at: fixture.project.appendingPathComponent("Images"), withIntermediateDirectories: false)

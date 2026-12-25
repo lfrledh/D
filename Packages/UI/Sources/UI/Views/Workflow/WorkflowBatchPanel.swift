@@ -23,7 +23,7 @@ import SwiftUI
                 }
             }
             HStack {
-                Text(text("batchReview")).font(.caption)
+                Text(text("batchReview")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 Spacer()
                 Button(text("continueSelected")) { showPlan = true }
                     .buttonStyle(WorkbenchPrimaryButtonStyle())
@@ -35,13 +35,13 @@ import SwiftUI
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(WorkflowHumanPresentation.stage(stage, language: language)).font(.headline)
-                                Text(workflowText(language, "workflow.batch.state." + stage.state.rawValue)).font(.caption)
-                                Text(stage.createdAt, style: .time).font(.caption)
+                                Text(workflowText(language, "workflow.batch.state." + stage.state.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                Text(stage.createdAt, style: .time).workbenchSheetFont(WorkbenchDesign.Font.caption)
                             }
                             let waiting = Self.pendingReviewCount(stage, runsByID: runsByID)
                             let complete = stage.attempts.filter { $0.state == .completed }.count
                             Text("\(complete)/\(stage.attempts.count) " + text("batchCompleted") +
-                                 " · \(waiting) " + text("batchWaiting")).font(.caption)
+                                 " · \(waiting) " + text("batchWaiting")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                             HStack {
                                 if stage.state == .savingBlocked || stage.attempts.contains(where: { $0.state == .savingBlocked }) || (stage.state == .cancelled && controller.hasPendingSaves) {
                                     Button(text("saveOnly")) { Task { await controller.retryBatchSaving(stage.id) } }.disabled(controller.isRunning).help(text("saveOnly.help"))
@@ -75,7 +75,7 @@ import SwiftUI
                                 WorkbenchChoice(text("seedFixed"), value: WorkflowBatchSeedStrategy.fixed)
                                 WorkbenchChoice(text("seedAutomatic"), value: WorkflowBatchSeedStrategy.automatic)
                             }
-                            Text(text("seedEffect")).font(.caption)
+                            Text(text("seedEffect")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     HStack {
@@ -128,19 +128,19 @@ import SwiftUI
                 VStack(alignment: .leading) {
                     Text(WorkflowReviewStatus.title(run, language: language))
                     if let parent = run.batchParent, let parentRun = controller.runs.first(where: { $0.id == parent.runID }) {
-                        Text(text("fixedParent") + " " + WorkflowHumanPresentation.run(parentRun, in: controller.runs, stages: controller.batchStages, language: language)).font(.caption)
+                        Text(text("fixedParent") + " " + WorkflowHumanPresentation.run(parentRun, in: controller.runs, stages: controller.batchStages, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
                     if let schedule = run.planCheckpoint?.batchSeeds {
                         DisclosureGroup(text("actualSeeds")) {
                             ForEach(Array(schedule.assignments.enumerated()), id: \.offset) { index, item in
-                                Text("\(index + 1) · \(item.value)").font(.caption.monospaced()).textSelection(.enabled)
+                                Text("\(index + 1) · \(item.value)").workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                             }
-                            Text(text("seedInherited")).font(.caption)
+                            Text(text("seedInherited")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
                     }
                     if let seconds = attempt.activeSeconds {
-                        Text(text("activeTime") + String(format: " %.2f s", seconds)).font(.caption)
-                    } else { Text(text("timeUnrecorded")).font(.caption) }
+                        Text(text("activeTime") + String(format: " %.2f s", seconds)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    } else { Text(text("timeUnrecorded")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                 }
             }
             if let revealLibrary {

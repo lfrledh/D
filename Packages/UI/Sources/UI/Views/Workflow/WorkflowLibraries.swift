@@ -229,7 +229,7 @@ struct WorkflowLibraryFilters: View {
     var metadata: SharedLibraryStore? = nil
     let onAdd: (UUID, UUID) -> Void
     let onImport: () -> Void
-    let onDropFile: (URL) -> Bool
+    let onDropFile: (URL) async -> Bool
     @State private var query = ""
     @State private var filters: Set<String> = []
     @State private var preview: WorkflowAssetReference?
@@ -290,18 +290,36 @@ struct WorkflowLibraryFilters: View {
                 }
             }
         }.padding(12).workbenchPanel(cornerRadius: 12)
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers, _ in
+        .mediaDrop() { providers, _ in
             guard providers.count == 1, let provider = providers.first,
                   !provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier),
                   controller.canEditCanvas else { return false }
             let owner = controller.assetLibraryOwner
+            do {
+                if let reads = try QuickDropFileRead.beginImages(providers) {
+                    Task { @MainActor in
+                        do {
+                            let files = try await QuickDropFileRead.consume(reads) {
+                                controller.assetLibraryOwner == owner && controller.canEditCanvas
+                            }
+                            defer { withExtendedLifetime(files) {} }
+                            guard files.count == 1, let file = files.first else { return }
+                            _ = await onDropFile(file.url)
+                        } catch {
+                            guard !Task.isCancelled, controller.assetLibraryOwner == owner else { return }
+                            controller.reportIssue(.init(presenting: error, fallbackCode: "rc.image.unreadable"))
+                        }
+                    }
+                    return true
+                }
+            } catch { controller.reportIssue(.init(presenting: error, fallbackCode: "rc.image.unreadable")); return false }
             let read = WorkflowCanvasTransfer.beginDataRead(provider, type: .fileURL)
             Task { @MainActor in
                 do {
                     let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
                     guard controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
                     guard let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
-                    _ = onDropFile(url)
+                    _ = await onDropFile(url)
                 } catch {
                     guard !Task.isCancelled, controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
                     controller.reportIssue(WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed"))

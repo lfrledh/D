@@ -49,9 +49,9 @@ struct ChatConversationImportSheet: View {
                     Text(workflowText(language, "chat.conversationImportSheet.summary"))
                     DisclosureGroup(workflowText(language, "chat.conversationImportSheet.formats")) {
                         Text(workflowText(language, "chat.conversationImportSheet.openWebUIHistoryDMappingV1OrDRoleContent"))
-                    }.font(.caption)
+                    }.workbenchSheetFont(WorkbenchDesign.Font.caption)
                     if !choices.isEmpty {
-                        Text(workflowText(language, "chat.conversationImportSheet.activeBranch")).font(.caption)
+                        Text(workflowText(language, "chat.conversationImportSheet.activeBranch")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
                     if choices.count > 1 {
                         WorkbenchPicker(workflowText(language, "chat.conversationImportSheet.conversation"), selection: $selectedIndex) {
@@ -64,13 +64,13 @@ struct ChatConversationImportSheet: View {
                                 if !preview.systemPrompt.isEmpty { Text(workflowText(language, "chat.role.system") + "\n" + preview.systemPrompt).textSelection(.enabled) }
                                 ForEach(preview.messages.indices, id: \.self) { index in
                                     VStack(alignment: .leading) {
-                                        Text(workflowText(language, "chat.role." + preview.messages[index].role.rawValue)).font(.caption.bold())
+                                        Text(workflowText(language, "chat.role." + preview.messages[index].role.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption).bold()
                                         Text(preview.messages[index].text).textSelection(.enabled)
                                     }
                                 }
                                 if !preview.losses.isEmpty {
                                     Text(workflowText(language, "chat.conversationImportSheet.fieldsThatCannotBeImported")).font(.headline)
-                                    Text(workflowText(language, "chat.conversationImportSheet.lossIntro")).font(.caption)
+                                    Text(workflowText(language, "chat.conversationImportSheet.lossIntro")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                     ChatImportLossList(losses: preview.losses)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -93,7 +93,7 @@ struct ChatConversationImportSheet: View {
                     }
                 }.disabled(saving || preview == nil || (preview?.losses.isEmpty == false && !acceptLosses))
             }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.workbenchSheetTextPadding().frame(maxWidth: .infinity, maxHeight: .infinity)
         .workbenchCloseProtection(isDirty: pendingSave, isSaving: saving, allowsDiscard: false, save: { try await saveImport() })
         .task {
             do {
@@ -122,13 +122,13 @@ struct ChatImportLossList: View {
                 if let number = loss.messageIndex, (0..<ChatInterchange.maximumMessages).contains(number) {
                     Text(workflowText(language, "chat.conversationImportSheet.sourceMessage", arguments: ["number": String(number + 1)]))
                 }
-                if let field = loss.field { Text(verbatim: field).font(.caption.monospaced()) }
+                if let field = loss.field { Text(verbatim: field).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced() }
                 Text(workflowText(language, "chat.conversationImportSheet.loss." + loss.kind.rawValue,
                                   arguments: ["count": String(loss.count ?? 0)]))
                 DisclosureGroup(CommonText.technicalInformation.text(language)) {
                     Text(verbatim: (loss.pointer ?? loss.location) + "\n" + "chat.conversationImportSheet.loss." + loss.kind.rawValue).textSelection(.enabled)
                 }
-            }.font(.caption)
+            }.workbenchSheetFont(WorkbenchDesign.Font.caption)
         }
     }
 }

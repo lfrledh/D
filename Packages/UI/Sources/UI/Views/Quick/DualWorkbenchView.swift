@@ -3,6 +3,18 @@ import DWorkbench
 import SwiftUI
 import UniformTypeIdentifiers
 
+// The app shell lives outside UI. Keep the styling tokens and preferences here.
+public extension View {
+    func workbenchStartupPrimaryButton() -> some View {
+        buttonStyle(WorkbenchPrimaryButtonStyle())
+    }
+
+    @MainActor func workbenchEngineNoticeFont(model: WorkbenchModel?) -> some View {
+        workbenchSheetFont(WorkbenchDesign.Font.caption)
+            .environment(\.chatDisplayPreferences, model?.chatDisplaySettings.preferences ?? ChatDisplayPreferences())
+    }
+}
+
 enum PicturePrompt {
     // Transform a copy only after the exact source answer has been checked.
     static func plain(_ text: String) -> String {
@@ -937,7 +949,7 @@ public struct DualWorkbenchView: View {
             newProject: action(consistencyText(language, "menu.file.new")) { performProjectNavigation { await model.newProject(onFailure: $0) } },
             openProject: action(consistencyText(language, "menu.file.open")) { performProjectNavigation { await model.openProject(onFailure: $0) } },
             recent: model.recentProjects.map { project in action(project.name) { performProjectNavigation { await model.openRecentProject(id: project.id, onFailure: $0) } } },
-            files: action(layoutText(language, automaticWorkspace && owner === automaticQuickModel ? "workspaceFiles" : "projectFiles"), enabled: !usesTemporaryChat && store != nil && instance != nil) {
+            files: action(layoutText(language, "projectFiles"), enabled: !usesTemporaryChat && store != nil && instance != nil) {
                 if let store, let instance { filesRoute = .init(store: store, instanceID: instance, assetID: nil) }
             }, quickDestination: destinations,
             importAsset: action(systemMenuText(language, "import"), enabled: quickModel.projectSession.currentStore != nil && (entry != .workflow || canvasModel.projectSession.workflow?.canEditCanvas == true)) { beginLibraryImport(forCanvas: capturedEntry == .workflow) },
@@ -1279,7 +1291,7 @@ public struct DualWorkbenchView: View {
                 localFeedback
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
                     Text(t("checkingModel"))
-                        .font(.caption).foregroundStyle(.workbenchDetail).padding(.vertical, 5)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).padding(.vertical, 5)
                 }
                 if let context = expandedLibraryContext, let controller = canvasModel.projectSession.workflow {
                     HStack {
@@ -1447,7 +1459,7 @@ public struct DualWorkbenchView: View {
                     .disabled(pictureConfirmation?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
                         .accessibilityIdentifier("chat-transfer-confirm")
                 }
-            }.padding(20)
+            }.workbenchSheetTextPadding()
         }
         .onDisappear { chatCanvasTransfer?.cancel() }
         .onChange(of: chat?.state.selectedSessionID) { chatCanvasTransfer?.cancel() }
@@ -1526,7 +1538,7 @@ public struct DualWorkbenchView: View {
                         previewAsset = nil
                     }
                 }
-            }.padding(20)
+            }.workbenchSheetTextPadding()
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .workbenchSheet(item: $libraryInfo, title: libraryInfo?.item.title ?? CommonText.library.text(language), size: .read, onDismiss: restoreLibraryIfNeeded) { value in

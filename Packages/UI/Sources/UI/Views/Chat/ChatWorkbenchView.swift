@@ -723,6 +723,7 @@ struct ChatWorkbenchView: View {
     @State private var composerUsesTwoRows = false
     @State private var composerFileTargeted = false
     @State private var composerAssetTargeted = false
+    @State private var composerLink = false
     @State private var composerFocusRequest: UUID?
     @State private var pendingMessageFocus: ChatMessageFocusReturn?
     @State private var messageFocusReturn: ChatMessageFocusReturn?
@@ -851,7 +852,7 @@ struct ChatWorkbenchView: View {
                 }
                 return (item.name.isEmpty ? "" : item.name + ": ") + summary
             }.joined(separator: "\n")
-            Text(message).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            Text(message).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
             ForEach(Array(failures.enumerated()), id: \.offset) { _, item in
                 if let video = VideoImportDiagnostic(item.code, item.arguments) {
                     video.technicalInformation(language)
@@ -1049,32 +1050,32 @@ struct ChatWorkbenchView: View {
         switch item {
         case .edit(let edit): editSheet(edit)
         case .message(let owner, let message, let attempt):
-            WorkbenchScrollView { messageDetails(message, session: owner, attempt: attempt).padding(20) }
+            WorkbenchScrollView { messageDetails(message, session: owner, attempt: attempt).workbenchSheetTextPadding() }
                 .workbenchSheet(item: $messagePreview, title: label("preview", "预览"), size: .read) { reference in
                     assetPreview(reference)
                 }
         case .context(let owner):
             if let session, session.id == owner {
-                WorkbenchScrollView { contextPreviewPanel(session).padding(20) }
+                WorkbenchScrollView { contextPreviewPanel(session).workbenchSheetTextPadding() }
             }
         case .storage(let owner):
             if owner == ObjectIdentifier(chat) {
-                WorkbenchScrollView { WorkbenchChatStorageSection(chat: chat).padding(20) }
+                WorkbenchScrollView { WorkbenchChatStorageSection(chat: chat).workbenchSheetTextPadding() }
             }
         case .raw(_, let text):
             VStack(alignment: .leading, spacing: 12) {
                 Button(clarity("copyRaw"), systemImage: "doc.on.doc") { copy(text) }
                 WorkbenchScrollView { Text(text).font(.body.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-            }.padding(20)
+            }.workbenchSheetTextPadding()
 
         case .searchHit(let hit):
             VStack(alignment: .leading, spacing: 12) {
-                Text(label(hit.textVersion == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption)
+                Text(label(hit.textVersion == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 Button(CommonText.copy.text(language), systemImage: "doc.on.doc") { copy(hit.sourceText) }
                 WorkbenchScrollView { Text(hit.sourceText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-            }.padding(20)
+            }.workbenchSheetTextPadding()
         case .request(let attempt):
-            WorkbenchScrollView { requestInspectionPanel(attempt).padding(20) }
+            WorkbenchScrollView { requestInspectionPanel(attempt).workbenchSheetTextPadding() }
 
         case .projectAttachments(let owner):
             ChatProjectAttachmentSheet(chat: chat, sessionID: owner, resolveSession: {
@@ -1138,7 +1139,7 @@ struct ChatWorkbenchView: View {
                             VStack(alignment: .leading) {
                                 Text(item.name).font(.headline)
                                 Text(item.prompt).textSelection(.enabled)
-                                if let configuration = item.configuration { Text(configuration.operationID).font(.caption) }
+                                if let configuration = item.configuration { Text(configuration.operationID).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                             }.padding(.vertical, 6)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1146,7 +1147,7 @@ struct ChatWorkbenchView: View {
                 Button(newLabel("importCopies")) {
                     perform(sessionID: chat.state.selectedSessionID) { try chat.importPresets(data); sheets.detail = nil }
                 }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
-            }.padding(20)
+            }.workbenchSheetTextPadding()
         case .conversationImport(let data, let title):
             ChatConversationImportSheet(data: data, title: title, containsImport: { id in chat.state.sessions.contains { $0.id == id } },
                 onClose: { sheets.detail = nil }, onAccept: { index, chosenTitle, allowingLosses, importID in
@@ -1160,7 +1161,7 @@ struct ChatWorkbenchView: View {
 
     private func assetPreview(_ reference: WorkflowAssetReference) -> some View {
         WorkbenchScrollView {
-            QuickAssetPreview(store: chat.store, reference: reference, compact: false).padding(20)
+            QuickAssetPreview(store: chat.store, reference: reference, compact: false).workbenchSheetTextPadding()
         }
     }
 
@@ -1348,7 +1349,7 @@ struct ChatWorkbenchView: View {
                 LazyVStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     if !search.isEmpty && !showDeleted {
                         Text(newLabel("lexicalResults"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         let hits = searchHits(sessions)
                         let titles = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.title) })
                         ForEach(hits.indices, id: \.self) { index in
@@ -1365,10 +1366,10 @@ struct ChatWorkbenchView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(titles[hit.sessionID] ?? "")
-                                        .font(.caption).bold().lineLimit(1).help(titles[hit.sessionID] ?? "")
+                                        .workbenchSheetFont(WorkbenchDesign.Font.caption).bold().lineLimit(1).help(titles[hit.sessionID] ?? "")
                                     Text(searchExcerpt(hit)).lineLimit(2).help(searchExcerpt(hit))
                                     if let version = hit.textVersion {
-                                        Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption2).foregroundStyle(.workbenchDetail)
+                                        Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
@@ -1418,9 +1419,9 @@ struct ChatWorkbenchView: View {
                         }
                     }
                     Text(item.isUnreadable ? workflowText(language, "chat.repair.pageBadge") : "\(item.messages.count) " + label("messages", "条消息"))
-                        .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).monospacedDigit().foregroundStyle(.workbenchDetail)
                     if let tags = item.contextChoices?.tags, !tags.isEmpty {
-                        Text(tags.joined(separator: " · ")).font(.system(size: WorkbenchDesign.Font.caption))
+                        Text(tags.joined(separator: " · ")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                             .foregroundStyle(.workbenchDetail).lineLimit(1).help(tags.joined(separator: " · "))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1504,21 +1505,23 @@ struct ChatWorkbenchView: View {
     private func conversation(_ session: ChatSession, width: CGFloat, height: CGFloat, sidebarShown: Bool) -> some View {
         let structure = chat.transcriptStructure(for: session)
         let latestAnswerID = structure.path.last(where: { $0.role == .assistant })?.id
+        let centerGuide = session.selectedLeafID == nil && session.messages.isEmpty
+            && session.originSessionID == nil && session.importLossNotes?.isEmpty != false
         let draftIsEmpty = session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 0) {
             conversationTitle(session, leaves: structure.leaves)
               ScrollViewReader { scrollProxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: centerGuide ? 0 : 14) {
                         if let notes = session.importLossNotes, !notes.isEmpty {
                             DisclosureGroup(newLabel("importLosses")) {
                                 if let losses = session.importLossDetails { ChatImportLossList(losses: losses) }
-                                else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).font(.caption).textSelection(.enabled) } }
+                                else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) } }
                             }
                         }
                         if session.originSessionID != nil {
                             Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。"))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                         ForEach(structure.path) { message in
                             let siblings = structure.siblings[(message.parentID?.uuidString ?? "root") + ":" + message.role.rawValue] ?? []
@@ -1548,8 +1551,16 @@ struct ChatWorkbenchView: View {
                                 .chatMeasured("message-\(message.id.uuidString)", probe: layoutProbe)
                         }
                         if session.selectedLeafID == nil {
-                            ChatEmptyConversationView(onNew: onChooseModel, hasModel: Self.hasModel(session))
-                                .disabled(chat.saveIssue != nil || session.archived || session.contextChoices?.deletedAt != nil)
+                            ZStack {
+                                if centerGuide {
+                                    // Fill the viewport until the first send, allowing taller text to grow.
+                                    // Reserve one point for the existing bottom target.
+                                    Color.clear.containerRelativeFrame(.vertical) { height, _ in max(0, height - 1) }
+                                        .allowsHitTesting(false)
+                                }
+                                ChatEmptyConversationView(onNew: onChooseModel, hasModel: Self.hasModel(session))
+                                    .disabled(chat.saveIssue != nil || session.archived || session.contextChoices?.deletedAt != nil)
+                            }
                             // Only empty conversations use this fallback target.
                             // With messages, an extra row adds trailing stack spacing.
                             Color.clear.frame(height: 1).id("chat-transcript-bottom")
@@ -1558,7 +1569,9 @@ struct ChatWorkbenchView: View {
                         .background(WorkbenchScrollGeometry().allowsHitTesting(false))
                         .frame(maxWidth: CGFloat(model.chatDisplaySettings.preferences.transcriptWidth))
                         .frame(maxWidth: .infinity)
-                        .padding(.horizontal, WorkbenchDesign.Space.historyInset).padding(.top, WorkbenchDesign.Space.block).padding(.bottom, WorkbenchDesign.Space.historyInset)
+                        .padding(.horizontal, WorkbenchDesign.Space.historyInset)
+                        .padding(.top, centerGuide ? 0 : WorkbenchDesign.Space.block)
+                        .padding(.bottom, centerGuide ? 0 : WorkbenchDesign.Space.historyInset)
                 }
                 // Reading is observation, not a persistent request to align the
                 // entire message. A Markdown paragraph may regain focus after a
@@ -2042,12 +2055,12 @@ struct ChatWorkbenchView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(newLabel("answerSources")).font(.headline)
                     if let attempt = value.attempt, let question = value.question {
-                        Text(attempt.createdAt, style: .date).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(attempt.createdAt, style: .date).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         Text(newLabel("questionMaterials")).font(.subheadline)
                         ForEach(question.attachments.filter { $0.sourceOnly != true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         if question.attachments.contains(where: { $0.sourceOnly == true }) {
                             Text(newLabel("recordedOriginals")).font(.subheadline)
-                            Text(newLabel("originalsNote")).font(.caption).foregroundStyle(.workbenchDetail)
+                            Text(newLabel("originalsNote")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             ForEach(question.attachments.filter { $0.sourceOnly == true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         }
                         ForEach(question.knowledgeExcerpts ?? []) { excerpt in
@@ -2060,7 +2073,7 @@ struct ChatWorkbenchView: View {
                         if question.attachments.isEmpty, (question.knowledgeExcerpts ?? []).isEmpty {
                             Text(newLabel("noQuestionMaterials")).foregroundStyle(.workbenchDetail)
                         }
-                        Text(newLabel("sourceHistoryNote")).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(newLabel("sourceHistoryNote")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         Button(newLabel("inspectRequest")) {
                             guard let current = chat.selectedSession, let recorded = sourceProjection(selection, in: current)?.attempt else { return }
                             present(.request(recorded))
@@ -2148,38 +2161,38 @@ struct ChatWorkbenchView: View {
                 Text(newLabel("contextPreviewTitle")).font(.subheadline.bold())
             }
             Text(newLabel("contextPreviewNote"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if chat.hasPendingAutomaticSearch(for: session) {
-                Text(label("pendingSearchNote", "")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(label("pendingSearchNote", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             let result = Result { try chat.contextPreview(sessionID: session.id) }
             let summaries = (try? result.get().summaryUses) ?? []
             ForEach(chat.selectedPath) { message in
                 let status = ChatContextRowStatus.forMessage(message, in: session, summaryUses: summaries)
                 let summary = newLabel("contextRow.\(status.rawValue)") + " · " + branchSummary(message)
-                Text(summary).font(.caption).lineLimit(2).help(summary)
+                Text(summary).workbenchSheetFont(WorkbenchDesign.Font.caption).lineLimit(2).help(summary)
                     .chatMeasured("context-row-\(message.id.uuidString)", probe: layoutProbe)
                     .accessibilityIdentifier("chat-context-row-\(message.id.uuidString)")
             }
             switch result {
             case .success(let plan):
                 Text(workflowText(language, "chat.estimatedInput", arguments: ["count": String(plan.estimatedTokens)]))
-                    .font(.caption)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
                     .help(label("inputEstimateHelp", ""))
                 if let limit = session.configuration?.parameters["maximumPromptTokens"]?.integer {
                     Text(workflowText(language, "chat.inputLimit", arguments: ["count": String(limit)]))
-                        .font(.caption)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption)
                     if plan.estimatedTokens > limit {
                         Text(newLabel("overEstimate"))
-                            .font(.caption).foregroundStyle(.red)
-                        Text(label("inputEstimateHelp", "")).font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
+                        Text(label("inputEstimateHelp", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
                 Text(newLabel("contextMedia") + String(plan.images.count) +
                      newLabel("contextVideos") + String(plan.videos.count))
-                    .font(.caption)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
             case .failure(let error):
-                WorkbenchIssueText(raw: error.localizedDescription, key: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: error.localizedDescription, key: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                     .accessibilityIdentifier("chat-context-preview-error")
             }
         }.accessibilityIdentifier("chat-context-preview")
@@ -2192,7 +2205,7 @@ struct ChatWorkbenchView: View {
             Text(newLabel("frozenRequest"))
                 .font(.subheadline.bold())
             Text(newLabel("frozenRequestNote"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ForEach(snapshot.sections.filter { ["input", "messages"].contains($0.id) }) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(requestSectionTitle(section)).font(.subheadline.bold())
@@ -2209,7 +2222,7 @@ struct ChatWorkbenchView: View {
             }.accessibilityIdentifier("chat-copy-request-json")
             ChatRunFeedbackView(chat: chat, attempt: attempt).id(attempt.id)
             DisclosureGroup(newLabel("rawDetails")) {
-                Text(snapshot.redactedJSON).font(.caption.monospaced()).textSelection(.enabled)
+                Text(snapshot.redactedJSON).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                     .accessibilityIdentifier("chat-request-json")
             }
         }.accessibilityIdentifier("chat-request-inspection")
@@ -2239,9 +2252,9 @@ struct ChatWorkbenchView: View {
         let value = field.valueParts.map { requestDisplayText($0) }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             Text(value.isEmpty ? newLabel("notSpecified") : value)
-                .font(.caption.monospaced()).textSelection(.enabled)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
         }.chatMeasured("request-field-\(section)-\(field.id)-\(attempt.uuidString)", probe: layoutProbe)
     }
 
@@ -2637,7 +2650,7 @@ struct ChatWorkbenchView: View {
                 DisclosureGroup(newLabel("contextMemory"), isExpanded: $contextExpanded) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                         if showContextPreview { contextPreviewPanel(session) }
-                        Text(newLabel("contextScopeHint")).font(.caption).foregroundStyle(.workbenchDetail)
+                        Text(newLabel("contextScopeHint")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         ChatMemoryPanel(chat: chat, session: session, wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                             .id(session.id.uuidString + ":memory")
                     }
@@ -2653,7 +2666,7 @@ struct ChatWorkbenchView: View {
                         parameterFields(session, definition: definition, advanced: false)
                         parameterFields(session, definition: definition, advanced: true)
                         DisclosureGroup(newLabel("templatePreview")) {
-                            Text(newLabel("templatePurpose")).font(.caption).foregroundStyle(.workbenchDetail)
+                            Text(newLabel("templatePurpose")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             ChatTemplatePanel(chat: chat, sessionID: session.id).id(session.id.uuidString + ":template")
                         }
                     }
@@ -2663,18 +2676,18 @@ struct ChatWorkbenchView: View {
                 #endif
             }.modifier(ChatContentBlock())
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(label("futureOnly", "更改只影响之后的生成。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 DisclosureGroup(newLabel("technicalName")) {
-                    Text(newLabel("systemPromptMeaning")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(newLabel("systemPromptMeaning")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let notes = session.importLossNotes, !notes.isEmpty {
                     DisclosureGroup(newLabel("importLosses")) {
                         if let losses = session.importLossDetails { ChatImportLossList(losses: losses) }
-                        else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).font(.caption).textSelection(.enabled) } }
+                        else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) } }
                     }
                 }
                 if session.originSessionID != nil {
-                    Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
             }.padding(.horizontal, WorkbenchDesign.Space.labelInset)
         }
@@ -2687,7 +2700,7 @@ struct ChatWorkbenchView: View {
         let range = chatEditorHeightRange(pointSize: pointSize)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             HStack(spacing: WorkbenchDesign.Space.block) {
-                Text(title).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
+                Text(title).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 Spacer(minLength: 0)
                 WorkbenchMenu(title) {
                     WorkbenchMenuAction(label("clearSystem", "清空系统提示")) {
@@ -2758,7 +2771,7 @@ struct ChatWorkbenchView: View {
                 if field.id != fields.first?.id { WorkbenchDivider() }
                 if field.id == "toolsJSON" {
                     Text(newLabel("customTools")).font(.subheadline)
-                    Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 QuickParameterField(ownerID: session.id.uuidString, operationID: node.operationID,
                     modelIdentity: node.parameters["modelID"]?.string,
@@ -2855,7 +2868,7 @@ struct ChatWorkbenchView: View {
                     storageActions
                 }
             }
-            .font(.caption)
+            .workbenchSheetFont(WorkbenchDesign.Font.caption)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chat-storage-limit")
         }
@@ -2901,11 +2914,11 @@ struct ChatWorkbenchView: View {
             }
             importFailureText(for: session.id)
             if let issue = issues[session.id], !isStorageDecision(issueCodes[session.id]) {
-                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red)
+                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
             storageNotice
             if let issue = chat.saveIssue, !isStorageDecision(chat.saveIssueCode) {
-                Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(issue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language)).font(.caption).foregroundStyle(.red)
+                Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(issue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
             if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
                 Button(CommonText.retrySaving.text(language)) { Task { await chat.retrySave() } }
@@ -2947,7 +2960,7 @@ struct ChatWorkbenchView: View {
             }
             if chat.isAssisting {
                 HStack {
-                    Text(newLabel("assistanceRunning")).font(.caption)
+                    Text(newLabel("assistanceRunning")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     Spacer()
                     Button(newLabel("stopAssistance")) { Task { await chat.cancelAssistance() } }
                 }
@@ -2984,18 +2997,18 @@ struct ChatWorkbenchView: View {
             }
             importFailureText(for: session.id)
             if let issue = issues[session.id], !isStorageDecision(issueCodes[session.id]) {
-                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if let saveIssue = chat.saveIssue, saveIssue != issues[session.id], !isStorageDecision(chat.saveIssueCode) {
                 Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(saveIssue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language))
-                    .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if let globalIssue, !isStorageDecision(globalIssueCode) {
-                WorkbenchIssueText(raw: globalIssue, key: globalIssueCode, arguments: globalIssueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: globalIssue, key: globalIssueCode, arguments: globalIssueArguments).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if chat.selectedPath.last?.role == .user {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             storageNotice
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
@@ -3021,7 +3034,7 @@ struct ChatWorkbenchView: View {
                             let owner = session.id
                             Task { await importURLs(urls, sessionID: owner) }
                         }, onImagePromise: { receiveComposerImages($0, owner: session.id) },
-                        onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
+                        onFileHover: { composerFileTargeted = $0 }, onWebLinkHover: { composerLink = $0 }, onCanvasDrop: { items in
                             let owner = session.id
                             Task { await importSharedAssets(items, sessionID: owner) }
                         }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
@@ -3082,7 +3095,7 @@ struct ChatWorkbenchView: View {
                 receive: { reads, _ in receiveComposerImages(.success(reads), owner: session.id) },
                 failure: { _ = receiveComposerImages(.failure($0), owner: session.id) })
         }
-        .onDrop(of: [.workflowCanvasItem, .url, .image], isTargeted: $composerAssetTargeted) { providers, _ in
+        .mediaDrop(isTargeted: $composerAssetTargeted, editorLink: composerLink) { providers, _ in
             guard workspaceVisible, !providers.isEmpty else { return false }
             // One representation per gesture. Never ask URL Transferable to
             // inspect an internal item (even if its payload later fails).
@@ -3096,12 +3109,11 @@ struct ChatWorkbenchView: View {
                 } catch { return receiveComposerImages(.failure(error), owner: session.id) }
             }
             let selected = custom.isEmpty ? providers : custom
+            guard !custom.isEmpty || selected.allSatisfy({ $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else { return false }
             let owner = session.id
             let controller = chat
             let reads = selected.map { provider in
-                let type: UTType = custom.isEmpty
-                    ? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : .url)
-                    : .workflowCanvasItem
+                let type: UTType = custom.isEmpty ? .fileURL : .workflowCanvasItem
                 return WorkflowCanvasTransfer.beginDataRead(provider, type: type)
             }
             Task { @MainActor in
@@ -3224,8 +3236,8 @@ struct ChatWorkbenchView: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(title).font(.caption).lineLimit(1).help(title)
-                    Image(systemName: "chevron.down").font(.caption2)
+                    Text(title).workbenchSheetFont(WorkbenchDesign.Font.caption).lineLimit(1).help(title)
+                    Image(systemName: "chevron.down").workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }.padding(.horizontal, 8).frame(minHeight: WorkbenchDesign.Height.control).contentShape(Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).workbenchPanel(in: Capsule())
                 .disabled(chat.isRunning || chat.saveIssue != nil || chat.pendingSaveAttemptID != nil || session.archived)
@@ -3321,7 +3333,7 @@ struct ChatWorkbenchView: View {
             }
         } label: { Image(systemName: "plus").font(.system(size: WorkbenchDesign.Icon.action)) }
             .buttonStyle(ChatChromeIconStyle(diameter: sidebar ? WorkbenchDesign.Height.control : WorkbenchDesign.Height.composerControl,
-                fill: WorkbenchDesign.Ink.block))
+                fill: sidebar ? 0 : WorkbenchDesign.Ink.block))
             .help(title).accessibilityLabel(title).accessibilityIdentifier(sidebar ? "chat-attachments-sidebar-menu" : "chat-attachments-menu")
             .disabled(!sidebar && (filePanelBusy || !editable))
     }
@@ -3391,11 +3403,11 @@ struct ChatWorkbenchView: View {
             Button { present(.preview(item.reference)) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: attachmentIcon(item)).font(.system(size: 12))
-                    Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle).frame(maxWidth: attachmentHeight * 6)
+                    Text(item.name).workbenchSheetFont(WorkbenchDesign.Font.caption).lineLimit(1).truncationMode(.middle).frame(maxWidth: attachmentHeight * 6)
                 }.frame(minHeight: attachmentHeight).contentShape(Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: 0)).help(item.name)
             Button { removeAttachment(item, sessionID) } label: {
-                Image(systemName: "xmark").font(.caption2)
+                Image(systemName: "xmark").workbenchSheetFont(WorkbenchDesign.Font.caption)
             }.buttonStyle(ChatChromeIconStyle(diameter: attachmentHeight - WorkbenchDesign.Space.contentInset))
                 .help(label("remove", "移除")).accessibilityLabel(label("remove", "移除"))
                 .accessibilityIdentifier("chat-attachment-remove-" + item.id.uuidString)
@@ -3416,7 +3428,7 @@ struct ChatWorkbenchView: View {
                     Image(systemName: attachmentIcon(item)).accessibilityHidden(true)
                     Text(item.name).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !removable { Text(kind).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if !removable { Text(kind).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
                 }.frame(minHeight: WorkbenchDesign.Height.row).contentShape(Rectangle())
             }.buttonStyle(ChatRowButtonStyle()).help(item.name + " · " + kind)
                 .accessibilityLabel(label("preview", "预览") + " · " + item.name + " · " + kind)
@@ -3557,7 +3569,11 @@ struct ChatWorkbenchView: View {
         let pasteboard = NSPasteboard.general
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty { await importURLs(files, sessionID: sessionID); return }
-        guard let png = pasteboard.data(forType: .png), png.count <= 64 * 1_024 * 1_024 else {
+        if StillImageDrop.webOnly(pasteboard) {
+            report(workflowText(language, "image.drop.webOnly"), for: sessionID, code: "image.drop.webOnly")
+            return
+        }
+        guard let png = StillImageDrop.clipboard(pasteboard) else {
             report(newLabel("pasteAttachmentMissing"), for: sessionID); return
         }
         let owner = chat
@@ -3572,8 +3588,9 @@ struct ChatWorkbenchView: View {
     private func importURLs(_ urls: [URL], sessionID: UUID, knowledge: Bool = false,
                             directoryEntries: [ChatKnowledgeDirectoryInventory.Entry] = []) async {
         guard !urls.isEmpty else { return }
-        guard urls.contains(where: { $0.isFileURL && (DocumentTextExtractor.supportsPlainText(fileExtension: $0.pathExtension) || ["pdf", "docx", "png", "jpg", "jpeg", "mp4"].contains($0.pathExtension.lowercased())) }) else {
-            report(newLabel("supportedDocuments"), for: chat.state.selectedSessionID); return
+        guard urls.contains(where: \.isFileURL) else {
+            report(workflowText(language, "image.drop.webOnly"), for: sessionID, code: "image.drop.webOnly")
+            return
         }
         let resolved: UUID?
         do { resolved = try composerOwner(sessionID, creating: true) }
@@ -3588,16 +3605,11 @@ struct ChatWorkbenchView: View {
             guard owner === chat, store === chat.store, chat.isLoaded,
                   chat.state.sessions.contains(where: { $0.id == sessionID }) else { break }
             guard url.isFileURL else { failures.append(.init(name: url.absoluteString, raw: "", code: "chat.fileOnly")); continue }
-            guard DocumentTextExtractor.supportsPlainText(fileExtension: url.pathExtension) ||
-                  ["pdf", "docx", "png", "jpg", "jpeg", "mp4"].contains(url.pathExtension.lowercased()) else {
-                failures.append(.init(name: url.lastPathComponent, raw: "", code: "chat.supportedDocuments"))
-                continue
-            }
             let scoped = url.startAccessingSecurityScopedResource()
             do {
                 if let entry = directoryEntries.first(where: { $0.url == url }) { try entry.validateUnchanged() }
                 try Task.checkCancellation()
-                let published = try await store.importWorkflowMediaFile(at: url)
+                let published = try await store.importChatAttachment(at: url)
                 onAssetsChanged()
                 if knowledge {
                     try await chat.addKnowledgeDocument(published.record.reference, name: url.lastPathComponent, ocr: ocr)
@@ -3835,7 +3847,7 @@ struct ChatWorkbenchView: View {
         let memoryNote = workflowText(language, "chat.sessionPackageMemory")
         panel.accessoryView = NSHostingView(rootView:
             DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                Text(memoryNote).font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text(memoryNote).workbenchSheetFont(WorkbenchDesign.Font.caption).fixedSize(horizontal: false, vertical: true)
             }.frame(width: 360, alignment: .leading).padding(6))
         return panel
     }
@@ -4065,9 +4077,9 @@ private struct ChatEditForm: View {
         VStack(alignment: .trailing, spacing: WorkbenchDesign.Space.groupInset) {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                    if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.workbenchDetail) }
-                    if edit.kind == .answer { Text(newLabel("originalPreserved")).font(.caption).foregroundStyle(.workbenchDetail) }
-                    if edit.kind == .tags { Text(newLabel("tagLines")).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .message { Text(label("editMessageNote", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .answer { Text(newLabel("originalPreserved")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .tags { Text(newLabel("tagLines")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
                     if edit.kind == .rename {
                         TextField(title, text: $text)
                             .textFieldStyle(.plain).font(.system(size: pointSize))
@@ -4086,7 +4098,7 @@ private struct ChatEditForm: View {
                     if let issue = saveFailure ?? issue {
                         WorkbenchIssueText(raw: issue, key: saveFailure == nil ? issueCode : saveFailureCode,
                             arguments: saveFailure == nil ? issueArguments : saveFailureArguments)
-                            .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -4101,7 +4113,7 @@ private struct ChatEditForm: View {
                     .accessibilityIdentifier("chat-edit-save")
                     .help(applied ? label("clarity.retrySaveHelp", "只重试保存，不重新生成。") : "")
             }.frame(maxWidth: pointSize * (edit.kind == .rename && !applied ? 14 : 28))
-        }.padding(20).disabled(saving)
+        }.workbenchSheetTextPadding().disabled(saving)
         .workbenchCloseProtection(isDirty: applied || text != edit.text, isSaving: saving, allowsDiscard: !applied, save: { try await saveDraft() })
     }
 

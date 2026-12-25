@@ -242,14 +242,14 @@ struct SharedModelVariantCard: View {
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
                 preparationMenu
             }
-            ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: .caption)
+            ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
             ForEach(shown, id: \.id) { function in
                 functionRow(function)
             }
             if functions.count > 3 {
                 WorkbenchActionRow(t(expanded ? "fewer" : "more"), icon: expanded ? "chevron.up" : "chevron.down", opens: false) { expanded.toggle() }
             }
-            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
+            if case .unavailable(let reason) = entry.selection { Text(reason).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
             .onTapGesture(perform: choose)
@@ -301,7 +301,7 @@ struct SharedModelVariantCard: View {
                     preparationMenu
                 }.padding(.horizontal, WorkbenchDesign.Space.contentInset)
             }
-            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
+            if case .unavailable(let reason) = entry.selection { Text(reason).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }
         }.accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     private var primaryTitle: String { selectingQuickModel ? pickerTitle : t("add") }
@@ -312,7 +312,7 @@ struct SharedModelVariantCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.callout)
                 Text(definition.inputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: true, language: language) }.joined(separator: ", ") + " → " + definition.outputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: false, language: language) }.joined(separator: ", "))
-                    .font(.caption2).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button { add(definition.id) } label: { Image(systemName: selectingQuickModel ? "checkmark" : "plus") }
                 .buttonStyle(WorkbenchIconButtonStyle()).disabled(reason != nil)

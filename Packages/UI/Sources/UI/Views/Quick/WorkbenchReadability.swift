@@ -49,6 +49,62 @@ struct WorkbenchScrollGeometry: NSViewRepresentable {
     }
     static func dismantleNSView(_ view: WorkbenchBackgroundNSView, coordinator: ()) { view.owner?.readability.remove(view); view.owner = nil }
 }
+
+/// The graph scrolls behind the shell. This marker lives in its document, but
+/// its rectangle is already in the flipped viewport, independent of pan and zoom.
+struct WorkbenchCanvasScrollGeometry: NSViewRepresentable {
+    let area: CGRect
+    let lowerEdge: CGFloat?
+
+    static func tracks(in area: CGRect, above lowerEdge: CGFloat?) -> CGRect {
+        guard let lowerEdge else { return area }
+        let bottom = min(area.maxY, lowerEdge - WorkbenchDesign.Space.gap)
+        return CGRect(x: area.minX, y: area.minY, width: area.width, height: max(0, bottom - area.minY))
+    }
+
+    final class Marker: NSView {
+        private static let markers = NSMapTable<NSScrollView, Marker>.weakToWeakObjects()
+        private weak var scroll: NSScrollView?
+        private var area: CGRect = .zero
+
+        static func area(for scroll: NSScrollView) -> CGRect? {
+            markers.object(forKey: scroll)?.area
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            update(window == nil ? nil : enclosingScrollView, area: area)
+        }
+
+        func update(_ next: NSScrollView?, area: CGRect) {
+            guard scroll !== next || self.area != area else { return }
+            if let scroll, scroll !== next, Self.markers.object(forKey: scroll) === self {
+                Self.markers.removeObject(forKey: scroll)
+                notify(scroll)
+            }
+            self.area = area
+            scroll = next
+            if let next {
+                Self.markers.setObject(self, forKey: next)
+                notify(next)
+            }
+        }
+
+        private func notify(_ scroll: NSScrollView) {
+            for case let overlay as WorkbenchScrollOverlay in scroll.subviews {
+                overlay.trackAreaChanged()
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {
+        view.update(view.enclosingScrollView, area: Self.tracks(in: area, above: lowerEdge))
+    }
+    static func dismantleNSView(_ view: Marker, coordinator: ()) { view.update(nil, area: .zero) }
+}
+
 struct WorkbenchScrollView<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {

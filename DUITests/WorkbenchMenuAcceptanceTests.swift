@@ -57,15 +57,14 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         let generate = en ? "Start Generation" : "开始生成"
         let run = en ? "Run…" : "运行…"
         let createAction = inChat ? send : (inQuick ? generate : run)
-        // File scope is independent of the selected mode. A named project
-        // can itself be called "Independent Workspace".
-        let independent = options["D_MENU_INDEPENDENT"] == "1"
+        // Both destinations use the same label. Keep the obsolete label in the
+        // owned set so an extra copy of the command also fails this check.
         let projectFiles = en ? "Project Files and Backups…" : "项目文件与备份…"
         let workspaceFiles = en ? "Workspace Files and Backups…" : "工作区文件与备份…"
         let destination = en ? "Save Quick Generation To" : "快速生成保存到"
         var files = en ? ["New Project…", "Open Project…", "Recent Projects", "Save Changes"]
             : ["新建项目…", "打开项目…", "最近项目", "保存更改"]
-        files.append(independent ? workspaceFiles : projectFiles)
+        files.append(projectFiles)
         if inQuick { files.append(destination) }
         files += en ? ["Import Assets…", "Import Conversation…", "Export Selected Assets…", "Close Window"]
             : ["导入资产…", "导入对话…", "导出所选资产…", "关闭窗口"]

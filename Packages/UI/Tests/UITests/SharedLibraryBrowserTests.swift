@@ -11,6 +11,17 @@ import UniformTypeIdentifiers
 
 @Suite @MainActor
 struct SharedLibraryBrowserTests {
+    @Test func resourceRowsOmitUnknownReadinessAndNeverRepeatTheAssetCategory() {
+        for kind in SharedLibraryItemKind.allCases {
+            for state in SharedLibraryReadiness.allCases {
+                let item = SharedLibraryItem(key: "row", title: "Row", kind: kind, readiness: state)
+                let footer = SharedLibraryBrowserLogic.rowFooter(item, readiness: state.rawValue, kind: kind.rawValue)
+                let parts = [state == .unknown ? nil : state.rawValue, kind == .asset ? nil : kind.rawValue].compactMap { $0 }
+                #expect(footer == (parts.isEmpty ? nil : parts.joined(separator: " · ")))
+            }
+        }
+    }
+
     @Test func currentInstanceIsVisibleBeforeLibraryDetailsReturn() {
         let a = ProjectManifest(name: "A")
         var backup = a

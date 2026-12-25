@@ -54,7 +54,7 @@ struct SharedLibraryPropertyControls: View {
                 if showsActions, let failure { Text(failure).foregroundStyle(.red) }
                 Text(t("sourceFilterHint")).foregroundStyle(.workbenchDetail)
             }
-        }.font(.caption).textFieldStyle(WorkbenchGlassTextFieldStyle())
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption).textFieldStyle(WorkbenchGlassTextFieldStyle())
         .onChange(of: applyRequest) { _, _ in applyChanges() }
         .onAppear {
             widthMin = properties.width?.minimum.map(String.init) ?? ""; widthMax = properties.width?.maximum.map(String.init) ?? ""
@@ -116,7 +116,7 @@ struct SharedLibraryPropertySummary: View {
             if !p.isEmpty {
                 Text(t("missingFields") + ": \(missingCount)").foregroundStyle(.workbenchDetail)
             }
-        }.font(.caption2)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption)
     }
     private var missingCount: Int {
         var base = query; base.properties = nil
@@ -195,7 +195,7 @@ struct SharedLibraryScopeControls: View {
                 }
             }
             Text(query.scope.map { SharedLibraryScopeSummary.readable($0, text: t) } ?? t("registeredScope"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         }
     }
     private struct RunScope {

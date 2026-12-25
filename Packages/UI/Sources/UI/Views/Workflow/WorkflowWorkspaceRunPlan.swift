@@ -135,12 +135,12 @@ import SwiftUI
                     let layers=WorkflowWorkspaceRunDraft.layers(draft.slice.plan)
                     ForEach(layers.indices,id:\.self) { index in
                         VStack(alignment:.leading,spacing:5) {
-                            Text(workflowText(language, "metadata.panel.workspace.frontier", arguments: ["n": String(index + 1)])).font(.caption.weight(.semibold))
+                            Text(workflowText(language, "metadata.panel.workspace.frontier", arguments: ["n": String(index + 1)])).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
                             ForEach(layers[index]) { step in
                                 HStack {
                                     let mark=draft.marks(batch: options.batch)[step.id]!
                                     Label(WorkflowHumanPresentation.name(step.node,in:draft.graph.nodes,language:language),systemImage:mark.icon)
-                                    Text(mark.title(language)).font(.caption).foregroundStyle(.workbenchDetail)
+                                    Text(mark.title(language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                         .help(mark.kind == .mayReuse ? text("mayReuse.help") : mark.title(language))
                                 }
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
@@ -156,10 +156,10 @@ import SwiftUI
                                 ForEach(nested.indices, id: \.self) { i in
                                     let row = nested[i]
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(workflowText(language, row.context)).font(.caption).foregroundStyle(.workbenchDetail)
+                                        Text(workflowText(language, row.context)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
-                                            Text(nestedTitle(row, definition: operation, kind: kind)).font(.caption)
+                                            Text(nestedTitle(row, definition: operation, kind: kind)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                         }
                                     }.padding(.leading, CGFloat(min(row.depth, 4)) * 12)
                                 }

@@ -34,23 +34,23 @@ struct WorkflowLanguageResultView: View {
                 if let answer = response?.finalText, !answer.isEmpty {
                     Text(answer).textSelection(.enabled)
                 } else if content.reasoningOnly, let reasoning = response?.reasoningText {
-                    Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(workflowText(language, "partial.reasoning")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     Text(reasoning).textSelection(.enabled)
                 } else if !content.rawText.isEmpty {
-                    Text(workflowText(language, "partial.raw")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(workflowText(language, "partial.raw")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     Text(content.rawText).textSelection(.enabled)
                 }
                 if let answerNotice, !answerNotice.emptyAnswer {
-                    Text(answerNotice.text(language)).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(answerNotice.text(language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let end = end ?? content.end, end.interrupted {
                     if answerNotice?.emptyAnswer != true {
                         Text(PartialOutputPresentation.notice(end, reasoningOnly: content.reasoningOnly, outputLimit: outputLimit, language: language))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
-                    Text(workflowText(language, "partial.contract")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(workflowText(language, "partial.contract")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
-                if pendingSave { Text(workflowText(language, "partial.notSaved")).font(.caption).foregroundStyle(.red) }
+                if pendingSave { Text(workflowText(language, "partial.notSaved")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red) }
                 HStack(spacing: 4) {
                     Button {
                         NSPasteboard.general.clearContents()
@@ -60,13 +60,13 @@ struct WorkflowLanguageResultView: View {
                     .accessibilityLabel(CommonText.copy.text(language))
                     DisclosureGroup(workflowText(language, "partial.details")) {
                         Text(content.rawText).textSelection(.enabled)
-                        if let terminal = end ?? content.end, terminal.diagnostic != nil { Text(terminal.noticeKey(reasoningOnly: content.reasoningOnly)).font(.caption).textSelection(.enabled) }
-                    }.font(.caption)
+                        if let terminal = end ?? content.end, terminal.diagnostic != nil { Text(terminal.noticeKey(reasoningOnly: content.reasoningOnly)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
+                    }.workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }
             } else if !streaming.isEmpty {
                 Text(streaming).textSelection(.enabled)
             } else if reference != nil, failureReference == reference, let readFailure {
-                WorkbenchIssueText(raw: readFailure.reason, key: readFailure.code, arguments: readFailure.arguments ?? [:]).font(.caption)
+                WorkbenchIssueText(raw: readFailure.reason, key: readFailure.code, arguments: readFailure.arguments ?? [:]).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

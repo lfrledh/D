@@ -373,6 +373,161 @@ struct WorkflowImageProcessorTests {
     }
 }
 
+@Suite("Imported still images")
+struct ImportedStillImageTests {
+    @Test func probeDoesNotPromiseDecodabilityOrAcceptDocuments() {
+        #expect(ImportedStillImage.isImage(PNGFixture.signature))
+        #expect(ImportedStillImage.isImage(Data("RIFF....WEBP".utf8)))
+        #expect(ImportedStillImage.isImage(Data([0, 0, 0, 24]) + Data("ftypavif".utf8)))
+        #expect(!ImportedStillImage.isImage(Data("https://example.invalid/photo.jpg".utf8)))
+        #expect(!ImportedStillImage.isImage(Data("%PDF-1.4\n".utf8)))
+        #expect(!ImportedStillImage.isImage(Data("RIFF....WAVEfmt ".utf8)))
+    }
+
+    @Test func clipboardPreservesAllOriginalEncodings() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Originals")
+            for photo in [VideoPhotoFixture.transparent, .jpeg, .heic] {
+                let data = try photo.data()
+                #expect(ImportedStillImage.isImage(data))
+                let result = try await store.importWorkflowPNG(data, name: "Clipboard.png")
+                #expect(result.asset.mediaType == photo.mediaType)
+                #expect(result.record.metadata["convertedFromImageFormat"] == nil)
+                #expect(try await store.workflowData(result.record.reference) == data)
+            }
+            try await store.close()
+        }
+    }
+
+    @Test func HEICIsAnInputOnlyForTheStandardProcessor() throws {
+        let data = try VideoPhotoFixture.heic.data()
+        let result = try WorkflowImageProcessor.process(data, operationID: "d.image.convert",
+            parameters: ["format": .text("png")])
+        #expect(result.details["originalFormat"] == "heic")
+        #expect(result.metadata.width == 64 && result.metadata.height == 128)
+        #expect(try ImageFixture.pixel(result.data, x: 8, y: 8).red > 200)
+        #expect(ImageCodecRegistry.standard.codec(formatID: "heic") == nil)
+        let custom = try ImageCodecRegistry(codecs: [PNGImageCodec()])
+        #expect(throws: WorkflowImageProcessorError.unsupportedFormat) {
+            try WorkflowImageProcessor.process(data, operationID: "d.image.convert",
+                parameters: ["format": .text("png")], codecs: custom)
+        }
+    }
+
+    @Test func referenceModeOnlyLinksByteIdenticalPhotos() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Placement")
+            let jpeg = try VideoPhotoFixture.jpeg.data()
+            let wrongAudio = fixture.directory.appendingPathComponent("image.wav")
+            try jpeg.write(to: wrongAudio, options: .withoutOverwriting)
+            let linked = try await store.importWorkflowFile(at: wrongAudio, mode: .reference)
+            #expect(linked.asset.mediaType == "image/jpeg")
+            #expect(linked.asset.fileLocations?.locations.first?.role == .externalOriginal)
+            #expect(try await store.workflowData(linked.record.reference) == jpeg)
+
+            let rgb = try ImageFixture.image(width: 8, height: 4) { x, _ in
+                x < 4 ? (180, 80, 120, 255) : (0, 0, 0, 0)
+            }
+            let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+            let tagged = try #require(rgb.copy(colorSpace: p3))
+            let tiff = try ImageFixture.encode(tagged, type: .tiff, orientation: 6)
+            let wrongVideo = fixture.directory.appendingPathComponent("image.mp4")
+            try tiff.write(to: wrongVideo, options: .withoutOverwriting)
+            let result = try await store.importWorkflowMediaFile(at: wrongVideo, mode: .reference)
+            #expect(result.asset.fileLocations == nil)
+            #expect(result.record.metadata["origin"] == "explicit-file-snapshot")
+            #expect(result.record.metadata["convertedFromImageFormat"] == "TIFF")
+            #expect(result.asset.mediaType == "image/png")
+            #expect(result.asset.metadata.width == 4 && result.asset.metadata.height == 8)
+            let ref = result.record.reference
+            let png = try await store.workflowData(ref)
+            #expect(png.starts(with: PNGFixture.signature))
+            let color = try ImageFixture.pixel(png, x: 1, y: 1)
+            #expect(abs(Int(color.red) - 194) <= 2 && abs(Int(color.green) - 72) <= 2)
+            #expect(try ImageFixture.pixel(png, x: 1, y: 6).alpha == 0)
+            #expect(try Data(contentsOf: wrongVideo) == tiff)
+            try await store.close()
+            try FileManager.default.moveItem(at: wrongVideo, to: fixture.directory.appendingPathComponent("moved.tiff"))
+            let reopened = try await ProjectStore.open(at: fixture.project)
+            #expect(try await reopened.workflowData(ref) == png)
+            let saved = try await reopened.assetMetadataSnapshot(id: ref.assetID, reference: ref)
+            #expect(saved.record?.metadata["convertedFromImageFormat"] == "TIFF")
+            try await reopened.close()
+        }
+    }
+
+    private static func gif(animated: Bool) -> Data {
+        let header = Data("GIF89a".utf8) + Data([1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255])
+        let frame = Data([0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2])
+        var bytes = header + frame + Data([0x44, 1, 0])
+        if animated { bytes += frame + Data([0x4c, 1, 0]) }
+        bytes.append(0x3b)
+        return bytes
+    }
+
+    @Test func singleFrameGIFAndBitmapBecomePNG() throws {
+        // 1 × 1, 24-bit Windows BMP with a padded row. No encoder dependency.
+        let bmp = Data([
+            0x42, 0x4d, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+            40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+            0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 60, 40, 20, 0
+        ])
+        for (input, name) in [(Self.gif(animated: false), "GIF"), (bmp, "BMP")] {
+            #expect(ImportedStillImage.isImage(input))
+            let product = try ImportedStillImage.prepare(input)
+            #expect(product.details["convertedFromImageFormat"] == name)
+            #expect(product.data.starts(with: PNGFixture.signature))
+            #expect(try ImageFixture.dimensions(product.data) == .init(width: 1, height: 1))
+        }
+    }
+
+    @Test func originalDimensionsAreIndependentOfResizeOutputLimits() throws {
+        let source = try ImageFixture.image(width: 8_193, height: 2) { _, _ in (60, 0, 0, 128) }
+        let tiff = try ImageFixture.encode(source, type: .tiff, orientation: nil)
+        let product = try ImportedStillImage.prepare(tiff)
+        #expect(try ImageFixture.dimensions(product.data) == .init(width: 8_193, height: 2))
+        #expect(try ImageFixture.pixel(product.data, x: 8_192, y: 1).alpha == 128)
+    }
+
+    @Test func failuresLeaveProjectAndSourceUnchanged() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Rejection")
+            let before = await store.snapshot()
+            let apng = try PNGFixture.png(metadata: [PNGFixture.chunk("acTL", Data([0, 0, 0, 2, 0, 0, 0, 0]))])
+            let huge = try PNGFixture.png(width: 10_001, height: 10_000, idat: Data([1]))
+            let broken = try PNGFixture.png(idat: Data([1, 2, 3]))
+            let cases = [(try ImageFixture.multiFrameTIFF(), "rc.image.animated"),
+                         (Self.gif(animated: true), "rc.image.animated"),
+                         (apng, "rc.image.animated"), (broken, "rc.image.unreadable"),
+                         (huge, "rc.image.dimensions"), (PNGFixture.signature, "rc.image.unreadable")]
+            for (bytes, code) in cases {
+                do {
+                    _ = try await store.importWorkflowPNG(bytes, name: "Bad")
+                    Issue.record("Unexpected image admission")
+                } catch let issue as WorkflowIssue {
+                    #expect(issue.code == code)
+                }
+            }
+            let file = fixture.directory.appendingPathComponent("oversized.caf")
+            try PNGFixture.signature.write(to: file, options: .withoutOverwriting)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: UInt64(ImageReferencePixels.maximumInputBytes + 1))
+            try handle.close()
+            do {
+                _ = try await store.importWorkflowMediaFile(at: file, mode: .reference)
+                Issue.record("Unexpected oversized image admission")
+            } catch let issue as WorkflowIssue {
+                #expect(issue.code == "rc.image.bytes")
+                #expect(issue.arguments?["limit"] == "64 MiB")
+            }
+            #expect(try AssetLocationFiles.fingerprint(file).byteCount == Int64(ImageReferencePixels.maximumInputBytes + 1))
+            #expect(await store.snapshot() == before)
+            try await store.close()
+        }
+    }
+}
+
 enum VideoPhotoFixture: String, CaseIterable, Sendable {
     case jpeg, heic, displayP3, transparent, largeJPEG
 

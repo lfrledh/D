@@ -78,7 +78,8 @@ import Foundation
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             return urls.map(Item.file)
         }
-        if let png = pasteboard.data(forType: .png) { return [.png(png)] }
+        if StillImageDrop.webOnly(pasteboard) { throw WorkflowIssue("image.drop.webOnly", code: "image.drop.webOnly") }
+        if let png = StillImageDrop.clipboard(pasteboard) { return [.png(png)] }
         throw WorkflowIssue("剪贴板没有本地文件或PNG图像。", code: "quick.input.issue.emptyClipboard")
     }
 
@@ -100,7 +101,7 @@ import Foundation
             case .file, .stagedFile:
                 let name = item.fileURL?.lastPathComponent ?? ""
                 label = name.isEmpty ? .owned("quick.input.issue.file", ["index": String(index + 1)]) : .original(name)
-            case .png: label = .original("PNG \(index + 1)")
+            case .png: label = .original(workflowText(language, "chat.creation.clipboardPNG") + " \(index + 1)")
             case .managed(let transfer):
                 switch transfer {
                 case .asset(_, let id), .assetInstance(_, _, let id): label = .owned("quick.input.issue.asset", ["id": String(id.uuidString.prefix(8))])
@@ -120,7 +121,7 @@ import Foundation
                     result.published += 1
                     try quick.checkInputActivity(activity)
                 case .png(let data):
-                    let reference = try await destination.importWorkflowPNG(data, name: "Clipboard PNG").record.reference
+                    let reference = try await destination.importWorkflowPNG(data, name: workflowText(language, "chat.creation.clipboardPNG")).record.reference
                     admitted.append((reference, label))
                     result.published += 1
                     try quick.checkInputActivity(activity)

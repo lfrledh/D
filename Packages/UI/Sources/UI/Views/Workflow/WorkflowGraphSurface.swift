@@ -29,6 +29,7 @@ struct WorkflowGraphSurface: View {
     let controller: WorkflowController
     let graph: WorkflowGraph?
     var visibleOperationRect: CGRect? = nil
+    var scrollLimitY: CGFloat? = nil
     @Binding var zoom: CGFloat
     @Binding var tool: WorkflowCanvasTool
     @State private var scrollPosition = ScrollPosition()
@@ -136,6 +137,8 @@ struct WorkflowGraphSurface: View {
                             .help(graph.nodes.isEmpty || libraryDropPreview.location != nil
                                 ? workflowText(languageStore, "workflow.canvas.dropHint") : "")
                             .background(viewportInput(geometry: geometry, layout: layout, scope: scope))
+                            .background(WorkbenchCanvasScrollGeometry(area: operationRect, lowerEdge: scrollLimitY)
+                                .allowsHitTesting(false).accessibilityHidden(true))
                             .workbenchContextMenu { if let blankMenu { blankMenu() } }
                         ZStack(alignment: .topLeading) {
                         ForEach(graph.nodes) { node in
@@ -290,7 +293,7 @@ struct WorkflowGraphSurface: View {
                                 reportImageDrop(error, scope: scope, token: libraryDropIssues.begin(scope: scope))
                             })
                     }
-                    .onDrop(of: [.workflowCanvasItem, .fileURL, .image], delegate: WorkflowLibrarySurfaceDrop(preview: libraryDropPreview, scope: scope,
+                    .mediaDrop(delegate: WorkflowLibrarySurfaceDrop(preview: libraryDropPreview, scope: scope,
                         makeHit: {
                             libraryDropIssues.begin(scope: scope)
                             let map = WorkflowLibraryDropHitMap(graph: graph, geometry: geometry, centers: measuredPortCenters, sizes: cardSizes)
@@ -509,13 +512,13 @@ struct WorkflowGraphSurface: View {
                                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                                 .workflowNodeControl()
                             }
-                            .font(.caption)
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption)
                             .padding(8)
                             .workbenchPanel(cornerRadius: 8)
                         }
                         if let connectionIssue {
                             Text(connectionIssue.message(language: languageStore))
-                                .font(.caption).foregroundStyle(.orange)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
                                 .padding(8).workbenchPanel(cornerRadius: 8)
                         }
                     }

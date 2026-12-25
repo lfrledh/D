@@ -241,7 +241,10 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
             completionHandler(.cancel); return
         }
         guard range.validator?.accepts(http) != false else {
-            state.withLock { $0.failure = ModelByteRange.fileChanged }
+            state.withLock {
+                $0.failure = ModelLibraryError.integrity("The source validator changed during download.",
+                    presentationCode: "model.failure.downloadSourceChanged")
+            }
             completionHandler(.cancel); return
         }
         state.withLock { $0.accepted = true }

@@ -1,11 +1,31 @@
-import DWorkbench
+@testable import DWorkbench
 import Foundation
 import Testing
 @testable import UI
 
-/// Store-backed destination checks only: no NSApplication, view, hosting or window.
+/// Destination and presentation checks without a live window.
 @Suite("Workbench settings destinations")
 @MainActor struct WorkbenchSettingsNavigationTests {
+    @Test(arguments: ["zh-Hans", "en"])
+    func existingModelCountsDistinguishLoadingAndOlderLibraries(locale: String) {
+        let language = UILanguageStore(preferredLanguages: [locale])
+        func note(external: Int, foreign: Int) -> String? {
+            func references(_ count: Int) -> [ModelStorageStatus.Reference] {
+                (0..<count).map { _ in .init(id: ModelID(), volumeUUID: nil, volumeName: nil) }
+            }
+            let status = ModelStorageStatus(state: .unconfigured, rootURL: nil, connectedRootID: nil,
+                external: references(external), foreign: references(foreign), downloadURL: nil,
+                volumeName: nil, volumeUUID: nil, capacitySource: nil, availableBytes: nil,
+                spaceIssue: .unavailable, sourceIdentity: nil)
+            return ModelStorageDownloadSettings.existingModelsNote(status, language: language)
+        }
+        #expect(ModelStorageDownloadSettings.existingModelsNote(nil, language: language) == nil)
+        #expect(note(external: 0, foreign: 0) == workflowText(language, "start.storage.external", arguments: ["count": "0"]))
+        let current = workflowText(language, "start.storage.external", arguments: ["count": "2"])
+        let older = workflowText(language, "start.storage.foreign", arguments: ["count": "3"])
+        #expect(note(external: 2, foreign: 3) == current + "\n" + older)
+    }
+
     @Test func destinationBindsControllerStoreAndSelectedSessionWithoutRunning() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("settings-destination-" + UUID().uuidString)

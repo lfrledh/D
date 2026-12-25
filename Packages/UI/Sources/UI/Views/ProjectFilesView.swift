@@ -6,8 +6,65 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum ProjectFilesPresentation {
+    enum Selection: Hashable {
+        case project
+        case asset(UUID)
+
+        func resolved(in overview: ProjectFileOverview) -> Self {
+            guard case .asset(let id) = self, overview.assets.contains(where: { $0.asset.id == id }) else {
+                return .project
+            }
+            return self
+        }
+    }
+
+    @MainActor static func projectSummary(_ overview: ProjectFileOverview, language: UILanguageStore?) -> String {
+        let count = overview.assets.count
+        if overview.externalCount == 0 {
+            return workflowText(language, count == 1 ? "files.summary.insideOne" : "files.summary.inside",
+                                arguments: ["count": String(count)])
+        }
+        return workflowText(language, count == 1 ? "files.summary.outsideOne" : "files.summary.outside",
+                            arguments: ["count": String(count), "external": String(overview.externalCount)])
+    }
+
+    @MainActor static func kind(_ asset: ProjectAsset, language: UILanguageStore?) -> String {
+        guard let kind = asset.workflowContentKind else { return asset.mediaType }
+        return workflowText(language, "workflow.kind." + kind.rawValue, fallback: asset.mediaType)
+    }
+
+    @MainActor static func assetSummary(_ item: AssetLocationOverview, language: UILanguageStore?) -> String {
+        var parts = [kind(item.asset, language: language)]
+        let metadata = item.asset.metadata
+        let duration: Double?
+        if let video = metadata.video, video.durationDenominator > 0 {
+            duration = Double(video.durationNumerator) / Double(video.durationDenominator)
+        } else if let audio = metadata.audio?.format, audio.sampleRate > 0 {
+            duration = Double(audio.frameCount) / audio.sampleRate
+        } else {
+            duration = nil
+        }
+        if let duration, duration.isFinite, duration > 0 {
+            let locale = Locale(identifier: language?.effectiveLanguageIdentifier ?? "zh-Hans")
+            let seconds = duration.formatted(.number.locale(locale).precision(
+                duration < 0.1 ? .significantDigits(1...2) : .fractionLength(0...1)))
+            parts.append(workflowText(language, "consistency.audio.seconds", arguments: ["seconds": seconds]))
+        }
+        // A graph can refer to the same item at multiple nodes. Historical runs,
+        // tool definitions and derived assets are listed separately under usage.
+        let count = Set(item.knownUses.compactMap { $0.kind == .graph ? $0.graphID : nil }).count
+        if count > 0 {
+            parts.append(workflowText(language, count == 1 ? "files.summary.workflow" : "files.summary.workflows",
+                                      arguments: ["count": String(count)]))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func selectedLocation(_ item: AssetLocationOverview) -> AssetLocationInspection? {
+        item.locations.first(where: { $0.id == item.selectedLocationID })
+    }
     static func selectedStatus(_ item: AssetLocationOverview) -> AssetLocationStatus? {
-        item.locations.first(where: { $0.id == item.selectedLocationID })?.status
+        selectedLocation(item)?.status
     }
     static func allSucceeded(_ values: [AssetRelocationResult]) -> Bool {
         values.allSatisfy(\.matched)
@@ -157,8 +214,10 @@ struct ProjectFilesView: View {
 
     @Environment(\.dLanguageStore) private var language
     @State private var overview: ProjectFileOverview?
-    @State private var selectedAssetID: UUID?
-    @State private var message: ProjectFilesMessage?
+    private typealias Selection = ProjectFilesPresentation.Selection
+    @State private var selection: Selection = .project
+    @State private var overviewFailure: ProjectFilesMessage?
+    @State private var outcome: (owner: Selection, value: ProjectFilesMessage)?
     @State private var results: [AssetRelocationResult] = []
     @State private var receipt: ProjectBackupReceipt?
     @State private var receiptKind: ProjectFileOperation?
@@ -174,7 +233,11 @@ struct ProjectFilesView: View {
     @State private var busy = false
 
     private func word(_ key: String) -> String { workflowText(language, "files." + key) }
-    private var selected: AssetLocationOverview? { overview?.assets.first { $0.asset.id == selectedAssetID } }
+    // A result belongs to the row that initiated it, even after navigating elsewhere.
+    private var message: ProjectFilesMessage? {
+        get { outcome?.owner == selection ? outcome?.value : nil }
+        nonmutating set { outcome = newValue.map { (selection, $0) } }
+    }
     private func bytes(_ value: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file) }
     private func date(_ value: Date?) -> String { value?.formatted(date: .abbreviated, time: .shortened) ?? word("unknown") }
     private func role(_ value: AssetLocationRole) -> String {
@@ -197,16 +260,21 @@ struct ProjectFilesView: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            WorkbenchScrollView {
-                fileContents
-            }.scrollBounceBehavior(.basedOnSize)
-            if busy {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Spacer()
-                    Button(word("cancel")) { job?.cancel() }.buttonStyle(WorkbenchGlassButtonStyle())
-                }.fixedSize(horizontal: false, vertical: true)
+        GeometryReader { space in
+            if let overview {
+                HStack(alignment: .top, spacing: WorkbenchDesign.Space.wideLabelInset) {
+                    fileList(overview)
+                        .frame(width: min(280, space.size.width * 0.31))
+                    detailPane(overview)
+                        .id(selection)
+                }
+            } else if let overviewFailure {
+                WorkbenchScrollView { feedback(overviewFailure) }
+            } else if isActive() {
+                ProgressView(word("loading"))
+            } else {
+                Text(consistencyText(language, "remaining.theOwningProjectInstanceIsClosedOrChangedReopenItFrom"))
+                    .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
             }
         }
         .task(id: instanceID) { await refresh(); await loadModels() }
@@ -246,7 +314,7 @@ struct ProjectFilesView: View {
                     Text(message)
                     if !missing.isEmpty {
                         DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                            Text(verbatim: missing.joined(separator: "\n"))
+                            Text(verbatim: missing.joined(separator: "\n")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -262,197 +330,368 @@ struct ProjectFilesView: View {
         }
     }
 
-    private var fileContents: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let overview {
-                Text("\(word("external")) \(overview.externalCount) · \(word("collectBytes")) \(bytes(overview.bytesToCollect))")
-                    .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
-                Text(consistencyText(language, "remaining.scopeThisProjectAndRegisteredLocationsNotEveryCopyOnDisk"))
-                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                ForEach(overview.libraryAvailability.filter { $0.offline + $0.needsAuthorization + $0.missing > 0 }) { library in
-                    Text(consistencyText(language, "remaining.offlineNeedsAccessMissing", arguments: ["v0": String(describing: library.name), "v1": String(describing: library.offline), "v2": String(describing: library.needsAuthorization), "v3": String(describing: library.missing)]))
-                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution)
-                }
-                HStack(alignment: .top, spacing: 14) {
-                    List(overview.assets, id: \.asset.id, selection: $selectedAssetID) { item in
-                        VStack(alignment: .leading) {
-                            Text(item.asset.name).lineLimit(2).help(item.asset.name)
-                            Text(ProjectFilesPresentation.selectedStatus(item).map(status) ?? word("unknown"))
-                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                        }
-                        .fontWeight(selectedAssetID == item.asset.id ? .semibold : .regular)
-                        .tag(item.asset.id)
-                        .workbenchListRow(selected: selectedAssetID == item.asset.id)
-                    }.workbenchListStyle().disabled(busy)
-                        .containerRelativeFrame(.horizontal) { width, _ in width / 3 }
-                    WorkbenchScrollView {
-                        if let selected { inspector(selected) } else { Text(word("choose")) }
-                    }.frame(maxWidth: .infinity)
-                }
-                .containerRelativeFrame(.vertical) { height, _ in height * 2 / 3 }
-                WorkbenchSheetRows {
-                    WorkbenchActionRow(word("collectAll"), icon: "square.and.arrow.down", opens: false) { collectAll() }
-                        .help(word("collect.help")).disabled(overview.externalCount == 0)
-                    WorkbenchActionRow(word("findFolder"), icon: "folder") { relocateFolder() }
-                        .help(word("findFolder.help"))
-                    HStack {
-                        WorkbenchActionRow(word("backup"), icon: "externaldrive.badge.plus") { prepareBackup() }
-                        WorkbenchMenu(workflowText(language, "canvas.more"), keyboardFocusable: true) {
-                            WorkbenchMenuAction(word("history.archive"), systemImage: "archivebox") { prepareHistoryArchive() }
-                        } label: { Image(systemName: "ellipsis").padding(WorkbenchDesign.Space.inset) }
-                        .accessibilityLabel(workflowText(language, "canvas.more"))
-                        .help(word("history.archive"))
-                    }
-                    WorkbenchActionRow(word("restore"), icon: "arrow.counterclockwise") { prepareRestore() }
-                }.disabled(busy)
-            } else if isActive() { ProgressView(word("loading")) }
-            else { Text(consistencyText(language, "remaining.theOwningProjectInstanceIsClosedOrChangedReopenItFrom")) }
-            if !models.isEmpty {
-                DisclosureGroup(word("models")) {
-                    ForEach(models, id: \.id) { record in
-                        let eligible = (record.state == .installed || record.state == .preparationRequired)
-                            && record.availability == .available
-                        Toggle(isOn: Binding(get: { chosenModels.contains(record.id) }, set: { enabled in
-                            if enabled { chosenModels.insert(record.id) } else { chosenModels.remove(record.id) }
-                        })) {
-                            Text("\(modelTitles[record.catalogID] ?? record.catalogID) · \(bytes(record.totalBytes))")
-                        }.toggleStyle(WorkbenchCheckboxStyle()).disabled(!eligible || busy)
-                        if record.state == .preparationRequired {
-                            Text(word("rawUnavailable"))
-                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                        }
-                    }
-                    Text(word("modelsNote"))
-                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+    private func fileList(_ overview: ProjectFileOverview) -> some View {
+        ScrollViewReader { reader in
+            List(selection: Binding<Selection?>(get: { selection }, set: { value in
+                if let value, !busy { selection = value }
+            })) {
+                fileRow(.project, title: word("wholeProject"),
+                        detail: ProjectFilesPresentation.projectSummary(overview, language: language))
+                    .accessibilityIdentifier("project-files-whole")
+                ForEach(overview.assets, id: \.asset.id) { item in
+                    fileRow(.asset(item.asset.id), title: item.asset.name, detail: listSummary(item))
                 }
             }
-            if !results.isEmpty {
-                Text(word("results")).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
-                ForEach(results) { result in VStack(alignment: .leading, spacing: 3) {
-                    let presentation = ProjectFilesMessage.result(result)
-                    Text(result.assetName ?? result.id.uuidString).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
-                    Text(presentation.text(language))
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        if results.filter({ $0.assetName == result.assetName }).count > 1 {
-                            Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+            .workbenchListStyle()
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+            .disabled(busy)
+            .onChange(of: selection, initial: true) { _, value in reader.scrollTo(value) }
+        }
+    }
+
+    private func listSummary(_ item: AssetLocationOverview) -> String {
+        let kind = ProjectFilesPresentation.kind(item.asset, language: language)
+        guard let current = ProjectFilesPresentation.selectedLocation(item) else { return kind }
+        if current.status == .verified, current.location.role != .projectCopy {
+            return kind + " · " + word(current.location.role == .externalOriginal
+                ? "location.originalOutside" : "role.library")
+        }
+        return kind + " · " + status(current.status)
+    }
+
+    private func fileRow(_ value: Selection, title: String, detail: String) -> some View {
+        let current = selection == value
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+            Text(verbatim: title).lineLimit(2).help(title)
+                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: current ? .semibold : .regular)
+            Text(verbatim: detail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption, weight: current ? .semibold : .regular)
+                .foregroundStyle(.workbenchDetail)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading - WorkbenchDesign.Space.inset)
+        .padding(.vertical, WorkbenchDesign.Space.compactInset)
+        .workbenchListRow(selected: current)
+        .tag(value)
+        .id(value)
+    }
+
+    private func detailPane(_ overview: ProjectFileOverview) -> some View {
+        ScrollViewReader { reader in
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+                    if busy {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Spacer()
+                            Button(word("cancel")) { job?.cancel() }.buttonStyle(WorkbenchGlassButtonStyle())
                         }
-                        Text(presentation.resultDetails(result, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                        .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
                     }
-                } }
+                    if let overviewFailure { feedback(overviewFailure) }
+                    if let message { feedback(message) }
+                    if case .asset(let id) = selection, let item = overview.assets.first(where: { $0.asset.id == id }) {
+                        inspector(item)
+                    } else {
+                        projectContents(overview)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id("project-files-top")
             }
-            if let receipt {
-                Text(receiptKind == .restore ? (receipt.complete ? word("restoreComplete") : word("restorePartial")) : (receipt.complete ? word("backupComplete") : word("backupPartial")))
-                    .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: busy) { reader.scrollTo("project-files-top", anchor: .top) }
+            .onChange(of: message?.key) { reader.scrollTo("project-files-top", anchor: .top) }
+        }
+    }
+
+    private func feedback(_ value: ProjectFilesMessage) -> some View {
+        VStack(alignment: .leading) {
+            Text(value.text(language)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
+                .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            if let diagnostic = value.diagnostic {
+                let details = VideoImportDiagnostic(value.key, value.arguments)?.details(language) ?? diagnostic
                 DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                    Text(receipt.directory.path).textSelection(.enabled)
-                    Text(workflowText(language, "files.receipt.count", arguments: ["count": String(receipt.fileCount)]) + " · " + bytes(receipt.byteCount))
-                    ForEach(receipt.missing, id: \.self) { Text($0).textSelection(.enabled) }
-                }
-            }
-            if receiptKind == .restore, let receipt, let modelPresentation {
-                ForEach(receipt.restoredModels) { item in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(modelPresentation.catalog.first(where: { $0.id == item.catalogID && $0.revision == item.revision })?.title ?? item.catalogID)
-                        if let directory = item.directory {
-                            DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                                Text(directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
-                            }
-                        }
-                        if let diagnostic = item.diagnostic { WorkbenchIssueText(raw: diagnostic, key: item.diagnosticCode).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution).textSelection(.enabled) }
-                        if let id = addedRestoredModels[item.id], let record = modelPresentation.snapshot?.resources.first(where: { $0.id == id })?.record {
-                            Text(workflowText(language, "modelManagement.registration." + record.registrationState.rawValue))
-                        } else {
-                            WorkbenchActionRow(workflowText(language, "modelManagement.local.title"), icon: "plus") {
-                                modelPresentation.clearLocalDraft()
-                                addingRestoredModel = item
-                            }.disabled(item.directory == nil || modelPresentation.globalOperation != nil)
-                        }
-                    }
-                }
-            }
-            if receiptKind == .restore, let restoredURL {
-                WorkbenchActionRow(word("openRestored"), icon: "folder") {
-                    Task { if let error = await onOpenRestored(restoredURL) { message = ProjectFilesMessage.failure(error) } }
-                }.disabled(busy)
-            }
-            if let message {
-                Text(message.text(language)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
-                if let diagnostic = message.diagnostic {
-                    let details = VideoImportDiagnostic(message.key, message.arguments)?.details(language) ?? diagnostic
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(details).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled) }
+                    Text(verbatim: details).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func inspector(_ item: AssetLocationOverview) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(item.asset.name).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
-            Text("\(word("knownUse")) \(item.knownUseCount)")
-            ForEach(item.knownUses) { use in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ProjectFilesMessage.useTitle(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
-                    Text(ProjectFilesMessage.useSummary(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        Text(ProjectFilesMessage.useDetails(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
-                    }
-                    if let graphID = use.graphID, let nodeID = use.nodeID {
-                        WorkbenchActionRow(consistencyText(language, "remaining.openWorkflow"), icon: "point.3.connected.trianglepath.dotted", opens: false) {
-                            if !onOpenGraph(graphID, nodeID) { message = .key("consistency.remaining.thisWorkflowIsNotOpenOpenItFromItsProject") }
-                        }.disabled(busy)
-                    } else if let assetID = use.assetID {
-                        WorkbenchActionRow(consistencyText(language, "remaining.viewDerivedAsset"), icon: "doc.on.doc", opens: false) { selectedAssetID = assetID }.disabled(busy)
-                    } else {
-                        Text(use.kind == .run ? consistencyText(language, "remaining.runEvidenceDirectNavigationUnavailable") : consistencyText(language, "remaining.directNavigationIsUnavailableForThisReference"))
+    private func heading(_ title: String) -> some View {
+        Text(verbatim: title).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+            .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func notedAction(_ title: String, note: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
+                Image(systemName: icon).frame(width: max(16, CGFloat(preferences.textPointSize))).accessibilityHidden(true)
+                WorkbenchSettingRow(title, note: note) {
+                    Image(systemName: "chevron.right").workbenchSheetFont(WorkbenchDesign.Font.caption)
+                        .foregroundStyle(.workbenchDetail).accessibilityHidden(true)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.row, alignment: .leading)
+            .contentShape(Rectangle())
+        }.buttonStyle(WorkbenchRowButtonStyle())
+    }
+
+    @ViewBuilder private func projectContents(_ overview: ProjectFileOverview) -> some View {
+        let value = overview.externalCount == 0 ? word("collect.empty") : workflowText(language, "files.collect.value",
+            arguments: ["count": String(overview.externalCount), "size": bytes(overview.bytesToCollect)])
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            heading(word("external"))
+            WorkbenchSheetRows {
+                WorkbenchActionRow(word("collectOne"), icon: "arrow.down.to.line", value: value, opens: false) { collectAll() }
+                    .help(word("collect.help")).disabled(overview.externalCount == 0)
+                notedAction(word("findFolder"), note: word("findFolder.note"), icon: "folder") { relocateFolder() }
+                    .help(word("findFolder.help"))
+            }.disabled(busy)
+            Text(consistencyText(language, "remaining.scopeThisProjectAndRegisteredLocationsNotEveryCopyOnDisk"))
+                .workbenchSettingNote().padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            ForEach(overview.libraryAvailability.filter { $0.offline + $0.needsAuthorization + $0.missing > 0 }) { library in
+                Text(consistencyText(language, "remaining.offlineNeedsAccessMissing", arguments: [
+                    "v0": library.name, "v1": String(library.offline), "v2": String(library.needsAuthorization), "v3": String(library.missing)]))
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution)
+                    .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            }
+        }
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            heading(word("backupGroup"))
+            WorkbenchSheetRows {
+                WorkbenchActionRow(word("backup"), icon: "archivebox") { prepareBackup() }
+                WorkbenchActionRow(word("restore"), icon: "arrow.counterclockwise") { prepareRestore() }
+                notedAction(word("history.archive"), note: word("history.archiveNote"), icon: "doc") { prepareHistoryArchive() }
+                    .help(word("history.scope"))
+            }.disabled(busy)
+        }
+        backupModels
+        projectResults
+    }
+
+    @ViewBuilder private var backupModels: some View {
+        if !models.isEmpty {
+            DisclosureGroup {
+                ForEach(models, id: \.id) { record in
+                    let eligible = (record.state == .installed || record.state == .preparationRequired)
+                        && record.availability == .available
+                    Toggle(isOn: Binding(get: { chosenModels.contains(record.id) }, set: { enabled in
+                        if enabled { chosenModels.insert(record.id) } else { chosenModels.remove(record.id) }
+                    })) {
+                        Text("\(modelTitles[record.catalogID] ?? record.catalogID) · \(bytes(record.totalBytes))")
+                    }.toggleStyle(WorkbenchCheckboxStyle()).disabled(!eligible || busy)
+                    if record.state == .preparationRequired {
+                        Text(word("rawUnavailable"))
                             .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     }
                 }
+                Text(word("modelsNote"))
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            } label: {
+                Text(word("models")).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
             }
-            DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                Text(item.asset.id.uuidString + "\nSHA-256: " + (item.contentSHA256 ?? word("unknown"))).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
-            }
-            Text("\(word("size")): \(item.byteCount.map(bytes) ?? word("unknown"))")
-            ForEach(item.locations) { location in
-                let current = location.id == item.selectedLocationID
-                let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
-                WorkbenchSheetRows {
-                    HStack {
-                        Image(systemName: current ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(current ? palette.accentColor : palette.secondaryColor)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(location.location.libraryName).help(location.location.libraryName)
-                            Text(role(location.location.role) + " · " + status(location.status))
-                                .workbenchSheetFont(WorkbenchDesign.Font.caption)
-                        }
-                    }
-                    .fontWeight(current ? .semibold : .regular)
-                    .accessibilityAddTraits(current ? .isSelected : [])
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(WorkbenchDesign.Space.inset)
-                    .background(palette.ink(current ? WorkbenchDesign.Ink.listSelected : 0), in: WorkbenchControlShape.block)
-                    if let issue = location.issue { Text(word("issue." + issue.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution) }
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        Text(location.resolvedURL?.path ?? location.location.url?.path ?? word("unknown"))
-                            .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
-                        if location.reason != nil {
-                            Text(location.diagnosticCode ?? "files.issue." + (location.issue ?? .checkFailed).rawValue).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
-                            ForEach(location.diagnosticArguments.keys.sorted(), id: \.self) { key in
-                                Text(key + ": " + (location.diagnosticArguments[key] ?? "")).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+            .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading - WorkbenchDesign.Space.contentInset)
+        }
+    }
+
+    @ViewBuilder private var projectResults: some View {
+        if !results.isEmpty {
+            let nameCounts = Dictionary(grouping: results, by: \.assetName).mapValues(\.count)
+            heading(word("results"))
+            WorkbenchSheetRows {
+                ForEach(results) { result in
+                    VStack(alignment: .leading, spacing: 3) {
+                        let presentation = ProjectFilesMessage.result(result)
+                        Text(result.assetName ?? result.id.uuidString).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+                        Text(presentation.text(language))
+                        DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                            if (nameCounts[result.assetName] ?? 0) > 1 {
+                                Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                             }
+                            Text(presentation.resultDetails(result, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                         }
-                    }
-                    if location.status == .needsAuthorization { Text(word("authorization.help")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
-                    Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(language, "remaining.originalCreated") : consistencyText(language, "remaining.thisCopyCreated")): \(date(location.location.contentCreatedAt))")
-                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                    WorkbenchActionRow(CommonText.showInFinder.text(language), icon: "folder") { reveal(location) }
-                        .disabled(busy || !canReveal(location))
-                    if location.id != item.selectedLocationID {
-                        WorkbenchActionRow(word("useLocation"), icon: "checkmark", opens: false) { useLocation(item.asset.id, location.id) }.help(word("useLocation.help")).disabled(busy)
                     }
                 }
             }
-            fileActions(item)
+        }
+        if let receipt {
+            heading(receiptKind == .restore ? (receipt.complete ? word("restoreComplete") : word("restorePartial")) : (receipt.complete ? word("backupComplete") : word("backupPartial")))
+            DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                Text(verbatim: receipt.directory.path).textSelection(.enabled)
+                Text(workflowText(language, "files.receipt.count", arguments: ["count": String(receipt.fileCount)]) + " · " + bytes(receipt.byteCount))
+                ForEach(receipt.missing, id: \.self) { Text($0).textSelection(.enabled) }
+            }
+        }
+        if receiptKind == .restore, let receipt, let modelPresentation {
+            ForEach(receipt.restoredModels) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(modelPresentation.catalog.first(where: { $0.id == item.catalogID && $0.revision == item.revision })?.title ?? item.catalogID)
+                    if let directory = item.directory {
+                        DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                            Text(directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
+                        }
+                    }
+                    if let diagnostic = item.diagnostic { WorkbenchIssueText(raw: diagnostic, key: item.diagnosticCode).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution).textSelection(.enabled) }
+                    if let id = addedRestoredModels[item.id], let record = modelPresentation.snapshot?.resources.first(where: { $0.id == id })?.record {
+                        Text(workflowText(language, "modelManagement.registration." + record.registrationState.rawValue))
+                    } else {
+                        WorkbenchActionRow(workflowText(language, "modelManagement.local.title"), icon: "plus") {
+                            modelPresentation.clearLocalDraft()
+                            addingRestoredModel = item
+                        }.disabled(item.directory == nil || modelPresentation.globalOperation != nil)
+                    }
+                }.padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            }
+        }
+        if receiptKind == .restore, let restoredURL {
+            WorkbenchActionRow(word("openRestored"), icon: "folder") {
+                Task { if let error = await onOpenRestored(restoredURL) { outcome = (.project, .failure(error)) } }
+            }.disabled(busy)
+        }
+    }
+
+    @ViewBuilder private func inspector(_ item: AssetLocationOverview) -> some View {
+        let current = ProjectFilesPresentation.selectedLocation(item)
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            Text(verbatim: item.asset.name).workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold)
+                .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+            Text(ProjectFilesPresentation.assetSummary(item, language: language)).workbenchSettingNote()
+        }
+        .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+
+        if let current { locationCard(current, item: item) }
+        fileActions(item, current: current)
+        ForEach(item.locations.filter { $0.id != item.selectedLocationID }) { other in
+            locationCard(other, item: item)
+        }
+        if current?.status == .changed {
+            changedFileActions.padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+        }
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                Text(item.asset.id.uuidString + "\nSHA-256: " + (item.contentSHA256 ?? word("unknown")))
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                Text("\(word("size")): \(item.byteCount.map(bytes) ?? word("unknown"))")
+                ForEach(item.locations) { location in
+                    locationDetails(location, item: item)
+                }
+                if current?.location.role == .projectCopy { collectAction(item) }
+                if current?.status != .changed { changedFileActions }
+                usage(item)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(CommonText.technicalInformation.text(language))
+                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+        }
+        .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading - WorkbenchDesign.Space.contentInset)
+    }
+
+    private func locationCard(_ inspection: AssetLocationInspection, item: AssetLocationOverview) -> some View {
+        let current = inspection.id == item.selectedLocationID
+        let location = inspection.location
+        let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        return WorkbenchSheetRows {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                HStack(spacing: WorkbenchDesign.Space.block) {
+                    Image(systemName: current ? "checkmark" : "circle")
+                        .frame(width: max(16, CGFloat(preferences.textPointSize)))
+                        .foregroundStyle(current ? palette.accentColor : palette.secondaryColor)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                        Text(word(location.role == .projectCopy ? "location.inside" : "location.outside"))
+                        if item.locations.count > 1 || location.role != .projectCopy {
+                            Text(location.libraryName + " · " + role(location.role)).workbenchSettingNote()
+                        }
+                        if let verified = location.lastVerifiedAt {
+                            Text(workflowText(language, "files.location.lastVerified", arguments: ["date": date(verified)]))
+                                .workbenchSettingNote()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Text(status(inspection.status)).foregroundStyle(.workbenchDetail)
+                        .multilineTextAlignment(.trailing)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(current ? .isSelected : [])
+                if let issue = inspection.issue {
+                    Text(word("issue." + issue.rawValue))
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchCaution)
+                }
+                if inspection.status == .needsAuthorization {
+                    Text(word("authorization.help")).workbenchSettingNote()
+                }
+            }
+            if !current {
+                revealAction(inspection)
+                WorkbenchActionRow(word("useLocation"), icon: "checkmark", opens: false) {
+                    useLocation(item.asset.id, inspection.id)
+                }.help(word("useLocation.help")).disabled(busy)
+            }
+        }
+    }
+
+    private func locationDetails(_ inspection: AssetLocationInspection, item: AssetLocationOverview) -> some View {
+        let location = inspection.location
+        let created = location.role == .externalOriginal
+            ? consistencyText(language, "remaining.originalCreated")
+            : consistencyText(language, "remaining.thisCopyCreated")
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            HStack {
+                if inspection.id == item.selectedLocationID { Image(systemName: "checkmark") }
+                Text(location.libraryName + " · " + role(location.role) + " · " + status(inspection.status))
+            }.accessibilityAddTraits(inspection.id == item.selectedLocationID ? .isSelected : [])
+            Text(verbatim: inspection.resolvedURL?.path ?? location.url?.path ?? word("unknown"))
+            Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.registeredAt)) · \(word("verified")): \(date(location.lastVerifiedAt)) · \(created): \(date(location.contentCreatedAt))")
+                .foregroundStyle(.workbenchDetail)
+            if inspection.reason != nil {
+                Text(inspection.diagnosticCode ?? "files.issue." + (inspection.issue ?? .checkFailed).rawValue).monospaced()
+                ForEach(inspection.diagnosticArguments.keys.sorted(), id: \.self) { key in
+                    Text(key + ": " + (inspection.diagnosticArguments[key] ?? "")).monospaced()
+                }
+            }
+        }
+        .workbenchSheetFont(WorkbenchDesign.Font.caption)
+        .textSelection(.enabled)
+    }
+
+    private func revealAction(_ inspection: AssetLocationInspection) -> some View {
+        WorkbenchActionRow(CommonText.showInFinder.text(language), icon: "folder", opens: false) { reveal(inspection) }
+            .disabled(busy || !canReveal(inspection))
+    }
+
+    private func collectAction(_ item: AssetLocationOverview) -> some View {
+        WorkbenchActionRow(word("collectOne"), icon: "doc.on.doc", opens: false) {
+            start(kind: .collect) { store in
+                try await store.collectAsset(item.asset.id)
+                return "files.collected"
+            }
+        }.help(word("collect.help")).disabled(busy)
+    }
+
+    private func fileActions(_ item: AssetLocationOverview, current: AssetLocationInspection?) -> some View {
+        WorkbenchSheetRows {
+            if let current { revealAction(current) }
+            WorkbenchActionRow(word("verify"), icon: "checkmark.shield", opens: false) {
+                start(kind: .verify, refreshMedia: false) { store in
+                    try await store.verifyAssetLocation(item.asset.id)
+                    return "files.verifiedNow"
+                }
+            }
+            WorkbenchActionRow(word("findFile"), icon: "link") { relocateFile(item.asset.id) }
+                .help(word("relink.help"))
+            if current?.location.role != .projectCopy { collectAction(item) }
+            WorkbenchActionRow(word("copyLibrary"), icon: "archivebox") { collectToFolder(item.asset.id) }
+                .help(word("move.help"))
+        }.disabled(busy)
+    }
+
+    private var changedFileActions: some View {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             Text(word("changedNote")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkbenchActionRow(workflowText(language, "systemMenu.import"), icon: "square.and.arrow.down") {
                 Task {
@@ -467,26 +706,32 @@ struct ProjectFilesView: View {
             }.disabled(busy)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func fileActions(_ item: AssetLocationOverview) -> some View {
-        WorkbenchSheetRows {
-            WorkbenchActionRow(word("verify"), icon: "checkmark.shield", opens: false) {
-                start(kind: .verify, refreshMedia: false) { store in
-                    try await store.verifyAssetLocation(item.asset.id)
-                    return "files.verifiedNow"
+
+    private func usage(_ item: AssetLocationOverview) -> some View {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            Text("\(word("knownUse")) \(item.knownUseCount)")
+            ForEach(item.knownUses) { use in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ProjectFilesMessage.useTitle(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+                    Text(ProjectFilesMessage.useSummary(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                        Text(ProjectFilesMessage.useDetails(use, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                    }
+                    if let graphID = use.graphID, let nodeID = use.nodeID {
+                        WorkbenchActionRow(consistencyText(language, "remaining.openWorkflow"), icon: "point.3.connected.trianglepath.dotted", opens: false) {
+                            if !onOpenGraph(graphID, nodeID) { message = .key("consistency.remaining.thisWorkflowIsNotOpenOpenItFromItsProject") }
+                        }.disabled(busy)
+                    } else if let assetID = use.assetID {
+                        WorkbenchActionRow(consistencyText(language, "remaining.viewDerivedAsset"), icon: "doc.on.doc", opens: false) { selection = .asset(assetID) }.disabled(busy)
+                    } else {
+                        Text(use.kind == .run ? consistencyText(language, "remaining.runEvidenceDirectNavigationUnavailable") : consistencyText(language, "remaining.directNavigationIsUnavailableForThisReference"))
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                    }
                 }
             }
-            WorkbenchActionRow(word("findFile"), icon: "link") { relocateFile(item.asset.id) }
-                .help(word("relink.help"))
-            WorkbenchActionRow(word("collectOne"), icon: "doc.on.doc", opens: false) {
-                start(kind: .collect) { store in
-                    try await store.collectAsset(item.asset.id)
-                    return "files.collected"
-                }
-            }.help(word("collect.help"))
-            WorkbenchActionRow(word("copyLibrary"), icon: "folder") { collectToFolder(item.asset.id) }
-                .help(word("move.help"))
-        }.disabled(busy)
+        }
     }
+
     private func clearOutcome() {
         message = nil; results = []; receipt = nil; receiptKind = nil; restoredURL = nil
     }
@@ -494,9 +739,13 @@ struct ProjectFilesView: View {
         do {
             let value = try await store.projectFileOverview()
             guard isActive() else { return }
+            // A deep link is only an initial preference. Refreshes preserve an
+            // explicit return to Whole Project and never select an unrelated asset.
+            let preferred = overview == nil ? initialAssetID.map(Selection.asset) ?? .project : selection
+            selection = preferred.resolved(in: value)
             overview = value
-            if selectedAssetID == nil { selectedAssetID = initialAssetID ?? value.assets.first?.asset.id }
-        } catch { if isActive() { message = .failure(error) } }
+            overviewFailure = nil
+        } catch { if isActive() { overviewFailure = .failure(error) } }
     }
     private func loadModels() async {
         let snapshot = await modelLibrary.snapshot()

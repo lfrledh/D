@@ -65,6 +65,10 @@ struct SharedAssetMetadataPanel: View {
             DisclosureGroup(t("technical")) {
                 VStack(alignment: .leading, spacing: 6) {
                     row(t("format"), snapshot.asset.mediaType)
+                    if let source = snapshot.record?.metadata["convertedFromImageFormat"] {
+                        Text(workflowText(language, "rc.image.converted", arguments: ["format": source]))
+                            .workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    }
                     if snapshot.asset.workflowContentKind == .image || snapshot.asset.workflowContentKind == .video {
                         if let width = snapshot.asset.metadata.width { dimension(t("width"), value: width, width: true) }
                         if let height = snapshot.asset.metadata.height { dimension(t("height"), value: height, width: false) }
@@ -95,10 +99,10 @@ struct SharedAssetMetadataPanel: View {
                         ]))
                         if video.durationDenominator > 0 { row(t("duration"), WorkbenchDisplayFormat.seconds(Double(video.durationNumerator) / Double(video.durationDenominator), decimals: 3, language: language)) }
                     }
-                    Text(t("unknownRule")).font(.caption2).foregroundStyle(.workbenchDetail)
+                    Text(t("unknownRule")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+            if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange) }
             DisclosureGroup(t("source")) {
                 VStack(alignment: .leading, spacing: 7) {
                     if let model = snapshot.facts.model {
@@ -116,7 +120,7 @@ struct SharedAssetMetadataPanel: View {
                     row(t("backend"), snapshot.record?.metadata["backend"] ?? snapshot.job?.resultMetadata["backend"])
                     if let record = snapshot.record {
                         WorkflowTechnicalDetails(value: record.operationID)
-                        if record.parents.isEmpty { Text(t("noParents")).font(.caption) }
+                        if record.parents.isEmpty { Text(t("noParents")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                         ForEach(record.parents, id: \.self) { parent in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(t("sourceAsset"))
@@ -126,19 +130,19 @@ struct SharedAssetMetadataPanel: View {
                             }
                         }
                     }
-                    if snapshot.record == nil { Text(t("unknownParents")).font(.caption) }
+                    if snapshot.record == nil { Text(t("unknownParents")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     if let occurrences = snapshot.occurrences, !occurrences.isEmpty {
                         DisclosureGroup(t("calls")) {
                             ForEach(Array(occurrences.enumerated()), id: \.offset) { _, value in
                                 Text(workflowText(language, "metadata.panel.occurrenceIdentifiers", arguments: [
                                     "run": value.runID.uuidString, "node": value.nodeID.uuidString, "call": value.stepID.uuidString
-                                ])).font(.caption2.monospaced()).textSelection(.enabled)
+                                ])).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                             }
                         }
                     }
                     if snapshot.record != nil || snapshot.job != nil {
                         DisclosureGroup(t("raw"), isExpanded: $showsRaw) {
-                            if showsRaw { Text(rawSource).font(.caption2.monospaced()).textSelection(.enabled) }
+                            if showsRaw { Text(rawSource).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled) }
                         }
                     }
                     row(t("rights"), t("rightsUnknown"))
@@ -152,17 +156,17 @@ struct SharedAssetMetadataPanel: View {
                     if let record = snapshot.record {
                         row(t("version"), record.reference.version.uuidString)
                         DisclosureGroup(t("digest")) {
-                            Text(record.reference.sha256).font(.caption.monospaced()).textSelection(.enabled)
-                            Text(t("digestLimit")).font(.caption2)
+                            Text(record.reference.sha256).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
+                            Text(t("digestLimit")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             DisclosureGroup(t("files")) {
                 row(t("relativePath"), snapshot.asset.relativePath)
-                Text(t("exportLimit")).font(.caption)
+                Text(t("exportLimit")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             }
-        }.font(.caption).textSelection(.enabled)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
         .workbenchSheet(item: $editing, title: t("editResultInfo"), size: .form) { request in
             AssetAnnotationEditor(snapshot: request.snapshot, validate: request.validate, save: request.save) { editing = nil }
         }
@@ -243,15 +247,15 @@ struct AssetAnnotationEditor: View {
             }
         }) {
             Text(initial.name).textSelection(.enabled)
-            Text(context ?? "").font(.caption).textSelection(.enabled)
+            Text(context ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             Text(t("annotationImpact")).font(.callout)
             Text(t("resultName")).font(.subheadline)
             TextField(t("resultName"), text: $name).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("asset-annotation-name").workbenchHelp("ANNOTATION-NAME")
             Text(t("resultNote")).font(.subheadline)
             TextField(t("resultNote"), text: $note, axis: .vertical).lineLimit(4...10).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("asset-annotation-note").workbenchHelp("ANNOTATION-NOTE")
             Toggle(t("favorite"), isOn: $favorite)
-            Text(metadataText(language, ownershipKey, "", "")).font(.caption)
-            if let failure { SharedLibraryIssueText(error: failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            Text(metadataText(language, ownershipKey, "", "")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+            if let failure { SharedLibraryIssueText(error: failure).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }
             WorkflowTechnicalDetails(value: identity)
         }.disabled(saving).interactiveDismissDisabled()
         .workbenchCloseProtection(isDirty: name != initial.name || note != initial.note || favorite != initial.favorite,
@@ -294,7 +298,7 @@ struct RuntimeValueMetadataPanel: View {
             }.accessibilityIdentifier("runtime-annotations-edit")
             SharedLibraryTagSection(store: library,
                 target: .init(key: identity.storageKey, title: annotation?.name ?? title, legacy: [], contentKind: value.kind), validateTarget: validate)
-            Text(metadataText(language, "runtimeOwnership", "", "")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(metadataText(language, "runtimeOwnership", "", "")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         }
         .workbenchSheet(item: $draft, title: workflowText(language, "childPanel.name.metadata"), size: .form) { captured in
             AssetAnnotationEditor(initial: captured.initial, context: value.createdAt.formatted(date: .abbreviated, time: .standard),

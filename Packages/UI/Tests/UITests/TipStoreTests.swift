@@ -4,6 +4,40 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct TipStoreTests {
+    @Test func offlinePanelUsesLocalPresenceWithoutExposingUnverifiedHistory() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-offline-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("tips.json")
+        let empty = owner(url)
+        empty.finishProductLoad([], failure: "catalog offline")
+        empty.endRecovery(generation: empty.beginRecovery(), succeeded: false, failure: .platform, diagnostic: "history offline")
+        let first = TipPanelNotices(empty)
+        #expect(first.catalog == "tips.unavailable" && first.history == nil)
+        #expect(first.payment == nil && first.unconfirmed == nil && !first.thanks)
+        #expect(empty.catalogDiagnostic == "catalog offline" && empty.recoveryDiagnostic == "history offline")
+
+        // A recovered receipt may have no local purchase attempt.
+        #expect(try empty.recordVerified(fact("earlier")))
+        let saved = owner(url)
+        saved.finishProductLoad([], failure: "catalog offline")
+        saved.endRecovery(generation: saved.beginRecovery(), succeeded: false, failure: .platform)
+        let previous = TipPanelNotices(saved)
+        #expect(previous.history == "tips.records.failed" && previous.catalog == nil)
+        #expect(previous.payment == nil && previous.unconfirmed == nil)
+        #expect(saved.currentSupportRecords.isEmpty && saved.attempts.isEmpty && !saved.canPurchase)
+    }
+
+    @Test func retryLabelsMatchTheButtonsInBothLanguages() {
+        for locale in ["zh-Hans", "en"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            let retry = language.text("tips.reload", fallback: "")
+            #expect(!retry.isEmpty)
+            for key in ["tips.recorded", "tips.partial"] {
+                #expect(language.text(key, fallback: "").contains(retry))
+            }
+        }
+    }
+
     @Test func closingDuringPaymentKeepsDispatchAndDoneDoesNotReplaySuccess() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-panel-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -73,6 +107,10 @@ import Testing
         var gen = first.beginRecovery(); try first.acceptScope(scope("A"), generation: gen)
         first.endRecovery(generation: gen, succeeded: true)
         let old = try begin(first); first.completePurchase(old, phase: .pending)
+        let offline = owner(url)
+        offline.endRecovery(generation: offline.beginRecovery(), succeeded: false, failure: .platform)
+        let waiting = TipPanelNotices(offline)
+        #expect(waiting.unconfirmed == "tips.pending" && waiting.payment == nil && waiting.history == nil)
         let value = owner(url)
         gen = value.beginRecovery(); try value.acceptScope(scope("A"), generation: gen)
         value.endRecovery(generation: gen, succeeded: true)
@@ -99,6 +137,8 @@ import Testing
         try await cold.mergeHistory(paid, credential: nil, generation: gen)
         cold.endRecovery(generation: gen, succeeded: true)
         #expect(cold.hasConfirmedLatestPurchase && cold.attempts.count == 2)
+        let notices = TipPanelNotices(cold)
+        #expect(notices.thanks && notices.unconfirmed == "tips.additional.unconfirmed")
         let saved = try JSONDecoder().decode(TipJournal.self, from: Data(contentsOf: url))
         #expect(saved.receipts.count == 2 && saved.attempts[old.uuidString]?.phase == .pending && finishes == 3)
     }
@@ -164,6 +204,8 @@ import Testing
         #expect(value.status == .recorded && value.hasUnresolvedPayment)
         value.finishProductLoad([], failure: "controlled catalog failure")
         #expect(value.catalogStatus == .unavailable && value.status == .recorded && !value.canPurchase)
+        let recorded = TipPanelNotices(value)
+        #expect(recorded.payment == "tips.recorded" && recorded.unconfirmed == nil)
         value.finishProductLoad([])
         #expect(value.status == .recorded && value.catalogDiagnostic == nil)
         let recheck = value.beginRecovery()
@@ -179,6 +221,8 @@ import Testing
         let failure = value.beginRecovery()
         value.endRecovery(generation: failure, succeeded: false, failure: .credentials, diagnostic: "vault failure")
         #expect(value.recoveryFailure == .credentials && value.recoveryDiagnostic == "vault failure")
+        let notices = TipPanelNotices(value)
+        #expect(notices.history == "tips.records.credentials" && notices.payment == "tips.uncertain")
         #expect(value.diagnostic == "exact verification failure")
     }
 
@@ -422,6 +466,8 @@ import Testing
         try JSONSerialization.data(withJSONObject: invalid).write(to: url)
         let broken = owner(url)
         #expect(broken.status == .uncertain && !broken.canPurchase)
+        let notices = TipPanelNotices(broken)
+        #expect(notices.history == "tips.records.storage" && notices.unconfirmed == nil)
         #expect(throws: (any Error).self) { try broken.recordVerified(fact("new")) }
     }
 

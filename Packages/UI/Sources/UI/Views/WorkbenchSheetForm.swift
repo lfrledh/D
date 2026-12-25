@@ -1,5 +1,19 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var workbenchGroupedRow = false
+    @Entry var workbenchSheetTextInset: CGFloat = WorkbenchDesign.Sheet.blockLeading
+}
+
+private struct WorkbenchSheetTextPadding: ViewModifier {
+    @Environment(\.workbenchSheetTextInset) private var inset
+    @Environment(\.workbenchGroupedRow) private var grouped
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, grouped ? 0 : inset)
+    }
+}
+
 private struct WorkbenchSheetFont: ViewModifier {
     let size: CGFloat
     let weight: Font.Weight
@@ -12,6 +26,9 @@ private struct WorkbenchSheetFont: ViewModifier {
 }
 
 extension View {
+    /// Headings and notes outside cards share the panel title's leading edge.
+    func workbenchSheetTextPadding() -> some View { modifier(WorkbenchSheetTextPadding()) }
+
     func workbenchSheetFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
         modifier(WorkbenchSheetFont(size: size, weight: weight))
     }
@@ -31,7 +48,7 @@ struct WorkbenchSheetForm<Content: View>: View {
                     if !section.header.isEmpty {
                         ForEach(section.header) { header in
                             header.workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
-                                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset).padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
+                                .workbenchSheetTextPadding().padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
                         }
                     }
                     if !section.content.isEmpty {
@@ -41,10 +58,10 @@ struct WorkbenchSheetForm<Content: View>: View {
                     }
                     ForEach(section.footer) { footer in
                         footer.workbenchSheetFont(WorkbenchDesign.Font.caption)
-                            .foregroundStyle(palette.secondaryColor).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                            .foregroundStyle(palette.secondaryColor).workbenchSheetTextPadding()
                     }
                 }
-            }
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
         .tint(palette.accentColor)
@@ -66,12 +83,12 @@ struct WorkbenchSheetRows<Content: View>: View {
                         WorkbenchDivider()
                     }
                     row.padding(.vertical, WorkbenchDesign.Space.compactInset)
-                        .padding(.leading, WorkbenchDesign.Sheet.blockLeading)
-                        .padding(.trailing, WorkbenchDesign.Sheet.blockTrailing)
+                        .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
                         .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.sheetRow, alignment: .leading)
                 }
             }
         }
+        .environment(\.workbenchGroupedRow, true)
         .padding(.vertical, WorkbenchDesign.Space.block)
         .background(palette.ink(WorkbenchDesign.Ink.block),
                     in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock, style: .continuous))
@@ -82,7 +99,7 @@ struct WorkbenchSheetGroupStyle: GroupBoxStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             configuration.label.workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
-                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                .workbenchSheetTextPadding()
             WorkbenchSheetRows { configuration.content }
         }
         .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)

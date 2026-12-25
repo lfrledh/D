@@ -113,8 +113,8 @@ struct WorkflowKeyboardSettings: View {
             Text(workflowText(language, "workspace.shortcuts.workspaceShortcuts")).font(.headline)
             WorkbenchSearchField(label: workflowText(language, "workspace.shortcuts.searchCommands"), text: $query)
             Text(workflowText(language, "workspace.shortcuts.focusTheWorkspaceOrLibraryFirstTextEditingAndComposition"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
-            if let issue { Text(issue).foregroundStyle(.red).font(.caption) }
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            if let issue { Text(issue).foregroundStyle(.red).workbenchSheetFont(WorkbenchDesign.Font.caption) }
             ForEach(WorkflowKeyboardCommand.allCases.filter { query.isEmpty || workflowText(language, $0.titleKey).localizedStandardContains(query) }, id: \.self) { command in
                 HStack {
                     Text(workflowText(language, command.titleKey)); Spacer()

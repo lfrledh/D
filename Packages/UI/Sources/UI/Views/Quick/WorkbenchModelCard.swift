@@ -95,7 +95,7 @@ struct WorkbenchModelCard: View {
                             if let modelID { Text(modelID).textSelection(.enabled) }
                             if let descriptor { Text(descriptor.modelIdentity).textSelection(.enabled); Text(descriptor.revision).textSelection(.enabled) }
                             Text(definition.id).textSelection(.enabled)
-                        }.font(.caption.monospaced())
+                        }.workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced()
                     }
                 }.padding(WorkbenchDesign.Space.historyInset)
             }.workbenchPresentation()
@@ -116,9 +116,9 @@ struct WorkbenchModelCard: View {
                 ForEach(definition.outputs) { port in
                     Text(consistencyText(language, "copy.output") + " · " + WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: false, language: language))
                 }
-            }.workbenchHelp("MODEL-IO").font(.caption).fixedSize(horizontal: false, vertical: true)
+            }.workbenchHelp("MODEL-IO").workbenchSheetFont(WorkbenchDesign.Font.caption).fixedSize(horizontal: false, vertical: true)
             }
-            if usingDefault && definition.modelKind != nil { Text(consistencyText(language, "copy.usingDefault")).font(.caption) }
+            if usingDefault && definition.modelKind != nil { Text(consistencyText(language, "copy.usingDefault")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
             if definition.modelKind != nil {
                 Group {
                     if let statusProject, let modelID {

@@ -474,6 +474,41 @@ struct ImageReferencePixelsTests {
         #expect(try ImageReferencePixels.decode(jpeg, mediaType: "image/jpeg", autoFit: true).rgb == scaled.rgb)
     }
 
+    @Test func heicReferenceUsesDisplayedPixelsAndTheOriginalDigest() async throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(data: nil, width: 384, height: 256, bitsPerComponent: 8,
+            bytesPerRow: 384 * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 192, height: 256))
+        context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 192, y: 0, width: 192, height: 256))
+        let encoded = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(encoded, UTType.heic.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, try #require(context.makeImage()),
+            [kCGImagePropertyOrientation: 6] as CFDictionary)
+        try #require(CGImageDestinationFinalize(writer))
+        let bytes = encoded as Data
+        let prepared = try ImageReferencePixels.prepare(bytes, mediaType: "image/heic", autoFit: false, quick: false)
+        #expect(prepared.fit.sourceWidth == 256 && prepared.fit.sourceHeight == 384)
+        #expect(prepared.pixels.width == 256 && prepared.pixels.height == 384)
+        let rgb = prepared.pixels.rgb
+        #expect(rgb[0] > 200 && rgb[2] < 40)
+        #expect(rgb[rgb.count - 1] > 200 && rgb[rgb.count - 3] < 40)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        #expect(prepared.pixels.sourceSHA256 == digest)
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "HEIC")
+            let ref = try await store.publishWorkflowAsset(data: bytes, mediaType: "image/heic",
+                name: "portrait.jpg", operationID: "d.asset.import").record.reference
+            #expect(try await store.inspectWorkflowImageReference(ref, autoFit: true, quick: true) == prepared.fit)
+            let inputs = try await store.prepareWorkflowImageReferences([ref], runID: UUID())
+            let input = try #require(inputs.first)
+            #expect(try Data(contentsOf: input.url) == rgb)
+            #expect(try await store.workflowData(ref) == bytes)
+            try await store.close()
+        }
+    }
+
     @Test func corruptContainersUseTypedFailuresDuringInspection() throws {
         let png = try PNGFixture.png()
         let jpeg = JPEGReferenceFixture.neutral()
@@ -486,13 +521,18 @@ struct ImageReferencePixelsTests {
             (Data(jpeg.dropLast()), "image/jpeg", .invalid),
             (badCRC, "image/png", .invalid),
             (jpeg, "image/png", .formatMismatch),
-            (animated, "image/png", .unsupportedFormat),
+            (animated, "image/png", .animated),
             (Data(repeating: 0, count: 64 * 1024 * 1024 + 1), "image/png", .inputTooLarge),
-            (huge, "image/png", .resourceLimitExceeded),
+            (huge, "image/png", .dimensionsTooLarge),
         ]
         for (bytes, mediaType, error) in cases {
             #expect(throws: error) { try ImageReferencePixels.inspect(bytes, mediaType: mediaType, autoFit: true, quick: true) }
         }
+        #expect(ImageReferencePixelsError.animated.presentation.code == "rc.image.animated")
+        #expect(ImageReferencePixelsError.invalid.presentation.code == "rc.image.unreadable")
+        #expect(ImageReferencePixelsError.dimensionsTooLarge.presentation.code == "rc.image.dimensions")
+        let limit = ImageReferencePixelsError.inputTooLarge.presentation
+        #expect(limit.code == "rc.image.bytes" && limit.arguments?["limit"] == "64 MiB")
     }
 
     private func expectPixel(_ output: ImageReferencePixels, x: Int, y: Int, near expected: [Int]) {

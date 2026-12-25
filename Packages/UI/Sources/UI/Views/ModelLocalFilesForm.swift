@@ -162,10 +162,10 @@ struct ModelLocalFilesForm: View {
             }
             if let selection = model.localFileSelection, let entry {
                 Text(entry.title).font(.headline)
-                Text(selection.directory.path).font(.caption).textSelection(.enabled)
+                Text(selection.directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                 if selection.splitVideoSource {
                     Text(t("local.textEncoderRequired"))
-                    if let location = selection.textEncoderDirectory { Text(location.path).font(.caption).textSelection(.enabled) }
+                    if let location = selection.textEncoderDirectory { Text(location.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
                     WorkbenchActionRow(t("local.chooseTextEncoder"), icon: "folder") { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
@@ -181,7 +181,7 @@ struct ModelLocalFilesForm: View {
                     Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
                 }
                 if storage == .managed {
-                    Text(model.rootURL?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
+                    Text(model.rootURL?.path ?? t("noRoot")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     WorkbenchActionRow(t("local.changeLocation"), icon: "folder") {
                         Task {
                             guard surfaceActive, model.localFileSelection == selection else { return }
@@ -189,9 +189,9 @@ struct ModelLocalFilesForm: View {
                         }
                     }.disabled(!model.canChooseRoot)
                     if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
-                    if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).font(.caption) }
+                    if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     if let space = currentCopySpace {
-                        Text(space.destination?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
+                        Text(space.destination?.path ?? t("noRoot")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
                         LabeledContent(t("local.additionalBytes"), value: ModelLibraryModel.formatBytes(space.additionalBytes))
                         LabeledContent(t("local.requiredSpace"), value: ModelLibraryModel.formatBytes(space.requiredFreeBytes))
@@ -201,9 +201,9 @@ struct ModelLocalFilesForm: View {
                                 Text(workflowText(language, "modelRecovery.space")).foregroundStyle(.orange)
                             }
                         }
-                    } else { Text(t("local.spaceUnknown")).font(.caption) }
+                    } else { Text(t("local.spaceUnknown")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     if let spaceIssue {
-                        ModelFailureText(failure: spaceIssue).font(.caption).foregroundStyle(.orange)
+                        ModelFailureText(failure: spaceIssue).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
                     }
                     if spaceIssue != nil || (currentCopySpace != nil && copySpaceUnavailable && model.rootURL != nil) {
                         WorkbenchActionRow(workflowText(language, "modelRecovery.recheck"), icon: "arrow.clockwise", opens: false) { spaceCheck = UUID() }
@@ -228,7 +228,7 @@ struct ModelLocalFilesForm: View {
                     }
                 }
                 if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
-                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).font(.caption)
+                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }
                 let preparationBlock = model.preparationBlock(for: selection)
                 if let preparationBlock, let failure = ModelLibraryModel.failure(preparationBlock) {
@@ -244,7 +244,7 @@ struct ModelLocalFilesForm: View {
                 HStack { ProgressView(); Text(t("local.checking")) }
             }
             if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
-        }.padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+        }.workbenchSheetTextPadding().frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     static func droppedFileURL(_ bytes: Data) throws -> URL {

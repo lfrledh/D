@@ -113,12 +113,17 @@ struct WorkbenchThirdPartyNotices: View {
     private func t(_ key: String) -> String { workflowText(language, "notices." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
-            Text(t("scope")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-            if failed { Text(t("unavailable")).foregroundStyle(.red) }
+            Text(t("scope")).workbenchSettingNote()
+                .accessibilityIdentifier("settings-notices-scope")
+                .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            if failed {
+                Text(t("unavailable")).foregroundStyle(.red)
+                    .padding(.horizontal, WorkbenchDesign.Sheet.blockLeading)
+            }
             GeometryReader { geometry in
                 HStack(spacing: WorkbenchDesign.Space.groupInset) {
                     List(files, selection: $selection) { file in
-                        row(file).tag(file.id).workbenchListRow(selected: selection == file.id)
+                        row(file).tag(file.id).workbenchListRow(selected: selection == file.id, highlightsHover: false)
                     }
                     .workbenchListStyle()
                     .frame(width: geometry.size.width / 3)
@@ -128,7 +133,6 @@ struct WorkbenchThirdPartyNotices: View {
             }
         }
         .workbenchSheetFont(WorkbenchDesign.Font.body)
-        .padding(WorkbenchDesign.Space.contentInset)
         .task {
             guard let engines = Bundle.main.resourceURL?.appendingPathComponent("Engines"), let ui = Bundle.module.resourceURL else { failed = true; return }
             do { files = try await Task.detached(priority: .utility) { try WorkbenchNoticeReader.index(engines: engines, ui: ui) }.value; selection = files.first?.id }

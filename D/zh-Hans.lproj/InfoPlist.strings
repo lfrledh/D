@@ -1,3 +1,4 @@
-"NSMicrophoneUsageDescription" = "D 会在你点击开始录音后录制哼唱或声音灵感，并保存在本地项目中。";
-"NSSpeechRecognitionUsageDescription" = "将您明确选择或录制的语音在本机转成待发送文字；不自动发送到聊天。";
+"NSRemovableVolumesUsageDescription" = "D 会读写你在外置磁盘上选择的项目、素材和模型。";
+"NSMicrophoneUsageDescription" = "点「开始录音」后，D 会录下哼唱或声音，保存在这台 Mac 的项目里。";
+"NSSpeechRecognitionUsageDescription" = "D 在这台 Mac 上把你选择或录下的语音转成文字，不会自动发送。";
 "D 创作项目" = "D 创作项目";

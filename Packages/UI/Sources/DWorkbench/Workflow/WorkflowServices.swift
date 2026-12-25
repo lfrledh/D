@@ -768,10 +768,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
         reportProgress(.init("preparingContext"))
-        let request = try await languageRequest(task: task, content: content, context: context, binding: binding)
         // Never derive a title from ordered chat history, attachment text or reasoning.
         let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : (context.graphID == nil ? nil : "")
-        return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
+        return try await withLanguageRequest(task: task, content: content, context: context, binding: binding) { request in
+            try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
+        }
     }
     /// Shared by Quick, workflow and chat. A retry retains the exact frozen
     /// request, including seed/context/files, and changes residency only.
@@ -887,8 +888,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if let failure { throw failure }
         throw WorkflowIssue("未生成内容。", code: "partial.empty")
     }
-    private func languageRequest(task: String, content: String?, context: WorkflowExecutionContext,
-                                 binding: WorkflowModelBinding) async throws -> InferenceRequest {
+    private func withLanguageRequest<Result>(task: String, content: String?, context: WorkflowExecutionContext,
+                                             binding: WorkflowModelBinding,
+                                             perform: @MainActor (InferenceRequest) async throws -> Result) async throws -> Result {
         admissionStarted = true
         var p = context.node.parameters
         if context.node.operationID == "d.text.rewrite" {
@@ -900,19 +902,27 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let prompt = task + (content.map { "\n\nContent:\n" + $0 } ?? "")
         let capability = binding.textCapability ?? session.textCapability
         let visual = capability?.profile == TextExecutionCapability.qwen35VLMProfile
-        var images: [TextImageReference] = []
+        // The scope includes partial preparation, validation, preview and the
+        // entire run (including drain and any retry of the frozen request).
+        var prepared: [PreparedVisualInput] = []
+        defer { for image in prepared { image.removeIfOwned() } }
         if let value = context.inputs["images"] {
             guard visual else { throw WorkflowIssue("此文字实现不支持图像。", code: "workflow.issue.imageInputUnsupported") }
             let references = try WorkflowPortDefinition("images", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets(value)
             for reference in references {
-                let (url, asset) = try await store.workflowMedia(reference)
-                guard ["image/png", "image/jpeg"].contains(asset.mediaType), let width = asset.metadata.width, let height = asset.metadata.height else {
-                    throw WorkflowIssue("视觉输入需要已验证尺寸的 PNG/JPEG。", code: "workflow.issue.imageInputFormat")
-                }
+                try checkCancellation()
+                let asset = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference).asset
                 let bytes = try await store.workflowData(reference)
-                images.append(.init(url: url, width: width, height: height, byteCount: UInt64(bytes.count), contentSHA256: reference.sha256))
+                // HEIC needs only the pinned bytes, never a second store snapshot.
+                let url = asset.mediaType == "image/heic" ? nil : try await store.assetURL(for: asset)
+                try checkCancellation()
+                let image = try await PreparedVisualInput.make(bytes, mediaType: asset.mediaType,
+                    metadata: asset.metadata, url: url, sourceSHA256: reference.sha256)
+                prepared.append(image)
+                try checkCancellation()
             }
         }
+        let images = prepared.map(\.reference)
         var videos: [TextVideoReference] = []
         if let value = context.inputs["video"] {
             guard visual else { throw WorkflowIssue("此文字实现不支持视频。", code: "workflow.issue.videoInputUnsupported") }
@@ -947,10 +957,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             presencePenalty: p["presencePenalty"]?.decimal.map(Float.init),
             repetitionPenalty: p["repetitionPenalty"]?.decimal.map(Float.init))
         try capability?.validate(input)
-        return InferenceRequest(id: context.stepID, model: binding.reference, input: .text(input),
+        let request = InferenceRequest(id: context.stepID, model: binding.reference, input: .text(input),
             memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
             priority: backgroundLanguageAdmission ? .background : nil,
             loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
+        return try await perform(request)
     }
     /// Uses the same request construction and model lease without entering inference.
     public func previewLanguageTemplate(node: WorkflowNode, inputs: [String: WorkflowValue]) async throws -> TextTemplatePreview {
@@ -972,10 +983,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             try validate(binding: binding, node: node)
             try Task.checkCancellation()
             let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: inputs)
-            let request = try await languageRequest(task: node.parameters["task"]?.string ?? "", content: nil,
-                                                    context: context, binding: binding)
-            guard case .text(let text) = request.input else { throw WorkflowIssue("模板请求类型无效。", code: "workflow.issue.templateRequestType") }
-            let result = try await preview(binding.reference, text)
+            let result = try await withLanguageRequest(task: node.parameters["task"]?.string ?? "", content: nil,
+                                                       context: context, binding: binding) { request in
+                guard case .text(let text) = request.input else { throw WorkflowIssue("模板请求类型无效。", code: "workflow.issue.templateRequestType") }
+                return try await preview(binding.reference, text)
+            }
             await binding.release()
             return result
         } catch { await binding.release(); throw error }
@@ -1073,7 +1085,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private struct PreparedVideoFrame: Sendable {
         let port: String
         let reference: VideoFrameReference
-        let fingerprint: AssetFileFingerprint
+        let file: OwnedVisualPNG
         let details: [String: String]
 
         static func make(_ bytes: Data, asset: ProjectAsset, original: WorkflowAssetReference,
@@ -1088,33 +1100,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             let reference = VideoFrameReference(url: url, width: product.metadata.width ?? 0,
                 height: product.metadata.height ?? 0, byteCount: UInt64(product.data.count), contentSHA256: digest)
             try reference.validate()
-            let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw ProjectFiles.error() }
-            defer { Darwin.close(fd) }
-            var info = stat()
-            do {
-                try product.data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
-                guard fstat(fd, &info) == 0 else { throw ProjectFiles.error() }
-            } catch {
-                if fstat(fd, &info) == 0 { remove(url, matching: AssetFileFingerprint(info)) }
-                throw error
-            }
+            let file = try OwnedVisualPNG(product.data, at: url)
             var details = product.details
             details["originalSHA256"] = original.sha256
             details["originalAssetID"] = original.assetID.uuidString
             details["originalVersion"] = original.version.uuidString
             details["normalizedSHA256"] = digest
-            return .init(port: port, reference: reference, fingerprint: AssetFileFingerprint(info), details: details)
+            return .init(port: port, reference: reference, file: file, details: details)
         }
 
-        func removeIfOwned() { Self.remove(reference.url, matching: fingerprint) }
-
-        private static func remove(_ url: URL, matching fingerprint: AssetFileFingerprint) {
-            var current = stat()
-            if lstat(url.path, &current) == 0, AssetFileFingerprint(current) == fingerprint {
-                _ = unlink(url.path)
-            }
-        }
+        func removeIfOwned() { file.removeIfOwned() }
     }
     public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
@@ -1255,9 +1250,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             reportProgress(.init("rewritingPreview"))
             let instruction = p["instruction"]?.string ?? ""
             let task = "Rewrite the selected passage according to the instruction. Return only the replacement text.\n\nInstruction:\n\(instruction)\n\nSelected passage:\n\(text)"
-            let request = try await languageRequest(task: task, content: nil, context: context, binding: binding)
-            return try await generateLanguage(request: request, binding: binding,
-                context: context, preserved: [], rewriteParents: parents)
+            return try await withLanguageRequest(task: task, content: nil, context: context, binding: binding) { request in
+                try await generateLanguage(request: request, binding: binding,
+                    context: context, preserved: [], rewriteParents: parents)
+            }
         }
         let settings = TextGenerationSettings(maximumPromptTokens: p["maximumPromptTokens"]?.integer ?? 2048,
             maximumOutputTokens: p["maximumOutputTokens"]?.integer ?? 128)

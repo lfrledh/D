@@ -79,7 +79,7 @@ import SwiftUI
                 save(state.updateDraft($0, taskID: task.id))
             }), schema: task.resultSchema, depth: 0).accessibilityIdentifier("workflow-human-task-edit-music")
         case .approve:
-            Text(workflowText(language, "workflow.language.form.approvalHelp")).font(.caption).foregroundStyle(.workbenchDetail)
+            Text(workflowText(language, "workflow.language.form.approvalHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         case .singleChoice, .multipleChoice:
             ForEach(state.choiceItems) { item in
                 let selected = state.selectedItemIDs.contains(item.id)

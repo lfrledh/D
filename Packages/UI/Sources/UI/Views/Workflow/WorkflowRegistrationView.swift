@@ -11,7 +11,7 @@ struct WorkflowRegistrationView: View {
             DisclosureGroup(workspaceText(language, "registration")) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let purpose = value.purpose, !purpose.isEmpty { Text(value.tool == nil ? controller.registry.definition(for: node).map { WorkflowCanvasPresentation.operationDetail($0, language: language) } ?? purpose : purpose).textSelection(.enabled) }
-                    if let detail = value.tool?.registration?.detail { Text(detail).font(.caption).textSelection(.enabled) }
+                    if let detail = value.tool?.registration?.detail { Text(detail).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
                     Text(workspaceText(language, "registeredInputs")).font(.headline)
                     ForEach(value.inputs) { port in
                         Text((value.tool?.registration?.inputLabels[port.id] ?? WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: true, language: language))
@@ -27,7 +27,7 @@ struct WorkflowRegistrationView: View {
                         DisclosureGroup(workspaceText(language, "registeredParameters")) {
                             ForEach(definition.fields) { field in
                                 Text(WorkflowCanvasPresentation.fieldTitle(operationID: node.operationID, field: field, language: language) + " · " + String(describing: WorkflowParameterPresentation.value(field, node: node)))
-                                    .font(.caption).textSelection(.enabled)
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                             }
                         }
                     }
@@ -40,7 +40,7 @@ struct WorkflowRegistrationView: View {
                                 ForEach(interface.outputs, id: \.name) { output in
                                     Text(output.name + " · " + String(describing: output.schema) + " ← " + output.nodeID.uuidString.prefix(8) + "." + output.port)
                                 }
-                            }.font(.caption.monospaced())
+                            }.workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced()
                         }
                         Text(workspaceText(language, "registeredGraph") + " · \(tool.graph.nodes.count)")
                         WorkflowDependencySummary(graph: tool.graph, controller: controller)
@@ -48,7 +48,7 @@ struct WorkflowRegistrationView: View {
                     DisclosureGroup(workspaceText(language, "identity")) {
                         Text(value.definitionID + " · v\(value.version)").textSelection(.enabled)
                         Text(value.instanceID.uuidString).textSelection(.enabled)
-                    }.font(.caption.monospaced())
+                    }.workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced()
                 }.font(.callout).padding(.top, 8)
             }
         }
@@ -75,7 +75,7 @@ struct WorkflowDependencySummary: View {
                     if row.effect == .human { Text(workspaceText(language, "needsReview")) }
                     if row.effect == .externalExport { Text(workspaceText(language, "needsExport")) }
                     if row.effect == .assetPublication { Text(workspaceText(language, "publishesAsset")) }
-                }.font(.caption).textSelection(.enabled)
+                }.workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             }
             if let issue { WorkbenchIssueText(raw: issue.reason, key: issue.code).foregroundStyle(.orange) }
         }.task(id: graph.revision.uuidString + graph.nodes.map { $0.id.uuidString }.joined()) {

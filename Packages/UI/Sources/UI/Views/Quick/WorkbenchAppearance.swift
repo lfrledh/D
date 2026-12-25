@@ -654,10 +654,11 @@ struct WorkbenchIconButtonStyle: ButtonStyle {
 struct WorkbenchRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.workbenchGroupedRow) private var grouped
     func makeBody(configuration: Configuration) -> some View {
         let shape = WorkbenchControlShape.rounded(cornerRadius)
         return configuration.label
-            .background(.primary.opacity(0.035), in: shape)
+            .background(.primary.opacity(grouped ? 0 : 0.035), in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed))
             .opacity(isEnabled ? 1 : 0.45)
     }

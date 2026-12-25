@@ -22,7 +22,7 @@ struct ChatSpeechPanel: View {
             Text(workflowText(language, "chat.speechPanel.voiceInput")).font(.headline)
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(language, "chat.speechPanel.onDeviceTranscriptionOnlyTheOriginalRecordingIsKeptReview"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 WorkbenchPicker(workflowText(language, "chat.speechPanel.recognitionLanguage"), selection: $recognitionLanguage) {
                     WorkbenchChoice(workflowText(language, "chat.speechPanel.chooseALanguage"), value:nil as ChatSpeechRecognitionLanguage?)
                     WorkbenchChoice(workflowText(language, "chat.speechPanel.mandarinChineseZhCN"), value:Optional(ChatSpeechRecognitionLanguage.mandarin))
@@ -35,8 +35,8 @@ struct ChatSpeechPanel: View {
                     }
                 if let recognitionLanguage, let capability {
                     Text(workflowText(language, "chat.speechPanel.selectedLanguage", arguments: ["language": recognitionLanguageName(recognitionLanguage)]))
-                        .font(.caption)
-                    Text(workflowText(language, ChatSpeechCapabilityPresentation.statusKey(capability))).font(.caption)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    Text(workflowText(language, ChatSpeechCapabilityPresentation.statusKey(capability))).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(recognitionLanguage.rawValue)
                         Text(workflowText(language, "chat.speechPanel.permission", arguments: ["status": authorizationText(capability.authorization)]))
@@ -44,10 +44,10 @@ struct ChatSpeechPanel: View {
                              ? workflowText(language, "chat.speechPanel.offlineResourcesUnconfirmedUntilTranscriptionOnDeviceRecognitionIsSupported")
                              : workflowText(language, "chat.speechPanel.offlineResourcesUnavailableForThisLanguage"))
                         Text(workflowText(language, capability.recognizerAvailable ? "chat.speechPanel.recognizerCurrentlyAvailable" : "chat.speechPanel.recognizerCurrentlyUnavailable"))
-                    }.font(.caption).foregroundStyle(.workbenchDetail)
+                    }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 } else {
                     Text(workflowText(language, "chat.speechPanel.chooseALanguageBeforeTranscribingOrRecording"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if capability?.authorization == .notDetermined, capability?.localeIdentifier != nil {
                     Button(workflowText(language, "chat.speechPanel.authorizeLocalTranscription")) {
@@ -83,7 +83,7 @@ struct ChatSpeechPanel: View {
                     if chat.isTranscribing {
                         WorkbenchDivider()
                         WorkbenchActionRow(workflowText(language, "chat.speechPanel.stopTranscription"), icon: "stop", opens: false) { Task { await chat.cancelSpeechTranscription() } }
-                        Text(chatRecognitionText(chat.speechRecognitionState, language: language)).font(.caption)
+                        Text(chatRecognitionText(chat.speechRecognitionState, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
                 }
                 if let draft = chat.speechDrafts[sessionID] {
@@ -111,7 +111,7 @@ struct ChatSpeechPanel: View {
                     }
                 }
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
-                if let message = project.errorMessage { WorkbenchIssueText(raw: message, key: project.errorCode, arguments: project.errorArguments ?? [:]).foregroundStyle(.red).font(.caption) }
+                if let message = project.errorMessage { WorkbenchIssueText(raw: message, key: project.errorCode, arguments: project.errorArguments ?? [:]).foregroundStyle(.red).workbenchSheetFont(WorkbenchDesign.Font.caption) }
             }
         }.onChange(of: contentVisible, initial: true) { _, visible in
             if visible { refreshCapability() }

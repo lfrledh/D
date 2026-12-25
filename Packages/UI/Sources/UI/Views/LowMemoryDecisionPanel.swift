@@ -162,20 +162,16 @@ struct LowMemoryPreferenceControl: View {
     let owner: LowMemoryDecisionStore
     @Environment(\.dLanguageStore) private var language
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(workflowText(language, "memory.preference"))
-                Text(workflowText(language, "memory.preferenceHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-            }
-            Spacer(minLength: WorkbenchDesign.Space.inset)
-            WorkbenchPicker(workflowText(language, "memory.preference"), selection: Binding(
+        let title = workflowText(language, "memory.preference")
+        WorkbenchSettingRow(title, note: workflowText(language, "memory.preferenceHelp"),
+                            noteIdentifier: "settings-low-memory-note") {
+            WorkbenchSettingPicker(title, selection: Binding(
                 get: { owner.preference }, set: { owner.setPreference($0) })) {
                 WorkbenchChoiceForEach(LowMemoryDecisionStore.Preference.allCases, id: \.self) { value in
                     WorkbenchChoice(workflowText(language, "memory.preference." + value.rawValue), value: value)
                 }
-            }.labelsHidden()
-                .help(workflowText(language, "memory.preference." + owner.preference.rawValue))
-                .accessibilityIdentifier("settings-low-memory-preference")
+            }
+            .accessibilityIdentifier("settings-low-memory-preference")
         }
     }
 }

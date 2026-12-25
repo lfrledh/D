@@ -39,7 +39,7 @@ struct ChatKnowledgePanel: View {
             }
             searchField
             Text(workflowText(language, "close04.chat.citeHint"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 .padding(.horizontal, WorkbenchDesign.Space.block)
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
@@ -54,20 +54,20 @@ struct ChatKnowledgePanel: View {
                                 icon: "arrow.up.arrow.down", opens: false) { reorder(result) }
                                 .disabled(task != nil || chat.isRerankingKnowledge || Int(rerankBudget) == nil || session.configuration == nil)
                             Text(workflowText(copyLanguage, "chat.knowledgePanel.explicitLocalInferenceOnlyOrderingChangesSourcesAreNotAdopted"))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
+                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                         }
                     }
                     ForEach(result.issues, id: \.sourceID) { failure in
                         VStack(alignment: .leading) {
                             Text(failure.name).fontWeight(.semibold)
                             WorkbenchIssueText(raw: failure.diagnostic, key: failure.code ?? "chat.knowledgePanel.sourceReadFailed", arguments: failure.arguments)
-                        }.font(.caption).foregroundStyle(.red)
+                        }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                     }
-                    if result.excerpts.isEmpty { Text(workflowText(copyLanguage, "chat.knowledgePanel.noMatchingExcerpt")).font(.caption) }
+                    if result.excerpts.isEmpty { Text(workflowText(copyLanguage, "chat.knowledgePanel.noMatchingExcerpt")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     ForEach(result.excerpts) { excerpt in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(excerpt.name + position(excerpt)).font(.caption.bold())
-                            Text(excerpt.text).font(.caption).textSelection(.enabled)
+                            Text(excerpt.name + position(excerpt)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .bold)
+                            Text(excerpt.text).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                             VStack(spacing: 0) {
                                 WorkbenchActionRow(workflowText(language, "close04.chat.cite"), icon: "quote.bubble", opens: false) {
                                     change {
@@ -92,16 +92,16 @@ struct ChatKnowledgePanel: View {
                 }
                 if let last = session.knowledgeReranks?.last {
                     DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.lastModelOrdering")) {
-                        Text(workflowText(language, "chat.ordering.status." + last.status.rawValue)).font(.caption)
+                        Text(workflowText(language, "chat.ordering.status." + last.status.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         Text(last.query).textSelection(.enabled)
                         if let issue = last.issue { Text(ChatErrorText.display(issue, code: last.issueCode, arguments: last.issueArguments ?? [:], language: language)).foregroundStyle(.red) }
-                        Text(last.node.operationID).font(.caption)
+                        Text(last.node.operationID).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         if let output = last.output { Button(workflowText(copyLanguage, "chat.knowledgePanel.rawOutput")) { preview(output) } }
                     }
                 }
                 ForEach(session.knowledgeExcerpts ?? []) { excerpt in
                     HStack {
-                        Text(workflowText(copyLanguage, "chat.knowledgePanel.nextRequest") + excerpt.name + position(excerpt)).font(.caption)
+                        Text(workflowText(copyLanguage, "chat.knowledgePanel.nextRequest") + excerpt.name + position(excerpt)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                         Spacer(minLength: 0)
                         let actions = workflowText(language, "chat.knowledgePanel.sourceActions")
                         WorkbenchMenu(actions) {
@@ -150,7 +150,7 @@ struct ChatKnowledgePanel: View {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                     Text(workflowText(language, "chat.knowledgePanel.chooseSourcesToCopyIntoThisProjectExistingProjectCopies"))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     if canCopyPersonal {
                         ForEach(chat.personalKnowledgeDocuments) { item in
                             WorkbenchActionRow(item.material.name, icon: "doc", opens: false) {
