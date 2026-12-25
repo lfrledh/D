@@ -160,20 +160,36 @@ private actor StopPrefixBackend: InferenceBackend {
     var mayRelease = false
     var sent = false
     let thoughtOnly: Bool
+    private var observedThoughts = Set<String>()
+    func didPreview(_ text: String) { observedThoughts.insert(text) }
     init(thoughtOnly: Bool = false) { self.thoughtOnly = thoughtOnly }
-    func permitRelease() { mayRelease = true }
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+    func permitRelease() {
+        mayRelease = true
+        releaseWaiter?.resume()
+        releaseWaiter = nil
+    }
     func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate { .init(peakBytes: 1) }
     func execute(_ request: InferenceRequest, emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        for value in ["中", "e\u{301}", "👩🏽‍💻"] {
+        let pieces = ["中", "e\u{301}", "👩🏽‍💻"]
+        var prefix = ""
+        for (index, value) in pieces.enumerated() {
             try await emit(thoughtOnly ? .textPartial(raw: value, reasoning: value, text: "") : .textDelta(value))
-            if thoughtOnly { try await Task.sleep(for: .milliseconds(125)) }
+            // This case requires two distinct previews. Delivery can be coalesced when
+            // MainActor is busy. Synchronize the fixture with actual UI observations
+            // instead of guessing a refresh interval. The final piece is not gated:
+            // cancellation must still drain the last accepted prefix without a preview.
+            if thoughtOnly && index < pieces.count - 1 {
+                prefix += value
+                while !observedThoughts.contains(prefix) { try await Task.sleep(for: .milliseconds(5)) }
+            }
         }
         sent = true
         while true { try await Task.sleep(for: .milliseconds(5)) }
     }
     func release() async {
         releaseEntered = true
-        while !mayRelease { try? await Task.sleep(for: .milliseconds(5)) }
+        if !mayRelease { await withCheckedContinuation { releaseWaiter = $0 } }
     }
 }
 @MainActor extension WorkflowEventCollectorTests {
@@ -196,10 +212,17 @@ private actor StopPrefixBackend: InferenceBackend {
         service.languageThoughtPreviewChanged = { step, value in
             #expect(step == id)
             sizes.append(value.utf8.count)
+            Task { await backend.didPreview(value) }
         }
         service.languageContentChanged = { step, value in #expect(step == id); terminal = value }
         try service.beginPlan()
         let operation = Task { try await service.executeCall(.init(node: node, stepID: id, inputs: [:])) }
+        defer {
+            if Task.isCancelled {
+                operation.cancel()
+                Task { await backend.permitRelease(); await service.cancel() }
+            }
+        }
         for _ in 0..<400 { if await backend.sent { break }; try await Task.sleep(for: .milliseconds(5)) }
         #expect(await backend.sent)
         if thoughtOnly {

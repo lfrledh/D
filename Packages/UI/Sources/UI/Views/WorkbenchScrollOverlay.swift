@@ -5,7 +5,10 @@ import SwiftUI
 public extension View {
     /// Mount inside the workbench theme at each independently hosted root.
     func workbenchScrollOverlays() -> some View {
-        background(ScrollOverlayAnchor().allowsHitTesting(false).accessibilityHidden(true))
+        // SwiftUI can reserve a legacy gutter before AppKit switches the scroller
+        // to overlay. Only suppress system indicators where D installs its own.
+        scrollIndicators(.never)
+            .background(ScrollOverlayAnchor().allowsHitTesting(false).accessibilityHidden(true))
     }
 }
 

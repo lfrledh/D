@@ -343,6 +343,7 @@ public struct WorkbenchSettingsView: View {
                         .accessibilityIdentifier("child-panel-close")
                         .background(WorkbenchPanelTitleControl())
                 }.padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                .background(WorkbenchPanelTitleControl(titleRegion: true))
                 if chat != nil && !isChatContextValid() {
                     Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 }

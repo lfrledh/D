@@ -549,9 +549,17 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
         guard host.frame.contains(point), point.y >= top else { return false }
         let live = controls.allObjects.filter { $0.window === window && $0.isDescendant(of: host) && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty }
         if let heading, heading.window === window, !heading.bounds.isEmpty {
-            guard point.y < convert(heading.bounds, from: heading).maxY else { return false }
+            let titleBounds = convert(heading.bounds, from: heading)
+            guard point.y < titleBounds.maxY else { return false }
+            // Settings shares the title row with its first navigation item.
+            // Only the content column's actual heading can start a drag.
+            if contentIsSettings || size == .settings {
+                guard titleBounds.contains(point) else { return false }
+            }
         } else {
-            // Settings owns its heading and registers its controls directly.
+            // Until Settings has measured its heading, keep its navigation clickable.
+            guard !contentIsSettings, size != .settings else { return false }
+            // Some panels register only title controls, without a heading.
             let bottom = live.map { convert($0.bounds, from: $0).maxY }.max()
             guard let bottom, point.y < max(top + WorkbenchDesign.Height.sheetRow, bottom) else { return false }
         }

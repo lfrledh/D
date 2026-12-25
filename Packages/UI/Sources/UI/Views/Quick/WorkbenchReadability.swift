@@ -51,7 +51,11 @@ struct WorkbenchScrollGeometry: NSViewRepresentable {
 }
 struct WorkbenchScrollView<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    var body: some View { ScrollView { content().background(WorkbenchScrollGeometry().allowsHitTesting(false)) } }
+    var body: some View {
+        // An outer ScrollView consumes the root policy before a nested viewport.
+        ScrollView { content().background(WorkbenchScrollGeometry().allowsHitTesting(false)) }
+            .scrollIndicators(.never)
+    }
 }
 
 /// A small immutable summary of the owned wallpaper, never of application content.

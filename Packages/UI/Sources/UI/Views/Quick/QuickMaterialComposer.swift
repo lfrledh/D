@@ -411,7 +411,7 @@ struct WorkbenchHorizontalStrip<Content: View>: View {
         ScrollView(.horizontal) {
             HStack(spacing: WorkbenchDesign.Space.iconLabelGap, content: content)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         .frame(height: height)
         .onScrollGeometryChange(for: Fades.self) { geometry in
             Fades(leading: geometry.visibleRect.minX > 1, trailing: geometry.visibleRect.maxX < geometry.contentSize.width - 1)

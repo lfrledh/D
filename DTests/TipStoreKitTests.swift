@@ -680,6 +680,60 @@ private final class TipStoreKitBundle: NSObject { }
         complete = true
     }
 
+    /// Isolate the signed history source from panel lifecycle and both listeners.
+    /// The separate panel test still requires zero receipt rows after a refusal.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_STOREKIT_CLOSE04_CAPTURE"] == "1"))
+    func declinedHistorySource() async throws {
+        let session = try testSession()
+        defer { session.resetToDefaultState(); session.clearTransactions() }
+        guard case .verified(let app) = try await AppTransaction.shared else {
+            Issue.record("A verified local StoreKit app is required"); return
+        }
+        try #require(app.environment == .xcode && app.bundleID == Bundle.main.bundleIdentifier)
+        let id = "d.localtest.tip.tier2"
+        let product = try #require(try await Product.products(for: [id]).first)
+        try #require(product.id == id && product.type == .consumable)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func history() async -> Set<String> {
+            var result = Set<String>()
+            for await case .verified(let row) in Transaction.all
+                where row.environment == .xcode && row.productID == id && row.revocationDate == nil {
+                result.insert(String(row.id))
+            }
+            return result
+        }
+        let initial = await history()
+        try #require(initial.isEmpty)
+        session.askToBuyEnabled = true
+        guard case .pending = try await product.purchase(confirmIn: window) else {
+            Issue.record("Expected pending local Ask to Buy"); return
+        }
+        let pending = try #require(session.allTransactions().first)
+        try #require(pending.pendingAskToBuyConfirmation && pending.productIdentifier == id)
+        let pendingHistory = await history()
+        try session.declineAskToBuyTransaction(identifier: pending.identifier)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-decline-" + UUID().uuidString)
+        defer { removeTestRecords(root) }
+        let file = root.appendingPathComponent("history.json")
+        let reader = TipStore(productIDs: [id], bundleID: app.bundleID, journalURL: file, localTest: true)
+        try await wait("local refusal", store: reader) {
+            session.allTransactions().contains { $0.identifier == pending.identifier && $0.state == .failed }
+        }
+        let after = await history()
+        try #require(!FileManager.default.fileExists(atPath: file.path) && reader.currentSupportRecords.isEmpty)
+        await reader.recoverHistory(recheckAccount: true)
+        let read = Set(reader.currentSupportRecords.map(\.transactionID))
+        let final = await history()
+        let stored = FileManager.default.fileExists(atPath: file.path) ? try receiptRecords(file).count : 0
+        print("TIP_LOCAL_ISOLATED initial=\(initial.count) pending=\(pendingHistory.count) failed=\(session.allTransactions().filter { $0.state == .failed }.count) after=\(after.count) final=\(final.count) sameID=\(final.contains(String(pending.identifier))) recovered=\(read.count) disk=\(stored)")
+        #expect(read == final)
+        #expect(read.count == stored)
+        #expect(!reader.showsThanks)
+    }
+
     private func testSession() throws -> SKTestSession {
         let file = try #require(Bundle(for: TipStoreKitBundle.self).url(forResource: "Tips", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: file)
