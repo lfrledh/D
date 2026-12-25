@@ -4830,7 +4830,7 @@
     "modelLibrary.cards.fewer": "Fewer Functions",
     "modelLibrary.cards.add": "Add This Function to Canvas",
     "modelAcquisition.summary.quantizedApache": "The quantization publisher declares Apache-2.0, and the cited official model’s license has been checked. The exact upstream commit used for conversion is not recorded.",
-    "modelAcquisition.summary.upstreamIdentityUnknown": "This fixed official commit provides license evidence. It hasn’t been verified as the source of the conversion. Registration identifies the exact quantized copy but doesn’t establish the conversion relationship.",
+    "modelAcquisition.summary.upstreamIdentityUnknown": "This fixed official commit is license evidence, not a verified conversion parent. Registration identifies the exact quantized copy but doesn’t establish the conversion relationship.",
     "modelAcquisition.summary.baseNameDisagreement": "The fixed quantization card’s base_model differs from the model cited in its body. This discrepancy is retained; the exact conversion parent is not inferred.",
     "modelManagement.catalog.qwen25-0.5b-q4.memory": "Memory requirements depend on the device and task.",
     "modelManagement.catalog.qwen25-1.5b-q4.memory": "Memory requirements depend on the device and task.",

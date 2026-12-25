@@ -12,6 +12,35 @@ import Testing
 
 @Suite @MainActor
 struct ModelLibraryPresentationTests {
+    @Test func rc01EmptyLibraryDefersPickerUntilOwnedQueueMount() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try await ModelLibrary(workbenchStateDirectory: root)
+        let model = ModelLibraryModel(library: library)
+        model.isPresented = true
+        let stale = try #require(model.stageEmptyLibraryDownload())
+        #expect(model.workspace == "downloads" && model.acquisitionRequest == nil)
+        model.isPresented = false
+        model.isPresented = true
+        stale()
+        #expect(model.acquisitionRequest == nil)
+        model.workspace = "resources"
+        let replaced = try #require(model.stageEmptyLibraryDownload())
+        model.clearSelectionContext()
+        replaced()
+        #expect(model.acquisitionRequest == nil)
+        model.workspace = "resources"
+        let current = try #require(model.stageEmptyLibraryDownload())
+        current()
+        let first = try #require(model.acquisitionRequest)
+        #expect(first.catalogIDs.isEmpty && first.target == nil)
+        model.acquisitionRequest = nil
+        current()
+        #expect(model.acquisitionRequest == nil)
+        try await library.shutdown()
+    }
+
     @Test func rc01WorkbenchShowsIndexIssueBeforeRefreshAndAfterClearingErrors() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)

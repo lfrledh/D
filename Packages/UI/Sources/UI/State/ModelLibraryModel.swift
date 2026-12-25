@@ -26,6 +26,22 @@ public final class ModelLibraryModel {
     var acquisitionRequest: AcquisitionRequest?
     private(set) var acquisitionSubmissionID: UUID?
     @ObservationIgnored private var acquisitionIntent = UUID()
+    /// Opening the empty-library recommendation changes the parent panel as
+    /// well. Mount the queue first so the picker belongs to the new surface.
+    func stageEmptyLibraryDownload() -> (@MainActor () -> Void)? {
+        guard isPresented, workspace == "resources", indexIssue == nil,
+              acquisitionRequest == nil, acquisitionSubmissionID == nil else { return nil }
+        let owner = selectionGeneration
+        let intent = UUID()
+        acquisitionIntent = intent
+        workspace = "downloads"
+        return { [weak self] in
+            guard let self, self.ownsSelection(owner), self.acquisitionIntent == intent,
+                  self.workspace == "downloads", self.indexIssue == nil else { return }
+            self.requestAcquisition()
+        }
+    }
+
     func requestAcquisition(catalogIDs: [String] = []) {
         guard indexIssue == nil else { presentDownloads(); return }
         guard acquisitionRequest == nil, acquisitionSubmissionID == nil else { return }

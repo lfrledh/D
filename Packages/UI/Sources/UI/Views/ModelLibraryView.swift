@@ -21,6 +21,7 @@ private struct ModelIndexNotice: View {
 public struct ModelLibraryView: View {
     @Bindable private var model: ModelLibraryModel
     @State private var inspectingDownload = false
+    @State private var openAfterMount: (@MainActor () -> Void)?
     private var returnAfterDownload = false
     private var recommend: (() -> Void)?
     private var didChooseTarget: () -> Void = {}
@@ -166,7 +167,14 @@ public struct ModelLibraryView: View {
                     Spacer()
                 }.padding(12)
             }
-            if model.workspace == "downloads" { downloadWorkspace }
+            if model.workspace == "downloads" {
+                downloadWorkspace.task {
+                    guard let pending = openAfterMount else { return }
+                    openAfterMount = nil
+                    await Task.yield()
+                    pending()
+                }
+            }
             else {
                 controls
                 GeometryReader { geometry in
@@ -509,7 +517,7 @@ public struct ModelLibraryView: View {
                             } else {
                                 Text(workflowText(language, "start.picker.empty")).font(.headline)
                                 WorkbenchActionRow(workflowText(language, "start.picker.recommend"), icon: "arrow.down.circle") {
-                                    if let recommend { recommend() } else { model.requestAcquisition() }
+                                    if let recommend { recommend() } else { openAfterMount = model.stageEmptyLibraryDownload() }
                                 }
                                 WorkbenchActionRow(workflowText(language, "start.picker.add"), icon: "folder") { presentLocalFiles() }
                             }
