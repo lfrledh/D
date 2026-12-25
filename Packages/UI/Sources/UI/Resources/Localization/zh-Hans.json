@@ -7639,7 +7639,7 @@
     "media.audio.recordingNotStarted": "音频设备或操作不可用：未开始录音",
     "project.failure.invalidProject": "无法读取 D 项目。",
     "project.failure.io": "无法访问或保存项目文件。请检查磁盘连接、可用空间和访问权限。",
-    "project.failure.unsupportedSchema": "此项目使用尚不支持的格式版本 {version}，请使用兼容的 D 版本打开。",
+    "project.failure.unsupportedSchema": "项目清单 project.json 的版本 {version} 暂不支持。请用兼容版本打开，或检查项目包内的 project.v*.backup.json 升级备份。",
     "project.failure.unsafePath": "文件路径不安全或包含符号链接：{path}",
     "project.failure.alreadyExists": "目标已存在，未覆盖任何文件：{path}",
     "project.failure.invalidImage": "图片无法完整解码，未登记为资产：{path}",
@@ -7659,8 +7659,8 @@
     "project.failure.assetGrewDuringRead": "无法读取 D 项目：读取期间资产变大。",
     "project.failure.invalidLocationIdentity": "无法读取 D 项目：项目里的一项记录没有通过检查。",
     "project.failure.projectNameEmpty": "无法读取 D 项目：项目名称不能为空。",
-    "project.failure.projectManifestInvalidJSON": "无法读取 D 项目：项目文件已损坏。",
-    "project.failure.projectManifestMissingFieldsOrCorrupt": "无法读取 D 项目：项目文件缺少必要内容，或者已经损坏。",
+    "project.failure.projectManifestInvalidJSON": "无法读取项目清单 project.json。请检查项目包内的 project.v*.backup.json 升级备份，或从保存备份的位置恢复项目。",
+    "project.failure.projectManifestMissingFieldsOrCorrupt": "无法读取项目清单 project.json。请检查项目包内的 project.v*.backup.json 升级备份，或从保存备份的位置恢复项目。",
     "project.failure.imageDocumentAndReferenceRequired": "无法读取 D 项目：请选择图像文档和本地参考 PNG。",
     "project.failure.reselectReferenceBeforeGenerating": "无法读取 D 项目：请重新显式选择参考图，再生成。",
     "project.failure.referenceListRequiresImages": "无法读取 D 项目：参考列表需要图像资产。",
@@ -8086,6 +8086,17 @@
     "close04.chat.citeHint": "搜到的片段，点“引用”才会用在下次回答里。",
     "close04.chat.cite": "引用",
     "close04.chat.cacheNotice": "仅本机缓存；导出与外部工具可能留存",
-    "close04.run.allReviewed": "已全部确认"
+    "close04.run.allReviewed": "已全部确认",
+    "chat.repair.title": "这个项目的对话记录读不出来",
+    "chat.repair.detail": "原文件没有改动。图片、视频、音频和工作流可以照常使用。",
+    "chat.repair.restart": "保留原文件，重新开始",
+    "chat.repair.preserved": "已开始新的对话记录。旧文件保存为「{name}」。",
+    "chat.repair.pageBadge": "读不出来",
+    "chat.repair.pageTitle": "这段对话有内容损坏",
+    "chat.repair.pageDetail": "其他对话不受影响。损坏的文件还留在项目里。",
+    "model.library.indexUnavailable": "模型列表暂时读不出来。对话、项目和已有结果可以照常打开。",
+    "model.library.indexRecovery": "请保留原文件，尝试用更新版本打开。如果索引（ModelLibrary/index.json）已损坏，请退出后从备份恢复。",
+    "model.library.indexNewer": "模型库来自更新版本。请使用创建它的版本或更新版本打开。",
+    "model.library.indexMissing": "模型库索引（ModelLibrary/index.json）缺失。请退出后从备份恢复索引，再重新打开。"
   }
 }

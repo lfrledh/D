@@ -889,19 +889,38 @@ struct ChatWorkbenchView: View {
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                 Group {
-                    if !chat.isLoaded {
+                    if chat.canRestartUnreadableChat {
+                        ContentUnavailableView {
+                            Label(workflowText(language, "chat.repair.title"), systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(workflowText(language, "chat.repair.detail"))
+                        } actions: {
+                            Button(workflowText(language, "common.action.showInFinder")) {
+                                NSWorkspace.shared.activateFileViewerSelecting([chat.store.rootURL.appendingPathComponent("quick-chat.json")])
+                            }
+                            Button(workflowText(language, "chat.repair.restart")) {
+                                Task { await chat.restartUnreadableChat() }
+                            }
+                        }
+                    } else if !chat.isLoaded {
                         VStack(spacing: 0) {
                             conversationTitle(nil)
                             ContentUnavailableView(label("loadFailed", "聊天记录不可用"), systemImage: "exclamationmark.triangle",
                                 description: Text(chat.error.map { ChatErrorText.display($0, code: chat.errorCode, arguments: chat.errorArguments ?? [:], language: language) } ?? label("loading", "正在读取聊天记录…")))
                         }
+                    } else if let session, session.isUnreadable {
+                        ContentUnavailableView(workflowText(language, "chat.repair.pageTitle"), systemImage: "exclamationmark.triangle",
+                            description: Text(workflowText(language, "chat.repair.pageDetail")))
                     } else if let session {
                         conversation(session, width: geometry.size.width, height: geometry.size.height, sidebarShown: sidebarShown)
                     } else {
                         emptyConversation(width: geometry.size.width, sidebarShown: sidebarShown)
                     }
                 }
-                if chat.isLoaded {
+                if chat.isLoaded, session?.isUnreadable != true {
+                    if let name = chat.preservedChatFilename, chat.state.sessions.isEmpty {
+                        Text(workflowText(language, "chat.repair.preserved", arguments: ["name": name]))
+                    }
                     if let session, session.archived || session.contextChoices?.deletedAt != nil {
                         closedComposer(session).chatMeasured("composer-readonly", probe: layoutProbe)
                     } else {
@@ -1398,7 +1417,7 @@ struct ChatWorkbenchView: View {
                                 .accessibilityIdentifier("chat-list-generating")
                         }
                     }
-                    Text("\(item.messages.count) " + label("messages", "条消息"))
+                    Text(item.isUnreadable ? workflowText(language, "chat.repair.pageBadge") : "\(item.messages.count) " + label("messages", "条消息"))
                         .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.workbenchDetail)
                     if let tags = item.contextChoices?.tags, !tags.isEmpty {
                         Text(tags.joined(separator: " · ")).font(.system(size: WorkbenchDesign.Font.caption))

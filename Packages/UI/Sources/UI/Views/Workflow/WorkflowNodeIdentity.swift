@@ -90,6 +90,8 @@ struct WorkflowCanvasViewMemory: Codable, Equatable {
         super.init()
         if let stored = settings?.object(forKey: Self.storageKey) {
             if let data = stored as? Data, data.count <= 1_048_576,
+               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               Set(fields.keys) == ["version", "entries"],
                let archive = try? JSONDecoder().decode(Archive.self, from: data), archive.version == 1,
                archive.entries.count <= 128,
                Set(archive.entries.map(\.context)).count == archive.entries.count,

@@ -68,6 +68,9 @@ public actor ModelLibrary {
     private var acePreparationJob: Task<Void, Error>?
     private let stateDirectory: ModelDirectory
     private let stateLock: ModelFileHandle
+    /// Immutable for the lifetime of this owner. An unavailable index never
+    /// becomes a fresh, writable library, even on shutdown or root selection.
+    public nonisolated let indexFailure: ModelLibraryError?
     private let catalog: [ModelCatalogEntry]
     private let transport: any ModelRangeTransport
     private let sourceBaseURL: URL?
@@ -126,6 +129,7 @@ public actor ModelLibrary {
     private static let chunkBytes: UInt64 = 16 * 1024 * 1024
 
     private static let invalidIndex = ModelLibraryError.integrity("模型库索引版本无效或记录重复，原文件已保留。", presentationCode: "model.failure.libraryIndexInvalid")
+    private static let missingRecord = ModelLibraryError.unavailable("模型记录不存在。", presentationCode: "model.failure.modelRecordMissing")
 
     // encodeIfPresent drops explicit nulls. Accept that only for known optional
     // fields at their own level, never for a future field whose value is null.
@@ -192,12 +196,21 @@ public actor ModelLibrary {
         try await self.init(stateDirectory: stateDirectory, catalog: ModelCatalog.entries(), wanPreparation: wanPreparation, acePreparation: acePreparation)
     }
 
+    /// Keep the same locked owner in every workbench session. Only index
+    /// validation can degrade here. Lock, catalog and publication failures throw.
+    public init(workbenchStateDirectory: URL, wanPreparation: (@Sendable (URL, URL) async throws -> Void)? = nil,
+                acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
+        try await self.init(stateDirectory: workbenchStateDirectory, catalog: ModelCatalog.entries(),
+                            wanPreparation: wanPreparation, acePreparation: acePreparation, tolerateInvalidIndex: true)
+    }
+
     /// Internal seams use tiny deterministic catalogs and loopback HTTP; production is fixed and HTTPS-only.
     init(stateDirectory: URL, catalog: [ModelCatalogEntry],
          transport: any ModelRangeTransport = URLSessionModelRangeTransport(), sourceBaseURL: URL? = nil, availableBytesOverride: UInt64? = nil, wanPreparation: ModelWanPreparation.Converter? = nil, acePreparation: ModelACEPreparation.Converter? = nil,
          now: @escaping @Sendable () -> Date = { Date() },
          sleepUntil: @escaping @Sendable (Date) async throws -> Void = { deadline in try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) },
          credentialServices: ModelCredentialServices = .init(),
+         tolerateInvalidIndex: Bool = false,
          checkpoint: @escaping @Sendable (String) throws -> Void = { _ in }) async throws {
         try Self.validateCatalog(catalog)
         if let sourceBaseURL {
@@ -212,16 +225,123 @@ public actor ModelLibrary {
         try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
         let directory = try ModelDirectory(ModelDirectory.canonicalURL(stateDirectory))
         self.stateDirectory = directory
-        stateLock = try Self.lock(in: directory, path: "model-library.lock")
-        self.catalog = catalog; self.transport = transport; self.sourceBaseURL = sourceBaseURL
+        let lock = try Self.lock(in: directory, path: "model-library.lock")
+        stateLock = lock.handle
+        self.transport = transport; self.sourceBaseURL = sourceBaseURL
         self.availableBytesOverride = availableBytesOverride
         self.wanPreparation = wanPreparation; self.acePreparation = acePreparation
         self.now = now; self.sleepUntil = sleepUntil; self.checkpoint = checkpoint; self.credentialServices = credentialServices
-        let originalIndex = try Self.exists("index.json", in: directory) ? directory.read("index.json", maximum: 32 * 1024 * 1024) : nil
+        let index: StartupIndex
+        do {
+            let original = try Self.exists("index.json", in: directory) ? directory.read("index.json", maximum: 32 * 1024 * 1024) : nil
+            if original == nil {
+                // A prior owner leaves its lock in place. A restored workbench
+                // directory may also contain backups or journals without it.
+                let files = tolerateInvalidIndex ? try directory.entries(expectedPaths: ["model-library.lock"]) : nil
+                guard lock.created, files == nil || (files?.count == 1 && files?["model-library.lock"] != nil) else {
+                    throw ModelLibraryError.integrity("Missing index.json.", presentationCode: "model.library.indexMissing")
+                }
+            }
+            index = try Self.validateIndex(original, in: directory, catalog: catalog)
+        } catch {
+            guard tolerateInvalidIndex, !(error is CancellationError) else { throw error }
+            let cause = WorkflowIssue.presentation(for: error)?.code
+            let code = cause == "model.library.indexNewer" || cause == "model.library.indexMissing"
+                ? cause : "model.library.indexRecovery"
+            indexFailure = .unavailable(error.localizedDescription, presentationCode: code,
+                                        arguments: WorkflowIssue.causeArguments(for: error))
+            self.catalog = []
+            disk = DiskState(downloads: [])
+            accepting = false
+            return
+        }
+        indexFailure = nil
+        self.catalog = catalog
+        disk = index.state
+        let originalIndex = index.original
+        let updatedACEInventory = index.updatedACEInventory
+        if index.correctedACESources, let originalIndex {
+            // Recovery can persist records before the final startup write.
+            // Never reuse the backup of the earlier URL-only correction.
+            try checkpoint(updatedACEInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup")
+            let backup = updatedACEInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
+            if try Self.exists(backup, in: directory) {
+                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
+                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.", presentationCode: "model.failure.aceSourceBackupConflict")
+                }
+            } else { try directory.atomicWrite(originalIndex, to: backup) }
+        }
+        if let bookmark = disk.rootBookmark {
+            do {
+                let scope = try ModelScopedLocation.restore(bookmark)
+                try attachRoot(scope, create: false)
+            } catch { libraryRoot = nil; rootScope = nil }
+        }
+        try recoverLocalPublication()
+        recoverACEJournalsAtStartup()
+        do { try recoverPreparedPublication() }
+        catch {
+            if let id = index.pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription, WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed", WorkflowIssue.presentation(for: error)?.arguments) }
+            else { throw error }
+        }
+        for value in disk.records where value.record.storage == .external {
+            if let bookmark = value.bookmark {
+                do { externalScopes[value.record.id] = try ModelScopedLocation.restore(bookmark, readOnly: true) }
+                catch { }
+            }
+        }
+        let foreignIDs = Set(disk.records.filter { $0.record.storage == .foreignLibrary }.map { $0.record.id })
+        if !foreignIDs.isEmpty { checkAvailabilityNow(ids: foreignIDs) }
+        if index.migratedWan, let originalIndex {
+            try checkpoint("wanTokenizerMigration.backup")
+            let backup = "index.wan-tokenizer-v1.backup.json"
+            if try Self.exists(backup, in: directory) {
+                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
+                    throw ModelLibraryError.integrity("Wan 升级备份已存在且内容不同，未修改索引。", presentationCode: "model.failure.wanUpgradeBackupConflict")
+                }
+            } else { try directory.atomicWrite(originalIndex, to: backup) }
+        }
+        if disk.schemaVersion == 1, let originalIndex {
+            try checkpoint("migration.backup")
+            let backup = "index.v1.backup.json"
+            if try Self.exists(backup, in: directory) {
+                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
+                    throw ModelLibraryError.integrity("旧索引备份已存在且内容不同；原索引未修改。", presentationCode: "model.failure.legacyIndexBackupConflict")
+                }
+            } else { try directory.atomicWrite(originalIndex, to: backup) }
+        }
+        disk.schemaVersion = 2
+        disk.queueState = .waitingForResume
+        try persist()
+    }
+
+    private struct StartupIndex {
+        let state: DiskState
+        let original: Data?
+        let pendingPreparedID: ModelID?
+        let correctedACESources: Bool
+        let updatedACEInventory: Bool
+        let migratedWan: Bool
+    }
+
+    // Validate the full index, including queue ownership, before any bookmark
+    // restoration, journal recovery or migration can write to either directory.
+    private static func validateIndex(_ originalIndex: Data?, in directory: ModelDirectory, catalog: [ModelCatalogEntry]) throws -> StartupIndex {
+        var disk: DiskState
         if let originalIndex {
-            disk = try Self.decodeForStartup(DiskState.self, from: originalIndex)
-            guard [1, 2].contains(disk.schemaVersion), Set(disk.records.map(\.record.id)).count == disk.records.count else {
-                throw Self.invalidIndex
+            do {
+                disk = try Self.decodeForStartup(DiskState.self, from: originalIndex)
+                guard [1, 2].contains(disk.schemaVersion), Set(disk.records.map(\.record.id)).count == disk.records.count else {
+                    throw Self.invalidIndex
+                }
+            } catch {
+                // A future version can also change the record shapes. Only
+                // reparse the header on failure, using the same pinned bytes.
+                struct Header: Decodable { let schemaVersion: Int }
+                if let header = try? JSONDecoder().decode(Header.self, from: originalIndex), header.schemaVersion > 2 {
+                    throw ModelLibraryError.integrity("Unsupported model library schema.", presentationCode: "model.library.indexNewer")
+                }
+                throw error
             }
         } else { disk = DiskState() }
         // A local publication survives an index-write failure. Recover only the
@@ -328,57 +448,6 @@ public actor ModelLibrary {
                 disk.records[index].record.error = "上次操作中断；请点击继续，不会自动恢复下载。"; disk.records[index].record.errorCode = "model.failure.previousOperationInterrupted"
             }
         }
-        if !correctedACESourceIDs.isEmpty, let originalIndex {
-            // Recovery can persist records before the final startup write.
-            // Never reuse the backup of the earlier URL-only correction.
-            try checkpoint(updatedACEInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup")
-            let backup = updatedACEInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
-            if try Self.exists(backup, in: directory) {
-                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.", presentationCode: "model.failure.aceSourceBackupConflict")
-                }
-            } else { try directory.atomicWrite(originalIndex, to: backup) }
-        }
-        if let bookmark = disk.rootBookmark {
-            do {
-                let scope = try ModelScopedLocation.restore(bookmark)
-                try attachRoot(scope, create: false)
-            } catch { libraryRoot = nil; rootScope = nil }
-        }
-        try recoverLocalPublication()
-        recoverACEJournalsAtStartup()
-        do { try recoverPreparedPublication() }
-        catch {
-            if let id = pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription, WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed", WorkflowIssue.presentation(for: error)?.arguments) }
-            else { throw error }
-        }
-        for value in disk.records where value.record.storage == .external {
-            if let bookmark = value.bookmark {
-                do { externalScopes[value.record.id] = try ModelScopedLocation.restore(bookmark, readOnly: true) }
-                catch { }
-            }
-        }
-        let foreignIDs = Set(disk.records.filter { $0.record.storage == .foreignLibrary }.map { $0.record.id })
-        if !foreignIDs.isEmpty { checkAvailabilityNow(ids: foreignIDs) }
-        if !migratedWanIDs.isEmpty, let originalIndex {
-            try checkpoint("wanTokenizerMigration.backup")
-            let backup = "index.wan-tokenizer-v1.backup.json"
-            if try Self.exists(backup, in: directory) {
-                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("Wan 升级备份已存在且内容不同，未修改索引。", presentationCode: "model.failure.wanUpgradeBackupConflict")
-                }
-            } else { try directory.atomicWrite(originalIndex, to: backup) }
-        }
-        if disk.schemaVersion == 1, let originalIndex {
-            try checkpoint("migration.backup")
-            let backup = "index.v1.backup.json"
-            if try Self.exists(backup, in: directory) {
-                guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("旧索引备份已存在且内容不同；原索引未修改。", presentationCode: "model.failure.legacyIndexBackupConflict")
-                }
-            } else { try directory.atomicWrite(originalIndex, to: backup) }
-        }
-        disk.schemaVersion = 2
         disk.downloads = disk.downloads ?? []
         guard Set(disk.downloads!.map(\.id)).count == disk.downloads!.count else {
             throw ModelLibraryError.integrity("下载任务身份重复。", presentationCode: "model.failure.duplicateDownloadIdentity")
@@ -390,19 +459,24 @@ public actor ModelLibrary {
                 task.postActionError = "Model preparation is awaiting recovery."
                 task.postActionErrorCode = "model.failure.preparationRecoveryPending"
             }
-            let resource = try stored(task.resourceID.modelID)
+            guard let resourceIndex = disk.records.firstIndex(where: { $0.record.id == task.resourceID.modelID }) else {
+                throw Self.missingRecord
+            }
+            let resource = disk.records[resourceIndex]
             // A journal may have persisted the upgraded resource before the
             // download queue was rewritten. Resume that exact migration only.
             let oldACE: ModelCatalogEntry?
             if resource.record.catalogID == ModelACEPreparation.catalogID, task.recipeIdentity != resource.recipeIdentity {
-                oldACE = try Self.legacyACEInventory(resource, current: catalogEntry(resource.record.catalogID))
+                guard let current = catalog.first(where: { $0.id == resource.record.catalogID }) else { throw Self.invalidIndex }
+                oldACE = try Self.legacyACEInventory(resource, current: current)
             } else { oldACE = nil }
             if migratedWanIDs.contains(task.resourceID.modelID) || correctedACESourceIDs.contains(task.resourceID.modelID) || oldACE != nil,
                task.recipeIdentity == resource.precedingRecipeIdentity,
                !task.state.isTerminal, let recipe = resource.recipeIdentity {
                 task = task.upgradingRecipe(recipe); task.state = .paused
                 disk.downloads![index] = task
-                mutate(task.resourceID.modelID) { $0.control?.downloadOwner = .init(task) }
+                disk.records[resourceIndex].control?.downloadOwner = .init(task)
+                disk.revision &+= 1
             }
             // A terminal receipt can still predate the companion URL correction.
             let historicalACE = try oldACE.map { old in
@@ -419,13 +493,18 @@ public actor ModelLibrary {
         }
         // Legacy unfinished requests still own their work. Terminal-only history
         // cannot prove which attempt last handled the files, so remains unknown.
-        for index in disk.records.indices where disk.records[index].control?.downloadOwner == nil {
+        for index in disk.records.indices {
             let tasks = disk.downloads!.filter { $0.resourceID.modelID == disk.records[index].record.id && !$0.state.isTerminal }
             guard tasks.count <= 1 else { throw ModelLibraryError.integrity("同一文件存在多个未结束的下载任务。", presentationCode: "model.failure.multipleActiveDownloads") }
-            if let task = tasks.first { disk.records[index].control?.downloadOwner = .init(task) }
+            if let task = tasks.first {
+                if let owner = disk.records[index].control?.downloadOwner {
+                    guard owner.matches(task) else { throw Self.invalidIndex }
+                } else { disk.records[index].control?.downloadOwner = .init(task) }
+            }
         }
-        disk.queueState = .waitingForResume
-        try persist()
+        return StartupIndex(state: disk, original: originalIndex, pendingPreparedID: pendingPreparedID,
+                            correctedACESources: !correctedACESourceIDs.isEmpty, updatedACEInventory: updatedACEInventory,
+                            migratedWan: !migratedWanIDs.isEmpty)
     }
 
     // One owner, no lifecycle timer. Subscription and initial memory snapshot are
@@ -619,6 +698,11 @@ public actor ModelLibrary {
     }
 
     func storageStatus(defaultRoot: URL) -> ModelStorageStatus {
+        guard indexFailure == nil else {
+            return .init(state: .disconnected, rootURL: nil, connectedRootID: nil, external: [], foreign: [],
+                         downloadURL: nil, volumeName: nil, volumeUUID: nil, capacitySource: nil, availableBytes: nil,
+                         spaceIssue: .inaccessible, sourceIdentity: nil)
+        }
         let configured = rootScope?.url ?? disk.rootURL
         var external: [ModelStorageStatus.Reference] = [], foreign: [ModelStorageStatus.Reference] = []
         for stored in disk.records where stored.control?.fileState != .deleted &&
@@ -1593,6 +1677,7 @@ public actor ModelLibrary {
     }
 
     public func shutdown() async throws {
+        guard indexFailure == nil else { return }
         accepting = false
         retryWake?.cancel(); retryWake = nil
         disk.queueState = .waitingForResume
@@ -1991,7 +2076,7 @@ public actor ModelLibrary {
         if let previous = libraryRoot, previous.identity.sameNode(root.identity), let currentLock = libraryLock {
             try validateManagedRoot(root)
             lock = currentLock
-        } else { lock = try Self.lock(in: root, path: "library.lock") }
+        } else { lock = try Self.lock(in: root, path: "library.lock").handle }
         _ = try root.child("Installations", create: true); _ = try root.child("Staging", create: true)
         libraryRoot = root; libraryLock = lock; rootScope = scope; connectionID = UUID()
         disk.rootBookmark = scope.bookmark; disk.rootURL = scope.url; disk.rootIdentity = root.identity
@@ -2231,6 +2316,7 @@ public actor ModelLibrary {
         guard available >= required else { throw ModelLibraryError.insufficientSpace(required: required, available: available) }
     }
     private func persist(purpose: String = "state", afterRename: (@Sendable () throws -> Void)? = nil) throws {
+        if let indexFailure { throw indexFailure }
         disk.revision &+= 1
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         do {
@@ -2242,14 +2328,19 @@ public actor ModelLibrary {
         }
         catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = WorkflowIssue.causeArguments(for: error); retryWake?.cancel(); throw error }
     }
-    private func requireAdmission() throws { if !accepting { throw ModelLibraryError.busy("模型库正在关闭，请等待应用退出。", presentationCode: "model.failure.libraryShuttingDown") } }
+    private func requireAdmission() throws {
+        if let indexFailure { throw indexFailure }
+        if !accepting { throw ModelLibraryError.busy("模型库正在关闭，请等待应用退出。", presentationCode: "model.failure.libraryShuttingDown") }
+    }
     private func requireIdleWorker(allowingCleanup: ModelID? = nil, additionOwner: UUID? = nil) throws {
         if (localAddition != nil && localAddition?.id != additionOwner) || !workers.isEmpty || !preparationJobs.isEmpty || copyJob != nil || acePreparationJob != nil || cleanupReservations.contains(where: { $0 != allowingCleanup }) {
             throw ModelLibraryError.busy("请先等待或暂停当前模型操作。", presentationCode: "model.failure.modelOperationBusy")
         }
     }
     private func stored(_ id: ModelID) throws -> StoredRecord {
-        guard let result = disk.records.first(where: { $0.record.id == id }) else { throw ModelLibraryError.unavailable("模型记录不存在。", presentationCode: "model.failure.modelRecordMissing") }; return result
+        if let indexFailure { throw indexFailure }
+        guard let result = disk.records.first(where: { $0.record.id == id }) else { throw Self.missingRecord }
+        return result
     }
     private func mutate(_ id: ModelID, _ body: (inout StoredRecord) -> Void) {
         if let index = disk.records.firstIndex(where: { $0.record.id == id }) { body(&disk.records[index]); disk.revision &+= 1 }
@@ -2269,6 +2360,7 @@ public actor ModelLibrary {
     }
 
     private func catalogEntry(_ id: String) throws -> ModelCatalogEntry {
+        if let indexFailure { throw indexFailure }
         guard let value = catalog.first(where: { $0.id == id }) else { throw ModelLibraryError.invalidCatalog("不支持的模型目录条目。", presentationCode: "model.failure.catalogEntryUnsupported") }; return value
     }
     private func entry(for id: ModelID) throws -> ModelCatalogEntry {
@@ -2348,12 +2440,13 @@ public actor ModelLibrary {
         if errno == ENOENT { return false }
         throw ModelDirectory.failure("检查模型库路径", presentationCode: "model.fileFailure.checkLibraryPath")
     }
-    private static func lock(in directory: ModelDirectory, path: String) throws -> ModelFileHandle {
-        let descriptor = try directory.openFile(path, writing: true, create: !(try exists(path, in: directory)))
+    private static func lock(in directory: ModelDirectory, path: String) throws -> (handle: ModelFileHandle, created: Bool) {
+        let create = try !exists(path, in: directory)
+        let descriptor = try directory.openFile(path, writing: true, create: create)
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             Darwin.close(descriptor); throw ModelLibraryError.busy("模型库正由另一个应用实例使用。", presentationCode: "model.failure.libraryUsedByAnotherApp")
         }
-        return ModelFileHandle(descriptor)
+        return (ModelFileHandle(descriptor), create)
     }
     static func validateCatalog(_ entries: [ModelCatalogEntry]) throws {
         guard !entries.isEmpty, Set(entries.map(\.id)).count == entries.count else { throw ModelLibraryError.invalidCatalog("模型目录为空或重复。", presentationCode: "model.failure.catalogEmptyOrDuplicate") }
@@ -2458,6 +2551,7 @@ extension ModelLibrary {
     }
 
     private func validateDownloadCommand(_ id: UUID, _ expected: DownloadCommand?, historyOnly: Bool = false) throws {
+        if let indexFailure { throw indexFailure }
         guard let expected else { return } // Legacy callers address the current row.
         let task = disk.downloads![try taskIndex(id)]
         guard expected.owner.matches(task), task.attemptID == expected.attemptID, task.state == expected.state,
@@ -3203,6 +3297,7 @@ extension ModelLibrary {
     }
     /// App-owned engine validation. A view closing cannot cancel a download job.
     public func configureDownloadPreparation(validate: @escaping @Sendable (URL) async throws -> ModelReference) {
+        guard indexFailure == nil else { return }
         downloadPreparedValidator = validate
         scheduleDownloads()
     }
@@ -5779,6 +5874,7 @@ private extension ModelLibrary {
             arguments: (issue?.arguments ?? [:]).merging(WorkflowIssue.causeArguments(for: rollbackError, name: "additionalCause")) { first, _ in first })
     }
     private func persistACERecovery(_ updated: StoredRecord, purpose: String, apply: () throws -> Void) throws {
+        if let indexFailure { throw indexFailure }
         let id = updated.record.id
         var next = disk
         guard let index = next.records.firstIndex(where: { $0.record.id == id }) else {
@@ -6237,6 +6333,7 @@ public extension ModelLibrary {
     /// Called only after the runtime selected an actual execution route. No weights
     /// are written while inspecting or waiting for the user's file-use decision.
     func modelFilePreparation(for request: InferenceRequest, entryToken: UUID) throws -> ModelFilePreparationProposal? {
+        if let indexFailure { throw indexFailure }
         guard case .audio(let audio) = request.input, case .aceStep15(let ace) = audio.parameters,
               ace.loadingStrategy == .ssdLayered,
               let entry = catalog.first(where: { ModelACEPreparation.supports($0) && $0.revision == request.model.revision }) else { return nil }

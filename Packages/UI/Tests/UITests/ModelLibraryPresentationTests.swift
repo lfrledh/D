@@ -12,6 +12,33 @@ import Testing
 
 @Suite @MainActor
 struct ModelLibraryPresentationTests {
+    @Test func rc01WorkbenchShowsIndexIssueBeforeRefreshAndAfterClearingErrors() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let fresh = try await ModelLibrary(workbenchStateDirectory: root)
+            #expect(fresh.indexFailure == nil)
+            try await fresh.shutdown()
+        }
+        let index = root.appendingPathComponent("index.json")
+        let bytes = Data(#"{"schemaVersion":99,"records":"future-format"}"#.utf8)
+        try bytes.write(to: index)
+        let library = try await ModelLibrary(workbenchStateDirectory: root)
+        let model = ModelLibraryModel(library: library)
+        #expect(model.indexIssue?.code == "model.library.indexNewer")
+        #expect(!model.canChooseRoot && !model.canChangeDownloadCredential)
+        model.requestAcquisition()
+        #expect(model.isPresented && model.acquisitionRequest == nil)
+        #expect(model.beginLocalInspection() == nil)
+        await model.refresh(checkFiles: true)
+        model.clearError()
+        #expect(model.indexIssue?.code == "model.library.indexNewer")
+        #expect(model.storageStatus?.downloadURL == nil)
+        try await library.shutdown()
+        #expect(try Data(contentsOf: index) == bytes)
+    }
+
     @Test func start03PickerRequiresAbsentFilesAndDownloadRoute() {
         func snapshot(_ records: [ModelRecord]) -> ModelLibrarySnapshot {
             ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [], records: records,

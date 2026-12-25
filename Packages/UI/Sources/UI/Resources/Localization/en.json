@@ -7639,7 +7639,7 @@
     "media.audio.recordingNotStarted": "Audio device or operation unavailable: Recording has not started.",
     "project.failure.invalidProject": "Could not read the D project.",
     "project.failure.io": "Could not access or save the project files. Check the disk connection, available space, and access permissions.",
-    "project.failure.unsupportedSchema": "This project uses unsupported format version {version}. Open it with a compatible version of D.",
+    "project.failure.unsupportedSchema": "The format of project.json (version {version}) is unsupported. Use a compatible version or look for a project.v*.backup.json upgrade backup inside the project package.",
     "project.failure.unsafePath": "The file path is unsafe or contains a symbolic link: {path}",
     "project.failure.alreadyExists": "The destination already exists; no files were overwritten: {path}",
     "project.failure.invalidImage": "The image could not be fully decoded and was not registered as asset: {path}",
@@ -7659,8 +7659,8 @@
     "project.failure.assetGrewDuringRead": "Could not read the D project: The asset grew while it was being read.",
     "project.failure.invalidLocationIdentity": "Couldn’t read the D project: one of its records failed a check.",
     "project.failure.projectNameEmpty": "Could not read the D project: The project name cannot be empty.",
-    "project.failure.projectManifestInvalidJSON": "Couldn’t read the D project: the project file is damaged.",
-    "project.failure.projectManifestMissingFieldsOrCorrupt": "Couldn’t read the D project: the project file is missing required information or is damaged.",
+    "project.failure.projectManifestInvalidJSON": "Couldn’t read project.json. Look for a project.v*.backup.json upgrade backup inside the project package or restore a project backup from where you saved it.",
+    "project.failure.projectManifestMissingFieldsOrCorrupt": "Couldn’t read project.json. Look for a project.v*.backup.json upgrade backup inside the project package or restore a project backup from where you saved it.",
     "project.failure.imageDocumentAndReferenceRequired": "Could not read the D project: Select an image document and a local reference PNG.",
     "project.failure.reselectReferenceBeforeGenerating": "Could not read the D project: Explicitly select the reference image again before generating.",
     "project.failure.referenceListRequiresImages": "Could not read the D project: The reference list requires image assets.",
@@ -8086,6 +8086,17 @@
     "close04.chat.citeHint": "Excerpts are used in the next answer only after you choose Cite.",
     "close04.chat.cite": "Cite",
     "close04.chat.cacheNotice": "Cached only on this Mac; exports and external tools may retain data",
-    "close04.run.allReviewed": "All reviewed"
+    "close04.run.allReviewed": "All reviewed",
+    "chat.repair.title": "Conversations in this project can’t be read",
+    "chat.repair.detail": "The original file hasn’t been changed. Images, videos, audio and workflows still work.",
+    "chat.repair.restart": "Keep the File and Start Over",
+    "chat.repair.preserved": "Started a new conversation record. The old file was kept as “{name}”.",
+    "chat.repair.pageBadge": "Can’t be read",
+    "chat.repair.pageTitle": "Part of this conversation is damaged",
+    "chat.repair.pageDetail": "Other conversations aren’t affected. The damaged file is still in the project.",
+    "model.library.indexUnavailable": "The model list can’t be read right now. Conversations, projects and existing results still open.",
+    "model.library.indexRecovery": "Keep the original files and try a newer version. If the index (ModelLibrary/index.json) is damaged, quit and restore it from a backup.",
+    "model.library.indexNewer": "The model library is from a newer version. Open it with the version that created it or a later one.",
+    "model.library.indexMissing": "The model library index (ModelLibrary/index.json) is missing. Quit, restore it from a backup, then reopen the app."
   }
 }

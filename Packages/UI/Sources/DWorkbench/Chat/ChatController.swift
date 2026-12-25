@@ -57,6 +57,9 @@ public enum ChatGenerationPhase: String, Sendable {
         didSet { promptBudget = nil; configurationBudget = nil }
     }
     public private(set) var isLoaded = false
+    public private(set) var canRestartUnreadableChat = false
+    public private(set) var preservedChatFilename: String?
+    private var restartingChat = false
     public private(set) var isRunning = false
     public private(set) var phase = "" // Raw diagnostic only. UI uses displayPhase.
     private var showingReasoning = false
@@ -309,12 +312,12 @@ public enum ChatGenerationPhase: String, Sendable {
     private static func recoverInterruptedWork(_ loaded: inout ChatState, at recoveryTime: Date) throws -> Bool {
         // A document may still contain a grant from before a failed
         // revocation. Never recover a live permission from those bytes.
-        for i in loaded.sessions.indices {
+        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
             loaded.sessions[i].webOptions?.allowed = false
             loaded.sessions[i].webOptions?.automaticSearch = false
         }
         var interrupted = false
-        for i in loaded.sessions.indices {
+        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
             for j in (loaded.sessions[i].knowledgeReranks ?? []).indices where loaded.sessions[i].knowledgeReranks?[j].status == .running {
                 loaded.sessions[i].knowledgeReranks?[j].status = .interrupted
                 loaded.sessions[i].knowledgeReranks?[j].issue = "上次重排中断；不会自动重复推理。"; loaded.sessions[i].knowledgeReranks?[j].issueCode = "chat.error.rerankInterrupted"; interrupted = true
@@ -358,7 +361,30 @@ public enum ChatGenerationPhase: String, Sendable {
             assistancePhaseSessionID = pending.first?.record.source.sessionID
             if pendingAssistanceSaveID != nil { assistancePhase = "个人记忆的保存尚待核对，请显式重试；不会重推理。"; assistancePhaseCode = "chat.error.pendingPersonalMemorySave"; assistanceDisplayPhase = .savePending }
             if mutation != savedMutation { try await flush() }
-        } catch { self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error) }
+        } catch {
+            let allowed = await store.canRestartUnreadableChat
+            canRestartUnreadableChat = allowed && !isLoaded
+            self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error)
+            self.errorArguments = ChatToolIssue.arguments(error)
+        }
+    }
+
+    public func restartUnreadableChat() async {
+        guard !isDiscarding, !isLoaded, canRestartUnreadableChat, !restartingChat,
+              !isBusy, allowsSubmission() else { return }
+        restartingChat = true
+        defer { restartingChat = false }
+        do {
+            preservedChatFilename = try await store.restartUnreadableChat()
+            canRestartUnreadableChat = false
+            error = nil; errorCode = nil; errorArguments = nil
+            await load()
+        } catch {
+            canRestartUnreadableChat = false
+            self.error = error.localizedDescription
+            errorCode = ChatToolIssue.code(error)
+            errorArguments = ChatToolIssue.arguments(error)
+        }
     }
     private func requireReadable() throws {
         guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
@@ -367,8 +393,11 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireReadable()
         guard saveIssue == nil else { throw WorkflowIssue("聊天记录保存失败，请先重试保存。", code: "chat.error.retryChatSave") }
     }
-    private func index(_ id: UUID) throws -> Int {
+    private func index(_ id: UUID, allowingDamaged: Bool = false) throws -> Int {
         guard let i = state.sessions.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation") }
+        guard allowingDamaged || !state.sessions[i].isUnreadable else {
+            throw WorkflowIssue("Unreadable chat page.", code: "chat.repair.pageTitle")
+        }
         return i
     }
     private static func derivedTitle(_ source: String, characterLimit: Int = .max, suffix: String = "", fallback: String = "New conversation") -> String {
@@ -851,7 +880,8 @@ public enum ChatGenerationPhase: String, Sendable {
     /// A byte-limit failure happens before publication. Keep all other edits
     /// and dispatch blocked while the owner copies or shortens their input.
     public func canEditDraft(_ id: UUID) -> Bool {
-        guard isLoaded, !isDiscarding, !exportingRecovery else { return false }
+        guard isLoaded, !isDiscarding, !exportingRecovery,
+              !state.sessions.contains(where: { $0.id == id && $0.isUnreadable }) else { return false }
         if saveIssue == nil { return true }
         return saveIssueCode == "project.failure.chatRecordSizeLimit" && state.selectedSessionID == id &&
             !switchPausesAutosave && !isBusy && pendingSaveAttemptID == nil &&
@@ -874,7 +904,7 @@ public enum ChatGenerationPhase: String, Sendable {
         state = next; changed(); return id
     }
     public func selectSession(_ id: UUID) throws {
-        try requireLoaded(); _ = try index(id)
+        try requireLoaded(); _ = try index(id, allowingDamaged: true)
         var candidate = state; candidate.selectedSessionID = id
         if candidate.storageLimitBytes != nil { try admit(candidate) }
         invalidatePreparingSendForSelection(id)
@@ -1408,11 +1438,16 @@ public enum ChatGenerationPhase: String, Sendable {
 
     public func removeKnowledgeDocument(_ assetID: UUID) throws {
         try requireLoaded()
-        state.knowledgeDocuments?.removeAll { $0.id == assetID }
-        for i in state.sessions.indices {
-            state.sessions[i].knowledgeScope?.removeAll { $0 == assetID }
-            state.sessions[i].knowledgeExcerpts?.removeAll { $0.source.assetID == assetID }
+        var next = state
+        next.knowledgeDocuments?.removeAll { $0.id == assetID }
+        for i in next.sessions.indices where !next.sessions[i].isUnreadable {
+            next.sessions[i].knowledgeScope?.removeAll { $0 == assetID }
+            next.sessions[i].knowledgeExcerpts?.removeAll { $0.source.assetID == assetID }
         }
+        // Damaged sessions still own their original references. Validate before
+        // mutating either the live library or the search index.
+        try next.validate(reusing: state)
+        state = next
         if let old = indexedKnowledge.removeValue(forKey: assetID) { knowledgeIndex?.remove(source: old.material.reference) }
         changed() // Does not delete the original asset or historical citations.
     }
@@ -1577,7 +1612,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func setDeleted(_ deleted: Bool, sessionID: UUID) throws {
         try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。", code: "chat.error.waitForStop") }
-        let i = try index(sessionID)
+        let i = try index(sessionID, allowingDamaged: true)
         var choices = state.sessions[i].contextChoices ?? .init()
         choices.deletedAt = deleted ? Date() : nil
         var candidate = state; candidate.sessions[i].contextChoices = choices

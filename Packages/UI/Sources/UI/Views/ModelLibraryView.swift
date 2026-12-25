@@ -2,6 +2,21 @@ import AppKit
 import DWorkbench
 import SwiftUI
 
+private struct ModelIndexNotice: View {
+    let issue: WorkflowIssue
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+            Label(workflowText(language, "model.library.indexUnavailable"), systemImage: "exclamationmark.triangle")
+            Text(workflowText(language, issue.code ?? "model.library.indexRecovery")).workbenchSettingNote()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .textSelection(.enabled)
+        .accessibilityIdentifier("model-library-index-unavailable")
+    }
+}
+
 /// One application-owned inventory and queue. Local view state only controls presentation.
 public struct ModelLibraryView: View {
     @Bindable private var model: ModelLibraryModel
@@ -103,6 +118,19 @@ public struct ModelLibraryView: View {
         }
     }
     public var body: some View {
+        if let issue = model.indexIssue {
+            ScrollView {
+                ModelIndexNotice(issue: issue)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(WorkbenchDesign.Space.groupInset)
+            }
+            .accessibilityIdentifier("model-manager")
+            .onDisappear { model.clearSelectionContext() }
+        } else {
+            management
+        }
+    }
+    private var management: some View {
         VStack(spacing: 0) {
             if let issue = model.snapshot?.aceRecoveryIssue {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
@@ -1035,6 +1063,13 @@ struct ExistingModelButton: View {
     @State private var showing = false
     @State private var token = UUID()
     var body: some View {
+        if let issue = model.indexIssue {
+            ModelIndexNotice(issue: issue)
+        } else {
+            addButton
+        }
+    }
+    private var addButton: some View {
         Button(workflowText(language, picker ? "start.picker.existing" : "start.storage.add")) {
             guard model.globalOperation == nil, !model.isChoosingLocation else { return }
             model.clearLocalDraft()
@@ -1061,6 +1096,13 @@ struct ModelStorageDownloadSettings: View {
     @Environment(\.dLanguageStore) private var language
     private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     var body: some View {
+        if let issue = model.indexIssue {
+            ModelIndexNotice(issue: issue)
+        } else {
+            settings
+        }
+    }
+    private var settings: some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.groupInset) {
             if let status = model.storageStatus {
                 LabeledContent {

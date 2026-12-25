@@ -326,11 +326,12 @@ final class WorkbenchBootstrap {
                 let destination = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Files", isDirectory: true)
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
                 library = try await ModelDownloadReviewFixture.makeLibrary(stateDirectory: libraryDirectory, destination: destination, source: review.source)
-            } else { library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation) }
+            } else { library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation) }
             #else
-            library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
+            library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
             #endif
             openingLibrary = false
+            if let failure = library.indexFailure { Self.logFailure("modelIndex", failure) }
             checkpoint("library")
             let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore

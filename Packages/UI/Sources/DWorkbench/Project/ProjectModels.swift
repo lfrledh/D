@@ -295,9 +295,23 @@ public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
              pendingAudioCaptures, workflowSnapshot
     }
 
+    fileprivate struct ManifestKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init?(intValue: Int) { return nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
+        // A top-level field we cannot reproduce would vanish at the next save.
+        let keys = try decoder.container(keyedBy: ManifestKey.self)
+        guard (schemaVersion == 1 || !values.contains(.draft)),
+              keys.allKeys.allSatisfy({ CodingKeys(rawValue: $0.stringValue) != nil }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Unsupported project manifest field"))
+        }
         if schemaVersion >= 7 {
             // Current-format omissions are corruption, not a request for legacy defaults.
             _ = try CurrentGenerationFields(from: decoder)
@@ -395,6 +409,11 @@ public struct ProjectDocument: Codable, Sendable, Equatable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        let fields = try decoder.container(keyedBy: ProjectManifest.ManifestKey.self)
+        guard fields.allKeys.count == values.allKeys.count else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Unsupported project document field"))
+        }
         id = try values.decode(UUID.self, forKey: .id)
         name = try values.decode(String.self, forKey: .name)
         // v2 records did not declare a kind and are image explorations.

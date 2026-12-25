@@ -27,6 +27,7 @@ public final class ModelLibraryModel {
     private(set) var acquisitionSubmissionID: UUID?
     @ObservationIgnored private var acquisitionIntent = UUID()
     func requestAcquisition(catalogIDs: [String] = []) {
+        guard indexIssue == nil else { presentDownloads(); return }
         guard acquisitionRequest == nil, acquisitionSubmissionID == nil else { return }
         acquisitionIntent = UUID()
         acquisitionRequest = .init(catalogIDs: catalogIDs, target: nil)
@@ -35,6 +36,7 @@ public final class ModelLibraryModel {
     func requestNodeAcquisition(operationID: String, identity: String, title: String,
                                 isCurrent: @escaping @MainActor () -> Bool,
                                 bind: @escaping @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void) async {
+        guard indexIssue == nil else { presentDownloads(); return }
         guard acquisitionRequest == nil, acquisitionSubmissionID == nil else { return }
         let intent = UUID(); acquisitionIntent = intent
         await refresh()
@@ -201,7 +203,7 @@ public final class ModelLibraryModel {
     }
     // Claim the intent when an input is accepted, before asynchronous provider loading.
     func beginLocalInspection() -> UUID? {
-        guard globalOperation == nil else { return nil }
+        guard indexIssue == nil, globalOperation == nil else { return nil }
         clearLocalDraft(); errorMessage = nil
         return localInspectionID
     }
@@ -634,6 +636,8 @@ public final class ModelLibraryModel {
     let nodePreparationPresentation = WorkflowModelPreparationState()
 
     @ObservationIgnored public let library: ModelLibrary
+    // Available before the first snapshot and independent of dismissible command errors.
+    var indexIssue: WorkflowIssue? { library.indexFailure?.presentation }
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var observation: Task<Void, Never>?
@@ -858,10 +862,10 @@ public final class ModelLibraryModel {
     public var failedCount: Int { records.filter { $0.state == .failed }.count }
     public var isInUse: Bool { records.contains { $0.activeLeaseCount > 0 } }
     public var canChooseRoot: Bool {
-        !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork && !isInUse
+        indexIssue == nil && !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork && !isInUse
     }
     public var canChangeDownloadCredential: Bool {
-        !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork
+        indexIssue == nil && !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork
     }
 
     public func connectDownloadToken(_ token: String, saveToKeychain: Bool) async throws {
@@ -1497,6 +1501,7 @@ extension ModelLibraryModel {
         clearSelectionContext(); workspace = "downloads"; loadInventory(); isPresented = true
     }
     public func loadInventory() {
+        guard indexIssue == nil else { return }
         do { readOnlyConfigurations = try inventoryProvider?() ?? [] } catch { report(error, context: managementText("operationFailed")) }
     }
     public func presentSelection(selected: ModelID? = nil, identity: String? = nil, allowsReselectingCurrent: Bool = false, action: @escaping @MainActor (ModelID) async -> Void) {
@@ -1518,7 +1523,7 @@ extension ModelLibraryModel {
         self.allowsReselectingCurrent = allowsReselectingCurrent; isPresented = true
     }
     public func importConfiguration(kind: WorkflowModelKind) async {
-        guard !isChoosingLocation, globalOperation == nil, let register = explicitRegistration else { return }
+        guard indexIssue == nil, !isChoosingLocation, globalOperation == nil, let register = explicitRegistration else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")

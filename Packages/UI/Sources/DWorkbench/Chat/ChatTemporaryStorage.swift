@@ -58,6 +58,9 @@ import Foundation
         try check(root)
         // Older caches marked payloads only. Never follow links to look for a tag.
         for name in [ProjectStore.manifestFilename, "quick-chat.json"] {
+            // A linked index is never an input to chat decoding or backup. Avoid
+            // opening the link even to inspect its attributes during migration.
+            if name == "quick-chat.json", try ProjectFiles.chatEntry(in: root)?.regular == false { continue }
             let fd = openat(root, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
             if fd < 0, errno == ENOENT { continue }
             guard fd >= 0 else { throw ProjectStoreError.unsafePath(name) }

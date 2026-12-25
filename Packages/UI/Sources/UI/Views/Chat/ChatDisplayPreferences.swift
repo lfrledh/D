@@ -3,6 +3,13 @@ import Foundation
 import Observation
 import SwiftUI
 
+private struct PreferenceField: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(intValue: Int) { return nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+}
+
 /// Local presentation choices. They are never part of a chat request or project record.
 struct ChatDisplayPreferences: Codable, Equatable {
     enum Theme: String, Codable, CaseIterable {
@@ -35,6 +42,10 @@ struct ChatDisplayPreferences: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard try decoder.container(keyedBy: PreferenceField.self).allKeys.count == values.allKeys.count else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Unsupported appearance field"))
+        }
         endSound = try values.decodeIfPresent(Bool.self, forKey: .endSound)
         theme = try values.decode(Theme.self, forKey: .theme)
         textPointSize = try values.decode(Int.self, forKey: .textPointSize)

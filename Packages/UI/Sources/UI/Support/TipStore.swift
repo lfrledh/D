@@ -96,7 +96,13 @@ public enum TipProducts {
                 let data = try Data(contentsOf: journalURL)
                 guard data.count <= 2_097_152 else { throw TipIssue.journalTooLarge }
                 let stored: TipJournal
-                if (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] != nil {
+                if let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   fields["version"] != nil {
+                    // A newer journal may contain payment facts this writer cannot retain.
+                    guard Set(fields.keys).isSubset(of: ["version", "receipts", "attempts", "unknownPaymentOutcome",
+                                                        "unresolvedReceiptKeys", "unmatchedPurchaseKey"]) else {
+                        throw TipIssue.invalidJournal
+                    }
                     stored = try JSONDecoder().decode(TipJournal.self, from: data)
                     guard stored.version == 1 else { throw TipIssue.invalidJournal }
                 } else {

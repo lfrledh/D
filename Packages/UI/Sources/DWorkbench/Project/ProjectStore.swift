@@ -4,6 +4,7 @@ import Darwin
 import Foundation
 import ImageIO
 import zlib
+import OSLog
 
 #if DEBUG
 /// Monotonic markers for one system open event. No file or project names are recorded.
@@ -103,10 +104,12 @@ public actor ProjectStore {
     private let quickLegacyOwnerID = UUID()
     private var quickLegacyWriteToken: QuickCreationWriteToken?
     private var quickPendingPublication: (ownerID: UUID, baseRevision: UInt64, baseBytes: Data?, bytes: Data, revision: UInt64)?
+    private var unreadableChatEntry: ProjectFiles.ChatEntry?
     private var chatValidatedBytes: Data?
     private var chatLedger: ChatLedger?
     private var chatWriteBaselineInitialized = false
-    private var chatPendingBytes: Data?
+    private var chatPendingLedger: ChatLedger?
+    private var chatPendingBytes: Data? { chatPendingLedger?.bytes }
     private var chatPendingBaseRevision: UInt64?
     private var pendingManifest: (bytes: Data, value: ProjectManifest)?
 
@@ -222,6 +225,10 @@ public actor ProjectStore {
                                migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?,
                                expectedInstanceID: UUID? = nil, restoringAs: UUID? = nil,
                                verifyLocation: () throws -> Void = {}) throws -> ProjectManifest {
+        var entry = stat()
+        if fstatat(descriptor, manifestFilename, &entry, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT {
+            throw ProjectStoreError.invalidProject("Missing project.json", presentationCode: "project.failure.projectManifestMissingFieldsOrCorrupt")
+        }
         let identity = try ProjectFiles.regularFingerprint(manifestFilename, in: descriptor)
         let data = try ProjectStorageBudget.readManifest(in: descriptor)
         struct Header: Decodable { let schemaVersion: Int }
@@ -2639,22 +2646,25 @@ enum ProjectFiles {
         return AssetFileFingerprint(info)
     }
 
-    // Apply the v1 reader's semantic and round-trip checks without writing a new encoding.
-    private static func legacyChat(in root: Int32) throws -> Data {
-        // The legacy writer could not produce anything above this bound.
-        let bytes = try read(relative: "quick-chat.json", in: root, limit: 16 * 1_024 * 1_024)
-        let state = try JSONDecoder().decode(ChatState.self, from: bytes)
-        try state.validate()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let canonical = try encoder.encode(state)
-        func normalized(_ data: Data) throws -> Data {
-            try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: data), options: [.sortedKeys])
+    /// Only inspect the directory entry. A link is never a source for a backup.
+    struct ChatEntry: Equatable {
+        let identity: AssetFileFingerprint
+        let regular: Bool
+        let links: nlink_t
+    }
+
+    static func chatEntry(in root: Int32) throws -> ChatEntry? {
+        var info = stat()
+        guard fstatat(root, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            if errno == ENOENT { return nil }
+            throw error()
         }
-        if bytes != canonical, try normalized(bytes) != normalized(canonical) {
-            throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues")
+        let regular = info.st_mode & S_IFMT == S_IFREG
+        guard regular || info.st_mode & S_IFMT == S_IFLNK else {
+            throw ProjectStoreError.unsafePath("quick-chat.json")
         }
-        return bytes
+        return ChatEntry(identity: AssetFileFingerprint(info),
+                         regular: regular && info.st_nlink == 1, links: info.st_nlink)
     }
 
     // publish checks ownership of the hidden name. Also reject an in-place edit
@@ -2694,6 +2704,59 @@ enum ProjectFiles {
         return try regularFingerprint(name, in: root)
     }
 
+    // Do not allocate a buffer the size of an untrusted legacy index. Only
+    // publish a new backup if its source and staged file are still the same.
+    private static func preserveChat(_ source: AssetFileFingerprint, as name: String, in root: Int32,
+                                     verify: () throws -> Void) throws -> AssetFileFingerprint {
+        func stream(_ path: String, expected: AssetFileFingerprint, into target: Int32? = nil) throws -> SHA256.Digest {
+            let fd = try openRelativeFile(path, in: root)
+            defer { Darwin.close(fd) }
+            var digest = SHA256(), buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            var remaining = expected.byteCount
+            while remaining > 0 {
+                try Task.checkCancellation()
+                let count = Darwin.read(fd, &buffer, min(buffer.count, Int(remaining)))
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { throw ProjectStoreError.externalModification }
+                try buffer.withUnsafeBytes { bytes in
+                    let block = UnsafeRawBufferPointer(rebasing: bytes[..<count])
+                    digest.update(bufferPointer: block)
+                    if let target { try writeAll(block, to: target) }
+                }
+                remaining -= Int64(count)
+            }
+            guard try regularFingerprint(path, in: root) == expected else {
+                throw ProjectStoreError.externalModification
+            }
+            return digest.finalize()
+        }
+        var checksum: SHA256.Digest?
+        if try optionalRegularFingerprint(name, in: root) == nil {
+            var staged: Int32 = -1
+            try publish(in: root, name: name, replacing: false, beforeRename: {
+                var info = stat()
+                guard fstat(staged, &info) == 0, info.st_size == source.byteCount else {
+                    throw ProjectStoreError.externalModification
+                }
+                let before = AssetFileFingerprint(info)
+                try verify()
+                guard fstat(staged, &info) == 0, AssetFileFingerprint(info) == before else {
+                    throw ProjectStoreError.externalModification
+                }
+            }) { fd in
+                staged = fd
+                checksum = try stream("quick-chat.json", expected: source, into: fd)
+            }
+        }
+        let stamp = try regularFingerprint(name, in: root)
+        let original = try checksum ?? stream("quick-chat.json", expected: source)
+        guard stamp.byteCount == source.byteCount, try stream(name, expected: stamp) == original else {
+            throw ProjectStoreError.invalidProject("Mismatched upgrade backup.", presentationCode: "project.failure.existingUpgradeBackupMismatch")
+        }
+        guard fsync(root) == 0 else { throw error() }
+        return stamp
+    }
+
     /// The only commit marker is project.json. Until it changes the old reader
     /// still owns both live files and a retry can check both immutable originals.
     fileprivate static func migrate(_ legacy: ProjectManifest, original: Data, identity: AssetFileFingerprint,
@@ -2717,12 +2780,17 @@ enum ProjectFiles {
         try validate(migrated)
         let backup = "project.v\(legacy.schemaVersion).backup.json"
         let chatBackup = "quick-chat.v\(legacy.schemaVersion).backup.json"
-        let chatIdentity = try optionalRegularFingerprint("quick-chat.json", in: root)
-        let chat = try chatIdentity.map { _ in try legacyChat(in: root) }
+        // Preserve bytes, even if the old schema cannot be decoded. The chat
+        // reader owns validation independently of the manifest migration.
+        let chatIdentity = try chatEntry(in: root)
+        if chatIdentity?.regular == false {
+            Logger(subsystem: "project.storage", category: "migration")
+                .notice("Skipped linked chat index during migration")
+        }
         func verifySources() throws {
             try verifyLocation()
             guard try regularFingerprint(ProjectStore.manifestFilename, in: root) == identity,
-                  try optionalRegularFingerprint("quick-chat.json", in: root) == chatIdentity else {
+                  try chatEntry(in: root) == chatIdentity else {
                 throw ProjectStoreError.externalModification
             }
         }
@@ -2730,12 +2798,13 @@ enum ProjectFiles {
         let saved = try preserve(original, as: backup, in: root, verifySources: verifySources)
         try checkpoint?(.backupDurable)
         try verifySources()
-        let savedChat = try chat.map { bytes in
-            try preserve(bytes, as: chatBackup, in: root) {
+        let savedChat: AssetFileFingerprint?
+        if let entry = chatIdentity, entry.regular {
+            savedChat = try preserveChat(entry.identity, as: chatBackup, in: root) {
                 try checkpoint?(.chatBackupStaged)
                 try verifySources()
             }
-        }
+        } else { savedChat = nil }
         try checkpoint?(.beforePublication)
         let data = try manifestData(migrated)
         try publishMigrationFile(data, as: ProjectStore.manifestFilename, in: root, replacing: true) {
@@ -2745,12 +2814,6 @@ enum ProjectFiles {
                   try read(relative: backup, in: root, limit: original.count) == original,
                   try optionalRegularFingerprint(chatBackup, in: root) == savedChat else {
                 throw ProjectStoreError.externalModification
-            }
-            if let chat {
-                guard try read(relative: chatBackup, in: root, limit: chat.count) == chat,
-                      try read(relative: "quick-chat.json", in: root, limit: chat.count) == chat else {
-                    throw ProjectStoreError.externalModification
-                }
             }
             try requireManifestBase(original, identity: identity, in: root) {
                 try verifySources()
@@ -5109,7 +5172,16 @@ extension ProjectStore {
             guard errno == ENOENT else { throw ProjectFiles.error() }
             return (ChatState(), nil)
         }
-        let data = try ProjectFiles.read(relative: "quick-chat.json", in: rootFD, limit: Int.max)
+        // Our indexes are JSON objects. Reject huge truncated/sparse input
+        // before allocating its declared size. This is not a chat history quota.
+        if info.st_size > ProjectStorageBudget.originalProjectBytes {
+            let fd = try ProjectFiles.openRelativeFile("quick-chat.json", in: rootFD)
+            defer { Darwin.close(fd) }
+            var ends = [UInt8](repeating: 0, count: 2)
+            guard pread(fd, &ends[0], 1, 0) == 1, pread(fd, &ends[1], 1, info.st_size - 1) == 1,
+                  ends == [123, 125] else { throw ChatLedger.corrupt }
+        }
+        let data = try ProjectFiles.read(relative: "quick-chat.json", in: rootFD, limit: Int(info.st_size))
         if let cached = chatLedger, cached.bytes == data {
             try cached.verify(in: rootFD)
             return (cached.state, data)
@@ -5163,8 +5235,46 @@ extension ProjectStore {
         return loaded
     }
 
+    public var canRestartUnreadableChat: Bool {
+        unreadableChatEntry != nil && !chatWriteBaselineInitialized && chatPendingBytes == nil && !isClosed
+    }
+
+    /// Move the failed index itself, never the file a directory entry points to.
+    /// The absence of an index is the normal, durable empty-chat state.
+    func restartUnreadableChat() throws -> String {
+        try checkLocation()
+        guard canRestartUnreadableChat, let entry = unreadableChatEntry else {
+            throw ProjectStoreError.invalidTransition
+        }
+        _ = try verifyUnchangedManifest()
+        let saved = "quick-chat.original-" + UUID().uuidString + ".json"
+        guard try ProjectFiles.chatEntry(in: rootFD) == entry else {
+            throw ProjectStoreError.externalModification
+        }
+        guard renameatx_np(rootFD, "quick-chat.json", rootFD, saved, UInt32(RENAME_EXCL)) == 0 else {
+            throw ProjectFiles.error()
+        }
+        unreadableChatEntry = nil
+        chatLedger = nil
+        guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
+        try checkLocation()
+        return saved
+    }
+
     public func chatState() throws -> ChatState {
-        let read = try readChatState()
+        try checkLocation()
+        let entry = chatWriteBaselineInitialized ? nil : try ProjectFiles.chatEntry(in: rootFD)
+        let read: (state: ChatState, bytes: Data?)
+        do {
+            read = try readChatState()
+        } catch {
+            if !chatWriteBaselineInitialized, !(error is CancellationError),
+               let entry, (try? ProjectFiles.chatEntry(in: rootFD)) == entry {
+                unreadableChatEntry = entry
+            }
+            throw error
+        }
+        unreadableChatEntry = nil
         // A later read (including backup inspection) must not authorize a loaded writer
         // to replace someone else's same-revision edit.
         if !chatWriteBaselineInitialized {
@@ -5238,6 +5348,7 @@ extension ProjectStore {
     }
     func saveChatState(_ state: ChatState, expectedRevision: UInt64,
                        retiring: HistoryRetirement? = nil,
+                       beforeRename: (@Sendable () throws -> Void)? = nil,
                        afterPublication: (@Sendable () throws -> Void)?) throws -> UInt64 {
         try checkLocation(); try state.validate(reusing: chatLedger?.state)
         try verifyUnchangedManifest()
@@ -5250,6 +5361,8 @@ extension ProjectStore {
               (read.bytes == expectedBytes || ownPublishedFailure) else {
             throw ProjectStoreError.externalModification
         }
+        // A re-read could otherwise bless a damaged page as a pre-existing fault.
+        try chatPendingLedger?.verify(in: rootFD)
         // A failed acknowledgement does not necessarily mean a failed rename.
         // Only sync our exact bytes. A newer edit still needs its own revision.
         if ownPublishedFailure, previous.revision > expectedRevision,
@@ -5257,13 +5370,13 @@ extension ProjectStore {
             guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
             if let bytes = read.bytes { chatLedger = try ChatLedger.decode(bytes, in: rootFD) }
             chatValidatedBytes = read.bytes; chatWriteBaselineInitialized = true
-            chatPendingBytes = nil; chatPendingBaseRevision = nil
+            chatPendingLedger = nil; chatPendingBaseRevision = nil
             return previous.revision
         }
         guard previous.revision == expectedRevision || ownPublishedFailure, previous.revision < UInt64.max else {
             throw ProjectStoreError.externalModification
         }
-        let prior = chatLedger
+        let prior = chatPendingLedger ?? chatLedger
         var value = try Self.chatWrite(state, after: previous.revision, previous: prior, inline: isTemporaryChatStorage)
         try value.stage(in: rootFD, prior: prior)
         let data = value.bytes
@@ -5273,6 +5386,7 @@ extension ProjectStore {
         do {
             try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists,
                                      beforeRename: {
+                try beforeRename?()
                 if let retiring { try requireRetirement(retiring) }
                 try verifyUnchangedManifest()
                 guard try readChatState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
@@ -5295,7 +5409,7 @@ extension ProjectStore {
         } catch {
             // A failure before rename leaves any preceding unacknowledged write intact.
             if published {
-                chatPendingBytes = data; chatPendingBaseRevision = expectedRevision
+                chatPendingLedger = value; chatPendingBaseRevision = expectedRevision
                 if retiring != nil { throw UnconfirmedRetirement(cause: error) }
             }
             throw error
@@ -5303,7 +5417,7 @@ extension ProjectStore {
         chatValidatedBytes = data; chatWriteBaselineInitialized = true
         chatLedger = value
         prior?.retire(replacedBy: value, in: rootFD)
-        chatPendingBytes = nil; chatPendingBaseRevision = nil
+        chatPendingLedger = nil; chatPendingBaseRevision = nil
         return value.revision
     }
 

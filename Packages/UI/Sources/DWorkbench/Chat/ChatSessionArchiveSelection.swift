@@ -24,7 +24,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                             sessionID: UUID) throws -> Self {
         try state.validate()
         guard WorkflowArchive.supportedVersions.contains(archive.version), archive.assets.count <= ProjectStorageBudget.assets,
-              let session = state.sessions.first(where: { $0.id == sessionID }) else {
+              let session = state.sessions.first(where: { $0.id == sessionID }), !session.isUnreadable else {
             throw WorkflowIssue("The selected chat session or workflow archive is invalid.", code: "chat.error.invalidSessionArchiveSelection")
         }
         guard session.attempts.allSatisfy({

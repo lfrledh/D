@@ -175,7 +175,60 @@ public struct ChatSession: Codable, Sendable, Equatable, Identifiable {
     public var knowledgeReranks: [ChatKnowledgeRerank]?
     public var knowledgeScope: [UUID]?
     public var knowledgeExcerpts: [ChatKnowledgeExcerpt]?
+    private enum CodingKeys: String, CodingKey {
+        case id, title, archived, selectedLeafID, messages, attempts, draft, attachments, configuration
+        case systemPrompt, selectionInstruction, originSessionID, originLeafID, contextChoices
+        case pendingSpeechDraft, contextSummaries, memoryScopes, webOptions, outputFormat, mcpEndpoint
+        case assistanceOptions, assistanceExecutions, importLossNotes, importLossDetails, toolActivities
+        case artifacts, knowledgeReranks, knowledgeScope, knowledgeExcerpts
+    }
+
+    // The list must not expose a partial transcript, live grants or interrupted
+    // work to recovery. Keep the canonical header and references off the wire.
+    struct Unreadable: Equatable, Sendable {
+        let header: Data
+        let pages: [ChatLedger.Ref]
+    }
+    private(set) var unreadable: Unreadable?
+    public var isUnreadable: Bool { unreadable != nil }
+
     public init(id: UUID = UUID(), title: String = "New conversation") { self.id = id; self.title = title }
+
+    private var listEntry: Self {
+        var entry = Self(id: id, title: title)
+        entry.archived = archived
+        if let choices = contextChoices {
+            var visible = ChatContextChoices()
+            visible.deletedAt = choices.deletedAt
+            visible.tags = choices.tags
+            visible.pinned = choices.pinned
+            visible.manuallyNamed = choices.manuallyNamed
+            entry.contextChoices = visible
+        }
+        return entry
+    }
+
+    func markingUnreadable(pages: [ChatLedger.Ref]) throws -> Self {
+        var entry = listEntry
+        entry.unreadable = .init(header: try ChatLedger.encoder().encode(self), pages: pages)
+        return entry
+    }
+
+    /// Only the existing reversible delete/restore action may change the header.
+    func preservedHeader() throws -> Self? {
+        guard let unreadable else { return nil }
+        var original = try JSONDecoder().decode(Self.self, from: unreadable.header)
+        if original.contextChoices?.deletedAt != contextChoices?.deletedAt {
+            var choices = original.contextChoices ?? .init()
+            choices.deletedAt = contextChoices?.deletedAt
+            original.contextChoices = choices
+        }
+        var expected = original.listEntry
+        if expected.contextChoices == nil, contextChoices != nil { expected.contextChoices = .init() }
+        let encoder = ChatLedger.encoder()
+        guard try encoder.encode(self) == encoder.encode(expected) else { throw ChatLedger.corrupt }
+        return original
+    }
 
     func sharesTranscript(with other: Self) -> Bool {
         func shared<T>(_ lhs: [T], _ rhs: [T]) -> Bool {
@@ -189,6 +242,7 @@ public struct ChatSession: Codable, Sendable, Equatable, Identifiable {
     }
 
     public func path(to leaf: UUID?) throws -> [ChatMessage] {
+        guard !isUnreadable else { throw ChatLedger.corrupt }
         guard let leaf else { return [] }
         let byID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
         var seen = Set<UUID>(), reversed: [ChatMessage] = [], cursor: UUID? = leaf
@@ -255,7 +309,8 @@ public struct ChatState: Codable, Sendable, Equatable {
               memories.reduce(0, { $0 + $1.text.utf8.count }) <= 2_097_152 else { throw WorkflowIssue("记忆记录容量或版本身份无效。", code: "chat.error.invalidMemoryArchive") }
         for entry in memories { try entry.validate() }
         let prior = Dictionary(uniqueKeysWithValues: (previous?.sessions ?? []).map { ($0.id, $0) })
-        for session in sessions {
+        for entry in sessions {
+            let session = try entry.preservedHeader() ?? entry
             guard !session.title.isEmpty, session.title.utf8.count <= 512,
                   session.systemPrompt.utf8.count <= 65_536,
                   (session.selectionInstruction?.utf8.count ?? 0) <= 16_384 else {
@@ -303,7 +358,11 @@ public struct ChatState: Codable, Sendable, Equatable {
             guard Set(summaries.map { "\($0.id):\($0.revision)" }).count == summaries.count,
                   (session.memoryScopes?.count ?? 0) <= 2 else { throw WorkflowIssue("摘要历史或记忆范围无效。", code: "chat.error.invalidSummaryMemoryScope") }
             for summary in summaries { try summary.validate() }
-            try session.contextChoices?.validate(messages: session.messages)
+            if entry.isUnreadable {
+                try Self.validateUnresolvedChoices(session.contextChoices)
+            } else {
+                try session.contextChoices?.validate(messages: session.messages)
+            }
             if let endpoint = session.mcpEndpoint { _ = try ChatMCPService.validateEndpoint(endpoint) }
             try Self.validateAttachments(session.attachments)
             if let pending = session.pendingSpeechDraft {
@@ -317,10 +376,11 @@ public struct ChatState: Codable, Sendable, Equatable {
                 }
             }
             try Self.validateExcerpts(session.knowledgeExcerpts)
+            if entry.isUnreadable { continue }
             // Only share validation for identical immutable array storage. Header
             // and cross-session constraints above are always validated.
             if let old = prior[session.id], session.selectedLeafID == old.selectedLeafID,
-               session.sharesTranscript(with: old) { continue }
+               !old.isUnreadable, session.sharesTranscript(with: old) { continue }
             guard Set(session.messages.map(\.id)).count == session.messages.count,
                   Set(session.attempts.map(\.id)).count == session.attempts.count,
                   session.selectedLeafID == nil || session.messages.contains(where: { $0.id == session.selectedLeafID }) else {
@@ -385,6 +445,25 @@ public struct ChatState: Codable, Sendable, Equatable {
             }
         }
     }
+    // Defer only membership in the missing transcript. IDs, adoption, text,
+    // tags and every other index-owned invariant are still checkable.
+    private static func validateUnresolvedChoices(_ value: ChatContextChoices?) throws {
+        guard var choices = value else { return }
+        let adopted = Set(choices.adoptedRevisionIDs)
+        let adoptedMessages = choices.revisions.filter { adopted.contains($0.id) }.map(\.messageID)
+        guard Set(choices.revisions.map(\.id)).count == choices.revisions.count,
+              choices.revisions.allSatisfy({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              adopted.count == choices.adoptedRevisionIDs.count,
+              adoptedMessages.count == adopted.count, Set(adoptedMessages).count == adopted.count,
+              Set(choices.excludedMessageIDs).count == choices.excludedMessageIDs.count,
+              Set(choices.favoriteMessageIDs).count == choices.favoriteMessageIDs.count else { throw ChatLedger.corrupt }
+        choices.revisions = []
+        choices.adoptedRevisionIDs = []
+        choices.excludedMessageIDs = []
+        choices.favoriteMessageIDs = []
+        try choices.validate(messages: [])
+    }
+
     private static func validateExcerpts(_ excerpts: [ChatKnowledgeExcerpt]?) throws {
         guard let excerpts else { return }
         guard excerpts.count <= 32, Set(excerpts.map(\.id)).count == excerpts.count,

@@ -128,7 +128,7 @@ struct ProjectMigrationTests {
     }
 
     @Test(arguments: ["truncated", "invalid", "unknown", "symlink", "hardlink"])
-    func unreadableLegacyChatStopsBeforeMigration(kind: String) async throws {
+    func unreadableLegacyChatPreservesBytesWithoutBlockingMigration(kind: String) async throws {
         try await withFixture { fixture in
             let root = fixture.project
             try Self.install(Self.v20, chat: nil, at: root)
@@ -145,12 +145,36 @@ struct ProjectMigrationTests {
                 try JSONSerialization.data(withJSONObject: object).write(to: live)
             }
             let before = try Data(contentsOf: live)
-            await #expect(throws: (any Error).self) { _ = try await ProjectStore.open(at: root) }
+            let store = try await ProjectStore.open(at: root)
             #expect(try Data(contentsOf: live) == before)
             #expect(try Data(contentsOf: outside) == Self.chat)
-            #expect(try Data(contentsOf: root.appendingPathComponent("project.json")) == Self.v20)
-            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
-            #expect(!names.contains { $0.hasSuffix(".backup.json") })
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.v20.backup.json")) == Self.v20)
+            #expect(await store.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
+            let backup = root.appendingPathComponent("quick-chat.v20.backup.json")
+            if kind == "symlink" || kind == "hardlink" {
+                #expect(!FileManager.default.fileExists(atPath: backup.path))
+            } else {
+                #expect(try Data(contentsOf: backup) == before)
+            }
+            await #expect(throws: (any Error).self) { _ = try await store.chatState() }
+            let name = try await store.restartUnreadableChat()
+            #expect(try Data(contentsOf: root.appendingPathComponent(name)) == before)
+            #expect(try Data(contentsOf: outside) == Self.chat)
+            #expect(try await store.chatState().sessions.isEmpty)
+            await #expect(throws: (any Error).self) { _ = try await store.restartUnreadableChat() }
+        }
+    }
+
+    @Test func externalFixPreventsRestartOfDamagedChat() async throws {
+        try await withFixture { fixture in
+            let root = fixture.project
+            try Self.install(Self.v20, chat: Data("broken".utf8), at: root)
+            let store = try await ProjectStore.open(at: root)
+            await #expect(throws: (any Error).self) { _ = try await store.chatState() }
+            let url = root.appendingPathComponent("quick-chat.json")
+            try Self.chat.write(to: url, options: .atomic)
+            await #expect(throws: (any Error).self) { _ = try await store.restartUnreadableChat() }
+            #expect(try Data(contentsOf: url) == Self.chat)
         }
     }
 

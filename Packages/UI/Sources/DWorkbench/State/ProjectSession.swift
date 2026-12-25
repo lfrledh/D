@@ -980,6 +980,11 @@ public final class ProjectSession {
         automaticResultSelectionEnabled = true
         loadActiveDocument()
         await refreshAssets()
+        if modelLibrary?.indexFailure != nil {
+            modelStatus = "Model index unavailable."
+            modelStatusCode = "model.library.indexUnavailable"
+            return
+        }
         await restoreModelSelection(using: createdSession)
         if let bookmark = settings.data(forKey: "workbench.textModelBookmark.v1"), createdSession.validateTextModel != nil {
             do {

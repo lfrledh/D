@@ -442,7 +442,9 @@ def title_case_issues(value):
             ("Back Up", "Move ", "Set Up", "Zoom ", "Save Quick Generation To"))
         if word in PROPER or phrasal or word.isupper() or any(c.isupper() for c in word[1:]):
             continue
-        expected = word.lower() if i and word.lower() in MINOR else word[0].upper()+word[1:]
+        # “Over” in the verb “Start Over” is a particle, not a preposition.
+        particle = word.lower() == "over" and value[:m.start()].endswith("Start ")
+        expected = word.lower() if i and word.lower() in MINOR and not particle else word[0].upper()+word[1:]
         if word != expected:
             out.append(word)
     return out

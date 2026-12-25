@@ -7,6 +7,82 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    enum IndexFault: String, CaseIterable, Sendable {
+        case missing, truncated, changedByte, unknownField, newerVersion
+    }
+
+    @Test(arguments: IndexFault.allCases)
+    func rc01IndexFailureKeepsOriginalAndBlocksWrites(_ fault: IndexFault) async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let index = f.state.appendingPathComponent("index.json")
+        let id: ModelID
+        do {
+            let owner = try await f.library()
+            id = try await owner.registerExisting(at: f.source, catalogID: f.entry.id)
+            try await owner.shutdown()
+        }
+        var bytes = try Data(contentsOf: index)
+        let expectedCode: String
+        switch fault {
+        case .missing:
+            try FileManager.default.removeItem(at: index)
+            expectedCode = "model.library.indexMissing"
+        case .truncated:
+            bytes.removeLast()
+            expectedCode = "model.library.indexRecovery"
+        case .changedByte:
+            // Valid JSON and revision syntax, but no longer the registered recipe.
+            let revision = try #require(bytes.range(of: Data(f.entry.revision.utf8)))
+            bytes[revision.lowerBound] = 0x62
+            expectedCode = "model.library.indexRecovery"
+        case .unknownField:
+            let record = try #require(bytes.range(of: Data(#""record":{"#.utf8)))
+            bytes.insert(contentsOf: #""futureField":null,"#.utf8, at: record.upperBound)
+            expectedCode = "model.library.indexRecovery"
+        case .newerVersion:
+            var object = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            object["schemaVersion"] = 3
+            bytes = try JSONSerialization.data(withJSONObject: object)
+            expectedCode = "model.library.indexNewer"
+        }
+        if fault != .missing { try bytes.write(to: index) }
+        let before = try FileManager.default.contentsOfDirectory(atPath: f.state.path).sorted()
+        let credentials = ModelCredentialServices(
+            validate: { _ in Issue.record("Unexpected credential validation") },
+            insert: { _, _ in Issue.record("Unexpected credential write") },
+            read: { _ in Issue.record("Unexpected credential read"); return "" },
+            remove: { _ in Issue.record("Unexpected credential removal") })
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
+                                             credentialServices: credentials, tolerateInvalidIndex: true)
+        #expect(library.indexFailure?.presentation.code == expectedCode)
+        let snapshot = await library.checkAvailability()
+        #expect(snapshot.records.isEmpty && snapshot.downloads.isEmpty && snapshot.connectedRootID == nil)
+        #expect(await library.storageStatus(defaultRoot: f.destination).downloadURL == nil)
+        await #expect(throws: ModelLibraryError.self) { try await library.configureRoot(at: f.destination) }
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.connectDownloadToken("hf_controlled_fixture", saveToKeychain: true)
+        }
+        await #expect(throws: ModelLibraryError.self) { try await library.disconnectDownloadCredential() }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.enqueueDownloads([f.entry.id], startIfIdle: false)
+        }
+        await #expect(throws: ModelLibraryError.self) { try await library.pauseQueue() }
+        await #expect(throws: ModelLibraryError.self) { try await library.resumeQueue() }
+        await #expect(throws: ModelLibraryError.self) { try await library.clearDownloadHistory([]) }
+        await #expect(throws: ModelLibraryError.self) { try await library.remove(id) }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.acquireKnownResource(.init(directory: f.source, revision: f.entry.revision))
+        }
+        try await library.shutdown()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.path).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.state.path).sorted() == before)
+        if fault != .missing { #expect(try Data(contentsOf: index) == bytes) }
+    }
+
     // Replacing a nested leaf with identical bytes changes neither the selected
     // root nor the digest. Confirmation still belongs to the original node.
     @Test func r5OriginalSelectionPinsNestedFilesUntilConfirmation() async throws {
@@ -893,6 +969,23 @@ struct ModelLibraryTests {
         #expect(paused.state == .paused)
         #expect(paused.downloadedBytes < paused.totalBytes)
         try await library!.shutdown(); library = nil
+        if !migrateLegacy {
+            let url = fixture.state.appendingPathComponent("index.json")
+            let valid = try Data(contentsOf: url)
+            var damaged = valid
+            let object = try #require(JSONSerialization.jsonObject(with: valid) as? [String: Any])
+            let rows = try #require(object["records"] as? [[String: Any]])
+            let control = try #require(rows.first?["control"] as? [String: Any])
+            let owner = try #require(control["downloadOwner"] as? [String: Any])
+            let generation = try #require(owner["generation"] as? String)
+            let start = try #require(valid.range(of: Data(#""downloadOwner""#.utf8))).upperBound
+            let byte = try #require(valid.range(of: Data(generation.utf8), in: start..<valid.endIndex)).lowerBound
+            damaged[byte] = damaged[byte] == 65 ? 66 : 65
+            try damaged.write(to: url, options: .atomic)
+            await #expect(throws: ModelLibraryError.self) { _ = try await fixture.library(server: server) }
+            #expect(try Data(contentsOf: url) == damaged)
+            try valid.write(to: url, options: .atomic)
+        }
         var legacyBytes: Data?
         if migrateLegacy {
             let path = fixture.state.appendingPathComponent("index.json")
