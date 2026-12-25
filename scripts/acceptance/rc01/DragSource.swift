@@ -4,7 +4,7 @@
 // MODE      web    png      jpeg      webp       avif       heic       tiff       animated
 // Input     —      png.png  jpeg.jpg  webp.webp  avif.avif  heic.heic  tiff.tiff  animated.gif (2+ frames)
 // Drag the colored square once by hand. Use a fresh destination under the Darwin
-// user temp directory or /private/tmp for promises. The promised name must match.
+// user temp directory or /private/tmp, or the signed RC QA container inbox.
 // stdout is flushed JSON Lines. ready: mode, pid, windowNumber, title, x/y (center
 // in points from primary screen top left), windowX/windowY (from window top left).
 // ended: mode, operation, operationRaw (NSDragOperation mask), dragCount,
@@ -108,8 +108,19 @@ private func writeFixture(_ data: Data, name: String, to url: URL) throws {
     guard length > 1, length <= buffer.count else { throw Failure.invalidDestination }
     let temp = try localPath(String(decoding: buffer.prefix(length - 1).map { UInt8(bitPattern: $0) },
                                    as: UTF8.self))
-    guard path.hasSuffix("/" + name),
-          path.hasPrefix(temp.hasSuffix("/") ? temp : temp + "/") || path.hasPrefix("/private/tmp/") else {
+    let prefix = NSHomeDirectory() + "/Library/Containers/first-test.D.preview.rc01qav"
+    let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+    let inbox = path.hasPrefix(prefix) && parts.count == 6 &&
+        parts[0].count == 8 && parts[0].allSatisfy(\.isHexDigit) &&
+        parts[1] == "Data" && parts[2] == "tmp" && parts[3].hasPrefix("D-QuickDrop-") &&
+        UUID(uuidString: String(parts[3].dropFirst(12))) != nil && parts[4] == "Incoming"
+    let temporaryInbox = [temp.hasSuffix("/") ? temp : temp + "/", "/private/tmp/"].contains { prefix in
+        guard path.hasPrefix(prefix) else { return false }
+        let components = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        return components.count == 3 && components[0].hasPrefix("D-QuickDrop-") &&
+            UUID(uuidString: String(components[0].dropFirst(12))) != nil && components[1] == "Incoming"
+    }
+    guard path.hasSuffix("/" + name), temporaryInbox || inbox else {
         throw Failure.invalidDestination
     }
     // Validate every component and create exclusively in one syscall. Never
