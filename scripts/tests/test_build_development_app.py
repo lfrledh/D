@@ -465,6 +465,35 @@ class Fixture:
         )
 
 
+class ReleaseResourceTests(unittest.TestCase):
+    def test_source_paths_require_real_members(self):
+        mod = _load_coordinator(TARGET, "source_paths")
+        self.assertEqual(mod._nul_paths(b"one\0two\0", "stage"), [b"one", b"two"])
+        with self.assertRaises(mod.BuildError):
+            mod._nul_paths(b"one\0\0", "stage")
+
+    def test_private_release_filter_rejects_drift_and_retains_runtime_imports(self):
+        mod = _load_coordinator(TARGET, "release_filter")
+        prefix = "python/lib/python3.12/site-packages/"
+        item = {"path": prefix + "networkx/tests/test_tree.py", "sha256": "a"*64}
+        rows = [item] + [{"path": prefix + n, "sha256": "b"*64}
+                         for n in ("torch/_inductor/test_operators.py", "accelerate/commands/test.py",
+                                   "accelerate/test_utils/scripts/test_ops.py",
+                                   "accelerate/test_utils/scripts/test_script.py",
+                                   "accelerate/test_utils/scripts/test_sync.py",
+                                   "torch/_inductor/lowering.py", "networkx/tests/LICENSE")]
+        data = {"engines": {"example": {"files": rows}}}
+        self.assertEqual(mod._release_exclusions(data), {})
+        expected = mod._test_digest(data["engines"]["example"])
+        with mock.patch.object(mod, "_REVIEWED_TESTS", {"example": expected}):
+            self.assertEqual(mod._release_exclusions(data), {"example": {item["path"]}})
+            rows[-2]["sha256"] = "f"*64
+            self.assertEqual(mod._release_exclusions(data), {})
+            rows[-2]["sha256"] = "b"*64
+            item["sha256"] = "c"*64
+            self.assertEqual(mod._release_exclusions(data), {})
+
+
 class BuildDevelopmentAppTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

@@ -1498,10 +1498,63 @@ def _copy_prepared_app(core: Any, source: Path, destination: Path, run_root: Pat
     return core.copy_tree_bounded(source, destination, runner=run)
 
 
+# D-RC-01. Only on the private Release staging copy, before signing.
+# Never prune a dependency update by filename alone. The reviewed set for
+# each engine is pinned by sorted path and content digest. Unknown versions
+# retain everything and remain subject to check_store's independent scan.
+_TEST_PATH = re.compile(
+    r"(?:python/lib/python3[.]12/site-packages|vendor/acestep)/"
+    r"(?:.*/)?(?:tests?/.*|test_[^/]*|[^/]+_test|test)[.](?:pyc?|swift|m|mm|c|cpp|sh)$"
+)
+# torch._dynamo and lowering import the operator registration; the installed
+# accelerate CLI imports commands.test and test_utils imports three scripts. These remain
+# visible to the store gate, including the residual test code.
+_RUNTIME_IMPORTS = (
+    "/torch/_inductor/test_operators.py",
+    "/accelerate/commands/test.py",
+    "/accelerate/test_utils/scripts/test_script.py",
+    "/accelerate/test_utils/scripts/test_ops.py",
+    "/accelerate/test_utils/scripts/test_sync.py",
+)
+
+
+def _test_resources(inventory):
+    return sorted((row["path"], row["sha256"]) for row in inventory["files"]
+                  if _TEST_PATH.fullmatch(row["path"]) and not row["path"].endswith(_RUNTIME_IMPORTS))
+
+
+def _test_digest(inventory):
+    # A new importer can depend on an unchanged test module. Pin consumers
+    # and manifest too, before thinning changes any native files.
+    items = sorted((row['path'], row['sha256']) for row in inventory['files'])
+    return hashlib.sha256(json.dumps(items, separators=(",", ":")).encode()).hexdigest()
+
+
+_REVIEWED_TESTS = {
+    "ACEMusicEngine.dengine": "f1cc22064268b6b58872d7107c8ce1c39b92c481dcfc552b2bbdec1637df1e48",
+    "AudioEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
+    "ExternalVideoEngine.dengine": "b8186a6a4c7d7419e888e346d90e495f8473f05cd86a05925e8f7e73039737e6",
+    "MRT2MusicEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
+    "PitchEngine.dengine": "b802100101bd793ebdd5758d2555ccde8ba6712c1ba9949e7a488ab3d2ca9b4b",
+    "VideoEngine.dengine": "c7e5c59a83217d745e1860fe594345710dd5d794604e3d7aeed1524d8d87ac11"
+}
+
+
+def _release_exclusions(manifest):
+    excluded = {}
+    for name, review in _REVIEWED_TESTS.items():
+        if name in manifest["engines"]:
+            items = _test_resources(manifest["engines"][name])
+            if items and _test_digest(manifest["engines"][name]) == review:
+                excluded[name] = {path for path, _ in items}
+    return excluded
+
+
 def _thin_release_engines(core, stage: Path, original: dict, universal: list[Path]) -> dict:
     """Work only on a private copy. Keep the original arm64 signature and verify it."""
     expected = copy.deepcopy(original)
-    changed = {}
+    exclusions = _release_exclusions(original)
+    changed = {name: set() for name in exclusions}
     for relative in universal:
         directory, name, *parts = relative.parts
         if directory != core.ENGINE_DIRECTORY or name not in expected["engines"] or not parts:
@@ -1523,6 +1576,14 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
             subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(thin)], check=True, timeout=30)
             os.replace(thin, path)
             rows[relative].update(sizeBytes=path.stat().st_size, sha256=_sha256(path))
+        drop = exclusions.get(name, set())
+        for relative in sorted(drop):
+            path = root / relative
+            if (not path.is_file() or path.resolve() != path or not path.is_relative_to(root)
+                    or _sha256(path) != rows[relative]["sha256"] or relative in paths):
+                raise BuildError("Release exclusion no longer matches the reviewed file")
+            path.unlink()
+        inventory["files"] = [row for row in inventory["files"] if row["path"] not in drop]
         manifest["files"] = [row for row in inventory["files"] if row["path"] != "engine.json"]
         updated = stage / "engine.json"
         core._write_json_new(updated, manifest)
@@ -1733,19 +1794,21 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         app_estimate = resource_size["bytes"] + 4 * source_size["bytes"]
         allocations = [(derived, {"compileAndLinkPeak": compile_peak, "resourceStaging": resource_size["bytes"]}),
                        (output, {"publicationFallback": app_estimate, "metadata": resource_size["entries"] * 8192})]
-        if scan and scan.universal:
+        exclusions = _release_exclusions(original) if release else {}
+        if scan and (scan.universal or exclusions):
             allocations.append((run_root, {"releaseCopy": resource_size["bytes"], "metadata": resource_size["entries"] * 8192,
-                                           "thinOutput": max((resources / p).stat().st_size for p in scan.universal)}))
+                                           "thinOutput": max(((resources / p).stat().st_size for p in scan.universal), default=0)}))
         if archive: allocations.append((archive, {"archiveApp": app_estimate, "symbols": max(source_size["bytes"] * 4, existing_size // 4)}))
         report["capacityPreflight"] = core.require_space(allocations)
         report["capacityBasis"] = {"measuredCacheBytes": existing_size, "referenceCacheBytes": reference_size,
                                    "sourceBytes": source_size["bytes"], "packageBytes": package_size["bytes"], "compileFactor": 16}
-        if scan and scan.universal:
+        if scan and (scan.universal or exclusions):
             release_stage = Path(tempfile.mkdtemp(prefix="release-", dir=run_root))
             report["releaseCopy"] = _copy_prepared_app(
                 core, resources / core.ENGINE_DIRECTORY, release_stage / core.ENGINE_DIRECTORY,
                 run_root, timeout, report["stages"], prefix="copy-release-engines-")
             manifest = _thin_release_engines(core, release_stage, original, scan.universal)
+            report["excludedTestResources"] = {k: sorted(v) for k, v in exclusions.items()}
             report["thinnedResources"] = sorted(map(str, scan.universal))
             report["originalResourceManifestSHA256"] = resource_digest
             report["resourceManifestSHA256"] = hashlib.sha256(

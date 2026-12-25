@@ -88,6 +88,7 @@ final class WorkbenchBootstrap {
     private var pendingFinderProject: FinderOpenRequest?
     private var openingFinderProject = false
     private let launchContext: Result<WorkbenchLaunchContext, Error>
+    #if DEBUG
     private var reviewLease: WorkbenchReviewLease?
     private var admittedReview: WorkbenchLaunchContext.Review?
     private let reviewAuthorizer: (@MainActor (URL) async throws -> URL)?
@@ -97,6 +98,11 @@ final class WorkbenchBootstrap {
         self.launchContext = launchContext
         self.reviewAuthorizer = reviewAuthorizer
     }
+    #else
+    init(launchContext: Result<WorkbenchLaunchContext, Error> = WorkbenchLaunchContext.current) {
+        self.launchContext = launchContext
+    }
+    #endif
     #if DEBUG
     private var reviewRootAccess: URL?
     #endif
@@ -148,8 +154,8 @@ final class WorkbenchBootstrap {
             // Resolve the persistent package policy before even selecting ordinary defaults
             // or creating Application Support. The App and deployment entry share this result.
             let context = try launchContext.get()
+            #if DEBUG
             if case .review(let review) = context, reviewLease == nil {
-                #if DEBUG
                 do {
                     reviewLease = try await WorkbenchReviewAdmission.admit(review) { root in
                         if let reviewAuthorizer { return try await reviewAuthorizer(root) }
@@ -171,18 +177,17 @@ final class WorkbenchBootstrap {
                     reviewRootAccess?.stopAccessingSecurityScopedResource(); reviewRootAccess = nil
                     throw error
                 }
-                #else
-                throw WorkbenchLaunchContext.Rejected(reason: "This build does not support review fixtures.")
-                #endif
             }
             if let review = admittedReview {
                 // A retained lease avoids duplicate authorization, but does not make
                 // paths immutable after a failed service initialization and Retry.
                 try WorkbenchReviewAdmission.validateStorage(review)
             }
+            #endif
             let settings: UserDefaults
             let settingsDomain: String?
             let libraryDirectory: URL
+            #if DEBUG
             switch context {
             case .review(let review):
                 let suite = "D.UITests.\(review.session.uuidString)"
@@ -210,6 +215,13 @@ final class WorkbenchBootstrap {
                     libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
                 }
             }
+            #else
+            let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true)
+            settings = UserDefaults.standard
+            settingsDomain = Bundle.main.bundleIdentifier
+            libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
+            #endif
             let ordinary: Bool
             if case .ordinary = context { ordinary = true } else { ordinary = false }
             // Recovery and signed engine verification touch disjoint roots.
@@ -364,7 +376,9 @@ final class WorkbenchBootstrap {
                 }
                 observer.start()
                 await openPendingFinderProject()
+                #if DEBUG
                 recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "quick-unavailable")
+                #endif
                 return
             }
             checkpoint("project")
@@ -432,7 +446,9 @@ final class WorkbenchBootstrap {
             checkpoint("ready")
             observer.start()
             await openPendingFinderProject()
+            #if DEBUG
             recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "ready")
+            #endif
         } catch {
             if isTerminating, error is CancellationError {
                 Self.lifecycleLog.notice("Startup cancelled before engine activation")
@@ -440,7 +456,11 @@ final class WorkbenchBootstrap {
             }
             Self.logFailure("startup", error)
             // Never offer an unrestricted picker during isolated review or failed admission.
+            #if DEBUG
             canCopyProjectAfterLibraryFailure = openingLibrary && admittedReview == nil
+            #else
+            canCopyProjectAfterLibraryFailure = openingLibrary
+            #endif
             startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
         }
     }
@@ -484,6 +504,7 @@ final class WorkbenchBootstrap {
         }
     }
 
+    #if DEBUG
     private func recordReviewReadiness(libraryDirectory: URL, phase: String) {
         guard let review = admittedReview else { return }
         let receipt: [String: Any] = ["pid": ProcessInfo.processInfo.processIdentifier,
@@ -502,6 +523,7 @@ final class WorkbenchBootstrap {
             Self.logFailure("reviewReceipt", error)
         }
     }
+    #endif
 
     /// Audio deployment failure must leave projects and other modalities available.
     nonisolated static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
@@ -527,12 +549,16 @@ final class WorkbenchBootstrap {
             guard let pathURL = (url as NSURL).filePathURL,
                   pathURL.pathExtension.caseInsensitiveCompare(ProjectPackageFormat.filenameExtension) == .orderedSame else { continue }
             do {
+                #if DEBUG
                 if case .review(let review) = try launchContext.get() {
                     let canonical = pathURL.resolvingSymlinksInPath().standardizedFileURL.path
                     guard canonical.hasPrefix(review.root.path + "/") else {
                         throw WorkbenchLaunchContext.Rejected(reason: "Review open request is outside the isolated root.")
                     }
                 }
+                #else
+                _ = try launchContext.get()
+                #endif
             } catch {
                 startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected")
                 continue

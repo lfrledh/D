@@ -22,6 +22,7 @@ enum WorkbenchLaunchContext: Sendable {
     }
 
     case ordinary
+    #if DEBUG
     case uiTest(UUID)
     case review(Review)
 
@@ -30,6 +31,8 @@ enum WorkbenchLaunchContext: Sendable {
         let root: URL
         let source: URL
     }
+
+    #endif
 
     struct Rejected: LocalizedError {
         let reason: String
@@ -41,6 +44,10 @@ enum WorkbenchLaunchContext: Sendable {
     static func parse(marker: Any?, environment env: [String: String], required: Bool,
                       supported: Bool = true) throws -> Self {
         let hasDownloadContext = env["D_DOWNLOAD_REVIEW_ROOT"] != nil || env["D_DOWNLOAD_REVIEW_SOURCE"] != nil
+        guard supported || env["D_UI_TEST_SESSION"] == nil else {
+            throw Rejected(reason: "This build does not support review fixtures.")
+        }
+        #if DEBUG
         if marker == nil && !required && !hasDownloadContext {
             if supported, let token = env["D_UI_TEST_SESSION"], let id = UUID(uuidString: token) { return .uiTest(id) }
             return .ordinary
@@ -70,14 +77,23 @@ enum WorkbenchLaunchContext: Sendable {
             throw Rejected(reason: "缺少有效的专用回环来源。 / Missing or invalid loopback source.")
         }
         return .review(Review(session: id, root: root, source: source))
+        #else
+        guard marker == nil, !required, !hasDownloadContext, env["D_UI_TEST_SESSION"] == nil else {
+            throw Rejected(reason: "This build does not support review fixtures.")
+        }
+        return .ordinary
+        #endif
     }
 
     var permitsDeploymentProbe: Bool {
+        #if DEBUG
         if case .uiTest = self { return true }
+        #endif
         return false
     }
 }
 
+#if DEBUG
 /// Held for the admitted App lifetime, including shutdown. A second process cannot reach services.
 final class WorkbenchReviewLease {
     private let descriptor: Int32
@@ -141,3 +157,4 @@ enum WorkbenchReviewAdmission {
         }
     }
 }
+#endif

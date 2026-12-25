@@ -76,6 +76,15 @@ struct WorkbenchReviewStartupTests {
         }
     }
 
+    @Test func releasePolicyRejectsAnIsolatedSessionEvenWithoutDownloadData() throws {
+        for token in ["", UUID().uuidString] {
+            #expect(throws: WorkbenchLaunchContext.Rejected.self) {
+                try WorkbenchLaunchContext.parse(marker: nil, environment: ["D_UI_TEST_SESSION": token],
+                    required: false, supported: false)
+            }
+        }
+    }
+
     @Test func ordinaryAndLegacyTestPoliciesRemainDistinct() throws {
         guard case .ordinary = try WorkbenchLaunchContext.parse(marker: nil, environment: [:], required: false) else {
             Issue.record("Ordinary startup changed"); return

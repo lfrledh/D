@@ -39,6 +39,22 @@ def tools(name, *args):
 
 
 class StoreTests(unittest.TestCase):
+    def test_exact_symbols_and_text_permissions(self):
+        self.assertIn("_OBJC_CLASS_$_AVAsset", store.PUBLIC)
+        other = "_OBJC_CLASS_$_AVAssetPrivateTest"
+        self.assertTrue(store.PRIVATE.match(other))
+        self.assertNotIn(other, store.PUBLIC)
+        name = "GUST-FONT-LICENSE.txt"
+        size, digest = store.FONT_TEXT[name]
+        path = store.FONT_DIR + name
+        row = dict(kind="file", mode=0o755, size=size, sha256=digest)
+        for key, change, count in ((path, {}, 0), ("Other/" + name, {}, 1),
+                                   (path, {"mode": 0o777}, 1), (path, {"sha256": "f"*64}, 1)):
+            check = store.Check(1)
+            store.check_executable_resources(check, None, {key: {**row, **change}}, {}, None)
+            self.assertEqual(len(check.errors), count)
+
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -193,7 +209,10 @@ class StoreTests(unittest.TestCase):
                 store.verify_permissions(role, main, permissions, TEAM, "org.example.preview")
         store.verify_permissions("EXECUTE", False, store.HELPER, TEAM, "org.example.preview")
         checks = [store.Check(n) for n in (1, 2, 3, 7)]
-        bad = (["/System/Library/PrivateFrameworks/Example"], set(store.PUBLIC) | {"_CGSizeZeroExtra"})
+        # Keep this synthetic binary free of required-reason imports. The
+        # SDK review list itself now includes NSUserDefaults.
+        bad = (["/System/Library/PrivateFrameworks/Example"],
+               {"_CGSizeZero", "_OBJC_CLASS_$_AVAsset", "_CGSizeZeroExtra"})
         with mock.patch.object(store, "run", side_effect=tools), mock.patch.object(store, "imports", return_value=bad):
             store.scan_native(*checks, self.app, self.info, {"Contents/MacOS/Runner": b"\xca\xfe\xba\xbe"},
                               store.gate("prepare-development-resources"), {"DEVELOPMENT_TEAM": "OTHER"})
