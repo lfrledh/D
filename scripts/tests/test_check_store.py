@@ -97,6 +97,18 @@ class StoreTests(unittest.TestCase):
         self.assertEqual((self.output / "inventory.json").read_bytes(), inventory)
         self.assertTrue(store.plist(self.app / "Contents/Info.plist")["UnknownFixture"]["retained"])
 
+    def test_contact_supports_mail_fallback_and_offline_policy(self):
+        receipt = dict.fromkeys(("privacyOffline", "aboutSupport", "helpSupport"), RECEIPT)
+        for contact in ({"DSupportEmail": "help@example.org"}, {"DSupportURL": "https://example.org/"}):
+            check = store.Check(9)
+            store.check_contact(check, contact, receipt)
+            self.assertFalse(check.errors, check.errors)
+            store.check_contact(check, {**contact, "DPrivacyURL": "https://example.org/privacy"}, receipt)
+            self.assertIn("缺少通过的 C5 实测记录 privacyURL", check.errors)
+        check = store.Check(9)
+        store.check_contact(check, {}, receipt)
+        self.assertTrue(check.errors)
+
     def test_full_synthetic_comparison_and_receipt_binding(self):
         self.info.update(DSupportEmail="contact@example.org", DSupportURL="https://example.org/help",
                          DPrivacyURL="https://example.org/privacy", CFBundleIconFile="Main")
@@ -167,7 +179,11 @@ class StoreTests(unittest.TestCase):
 
     def test_signature_entitlements_and_import_boundaries(self):
         self.put("Contents/MacOS/Runner", b"activeInputModes\0")
+        store.verify_permissions("EXECUTE", True,
+                                 {**store.plist(ROOT / "D/D.entitlements"), "com.apple.security.get-task-allow": False},
+                                 TEAM, "org.example.preview")
         for role, main, permissions in (
+            ("EXECUTE", True, {**store.plist(ROOT / "D/D.entitlements"), "get-task-allow": 0}),
             ("EXECUTE", True, {**store.plist(ROOT / "D/D.entitlements"), "com.apple.security.get-task-allow": True}),
             ("EXECUTE", False, {"com.apple.security.app-sandbox": True}),
             ("EXECUTE", False, {**store.HELPER, "com.apple.security.network.client": True}),

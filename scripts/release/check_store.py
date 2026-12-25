@@ -351,6 +351,8 @@ def verify_permissions(role, main, values, team, identifier):
         expected = HELPER if role == "EXECUTE" else {}
     if any("get-task-allow" in k and v is not False for k, v in values.items()):
         raise ValueError("存在 get-task-allow 调试权限")
+    values = {k: v for k, v in values.items() if not (
+        k in {"get-task-allow", "com.apple.security.get-task-allow"} and v is False)}
     if values != expected or any(type(values[k]) is not type(v) for k, v in expected.items()):
         raise ValueError(f"{role} 权限不符 {sorted(values)}")
 
@@ -681,14 +683,17 @@ def check_contact(check, info, receipt):
         value = info.get(key)
         configured[key] = text(value)
         if not text(value):
-            check.errors.append(f"{key} 需要配置")
+            check.notes.append(f"{key} 未配置，对应可选动作隐藏")
         elif key == "DSupportEmail":
             check.require(re.fullmatch(r"[^@\s?&#<>]+@[\w.-]+\.[A-Za-z]{2,}", value), f"{key} 格式无效")
         else:
             url = urlsplit(value)
             check.require(url.scheme == "https" and url.hostname and url.username is None
                           and url.port != 0 and not re.search(r"[\s{}<>\\]", value), f"{key} 格式无效")
-    fields = ("privacyOffline", "privacyURL", "aboutSupport", "helpSupport")
+    check.require(configured.get("DSupportURL") or configured.get("DSupportEmail"), "缺少支持网址或反馈邮箱")
+    fields = ("privacyOffline", "aboutSupport", "helpSupport")
+    if configured.get("DPrivacyURL"):
+        fields += ("privacyURL",)
     evidence = check.evidence["C5"] = {name: receipt.get(name) for name in fields}
     for name, record in evidence.items():
         check.require(confirmed(record), f"缺少通过的 C5 实测记录 {name}")

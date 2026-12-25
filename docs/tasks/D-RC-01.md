@@ -138,3 +138,8 @@ B-final.log 补测断点续传、模型恢复和图片 36 项通过（有重叠�
 - 配置、改名、离线预检、本地导出与申报资料见 [发行说明](../release/archive.md)、[换名清单](../release/product-name.md)、[加密](../release/crypto.md)、[敏感内容](../release/sensitive-content.md)、[打赏](../release/tips.md)。C1 扫过中英整包，原 284 对中的 268 对去名，16 对保留。C5 新增三处必要署名。定稿 §7 邮件与隐私正文有四处词条例外，精确到键和词，不扩大范围。ID 与扩展名仅在 ProjectPackageFormat 定义一次，工程注册清单用固定构建字段，并用自动测试对照 Swift 值。
 - 首次脚本测试缺少 D_MB_TEST_TMP_ROOT，改到本轮专用目录后 C-py2.log 共 55 项通过。C-check-ut.log 11 项，C-swift.log 与 C-foreground.log 中 11 项通过。Xcode 本地打赏宿主初次包装脚本运行时被编辑，退出码 2；核实实际 test build 成功后继续。旧截图工具第一次解析编号错误，第二次窗口只有 86 × 109。改用既有真实挂载用例，C-tips-record3.log 覆盖 6 个本地场景。截图窗口标题沿用测试名 D-CLOSE-04，来自本轮调试宿主，不是真实交易。
 - C7 旧包对照专用标识尾缀 rc01upgrade014，重签前后校验见 evidence/test-baseline.json。专用项目 RC-Preservation 与独立快速工作区分别持锁，以下测试不读取用户容器。证据在 review/baseline-* 和 tests/native.jsonl。
+
+### C · 归档元数据回读
+
+- 首次 QA 归档 72c185a9 编译和签名成功，成品检查拒绝 CFBundleDocumentTypes。对照 Xcode 产物确认工程变量已展开，脚本仍拿模板原文比较。现在生成归档前展开嵌套标识，缺图标时留空配置并省去空图标字段，同时回读项目类型声明和包名。未启动失败包。
+- 独立复核后同时修正带引号的配置值处理、拒绝调试授权的判定和审计结果留存。脚本定向复验 70 项通过，见 evidence/C-fixUT.log。此结论不代替实际归档检查。

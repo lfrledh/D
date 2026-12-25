@@ -1303,7 +1303,8 @@ IDENTITY_CONFIG = "Release/Identity.xcconfig"
 CONTACT_SETTINGS = {"D_SUPPORT_EMAIL": "DSupportEmail", "D_SUPPORT_URL": "DSupportURL",
                     "D_PRIVACY_URL": "DPrivacyURL"}
 IDENTITY_KEYS = {"D_PRODUCT_FILE_NAME", "D_DISPLAY_NAME", "D_RELEASE_BUNDLE_ID", "D_RELEASE_TEAM",
-                 "D_COPYRIGHT", "D_USES_NON_EXEMPT_ENCRYPTION", *CONTACT_SETTINGS}
+                 "D_COPYRIGHT", "D_USES_NON_EXEMPT_ENCRYPTION", "D_DPROJECT_TYPE",
+                 "D_DPROJECT_EXTENSION", "D_PROJECT_ICON_FILE", *CONTACT_SETTINGS}
 PREVIEW_MARKERS = ("DDeliveryChannel", "DSourceCommit", "DDeliveryCommit", "DProductInputSHA256",
                    "DResourceManifestSHA256", "DBuildConfiguration")
 
@@ -1405,10 +1406,29 @@ def _prepared_settings(root: Path, cfg: dict[str, str]) -> dict[str, str]:
     return {**settings, "D_PRODUCT_FILE_NAME": product, "D_DISPLAY_NAME": display}
 
 
+def _expand_identity(value: Any, settings: dict[str, str]) -> Any:
+    # Expand the complete literals used by the Info template, including its
+    # nested document types. Compare against exactly what Xcode should sign.
+    if isinstance(value, list):
+        return [_expand_identity(item, settings) for item in value]
+    if isinstance(value, dict):
+        return {k: _expand_identity(v, settings) for k, v in value.items()
+                if not (k in {"CFBundleTypeIconFile", "UTTypeIconFile"}
+                        and v == "$(D_PROJECT_ICON_FILE)" and not settings.get("D_PROJECT_ICON_FILE"))}
+    if isinstance(value, str) and value.startswith("$(D_"):
+        key = value[2:-1]
+        if not value.endswith(")") or key not in IDENTITY_KEYS or key not in settings:
+            raise BuildError("unsupported or missing identity field: " + value)
+        if not settings[key] and key not in CONTACT_SETTINGS:
+            raise BuildError("missing identity value: " + key)
+        return settings[key]
+    return value
+
+
 def _prepared_info(source: Path, production: str, delivery: str, *, channel: str = "preview",
                    settings: dict[str, str] | None = None) -> dict[str, Any]:
     settings = settings or {}
-    value = plistlib.loads(source.read_bytes())
+    value = _expand_identity(plistlib.loads(source.read_bytes()), settings)
     for key, expected in [("DSourceCommit", production), ("DDeliveryCommit", delivery)]:
         if key in value and value[key] != expected:
             raise BuildError("stale source Info marker: " + key)
@@ -1543,6 +1563,9 @@ def _verify_built_info(actual: dict[str, Any], expected: dict[str, Any], cfg: di
         fields.append("ITSAppUsesNonExemptEncryption")
         if any(key in actual for key in PREVIEW_MARKERS):
             raise BuildError("store App contains preview metadata")
+    for item in ("UTExportedTypeDeclarations", "CFBundleName"):
+        if item in expected:
+            fields.append(item)
     if not expected.get("CFBundleDocumentTypes"):
         raise BuildError("missing project type")
     for key in fields:

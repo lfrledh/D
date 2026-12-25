@@ -1261,6 +1261,25 @@ D_USES_NON_EXEMPT_ENCRYPTION =
             settings(self.source, self.cfg)
         self.assertEqual(settings(self.source, {}), {"D_PRODUCT_FILE_NAME": "D", "D_DISPLAY_NAME": "D"})
 
+    def test_real_identity_is_resolved_before_build_and_nested_types_checked(self):
+        root = TARGET.parents[1]
+        for channel in ("preview", "store"):
+            cfg = {**self.cfg, "channel": channel}
+            settings = self.build._prepared_settings(root, cfg)
+            cfg["productName"] = settings["D_PRODUCT_FILE_NAME"]
+            from unittest.mock import patch
+            with patch.object(self.build.subprocess, "check_output", return_value="1780000000"):
+                expected = self.build._prepared_info(root / "D/Info.plist", SOURCE_HEAD, PIN_REVISION,
+                                                     channel=channel, settings=settings)
+            actual = {**expected, "CFBundleIdentifier": cfg["bundleID"], "CFBundleExecutable": cfg["productName"]}
+            self.assertNotIn(b"$(D_", plistlib.dumps(actual))
+            self.assertEqual(actual["CFBundleDocumentTypes"][0]["LSItemContentTypes"], [settings["D_DPROJECT_TYPE"]])
+            self.build._verify_built_info(actual, expected, cfg)
+            with self.assertRaisesRegex(self.build.BuildError, "UTExportedTypeDeclarations"):
+                self.build._verify_built_info({**actual, "UTExportedTypeDeclarations": []}, expected, cfg)
+        with self.assertRaises(self.build.BuildError):
+            self.build._expand_identity({"s": ["$(D_UNREVIEWED)"]}, {})
+
     def test_store_plist_and_preview_have_separate_identity_rules(self):
         from datetime import datetime, timedelta, timezone
         stamp = datetime(2026, 12, 25, 14, 29, tzinfo=timezone(timedelta(hours=9)))

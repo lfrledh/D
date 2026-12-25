@@ -1,5 +1,6 @@
 import datetime as dt
 import hashlib
+import json
 import importlib.util
 import tempfile
 import unittest
@@ -21,6 +22,13 @@ class ExportTests(unittest.TestCase):
                             Platform=["OSX"], ExpirationDate=self.now + dt.timedelta(days=1),
                             Entitlements={"com.apple.application-identifier": "OLDPREFIX.org.example.studio"},
                             DeveloperCertificates=[b"fixture"], UUID="profile-uuid")
+
+    def test_project_file_name_may_contain_spaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Identity.xcconfig"
+            path.write_text('D_PRODUCT_FILE_NAME = "Studio One" // example\nD_SUPPORT_URL = https:/$()/example.org/')
+            self.assertEqual(archive.identity(path),
+                             dict(D_PRODUCT_FILE_NAME="Studio One", D_SUPPORT_URL="https://example.org/"))
 
     def test_manual_export_only(self):
         options, errors = archive.export_settings(self.cfg, self.profile, self.keys, self.now)
@@ -70,6 +78,21 @@ class ExportTests(unittest.TestCase):
         for setting, constant in (("D_DPROJECT_TYPE", "typeIdentifier"), ("D_DPROJECT_EXTENSION", "filenameExtension")):
             self.assertIn(f'public static let {constant} = "{settings[setting]}"', src)
             self.assertIn(f"$({setting})", (archive.ROOT / "D/Info.plist").read_text())
+
+    def test_audit_crash_or_incomplete_report_cannot_be_mistaken_for_missing_certificate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "inventory.json").write_bytes(b"[]")
+            (folder / "checks.md").write_text("fixtures")
+            data = dict(schemaVersion=1, application="Example.app", inventorySHA256=hashlib.sha256(b"[]").hexdigest(),
+                        checks=[dict(id=i, status="不通过") for i in range(1, 11)], passed=False, exitCode=1)
+            p = folder / "checks.json"
+            p.write_text(json.dumps(data))
+            archive.validated_audit(folder, 1, "Example.app")
+            for update in [dict(checks=data["checks"][:-1]), dict(exitCode=0), dict(inventorySHA256="other")]:
+                p.write_text(json.dumps({**data, **update}))
+                with self.assertRaises(ValueError):
+                    archive.validated_audit(folder, 1, "Example.app")
 
     def test_output_does_not_reuse_an_existing_path(self):
         with tempfile.TemporaryDirectory() as temp:

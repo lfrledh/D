@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess as sp
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 IDENTITY = ROOT / "Release/Identity.xcconfig"
@@ -29,7 +30,7 @@ def identity(path):
         if not separator or key in values or not re.fullmatch(r"D_[A-Z_]+", key):
             raise ValueError("发行配置需要唯一的 D_ 变量，每行一项")
         # Xcode treats a literal double slash as a comment even in a URL.
-        values[key] = value.split("//", 1)[0].strip().replace("$()", "")
+        values[key] = re.split(r"\s+//", value, maxsplit=1)[0].strip().strip('"').replace("$()", "")
     return values
 
 
@@ -154,9 +155,9 @@ def run(args):
                 or args.evidence.is_symlink() or not args.evidence.is_file()
                 or json.loads((out / "build-config.json").read_text()) != cfg):
             raise ValueError("补证须使用同一配置、提交、归档及独立的证据文件")
-        delivery = out / "verified"
+        delivery = Path(tempfile.mkdtemp(prefix="verified-", dir=out))
+        print(f"本次复检 {delivery}")
         audit_root = delivery / "audit"
-        delivery.mkdir(mode=0o700)
         audit_root.mkdir(mode=0o700)
         shutil.copyfile(args.evidence, audit_root / "evidence.json")
     else:
@@ -186,8 +187,8 @@ def run(args):
         holds.append("演练标识只供本地归档")
     if status:
         holds.append("检查表有未通过项，见 audit/checks.md")
-    if not settings["D_SUPPORT_EMAIL"] or not settings["D_SUPPORT_URL"] or not settings["D_PRIVACY_URL"]:
-        holds.append("联系方式、支持或隐私网址尚未配置")
+    if not settings["D_SUPPORT_URL"] or not settings["D_PRIVACY_URL"]:
+        holds.append("商店材料缺少支持或隐私网址")
     if settings["D_USES_NON_EXEMPT_ENCRYPTION"] not in ("YES", "NO"):
         holds.append("加密申报值未定")
     result = {"source": sha, "archive": archive, "auditExit": status, "rehearsal": args.rehearsal,
