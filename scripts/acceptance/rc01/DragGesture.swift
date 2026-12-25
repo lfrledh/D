@@ -183,8 +183,8 @@ private struct Scene {
 
     var foreground: Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-              session["kCGSSessionOnConsoleKey"] as? Bool == true,
-              session["kCGSSessionLoginDoneKey"] as? Bool == true,
+              session[kCGSessionOnConsoleKey as String] as? Bool == true,
+              session[kCGSessionLoginDoneKey as String] as? Bool == true,
               session["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
         return qa.app.isActive && NSWorkspace.shared.frontmostApplication == qa.app
     }
@@ -198,13 +198,24 @@ private struct Scene {
         let windows = try Window.visible().filter { window in
             // AppKit draws a non-interactive image above the drag. Both native hit
             // tests must still identify the underlying windows, even at this level.
-            !(dragging && window.layer == Int(CGWindowLevelForKey(.draggingWindow)) &&
-              window.bounds.width <= 160 && window.bounds.height <= 160)
+            !(dragging && window.pid == source.pid && window.layer == Int(CGWindowLevelForKey(.draggingWindow)) &&
+              ((window.bounds.width <= 160 && window.bounds.height <= 160) ||
+                window.bounds == CGDisplayBounds(CGMainDisplayID())))
         }
         guard windows.first(where: { $0.bounds.contains(source.point) }) == panel,
               windows.first(where: { $0.bounds.contains(qa.point) }) == target else { throw Stop.window }
         if let extra, windows.first(where: { $0.bounds.contains(extra) }) != panel { throw Stop.window }
-        guard windows.allSatisfy({ baseline.contains($0) }) else { throw Stop.popup }
+        // WindowServer can add cursor badges mid-drag. These are not dialogs.
+        // Check them only after both endpoints have independently passed hit tests.
+        guard windows.allSatisfy({ window in
+            if baseline.contains(window) { return true }
+            guard dragging, window.layer == Int(CGWindowLevelForKey(.cursorWindow)),
+                  window.bounds.width <= 64, window.bounds.height <= 64 else { return false }
+            var path = [CChar](repeating: 0, count: 4096)
+            return proc_pidpath(window.pid, &path, 4096) > 0 &&
+                path.withUnsafeBufferPointer { String(validatingCString: $0.baseAddress!) } ==
+                "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer"
+        }) else { throw Stop.popup }
     }
 }
 
@@ -340,6 +351,18 @@ private func gesture(_ args: [String]) throws {
     pauseForEvents()
     try scene.check(dragging: true)
     try input.check(at: to, pressed: true)
+    // Exercise updates inside the target as well as a single entry and drop.
+    // No pointer motion through other apps. Validate every location.
+    for dx in [-2.0, -1, 0] {
+        let point = CGPoint(x: to.x + dx, y: to.y)
+        try scene.check(dragging: true)
+        guard scene.hit(point, scene.target) else { throw Stop.window }
+        try input.check(at: last, pressed: true)
+        post(try mouse(.leftMouseDragged, point))
+        last = point
+        pauseForEvents()
+    }
+    try input.check(at: to, pressed: true)
     try marker.publish()
     let deadline = ContinuousClock.now + .seconds(3)
     repeat {
@@ -358,6 +381,8 @@ private struct DragGesture {
     @MainActor
     static func main() {
         do {
+            // AppKit must be initialized for cross-process NSWindow.windowNumber hit checks.
+            guard NSApplication.shared.activationPolicy() == .prohibited || NSApplication.shared.setActivationPolicy(.prohibited) else { throw Stop.window }
             try gesture(CommandLine.arguments)
             print("released")
         } catch {

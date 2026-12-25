@@ -39,7 +39,8 @@ class Run:
         self.out=self.root/'evidence'/tag
         self.out.mkdir(mode=0o700)
         self.proof={'tag':tag,'sha':product,'pid':pid,'created':datetime.datetime.now().isoformat(),'inputs':{},'calls':[]}
-        self.q=Path.home()/('Library/Containers/first-test.D.preview.rc01qav'+product[:8])/'Data/Library/Application Support/D/Quick Creations.dproject'
+        scratch=Path.home()/('Library/Containers/first-test.D.preview.rc01qav'+product[:8])/'Data/Library/Application Support/D/Quick Creations.dproject'
+        self.q=scratch
         if project is not None:
             q=Path(project)
             if q.parent!=self.root/'qa' or q.suffix!='.dproject' or q.resolve(strict=True)!=q:
@@ -47,7 +48,11 @@ class Run:
             self.q=q
         if self.q.resolve(strict=True)!=self.q:
             raise RuntimeError('unexpected workspace')
-        self.tasks=self.q/'Tasks'
+        # External engines stage inputs in the application scratch store even
+        # when the saved history belongs to a named project.
+        self.tasks=scratch/'Tasks'
+        if self.tasks.resolve()!=self.tasks:
+            raise RuntimeError('unexpected task directory')
         self.history=self.q/'ChatHistory'
         self.initial=set(self.tasks.iterdir()) if self.tasks.is_dir() else set()
         self.old={f.name for f in self.history.glob('*.json')}

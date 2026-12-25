@@ -167,7 +167,17 @@ private struct Snapshot {
             messages[message, default: []].insert(value)
         }
         if ["AXButton", "AXTextField", "AXTextArea", "AXStaticText", "AXSecureTextField"].contains(role) { return }
-        let children = try read(node, "AXVisibleChildren") ?? read(node, "AXChildren")
+        let children: CFTypeRef?
+        do {
+            children = try read(node, "AXVisibleChildren") ?? read(node, "AXChildren")
+        } catch {
+            // AppKit's four segmented switches can advertise AXChildren but
+            // return kAXErrorFailure. They do not host any transcript content.
+            guard role == "AXTabGroup", ["workbench-entry", "quick-category",
+                                         "chat-left-tab-track", "chat-right-tab-track"].contains(id),
+                  (error as? Failure)?.code == "AXChildren.-25200" else { throw error }
+            return
+        }
         guard let children else { return }
         guard let elements = children as? [AXUIElement], elements.count <= 4096 - nodes else {
             throw Failure("childrenLimit")

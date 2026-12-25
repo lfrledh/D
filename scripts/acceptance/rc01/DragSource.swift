@@ -120,7 +120,14 @@ private func writeFixture(_ data: Data, name: String, to url: URL) throws {
         return components.count == 3 && components[0].hasPrefix("D-QuickDrop-") &&
             UUID(uuidString: String(components[0].dropFirst(12))) != nil && components[1] == "Incoming"
     }
-    guard path.hasSuffix("/" + name), temporaryInbox || inbox else {
+    // SwiftUI may mediate a file promise itself, under the receiving QA
+    // sandbox. Keep the exact receiver, generated directory and filename gates.
+    let swiftUI = "com.apple.SwiftUI.filePromises-"
+    let mediated = path.hasPrefix(prefix) && parts.count == 6 &&
+        parts[0].count == 8 && parts[0].allSatisfy(\.isHexDigit) &&
+        parts[1] == "Data" && parts[2] == "Library" && parts[3] == "Caches" &&
+        parts[4].hasPrefix(swiftUI) && UUID(uuidString: String(parts[4].dropFirst(swiftUI.count))) != nil
+    guard path.hasSuffix("/" + name), temporaryInbox || inbox || mediated else {
         throw Failure.invalidDestination
     }
     // Validate every component and create exclusively in one syscall. Never
@@ -220,7 +227,7 @@ private final class DragSquare: NSView, NSDraggingSource, NSFilePromiseProviderD
         mode.name
     }
 
-    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { .main }
+    nonisolated func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { .main }
 
     nonisolated func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
                                          completionHandler: @escaping @Sendable (Error?) -> Void) {
