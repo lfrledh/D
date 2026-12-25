@@ -83,6 +83,7 @@ struct WorkflowGraphSurface: View {
     @State private var marquee: WorkflowCanvasMarquee?
     @State private var libraryDropPreview = WorkflowLibraryDropPreview()
     @State private var libraryDropIssues = WorkflowLibraryDropIssues()
+    @State private var refusedWebDrop = false
 
     var body: some View {
         #if DEBUG
@@ -348,7 +349,7 @@ struct WorkflowGraphSurface: View {
                             }
                         }
                         return true
-                    })
+                    }, viewportRefusal: $refusedWebDrop)
                     .overlay(alignment: .topLeading) { WorkflowLibraryDropFeedback(preview: libraryDropPreview) }
                     .onChange(of: scope) { _, _ in libraryDropPreview.clear() }
                     .onChange(of: scope.identity) { _, _ in libraryDropIssues.clear() }
@@ -526,7 +527,13 @@ struct WorkflowGraphSurface: View {
                     .frame(width: operationRect.width, height: operationRect.height, alignment: .topLeading)
                     .position(x: operationRect.midX, y: operationRect.midY)
                 }
-                if self.graph == nil || (self.graph?.nodes.isEmpty == true && !readOnly) {
+                if refusedWebDrop {
+                    // Keep the notice inside the visible work area, clear of the template chooser.
+                    WebOnlyDropHint()
+                        .frame(width: operationRect.width, height: operationRect.height)
+                        .position(x: operationRect.midX, y: operationRect.midY)
+                        .allowsHitTesting(false)
+                } else if self.graph == nil || (self.graph?.nodes.isEmpty == true && !readOnly) {
                     if !readOnly, let starters {
                         starters()
                             .frame(width: operationRect.width, height: operationRect.height)

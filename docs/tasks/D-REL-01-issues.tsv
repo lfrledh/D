@@ -2,7 +2,7 @@ id	title	level	status	task	source	evidence	verify
 I020a	合法 JPEG 参考图按 PNG 解码失败；普通照片尺寸不合规	一级	已关闭：普通 App 中英验收（设计方 2026-12-04）	D-FIX-01 F1	D-REL-01.md §1	792f96a3：中英 Quick 的严格拒绝、自动调整、悬停全文和生成详情已验。节点以合规双参考成功、手机原图严格拒绝及同精度自动调整成功分别取证。两个原项目同一节点实际换图并冷开，旧运行及原件保留。见 D-FIX-01。	两种语言的 Quick/节点：合规 JPEG 可生成；自动裁切有提示与详情；不合规时先拒绝，原件保留。
 I020b	单份 ACE 恢复失败阻断工作台启动	一级	已关闭：普通 App 中英验收（设计方 2026-12-04）	D-FIX-01 F2	D-REL-01.md §1	792f96a3 中英普通包带故障启动、模型级原因正确；原记录保留。同库准确 Klein Q8 实际生成 413559 字节 PNG，保存和冷开通过。专属可修复记录原位重试冷开后解除。见 D-FIX-01 F2 的 r7 回执。	坏记录的原件/派生字节保留；启动和其他模型正常；修复后可重试。
 R001	重开项目后工作流一直显示“正在读取”	一级	已修，差真人在访达双击（清单见 D-CLOSE-02 §6.1）。打开失败会说明原因，窗口留在屏幕内；未保存改动的取消、放弃、保存在真实窗口通过；F3 六种入口与五次关闭重开在 QA 包通过。	D-CLOSE-02	D-REL-01.md §1	792f96a3：英文同一具名项目五次重开均读回原图，用时 0.803–0.818 秒。中英损坏快照原位重试成功。中文在自动工作区接管后再次发送 Finder 打开事件，15 秒内未取得具名锁；同场从系统打开面板可恢复。指定 XCUITest 宿主在第一步前缺辅助访问。见 D-FIX-01 F3。 英文预设测试另一次 Finder 冷开也只取得自动工作区锁。见本轮 stable-owner-rows-en 及其原生退出回执。 r9 8bac2bef 的同一项目打开入口已修复；组件分别实跑保存、放弃、取消、保存失败和无改动五种情况，保留 A 的锁及草稿。访达原窗口实测按本批约定留给用户。	六种入口20秒内到达画布或错误；同项目关闭重开五次；失败重试可恢复。
-I012	对话长历史与 VoiceOver 查找卡死	一级（用户 2026-12-23 列入一级清零）	仍开放。本轮未执行：需要开启旁白，等用户同意。连续 3 次合格执行都未复现才可降为二级。长对话跳转已回归并修正一处（141f3ca5）。	D-FIX-05 L5	D-REL-01.md §1	792f96a3 的原 QA 视口 840×523；sample30 在视口上方。旁白欢迎进程与正式服务交接时未取得稳定身份，未提交 Find。普通退出、输入及旁白状态已还原。 r9 的普通包 8bac2bef 在中英文各一次合格屏外查找时仍挂起；屏内英文对照正常。注册的通知源是正文纵向滚动条，挂起时每一订阅仅收到一次。反复更新的写入方未证实。304 条历史的独立冷开、滚动、普通查找和退出已实测。 f257490f 再次确认聊天正文纵向滚动条的同一通知分别投予元素和应用订阅。两个订阅不足以证明滚动条自身反复写值。两场的操作、读回、退出和恢复均保存在本批 evidence/f5/f257490fd32e4c233158d04b5c408524f4020937/。 最终包两场正常退出分别超时 5.114、5.037 秒。另一个 304 条项目可定位并正常退出，原消息身份完整。见 r9 的 post-bubble-67ebe7a9-ordinary-index.json。	原项目有效旁白查找连续三次，五秒内空闲、辅助树非空、正常退出；300条历史回归。
+I012	对话长历史与 VoiceOver 查找卡死	一级（用户 2026-12-23 列入一级清零）	仍开放。未开启旁白，未达到连续 3 次同条件合格门槛。	D-FIX-05 L5	D-REL-01.md §1	792f96a3 的原 QA 视口 840×523；sample30 在视口上方。旁白欢迎进程与正式服务交接时未取得稳定身份，未提交 Find。普通退出、输入及旁白状态已还原。 r9 的普通包 8bac2bef 在中英文各一次合格屏外查找时仍挂起；屏内英文对照正常。注册的通知源是正文纵向滚动条，挂起时每一订阅仅收到一次。反复更新的写入方未证实。304 条历史的独立冷开、滚动、普通查找和退出已实测。 f257490f 再次确认聊天正文纵向滚动条的同一通知分别投予元素和应用订阅。两个订阅不足以证明滚动条自身反复写值。两场的操作、读回、退出和恢复均保存在本批 evidence/f5/f257490fd32e4c233158d04b5c408524f4020937/。 最终包两场正常退出分别超时 5.114、5.037 秒。另一个 304 条项目可定位并正常退出，原消息身份完整。见 r9 的 post-bubble-67ebe7a9-ordinary-index.json。	原项目有效旁白查找连续三次，五秒内空闲、辅助树非空、正常退出；300条历史回归。 · D-RC-01 D16 600 条实图及探针，未开旁白，AX 正文缺失。I012 的三次合格复现资格未获满足。
 I017	窗口缩放、画布与对话渲染性能	1.0 之后	部分实测；24 个场次中有 15 个合格输入与主线程比例，内容呈现指标仍缺。r8 共 21 个合格手势区间，100 ms 卡顿 0 次。1.0 接受“无卡顿”的结论；内容呈现指标和 50 节点窗口的视图 body 次数需要更多内盘空间，1.0 之后再取（设计方 2026-12-05）。	D-REL-01 §4	D-REL-01.md §1	50 节点实色缩放、304 条聊天滚动（实色、玻璃）和 Quick 缩放（实色、玻璃）各有三次真实输入与可重开轨迹。三次主线程运行比例的中位数依次为 95.85%、52.00%、63.30%、61.97%、67.68%。玻璃画布缩放错过限时端点，P2 尚缺真实触控板捏合。证据见 D-REL-01-perf.tsv。	两种外观、四类真实操作各三次，有可重开的 trace 并列明可观测指标。
 R002	子面板外观来源分裂（C1）	二级	已关闭：普通 App 中英验收（设计方 2026-12-05）。C1 已关闭。609857ad 中英文改材质后均能撤销刚输入的文字；23 个可见文字带的上下边缘在三档读数下均保持原位。	D-UI-CHILD-01	D-REL-01.md §1	中文五种面板修前、修后和深、浅共 20 张原图。英文嵌套详情和媒体查看器另有 8 张。两处原有颜色偏差已纠正，打开的设置和菜单跟随颜色变化。普通入口共用一个主窗口，尚无两个独立外观的主窗口、非零滚动位置与编辑撤销的同场回执。见 D-UI-CHILD-01。	五种实际面板跟随所属窗口；两窗口独立，编辑状态不丢。
 R003	准备按钮形状来源不统一	三级	已修已验	D-UI-CHILD-01	D-REL-01.md §1	792f96a3 两主题普通窗口点击进入准确型号的确认后取消；同一窗口实拍静止/悬停/按下。高亮相对实际底板均为 0/1 pt。另保留理想胶囊蒙版与实际轮廓的差异。见 CHILD-01。	胶囊底板、命中和反馈共用形状；静止、悬停、按下差值在1pt内。
@@ -36,7 +36,7 @@ R030	16 GiB Mac 上 Qwen3.5-9B Q4 一律走分层运行，一题 6–26 分钟	�
 R031	日志中的格式错误与窗口警告	三级	格式与窗口挂载已修。feded0da 设置出现 SwiftUI 根视图挂载警告。5a7f90d4 使用自有面板层并隔离背景菜单，组件通过。仍缺新包日志、实机点击与系统玻璃窗口警告来源。	D-FIX-05 L3	用户现场日志		重做 L1、L2 的场次时，这些条目为 0 或逐条有书面说明
 R032	界面上看不出当前打开的是哪个项目	二级	已关闭（2026-12-24）：窗口菜单与程序坞的项目名已由 D-RUN-01 P16（R051）中途切换、关窗重开时读回。	D-FIX-05 L9	用户 2026-12-06	代码中从未设置 window.title	“窗口”菜单与程序坞右键菜单显示当前项目名
 R033	切换项目后背景图消失，变回纯色	二级	已修正应用外观归属及切换恢复。缺六种操作的双语同图对照，待用户决定（D-CLOSE-02 §4.2）。	D-FIX-05 L8	用户 2026-12-06		六种操作中英各一轮，背景图始终一致
-R034	旧版 D 读取新版模型库时，提示为“无法准备工作台：索引版本无效或记录重复”	1.0 之后	PID 26589 指向 Xcode Debug，二进制 UUID 一致但无生产提交标记，无法精确归版。5a7f90d4 已读回两份 QA 的默认关联。旧版提示只登记，双击行为归 R001。	D-FIX-05 L10（只记录）	用户 2026-12-06	日志 PID 26589	1.0 之后：提示说明“模型库来自更新版本的 D”
+R034	旧版 D 读取新版模型库时，提示为“无法准备工作台：索引版本无效或记录重复”	1.0 之后	新版代码与组件通过，旧版提示保留历史	D-FIX-05 L10（只记录）	用户 2026-12-06	日志 PID 26589。旧结论：PID 26589 指向 Xcode Debug，二进制 UUID 一致但无生产提交标记，无法精确归版。5a7f90d4 已读回两份 QA 的默认关联。旧版提示只登记，双击行为归 R001。	1.0 之后：提示说明“模型库来自更新版本的 D” · D-RC-01 A3 未来版本与损坏分流，模型区保护，其他工作可开。见 model.library.indexNewer、a-test.log。历史 Debug 包不归版。
 R036	快速生成模型选用	一级	已改，实选与回答有实证	D-FIX-06 P1	用户试用 5a7f90d4 · P1	924ce288、92c563f6 · 就绪卡片直接选用，缺文件走原获取路径 · D-FIX-06 P1	隔离 Debug 实选 Qwen 4-bit，正文 13 已保存；FLUX Q8 重选成功。中文两击选用 Qwen，英文严格三击计数及切项目后空表单仍开放
 R037	侧栏节点卡片与拖动预览	二级	独立分支待定	D-FIX-06 P2	用户试用 5a7f90d4 · P2	be414663、3ceb221c · 侧栏、拖卡和落点，四组图 · D-FIX-06 P2	真机拖放可落到目标，AppKit 拖影的可读性、大小和视觉衔接交审
 R038	节点选中描边	二级	已关闭（2026-12-24，按已有证据）：已改，已量图	D-FIX-06 P3	用户试用 5a7f90d4 · P3	aa2a1e7b · 选中边框在节点形状内绘制 · D-FIX-06 P3	ad2a3bee · 展开和收起左直边各测一处，4 px 描边直接接板内颜色，间距 0 px
@@ -85,7 +85,7 @@ I015	普通App保存失败与恢复的剩余验证	三级	待查	D-REL-01 §2	..
 I016	真实卷／授权变化及后台完成链	三级	待查	D-REL-01 §2 J9	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i016	后台完成链/同卷重定位代表已验；卷变化余项	12月1日：外部原件与独立副本的授权、书签/源变化、使用中保护及受管理准备归属按同一模型库实现。
 I018	官方玻璃背景来源和系统菜单视觉证据	1.0 之后	外观已接受，细调留到 1.0 之后（用户 2026-12-23）	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i018	默认材质与侧栏着色已验；用户观感待审	普通 Release `cddaaf77` 的展开侧栏采用实测下限 0.70。
 I019	本地Release构建与包依赖预检	—	已关闭：并入 D-REL-01 §3	D-REL-01 §3	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i019	663普通Release/完整Archive与桌面冷开已验；回退保护及有限保留已执行	12月1日复用普通缓存/七引擎，仅ACE副本准备、Wan准备清理进入新资源24c4066c；推理数值精度不变。
-I020	商店型产物的首次使用、升级与恢复	二级	仍开放。没有商店型产物，安装、升级与恢复测不了，随发行事项处理。开发签名包的首次使用已验。	D-FIX-04 K1 → D-REL-01 J1	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i020	792f96a3：两种语言均从空配置添加实际 Qwen3.5-9B Q4，各一次请求达到冻结上限 256。英文保存 918 字符、中文 805 字符思考，两者正文均为空，正常退出和冷开保持。J9 的模型管理和商店安装另验。	12月1日：14配置直接读、5原始视频格式副本准备、ACE按真实低内存路线要求完整副本；完整准备包仍可原位。
+I020	商店型产物的首次使用、升级与恢复	二级	开发签名首次使用和隔离升级已验，正式商店安装、升级、恢复未验	D-FIX-04 K1 → D-REL-01 J1	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i020	792f96a3：两种语言均从空配置添加实际 Qwen3.5-9B Q4，各一次请求达到冻结上限 256。英文保存 918 字符、中文 805 字符思考，两者正文均为空，正常退出和冷开保持。J9 的模型管理和商店安装另验。	12月1日：14配置直接读、5原始视频格式副本准备、ACE按真实低内存路线要求完整副本；完整准备包仍可原位。 · D-RC-01 C6–7 为隔离开发签名升级，D14 实际首用。未用正式团队和商店安装，商店资格不变。
 I021	零第三方模型权重随包政策及拆包	待定	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i021	零权重拆包与门禁实现/本地产物通过	最终Store制品仍核零权重；未知疑似随包权重保留检查。
 I022	首版功能、硬件及支持承诺	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i022	Mac App Store渠道已定；正式承诺待冻结	当前决定：首发尽量全球、默认英文＋简体中文；支持方向GitHub Issues＋专用邮箱，公开URL/邮箱未定，第二台Mac条件未取得。
 I023	最小资产容器／画布人工筛选	三级	待查	D-REL-01 §2 J8	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i023	容器工程/真实拖放/typed保存已验；余项未验	任意opaque、VoiceOver及跨状态组合仍分级；不建新调度器。
@@ -135,39 +135,104 @@ U5	解释器和同版本依赖复用	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U5	
 U6	Torch 与首次准备依赖	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U6	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
 U7	pip、Tcl/Tk 等裁剪	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U7	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
 U8	ACE 读取参考音频与运行依赖	后续	保留	D-CLOSE-03	D-MEDIA-01 U8	D-MEDIA-01 §4，D-CLOSE-03 §11	保留 soundfile、libsndfile 和 frozendict
-V01	重命名：一个输入框用了 840×560，标题写「对话详情」	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	重命名单独使用标题和表单，取消与完成固定。	D-CLOSE-04.md · chat-rename
-V02	编辑标签、添加本地模型、工作流输入输出、管理自定义节点、运行计划、记录、支持开发：内容远小于窗口	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	编辑标签、管理自定义节点、支持 D 按表单量高。输入输出、运行计划和记录为阅读。添加本地模型含多步选择、文件、用途与空间，沿用可滚动阅读页，保留内层确认。	D-CLOSE-04.md · chat-tags、model-local、workflow-interface、workflow-tools、F8、sk-others-3
-V03	确认框标题是「确认操作」，正文是路径和校验值	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除、永久删除、清记录、丢弃部分与停用记忆用具体标题和后果。技术字段折叠。未实际删除或移动任何模型。	D-CLOSE-04.md · ModelLibraryView、ChatMemoryPanel
-V04	× 与关闭、完成、返回、收起同时出现，管理自定义节点有三个	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标题区集中处理 ×、取消与返回。主窗口内的嵌套内容沿原关闭保护返回。	D-CLOSE-04.md · WorkbenchChildPanel、settings-appearance、workflow-tools
-V05	使用帮助、功能说明、关闭说明三个标题叠在一起；任务记录、生成详情、完成同理	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除帮助与任务记录内重复标题和关闭按钮。	D-CLOSE-04.md · help、QuickGenerationView
-V06	筛选条件标题出现两次，内容只占中间一窄条，分组名下面是空的	界面	点击复验通过	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原版两种尺寸 × 两种语言 × 两个主题 × 两个动作共 16 次点击未生效。新版 16 次均收到对应动作且关闭浮层，取消没有应用。	D-CLOSE-04.md · before2、after2
-V07	低内存询问没有主要按钮；各确认框按钮顺序不一	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	按用途排序，危险操作无默认回车，低内存重试和确认保留原门禁。	D-CLOSE-04.md · memory-budget、memory-copy、memory-retry
-V08	黑线：模型库、下载、下载选择、模型存储与下载、对话设置、摘要与记忆、工具、消息详情、模型详情、管理自定义节点	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	页面分隔改留白或主题细线。原生 Divider 仅余 DApp 菜单。	D-CLOSE-04.md · dividers、settings-models、downloads
-V09	选中底色有蓝、灰两种	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	列表、导航及卡片使用主题选中底色，保留画布专业标记。	D-CLOSE-04.md · WorkbenchControls、library-selected
-V10	单选在弹窗里是蓝色，在运行面板里是绿色；滑条在外观里是蓝色，在声音里是深绿配黑轨	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	复用主题单选与滑条，删除聊天另一套滑条。	D-CLOSE-04.md · settings-appearance、settings-voice
-V11	运行、记录标签用蓝色下划线，是第四种标签样式	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行与记录使用统一系统分段，移除下划线。	D-CLOSE-04.md · WorkbenchSidebar、WorkbenchSegmentInteractionTests
-V12	运行面板里「所选运行」文字挤成两行溢出；「固定查看」单独悬着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标签与所选值分开，固定查看归入节点选择。	D-CLOSE-04.md · WorkflowCanvasView、WorkflowDockPresentation
-V13	运行计划打开时，画布节点上出现白色标签	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	撤掉计划白标签，保留节点轮廓与辅助说明。	D-CLOSE-04.md · WorkflowCanvasView
-V14	设置：开关、步进器贴着名字；说明单独成行；标题碰到线；首尾项贴边	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	设置键值左右排列，说明归入所属行，调整首尾间距。	D-CLOSE-04.md · settings-appearance、settings-files
-V15	外观预览方角、文字镜像；内容滚动时硬切	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	修正外观样图方向与圆角，滚动边缘用公共淡出。	D-CLOSE-04.md · settings-appearance、WorkbenchAppearanceTests
-V16	资源库：面板套面板，返回挨着 ×，图标不对齐，搜索框里四个图标，详情栏空着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	收起空详情，取消内层面板和多余返回，统一左栏图标与顶部操作。	D-CLOSE-04.md · library、library-assets、library-selected
-V17	资源库详情是「兼容性 未知」「列表·布尔值」这类内部信息	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	常用详情前置，兼容性与输出能力折叠进技术信息。	D-CLOSE-04.md · library-selected
-V18	模型选择：卡片又高又空，右边三分之一是空的，名称重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	模型选择、模型库、下载复用摘要行，真实下载状态不变。	D-CLOSE-04.md · ModelSummaryRow、picker-*、models、model-choice
-V19	使用帮助条目重复、不定位；第三方声明用路径当名字，有内部说明	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	帮助按稳定条目去重和定位。声明按组件名展示，保留原许可正文。	D-CLOSE-04.md · help-*、notices、WorkbenchFeatureHelpTests
-V20	任务记录：视频上下黑边，四个长短不一的按钮，用词和主界面不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	任务详情按媒体比例，主操作与逐项菜单分开。未生成新视频检验所有宽高比。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail
-V21	附件与资料：七个长短不一的按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	附件和资料按来源合并到各自 ＋，按回车搜，行尾菜单保留。	D-CLOSE-04.md · chat-assets、inline-chat-references、buttons.tsv
-V22	对话整理、节点属性、模型详情、节点库的小块按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	整理和模型操作改列表。准备入口按具体可用条件保留。	D-CLOSE-04.md · inline-chat-organization、WorkbenchModelCard、SharedModelLibraryCard
-V23	「下次将发送的内容」像按钮又像开关，看不出状态；箭头不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	发送预览改独立操作行，沿用原请求检查入口。	D-CLOSE-04.md · ChatWorkbenchView、buttons.tsv
-V24	文字页设置是名字在上、输入框在下，图像视频页是名字在左、值在右	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	文字页设置改为左名右值，说明放名称下。	D-CLOSE-04.md · inline-chat-output、settings-defaults
-V25	「使用推荐采样值」在按钮里换行；摘要输入框是凸起的玻璃块，与其他输入框不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	推荐采样值使用操作行，摘要编辑框使用共用输入样式。	D-CLOSE-04.md · inline-chat-output、inline-chat-memory
-V26	长提示词只占左边，右边空着，首行切半；空输入框露出滚动条	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	多行时文字区用整行，操作另排。空滚动区无滚动条。	D-CLOSE-04.md · QuickMaterialComposer、ScrollOverlay04Tests
-V27	切换控件先变黑再移框	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原生分段统一选中和释放时提交，移除自绘镜片及逐项按下层。	D-CLOSE-04.md · tabs-light.mov、tabs-dark.mov、WorkbenchSegmentInteractionTests
-V28	归档显示为红色；临时对话标题重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	归档仍可撤销，取消危险色，临时对话不重复显示标题。	D-CLOSE-04.md · ChatWorkbenchView
-V29	历史记录显示内部编号；缩略图时长看不清；「结果与候选」「尚无结果」不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	历史使用名称，时长加对比底，统一结果与空态对齐。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail
-F2	没勾的勾选框像勾了	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	未选空心，选中绿底白勾，下载多选改用同一组件。	D-CLOSE-04.md · WorkbenchControls、model-choice
-F3	自己点停止后，显示红字和原始诊断，旁边还留着上一次的「已存进 Replay」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅已取消的终态显示普通色「已停止」。检查来源运行，旧收录成功回执不抢位，独立失败与保存重试保留。未跑真实推理。	D-CLOSE-04.md · QuickGenerationView.cancelledAttempt / toolbarCollection
-F4	后台窗口里模型按钮看不清	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	不依赖系统蓝色和窗口激活来表达状态。后台窗口仍需真人可读性确认。	D-CLOSE-04.md · WorkbenchModelCard、WorkbenchControls
-F5	所有按钮同时出现焦点框	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	限制焦点描边到实际焦点，保留键盘和辅助按钮身份。	D-CLOSE-04.md · WorkbenchSegmentInteractionTests、WorkbenchControls
-F6	有人工步骤时，要点三次才到；要决定的地方在屏幕外；确认后只写「待继续运行」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行区首个待办直接打开，决定固定。全部确认后可继续，批次仍走阶段确认，不会自动重跑。未穷举多父批次。	D-CLOSE-04.md · WorkflowCanvasView.pendingCalls / reviewedRun、WorkflowReviewForm
-F7	资产库「显示 0 项，共 6 项」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅在确有隐藏项时显示隐藏计数和显示全部，保留用户设置的筛选。	D-CLOSE-04.md · SharedLibraryBrowser、library-assets
-F8	运行计划里「步骤与模型详情」点了没展开，试了两次	功能	同条件未复现	D-CLOSE-04	D-CLOSE-04 §8 / 附录	改前和改后各八场。每场实际点开再收回，逐次检查初始、展开、收起共 24 条均通过。保留原展开逻辑。	D-CLOSE-04.md · before2、after2
+V01	重命名：一个输入框用了 840×560，标题写「对话详情」	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	重命名单独使用标题和表单，取消与完成固定。	D-CLOSE-04.md · chat-rename · D-RC-01 英文对话重命名入口、保存后标题见 qa-en-right-actions、en2-returned，未逐宽量标题框。
+V02	编辑标签、添加本地模型、工作流输入输出、管理自定义节点、运行计划、记录、支持开发：内容远小于窗口	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	编辑标签、管理自定义节点、支持 D 按表单量高。输入输出、运行计划和记录为阅读。添加本地模型含多步选择、文件、用途与空间，沿用可滚动阅读页，保留内层确认。	D-CLOSE-04.md · chat-tags、model-local、workflow-interface、workflow-tools、F8、sk-others-3 · D-RC-01 37 组 × 四态组件图，仅代表列出的入口和样本尺寸。
+V03	确认框标题是「确认操作」，正文是路径和校验值	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除、永久删除、清记录、丢弃部分与停用记忆用具体标题和后果。技术字段折叠。未实际删除或移动任何模型。	D-CLOSE-04.md · ModelLibraryView、ChatMemoryPanel · D-RC-01 B10 第 31、33 格为隔离模型确认，不能代表全部确认框。
+V04	× 与关闭、完成、返回、收起同时出现，管理自定义节点有三个	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标题区集中处理 ×、取消与返回。主窗口内的嵌套内容沿原关闭保护返回。	D-CLOSE-04.md · WorkbenchChildPanel、settings-appearance、workflow-tools · D-RC-01 B1、B2、B10 有图，未全查关闭动作。
+V05	使用帮助、功能说明、关闭说明三个标题叠在一起；任务记录、生成详情、完成同理	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	移除帮助与任务记录内重复标题和关闭按钮。	D-CLOSE-04.md · help、QuickGenerationView · D-RC-01 D14 详情及 B10 组件图，未逐个检查标题。
+V06	筛选条件标题出现两次，内容只占中间一窄条，分组名下面是空的	界面	点击复验通过	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原版两种尺寸 × 两种语言 × 两个主题 × 两个动作共 16 次点击未生效。新版 16 次均收到对应动作且关闭浮层，取消没有应用。	D-CLOSE-04.md · before2、after2 · D-RC-01 保留上次 16/16 点击。B10 的筛选组件图不足以扩大范围。
+V07	低内存询问没有主要按钮；各确认框按钮顺序不一	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	按用途排序，危险操作无默认回车，低内存重试和确认保留原门禁。	D-CLOSE-04.md · memory-budget、memory-copy、memory-retry · D-RC-01 D4 和英文对话低内存弹窗有图，未逐种核对顺序。
+V08	黑线：模型库、下载、下载选择、模型存储与下载、对话设置、摘要与记忆、工具、消息详情、模型详情、管理自定义节点	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	页面分隔改留白或主题细线。原生 Divider 仅余 DApp 菜单。	D-CLOSE-04.md · dividers、settings-models、downloads · D-RC-01 B3、B10 四态样本，未逐条核查非标准分隔。
+V09	选中底色有蓝、灰两种	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	列表、导航及卡片使用主题选中底色，保留画布专业标记。	D-CLOSE-04.md · WorkbenchControls、library-selected · D-RC-01 B9e 修正声明列表，未扩大为所有选中态。
+V10	单选在弹窗里是蓝色，在运行面板里是绿色；滑条在外观里是蓝色，在声音里是深绿配黑轨	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	复用主题单选与滑条，删除聊天另一套滑条。	D-CLOSE-04.md · settings-appearance、settings-voice · D-RC-01 appearance、voice 四态，未逐项实测轨道色。
+V11	运行、记录标签用蓝色下划线，是第四种标签样式	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行与记录使用统一系统分段，移除下划线。	D-CLOSE-04.md · WorkbenchSidebar、WorkbenchSegmentInteractionTests · D-RC-01 D8 记录操作与流程截图，未逐页比对。
+V12	运行面板里「所选运行」文字挤成两行溢出；「固定查看」单独悬着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	标签与所选值分开，固定查看归入节点选择。	D-CLOSE-04.md · WorkflowCanvasView、WorkflowDockPresentation · D-RC-01 D8 单待办与 B10，缺窄窗最长标题。
+V13	运行计划打开时，画布节点上出现白色标签	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	撤掉计划白标签，保留节点轮廓与辅助说明。	D-CLOSE-04.md · WorkflowCanvasView · D-RC-01 D8、D9 实跑，未专测白色标签。
+V14	设置：开关、步进器贴着名字；说明单独成行；标题碰到线；首尾项贴边	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	设置键值左右排列，说明归入所属行，调整首尾间距。	D-CLOSE-04.md · settings-appearance、settings-files · D-RC-01 B2、B4 设置各页和校准样本，未全量几何复核。
+V15	外观预览方角、文字镜像；内容滚动时硬切	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	修正外观样图方向与圆角，滚动边缘用公共淡出。	D-CLOSE-04.md · settings-appearance、WorkbenchAppearanceTests · D-RC-01 appearance 四态，静止图未验证滚动过渡。
+V16	资源库：面板套面板，返回挨着 ×，图标不对齐，搜索框里四个图标，详情栏空着	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	收起空详情，取消内层面板和多余返回，统一左栏图标与顶部操作。	D-CLOSE-04.md · library、library-assets、library-selected · D-RC-01 B9d 普通库和筛选，B10 组件图。未覆盖每次回退。
+V17	资源库详情是「兼容性 未知」「列表·布尔值」这类内部信息	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	常用详情前置，兼容性与输出能力折叠进技术信息。	D-CLOSE-04.md · library-selected · D-RC-01 B9d 图片已见具体类型，其他复杂类型未逐项复验。
+V18	模型选择：卡片又高又空，右边三分之一是空的，名称重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	模型选择、模型库、下载复用摘要行，真实下载状态不变。	D-CLOSE-04.md · ModelSummaryRow、picker-*、models、model-choice · D-RC-01 D14 首用及 B7 真实模型页，未逐型号测量。
+V19	使用帮助条目重复、不定位；第三方声明用路径当名字，有内部说明	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	帮助按稳定条目去重和定位。声明按组件名展示，保留原许可正文。	D-CLOSE-04.md · help-*、notices、WorkbenchFeatureHelpTests · D-RC-01 B9e 声明选择已复核，帮助定位未做全覆盖。
+V20	任务记录：视频上下黑边，四个长短不一的按钮，用词和主界面不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	任务详情按媒体比例，主操作与逐项菜单分开。未生成新视频检验所有宽高比。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail · D-RC-01 D4、D5 有真实视频。未复验每种记录按钮组合。
+V21	附件与资料：七个长短不一的按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	附件和资料按来源合并到各自 ＋，按回车搜，行尾菜单保留。	D-CLOSE-04.md · chat-assets、inline-chat-references、buttons.tsv · D-RC-01 B10 附件与资料样本，未逐项点击。
+V22	对话整理、节点属性、模型详情、节点库的小块按钮	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	整理和模型操作改列表。准备入口按具体可用条件保留。	D-CLOSE-04.md · inline-chat-organization、WorkbenchModelCard、SharedModelLibraryCard · D-RC-01 B10 多组入口，未穷举按钮。
+V23	「下次将发送的内容」像按钮又像开关，看不出状态；箭头不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	发送预览改独立操作行，沿用原请求检查入口。	D-CLOSE-04.md · ChatWorkbenchView、buttons.tsv · D-RC-01 D1 上下文操作与 B9f，未专测箭头对齐。
+V24	文字页设置是名字在上、输入框在下，图像视频页是名字在左、值在右	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	文字页设置改为左名右值，说明放名称下。	D-CLOSE-04.md · inline-chat-output、settings-defaults · D-RC-01 四态 qchat、qimage、qvideo、qaudio，未覆盖全部字段。
+V25	「使用推荐采样值」在按钮里换行；摘要输入框是凸起的玻璃块，与其他输入框不同	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	推荐采样值使用操作行，摘要编辑框使用共用输入样式。	D-CLOSE-04.md · inline-chat-output、inline-chat-memory · D-RC-01 B2 的对话设置图，未逐种宽度验证。
+V26	长提示词只占左边，右边空着，首行切半；空输入框露出滚动条	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	多行时文字区用整行，操作另排。空滚动区无滚动条。	D-CLOSE-04.md · QuickMaterialComposer、ScrollOverlay04Tests · D-RC-01 B9b 第一字取样，未覆盖长多行首行。
+V27	切换控件先变黑再移框	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	原生分段统一选中和释放时提交，移除自绘镜片及逐项按下层。	D-CLOSE-04.md · tabs-light.mov、tabs-dark.mov、WorkbenchSegmentInteractionTests · D-RC-01 D1–9 实切换，静态图不能验过渡。
+V28	归档显示为红色；临时对话标题重复	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	归档仍可撤销，取消危险色，临时对话不重复显示标题。	D-CLOSE-04.md · ChatWorkbenchView · D-RC-01 D1 当前会话，归档与临时标题缺组合。
+V29	历史记录显示内部编号；缩略图时长看不清；「结果与候选」「尚无结果」不对齐	界面	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	历史使用名称，时长加对比底，统一结果与空态对齐。	D-CLOSE-04.md · QuickGenerationView、QuickResultThumbnail · D-RC-01 D10 历史与 B10 的查看器，缺全类型时长检查。
+F2	没勾的勾选框像勾了	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	未选空心，选中绿底白勾，下载多选改用同一组件。	D-CLOSE-04.md · WorkbenchControls、model-choice · D-RC-01 B1、D11 未选备份模型，缺全部勾选样式对照。
+F3	自己点停止后，显示红字和原始诊断，旁边还留着上一次的「已存进 Replay」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅已取消的终态显示普通色「已停止」。检查来源运行，旧收录成功回执不抢位，独立失败与保存重试保留。未跑真实推理。	D-CLOSE-04.md · QuickGenerationView.cancelledAttempt / toolbarCollection · D-RC-01 D1 手停显示普通色，D10 冷开记录保留。未测 Quick 收录后再停止的回执。
+F4	后台窗口里模型按钮看不清	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	不依赖系统蓝色和窗口激活来表达状态。后台窗口仍需真人可读性确认。	D-CLOSE-04.md · WorkbenchModelCard、WorkbenchControls · D-RC-01 B6 组件对比，缺非活动窗口逐钮实测。
+F5	所有按钮同时出现焦点框	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	限制焦点描边到实际焦点，保留键盘和辅助按钮身份。	D-CLOSE-04.md · WorkbenchSegmentInteractionTests、WorkbenchControls · D-RC-01 前台宿主已测，未验所有焦点状态。
+F6	有人工步骤时，要点三次才到；要决定的地方在屏幕外；确认后只写「待继续运行」	功能	通过（普通 QA 单待办）	D-CLOSE-04	D-CLOSE-04 §8 / 附录	运行区首个待办直接打开，决定固定。全部确认后可继续，批次仍走阶段确认，不会自动重跑。未穷举多父批次。	D-CLOSE-04.md · WorkflowCanvasView.pendingCalls / reviewedRun、WorkflowReviewForm · D-RC-01 D8 点首个待办一次，选择 seed 42、采用、继续，六步已完成并冷开。批次多父规则沿用。
+F7	资产库「显示 0 项，共 6 项」	功能	代码已接，体验待验	D-CLOSE-04	D-CLOSE-04 §8 / 附录	仅在确有隐藏项时显示隐藏计数和显示全部，保留用户设置的筛选。	D-CLOSE-04.md · SharedLibraryBrowser、library-assets · D-RC-01 B9d 当前库有筛选和隐藏项，未覆盖 0/6 同条件。
+F8	运行计划里「步骤与模型详情」点了没展开，试了两次	功能	同条件未复现	D-CLOSE-04	D-CLOSE-04 §8 / 附录	改前和改后各八场。每场实际点开再收回，逐次检查初始、展开、收起共 24 条均通过。保留原展开逻辑。	D-CLOSE-04.md · before2、after2 · D-RC-01 保留前后各 8 场未复现。D8 没有重复这组对照。
+RC01-A1	旧对话损坏与重新开始	安全	通过	D-RC-01	D-RC-01.md A1	5 种旧文件、外部修复竞态与分离备份，普通包按钮另验	D-RC-01.md 进度表 A1，以该行证据层级和边界为准
+RC01-A2	页损坏隔离	安全	通过	D-RC-01	D-RC-01.md A2	共享坏页 7 例、缺目录、健康写回与冷读，导出严格拒绝不完整内容	D-RC-01.md 进度表 A2，以该行证据层级和边界为准
+RC01-A3	十一类文件五种故障	安全	通过	D-RC-01	D-RC-01.md A3	13 类记录 × 5 个组件反例，含模型库原件保护。外盘 evidence/a-test.log 定向 95 项通过。	D-RC-01.md 进度表 A3，以该行证据层级和边界为准
+RC01-A4	两种保存强制中断	安全	通过	D-RC-01	D-RC-01.md A4	两条写入路径各两个 SIGKILL 断点，逐字节复核、两次重开。见 evidence/crash.log	D-RC-01.md 进度表 A4，以该行证据层级和边界为准
+RC01-B1	项目文件	界面与导入	通过	D-RC-01	D-RC-01.md B1	QA 0350 中英深浅四色见 project、fileone，项目及单个文件分别选择，D11 实做备份和恢复；功能映射见下表。	D-RC-01.md 进度表 B1，以该行证据层级和边界为准
+RC01-B2	设置	界面与导入	部分	D-RC-01	D-RC-01.md B2	0350 四态 models、defaults、about、privacy。联系资料未定，未显示联系入口。	D-RC-01.md 进度表 B2，以该行证据层级和边界为准
+RC01-B3	分组卡片行底色	界面与导入	部分	D-RC-01	D-RC-01.md B3	0350 四态 appearance、about、project、global-models 及离线和本地商店样本，未逐行实测悬停、按下。	D-RC-01.md 进度表 B3，以该行证据层级和边界为准
+RC01-B4	对齐	界面与导入	部分	D-RC-01	D-RC-01.md B4	五类宿主各两档字号差 0–0.2 pt，network、voice、files 实图。未逐窗逐页测量。	D-RC-01.md 进度表 B4，以该行证据层级和边界为准
+RC01-B5	滚动与把手	界面与导入	部分	D-RC-01	D-RC-01.md B5	鼠标命中与画布边界已调整，四态 flow 与 appearance。未直接测到每种遮挡和拖把淡入。	D-RC-01.md 进度表 B5，以该行证据层级和边界为准
+RC01-B6	后台按钮	界面与导入	部分	D-RC-01	D-RC-01.md B6	统一主按钮，组件按前后台和深浅色核对。未量到所有真实按钮的背景对比度。	D-RC-01.md 进度表 B6，以该行证据层级和边界为准
+RC01-B7	型号说明	界面与导入	部分	D-RC-01	D-RC-01.md B7	20 项已核，19 个启用配置应用定稿。四态模型库与准备入口，未逐个对照全部详情。	D-RC-01.md 进度表 B7，以该行证据层级和边界为准
+RC01-B8	打赏	界面与导入	部分	D-RC-01	D-RC-01.md B8	去网络权限包读到首次离线单句。五档只在本地商店显示，未把未决提示用于空历史。	D-RC-01.md 进度表 B8，以该行证据层级和边界为准
+RC01-B9a	加号	界面与导入	部分	D-RC-01	D-RC-01.md B9a	去除常驻圆底。组件 15、16 及聊天四态，未测两处悬停切换。	D-RC-01.md 进度表 B9a，以该行证据层级和边界为准
+RC01-B9b	空状态	界面与导入	通过	D-RC-01	D-RC-01.md B9b	QA 0350 的 qa-B9b-before 与 after，首字前后提示都在中心。	D-RC-01.md 进度表 B9b，以该行证据层级和边界为准
+RC01-B9c	菜单	界面与导入	通过	D-RC-01	D-RC-01.md B9c	compare2.log 中英 × 深浅 × Quick 和工作流，八次均读到唯一的项目文件与备份菜单。	D-RC-01.md 进度表 B9c，以该行证据层级和边界为准
+RC01-B9d	类型与状态	界面与导入	部分	D-RC-01	D-RC-01.md B9d	见 global-library、lib-zh、en-search，图像显示具体类型。尚缺每种未知状态下的完整对照。	D-RC-01.md 进度表 B9d，以该行证据层级和边界为准
+RC01-B9e	声明列表	界面与导入	部分	D-RC-01	D-RC-01.md B9e	复核选中和悬停叠色，已只着色选中行。四态 notices，旧三行同亮没有稳定复现。	D-RC-01.md 进度表 B9e，以该行证据层级和边界为准
+RC01-B9f	值与箭头	界面与导入	部分	D-RC-01	D-RC-01.md B9f	左栏使用值和箭头，主页面样本不覆盖全部搜索服务选项。	D-RC-01.md 进度表 B9f，以该行证据层级和边界为准
+RC01-B9g	字号	界面与导入	通过	D-RC-01	D-RC-01.md B9g	统一字号说明样式，补到 State 内共用的模型恢复错误说明。UI 源码没有残留直接 .font(.caption) 的调用，全量工作台通过。	D-RC-01.md 进度表 B9g，以该行证据层级和边界为准
+RC01-B9h	权限文字	界面与导入	通过	D-RC-01	D-RC-01.md B9h	两个 InfoPlist.strings 均四项，同键，发行检查再核包内值	D-RC-01.md 进度表 B9h，以该行证据层级和边界为准
+RC01-B10	既有 34 入口	界面与导入	部分	D-RC-01	D-RC-01.md B10	rc01-panels-6ru05en1/manifest.tsv 的 34 个缺图编号均有四态组件图。另含 68、89 及隐私页，合计 148 张。76 与 81 是同一详情样本，不能证明两条操作路径	D-RC-01.md 进度表 B10，以该行证据层级和边界为准
+RC01-B11	外来静态图与拖放 24 格	界面与导入	部分	D-RC-01	D-RC-01.md B11	24 格实投。18 次各收一张，3 次动图拒绝，3 次网址持续悬停拒绝并提示，24 次再开关设置均响应。空画布说明被模板挡，画布动图原因需点记录。禁止光标未单独取到。	D-RC-01.md 进度表 B11，以该行证据层级和边界为准
+RC01-C1	名称解耦	发行	通过	D-RC-01	D-RC-01.md C1	284 对旧键和 3 对必要署名已核，名称清单差异 0。项目类型一个 Swift 源，脚本核对工程投影和构建参数，漂移会报错。换名实跑范围另列 C6。	D-RC-01.md 进度表 C1，以该行证据层级和边界为准
+RC01-C2	商店渠道	发行	通过	D-RC-01	D-RC-01.md C2	dac1b015 商店归档已检查版本、Owner、无渠道标记和 arm64，普通试用 None。两渠道在同一入口实际归档	D-RC-01.md 进度表 C2，以该行证据层级和边界为准
+RC01-C3	归档与导出入口	发行	部分	D-RC-01	D-RC-01.md C3	5f4fc32c 执行归档与实包扫描，本地导出按缺少证书与描述文件返回 78。另有 6 个不通过项，未上传	D-RC-01.md 进度表 C3，以该行证据层级和边界为准
+RC01-C4	十项检查	发行	部分	D-RC-01	D-RC-01.md C4	5f4fc32c 通过 1、2、3、5，4、6–10 未通过。详见商店归档旁的 audit/checks.md	D-RC-01.md 进度表 C4，以该行证据层级和边界为准
+RC01-C5	隐私、联系、报告	发行	部分	D-RC-01	D-RC-01.md C5	发行配置为空时设置里的隐私正文可读，支持与外跳隐藏。企业联系方式、网址未定，未外联。内容过滤方案仅文档	D-RC-01.md 进度表 C5，以该行证据层级和边界为准
+RC01-C6	两步换名	发行	部分	D-RC-01	D-RC-01.md C6	同标识改名保留设置、模型和项目。新标识独立打开并复接原件，另走商店流程。无非空下载和打赏历史，验收缺两项	D-RC-01.md 进度表 C6，以该行证据层级和边界为准
+RC01-C7	原位升级	发行	通过	D-RC-01	D-RC-01.md C7	同一隔离标识从 08309400 升至 dac1b015，项目自动重开，深色、真实回答、生成图和两份模型安装均保留，全程未见授权弹窗	D-RC-01.md 进度表 C7，以该行证据层级和边界为准
+RC01-C8	加密材料	发行	部分	D-RC-01	D-RC-01.md C8	七套来源及六个解释器实物见 docs/release/crypto.md，申报值未填	D-RC-01.md 进度表 C8，以该行证据层级和边界为准
+RC01-C9	打赏录入与本地实图	发行	通过	D-RC-01	D-RC-01.md C9	打赏单及本地五档实图 evidence/sk-others-1/tiers.png，商店包扫描未命中测试商品或 StoreKit 配置。未付款	D-RC-01.md 进度表 C9，以该行证据层级和边界为准
+RC01-D1	六轮对话	实机	部分	D-RC-01	D-RC-01.md D1	9B Q4 自动首问约 255 秒，第二问起本会话手选关闭思考，含 PNG、旋转 HEIC、重生成。zh5 确认期间停止后可继续。zh7-stop 流式停止显示普通色已停止，已有正文时直接再发被未完成路径拦住，选择不供模型参考后可继续，原文在。zh1 至 zh8-cap-send。	D-RC-01.md 进度表 D1，以该行证据层级和边界为准
+RC01-D2	上限	实机	通过	D-RC-01	D-RC-01.md D2	QA 设置从不限到 1 GB，95457 B 上加 615 B，触发 96072 B 上限，提示在原处，调回不限未自动发。手动发送原草稿成功。cap1、cap-smaller、cap-plan、zh8-cap-send。	D-RC-01.md 进度表 D2，以该行证据层级和边界为准
+RC01-D3	文生图与参考	实机	通过	D-RC-01	D-RC-01.md D3	直接使用 Klein 4B Q8。512² 三张共 80.5 秒，切换、存入灯塔项目、导出 458421 B PNG，取该图作参考生成 40.6 秒。zh-image、zh-ref 及 qa-zh-store。	D-RC-01.md 进度表 D3，以该行证据层级和边界为准
+RC01-D4	双首帧	实机	通过	D-RC-01	D-RC-01.md D4	LTX Q8，256²、9 帧、2 步。JPG 98.4 秒、旋转 HEIC 93.7 秒。各 40960 像素。JPEG 参考差 0，HEIC 先缩图再按 EXIF 6 独立逐点转置，RGB 摘要 d1e83d5d… 与送入帧完全相同，自动旋转 API 对照另有 318 点不同不抹去。D4-jpg-chec…	D-RC-01.md 进度表 D4，以该行证据层级和边界为准
+RC01-D5	首尾帧	实机	通过	D-RC-01	D-RC-01.md D5	H3 FL2VA BF16 256²、22 帧、2 步 134.9 秒完成。P3、透明 PNG 各 65536 像素差 0，透明层已垫白，两份原始 RGB 摘要等于引擎准备值。D5-p3。D4–6 为转换与链路验证，不评画质。	D-RC-01.md 进度表 D5，以该行证据层级和边界为准
+RC01-D6	大照片	实机	通过	D-RC-01	D-RC-01.md D6	8064×6048 首帧转 256×192，49152 像素差 0。相同 9 帧 2 步生成 93.3 秒，QA 和子进程 RSS 分别最高 301024、3585760 KiB，未见随整图展开的额外跃升。D6-large。	D-RC-01.md 进度表 D6，以该行证据层级和边界为准
+RC01-D7	双音频	实机	部分	D-RC-01	D-RC-01.md D7	MRT2 small 4 秒完成，QA 播放位置前进到 67584，存入项目并导出 48 kHz 双声道 Float32 WAV。ACE 直接读取 21.5 GB 原件校验已通过，实机选择器显示不可用，准备页要求复制后保留 38.18 GB。本轮只用原件，未授权制作该副本。qa-ace-check、zh-mr…	D-RC-01.md 进度表 D7，以该行证据层级和边界为准
+RC01-D8	人工决策	实机	通过	D-RC-01	D-RC-01.md D8	文字直连 Klein 生成三张 78.4 秒。一次点待办达选择，选中 seed 42 后采用并继续约 5.9 秒，经尺寸、转换输出 1.png、recipe.json、receipt.json。冷开重选六步已完成，D8-first、D8-after、qa-D8-reopen、D8-9-digests.txt。	D-RC-01.md 进度表 D8，以该行证据层级和边界为准
+RC01-D9	批量模板	实机	通过	D-RC-01	D-RC-01.md D9	由图片批量处理对应的图像文件处理模板创建，项目里选一张图，经调整尺寸和转换直接输出第二份 dexport，未用模型。D9-file、D8-9-digests.txt。	D-RC-01.md 进度表 D9，以该行证据层级和边界为准
+RC01-D10	中途退出	实机	通过	D-RC-01	D-RC-01.md D10	运行中 ⌘Q 在应用内选取消任务后关闭。正常退出，冷开历史显示 05:19 已停止，先前 10 条成功仍在，重发 27.2 秒完成。D10-quit、qa-quit-flow、qa-D10-history、D10-again。	D-RC-01.md 进度表 D10，以该行证据层级和边界为准
+RC01-D11	备份恢复	实机	通过	D-RC-01	D-RC-01.md D11	未勾选模型。备份后恢复为独立演示项目。原 170 个文件摘要不变，新项目 84 个文件同摘要，清单仅 instanceID 变化，36 资产相同。84 代非当前快照与一份参考图临时 RGB 不在恢复件。D11-restored.json。	D-RC-01.md 进度表 D11，以该行证据层级和边界为准
+RC01-D12	定向打开	实机	通过	D-RC-01	D-RC-01.md D12	open -b 指定本轮 QA 冷启雨后的灯塔，进程 21597，单实例一个具名项目及内部工作区，无关联变更。qa-target-21597。	D-RC-01.md 进度表 D12，以该行证据层级和边界为准
+RC01-D13	断网首开	实机	部分	D-RC-01	D-RC-01.md D13	去网络权限重签 RC01 离线副本，首次进入工作流、四类 Quick、资源库、模型库、设置均响应，打赏显示现在连不上 App Store。下载页可开，未完成发起下载。正常退出。见 review/offline-*	D-RC-01.md 进度表 D13，以该行证据层级和边界为准
+RC01-D14	改写首用	实机	通过	D-RC-01	D-RC-01.md D14	b10cc96c 普通 QA 新容器从开机到保存 91.76 秒，工作流改写模板直达下载 289.6 MB，0.5B 原样推荐项勾选成功，预览、运行、接受英文、继续已保存。D14-full/window.mov、D14-run.log、D14-final/。5f4fc32c 首次推荐下载页失活需从队列绕行，已…	D-RC-01.md 进度表 D14，以该行证据层级和边界为准
+RC01-D15	系统辅助审计	实机	受阻	D-RC-01	D-RC-01.md D15	独立宿主与测试签名核对通过。系统询问 RC01AuditHost.app 的可移除宗卷授权，首个页面未读回，未选择任何选项，未重试英文。evidence/D15-08EBF51F…/blocked.txt	D-RC-01.md 进度表 D15，以该行证据层级和边界为准
+RC01-D16	长对话遍历	实机	部分	D-RC-01	D-RC-01.md D16	1280×800，600 条消息，旁白关。修复 AXChildren -25200 后严格探针仍缺正文 AX 节点（D16-qa300b.jsonl）。另用 AX 找 030、150、001 并打开，qa-D16-visual-*.png 证实跳到正确位置。D16-manual.log 261 次，最大往返 …	D-RC-01.md 进度表 D16，以该行证据层级和边界为准
+RC01-D17	复用工具	实机	部分	D-RC-01	D-RC-01.md D17	scripts/acceptance/rc01/run.sh all 和同目录 README。十类输入、300 轮历史、37×4 组件图、AX、隔离审计与记录器可复用。系统认证和真实 QA 手势仍有人工前提。	D-RC-01.md 进度表 D17，以该行证据层级和边界为准
+RC01-E1	双语演示项目	素材	部分	D-RC-01	D-RC-01.md E1	两个独立项目。两套实际生成、选择、继续导出均有记录。音乐用 MRT2，工作流沿用模板标题。英文首答空白另记。	D-RC-01.md 进度表 E1，以该行证据层级和边界为准
+RC01-E2	README 与 18 图	素材	通过	D-RC-01	D-RC-01.md E2	18 张 2560×1640，9 个前缀不变。30 处本地引用与锚点有效，Issues HTTP 200，旧图有历史引用。	D-RC-01.md 进度表 E2，以该行证据层级和边界为准
+RC01-E3	12 张商店图	素材	通过	D-RC-01	D-RC-01.md E3	12 张 2880×1800 商店图仅保存在 Store/en 与 Store/zh-Hans 中。音乐实际为 MRT2。	D-RC-01.md 进度表 E3，以该行证据层级和边界为准
+RC01-E4	文字及字数	素材	部分	D-RC-01	D-RC-01.md E4	3 个文件逐字等同附件，未替换占位。副标题 17/27 字，推广 81/166，描述 516/1285，说明 8/14，审核 1330 B。中文关键词 145 B，超 45 B，英文 98 B。见 E-length。	D-RC-01.md 进度表 E4，以该行证据层级和边界为准
+RC01-F1	全回归	交付	部分	D-RC-01	D-RC-01.md F1	工作台复跑 2808 通过、39 跳过、0 失败。工具 78 通过。DTests 3 项本地交易实时通知失败，4 项需隔离目录，重测遇系统确认。D15 与 DUITests 同受系统限制。未判新增失败为零。	D-RC-01.md 进度表 F1，以该行证据层级和边界为准
+RC01-F2	双包与归档	交付	进行中	D-RC-01	D-RC-01.md F2	0350 QA 正常退出，前后 54956 个条目无变化。因 B11 空画布遮挡和模型错误字号，须重出最终包。	D-RC-01.md 进度表 F2，以该行证据层级和边界为准
+RC01-F3	对照页	交付	进行中	D-RC-01	D-RC-01.md F3	已组装 111 个条目，无缺图链接，待 WebKit 全量解码。	D-RC-01.md 进度表 F3，以该行证据层级和边界为准
+RC01-F4	问题表	交付	进行中	D-RC-01	D-RC-01.md F4	39 条原记录和本轮进度已登记，另含本地商店实时更新证据。	D-RC-01.md 进度表 F4，以该行证据层级和边界为准
+RC01-F5	只查快进	交付	未开始	D-RC-01	D-RC-01.md F5	—	D-RC-01.md 进度表 F5，以该行证据层级和边界为准
+RC01-F6	清理	交付	未开始	D-RC-01	D-RC-01.md F6	—	D-RC-01.md 进度表 F6，以该行证据层级和边界为准
+RC01-F7	当前行动	交付	未开始	D-RC-01	D-RC-01.md F7	—	D-RC-01.md 进度表 F7，以该行证据层级和边界为准
+RC01-Blank	首次回答完成后消息区暂时空白	界面	仍开放	D-RC-01	E1 · b10cc96c	qa-en1-returned、qa-en-after、qa-ena1，展开右栏正文再现。	固定同一输入与栏状态，采集完成前后可见范围。未认定与 I012 同因。
+RC01-LTX	首次选择视频模型显示未知	模型选择	仍开放	D-RC-01	E1 · b10cc96c	进入库后显示目标改变，重选同一安装成功。	追踪首次安装选择与预检时序，不自动替换。
+RC01-Stop	已有部分正文的停止消息阻止下一问	交互	待裁定	D-RC-01	D1 · b10cc96c	手动选不供模型参考即可继续。	建议指向已有操作，不主动采用残缺正文。
+RC01-First	首次下载推荐列表失活	首用	通过	D-RC-01	D14 · b10cc96c	0350 新库直达下载，保存完成。	evidence/D14-full/window.mov
+RC01-Refund	本地撤销实时监听没有收到事件	本地商店	失败	D-RC-01	F2-isolatedRawRefundWithoutOwner.log、F2-isolatedRefundRecorded.log	无交易所有者对照和实际所有者均 0 次更新，查历史可见退款。	在 Apple 沙盒比较实时通知与历史撤销，不按金额或时间过滤。
+RC01-Approval	本地旧待批未按期得到验证	本地商店	失败	D-RC-01	F2-explicitAdditionalPurchaseKeepsPendingAndDisplaysNewVerifiedResult.log	旧请求批准后 5 秒内未读到验证。新购确认 1 次、取消 0 次，冷开有两份回执。	沙盒分别观察批准与冷开补账，不将冷开当成实时更新。

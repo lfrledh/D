@@ -213,17 +213,45 @@ import Testing
         let suite = try #require(UserDefaults(suiteName: name))
         defer { suite.removePersistentDomain(forName: name) }
         let key = ChatDisplayPreferences.storageKey
-        let record = Data(#"{"theme":"dark","textPointSize":15,"transcriptWidth":760,"wrapsCode":true,"sendShortcut":"commandReturn","custom":"kept"}"#.utf8)
+        let record = Data(#"{"theme":"dark","textPointSize":15,"transcriptWidth":760,"wrapsCode":true,"sendShortcut":"commandReturn"}"#.utf8)
         suite.set(record, forKey: key)
         let state = ChatDisplayPreferencesState(settings: suite)
+        #expect(!state.hasInvalidStoredRecord)
+        #expect(state.preferences.theme == .dark)
+        #expect(state.preferences.textPointSize == 15)
         #expect(state.preferences.sendShortcut == .return)
+        #expect(suite.bool(forKey: key + ".returnMigrated"))
         let saved = try #require(suite.data(forKey: key))
-        let raw = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
-        #expect(raw["custom"] as? String == "kept")
+        let raw = try #require(try JSONSerialization.jsonObject(with: saved) as? NSDictionary)
+        var expected = try #require(try JSONSerialization.jsonObject(with: record) as? [String: Any])
+        expected["sendShortcut"] = "return"
+        #expect(raw.isEqual(to: expected))
         var choice = state.preferences
         choice.sendShortcut = .commandReturn
         #expect(state.update(choice))
         #expect(ChatDisplayPreferencesState(settings: suite).preferences.sendShortcut == .commandReturn)
+    }
+
+    @Test func legacyShortcutWithUnknownFieldDoesNotMigrateOrOverwriteExtensions() throws {
+        let name = UUID().uuidString
+        let suite = try #require(UserDefaults(suiteName: name))
+        defer { suite.removePersistentDomain(forName: name) }
+        let key = ChatDisplayPreferences.storageKey
+        let record = Data(#"{"theme":"dark","textPointSize":15,"transcriptWidth":760,"wrapsCode":true,"sendShortcut":"commandReturn","custom":"kept"}"#.utf8)
+        suite.set(record, forKey: key)
+        let state = ChatDisplayPreferencesState(settings: suite)
+        #expect(state.hasInvalidStoredRecord)
+        #expect(!suite.bool(forKey: key + ".returnMigrated"))
+        let saved = try #require(suite.data(forKey: key))
+        let raw = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(raw["custom"] as? String == "kept")
+        #expect(raw["sendShortcut"] as? String == "commandReturn")
+        var choice = state.preferences
+        choice.sendShortcut = .commandReturn
+        #expect(!state.update(choice))
+        #expect(ChatDisplayPreferencesState(settings: suite).hasInvalidStoredRecord)
+        #expect(!suite.bool(forKey: key + ".returnMigrated"))
+        #expect(suite.data(forKey: key) == record)
     }
 
     @Test func validRecordPersistsOnlyInInjectedSuite() throws {

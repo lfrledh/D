@@ -159,7 +159,7 @@ final class ChatDisplayPreferencesState {
         }
         preferences = decoded.resolvedForDisplay
         if !settings.bool(forKey: Self.returnMigrationKey), decoded.sendShortcut == .commandReturn {
-            // Patch only the shortcut. Keep unknown keys and legacy appearance fields.
+            // Patch only the shortcut. Unsupported keys were rejected above. Keep legacy appearance fields.
             guard var raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             raw["sendShortcut"] = ChatDisplayPreferences.SendShortcut.return.rawValue
             guard let migrated = try? JSONSerialization.data(withJSONObject: raw) else { return }

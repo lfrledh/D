@@ -4,8 +4,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension View {
-    @MainActor func mediaDrop<D: DropDelegate>(delegate: D, editorLink: Bool = false) -> some View {
-        modifier(MediaDropBoundary(destination: delegate, editorLink: editorLink))
+    @MainActor func mediaDrop<D: DropDelegate>(delegate: D, editorLink: Bool = false,
+                                                  viewportRefusal: Binding<Bool>? = nil) -> some View {
+        modifier(MediaDropBoundary(destination: delegate, editorLink: editorLink, viewportRefusal: viewportRefusal))
     }
 
     @MainActor func mediaDrop(isTargeted: Binding<Bool>? = nil, editorLink: Bool = false,
@@ -27,23 +28,31 @@ private struct MediaDropBoundary<Destination: DropDelegate>: ViewModifier {
     let destination: Destination
     let editorLink: Bool
     @State private var refused = false
-    @Environment(\.dLanguageStore) private var language
+    // A zoomed canvas has a separate viewport above its scrolling drop surface.
+    let viewportRefusal: Binding<Bool>?
 
     func body(content: Content) -> some View {
         content.onDrop(of: StillImageDrop.dropTypes + [.url],
-                       delegate: RefuseWebLinks(destination: destination, refused: $refused))
+                       delegate: RefuseWebLinks(destination: destination, refused: viewportRefusal ?? $refused))
             .overlay {
                 if refused || editorLink {
-                    Text(workflowText(language, "image.drop.webOnly"))
-                        .workbenchSheetFont(WorkbenchDesign.Font.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.media)
-                        .frame(maxWidth: 360).padding(.horizontal, 8)
-                        .accessibilityIdentifier("image-drop-web-only")
-                        .allowsHitTesting(false)
+                    WebOnlyDropHint()
                 }
             }
-            .onDisappear { refused = false }
+            .onDisappear { (viewportRefusal ?? $refused).wrappedValue = false }
+    }
+}
+
+struct WebOnlyDropHint: View {
+    @Environment(\.dLanguageStore) private var language
+    var body: some View {
+        Text(workflowText(language, "image.drop.webOnly"))
+            .workbenchSheetFont(WorkbenchDesign.Font.body)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.media)
+            .frame(maxWidth: 360).padding(.horizontal, 8)
+            .accessibilityIdentifier("image-drop-web-only")
+            .allowsHitTesting(false)
     }
 }
 

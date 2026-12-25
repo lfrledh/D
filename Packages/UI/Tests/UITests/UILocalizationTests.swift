@@ -35,9 +35,9 @@ struct UILocalizationTests {
             ("modelManagement.local.additionalBytes", "Estimated additional space", "预计新增占用"),
             ("modelManagement.local.requiredSpace", "Free space needed during preparation", "处理所需空闲空间"),
             ("modelManagement.local.availableSpace", "Available space on destination volume", "目标卷可用空间"),
-            ("modelManagement.local.aceOriginal", "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, D will first ask you to confirm “Copy to Model Library”.", "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，D 会先请你确认“复制到模型库”。"),
+            ("modelManagement.local.aceOriginal", "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, you’ll first be asked to confirm “Copy to Model Library”.", "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，会先请你确认“复制到模型库”。"),
             ("modelManagement.clearPrepared", "Clean Rebuildable Low-Memory Files…", "清理可重建的低内存文件…"),
-            ("modelManagement.clearPreparedHelp", "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your results. D will prepare them again when needed.", "仅删除此模型可重新准备的低内存文件，保留完整模型文件及结果。下次需要时会重新准备。"),
+            ("modelManagement.clearPreparedHelp", "This removes only the low-memory files that can be prepared again for this model. The complete model files and your results are kept. The app will prepare the low-memory files again when needed.", "仅删除此模型可重新准备的低内存文件，保留完整模型文件及结果。下次需要时会重新准备。"),
         ]
         for locale in ["en", "zh-Hans"] {
             try store.select(locale)
@@ -241,8 +241,8 @@ struct UILocalizationTests {
     @Test func menuRestartHintAndAboutUseBothBuiltInPacks() throws {
         let store = UILanguageStore(preferredLanguages: ["en"])
         for (locale, hint, notices, version) in [
-            ("en", "Menu names provided by macOS change after you reopen D.", "Third-Party Notices", "Version {version} ({build})"),
-            ("zh-Hans", "菜单栏里由系统提供的名称，重新打开 D 后生效。", "第三方声明", "版本 {version}（{build}）")
+            ("en", "Menu names provided by macOS change after you reopen the app.", "Third-Party Notices", "Version {version} ({build})"),
+            ("zh-Hans", "重新打开应用后，系统提供的菜单名称才会切换语言。", "第三方声明", "版本 {version}（{build}）")
         ] {
             try store.select(locale)
             #expect(workflowText(store, "language.menuRestart") == hint)

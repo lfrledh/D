@@ -2,6 +2,8 @@
 
 工程身份集中在 `Release/Identity.xcconfig`。显示名与文件名分开设置。改名时还需核对两种语言的权限说明 `D/*.lproj/InfoPlist.strings`、商店素材、隐私说明及支持页面。以下是统一语言包中保留产品名的全部例外，由 `scripts/check-ui-consistency.py` 检查。正式定名后同步更新脚本里的名称匹配式。
 
+项目文档标识以 `ProjectModels.swift` 里的 `ProjectPackageFormat` 为准。运行 `python3 scripts/project-document-settings.py` 生成 Xcode 所需的两行输出，逐字对应 `Identity.xcconfig` 末尾两个字段。商店检查直接读取 Swift 常量，配置投影缺项、漂移或重复都拒绝。改名无需修改这两个字段。
+
 保持模块名、target、模型库数据目录、项目 UTI 与扩展名、功能和商品编号不变。更换 Bundle ID 是另一次迁移，不能仅靠改名继承容器或安全书签。
 
 | 语言包键 | 保留理由 |

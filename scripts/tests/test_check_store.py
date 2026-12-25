@@ -38,6 +38,21 @@ def tools(name, *args):
     return subprocess.CompletedProcess(args, 0, stdout, stderr)
 
 
+class DocumentIdentityTests(unittest.TestCase):
+    def test_rejects_stale_overridden_or_ambiguous_document_identifiers(self):
+        doc = store.gate("project-document-settings")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "Identity.xcconfig"
+            rows = [f"{k} = {v}" for k, v in store.document_settings().items()]
+            for lines in (rows[:1], rows + rows[:1], rows + ["D_DPROJECT_TYPE[sdk=*] = other.app"],
+                          [rows[0] + "2", rows[1]], [rows[0], rows[1] + ".other"]):
+                config.write_text("\n".join(lines))
+                with self.assertRaises(ValueError):
+                    doc.checked(config=config)
+            with self.assertRaises(ValueError):
+                doc.projection(doc.SOURCE.read_text() * 2)
+
+
 class StoreTests(unittest.TestCase):
     def test_exact_symbols_and_text_permissions(self):
         self.assertIn("_OBJC_CLASS_$_AVAsset", store.PUBLIC)
@@ -289,6 +304,22 @@ class StoreTests(unittest.TestCase):
         store.check_info(check, self.app, self.info, {}, {"Contents/MacOS/Runner"})
         for message in ("CFBundleVersion", "DDeliveryChannel", "InfoPlist.strings"):
             self.assertTrue(any(message in error for error in check.errors))
+
+    def test_document_configuration_error_keeps_report_and_is_not_an_app_finding(self):
+        self.bundle()
+        real_gate = store.gate
+        def load(name):
+            if name == "project-document-settings":
+                raise ValueError("inconsistent projection")
+            return real_gate(name)
+
+        with mock.patch.object(store, "gate", side_effect=load):
+            code = store.main(["--archive", str(self.app), "--output", str(self.output)])
+        self.assertEqual(code, 2)
+        report = store.read_json(self.output / "checks.json")
+        self.assertEqual(report["exitCode"], 2)
+        self.assertIn("inconsistent projection", str(report))
+        self.assertTrue((self.output / "inventory.json").is_file())
 
     def test_tool_failure_keeps_reports(self):
         self.bundle()

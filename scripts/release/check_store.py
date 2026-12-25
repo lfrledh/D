@@ -221,9 +221,19 @@ def main_path(info):
     return "Contents/MacOS/" + name
 
 
-def project(info):
+def document_settings():
+    # Load inside the ordinary check boundary. A bad source projection is a
+    # scanner error, not a failed app inspection or an import-time traceback.
+    try:
+        return gate("project-document-settings").checked()
+    except (ImportError, OSError, SyntaxError, ValueError) as error:
+        raise ToolError(f"项目文件标识检查失败：{error}") from error
+
+
+def project(info, settings=None):
+    settings = document_settings() if settings is None else settings
     return next((row for row in info.get("CFBundleDocumentTypes", [])
-                 if "com.lfrledh.d.project" in row.get("LSItemContentTypes", [])), {})
+                 if settings["D_DPROJECT_TYPE"] in row.get("LSItemContentTypes", [])), {})
 
 
 USAGE = {"NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription",
@@ -253,12 +263,13 @@ def check_info(check, app, info, config, native):
                 "DProductInputSHA256", "DResourceManifestSHA256", "DBuildConfiguration"):
         check.require(key not in info, f"残留试用标记 {key}")
     check.require(info.get("CFBundleDisplayName") != "D 最新版", "残留试用名称")
-    doc = project(info)
+    settings = document_settings()
+    doc = project(info, settings)
     check.require(doc.get("CFBundleTypeRole") == "Editor" and doc.get("LSHandlerRank") == "Owner"
                   and text(doc.get("CFBundleTypeName")), "项目须声明 Editor、Owner 和名称")
-    check.require(any(row.get("UTTypeIdentifier") == "com.lfrledh.d.project"
+    check.require(any(row.get("UTTypeIdentifier") == settings["D_DPROJECT_TYPE"]
                       and "com.apple.package" in row.get("UTTypeConformsTo", [])
-                      and row.get("UTTypeTagSpecification", {}).get("public.filename-extension") == ["dproject"]
+                      and row.get("UTTypeTagSpecification", {}).get("public.filename-extension") == [settings["D_DPROJECT_EXTENSION"]]
                       for row in info.get("UTExportedTypeDeclarations", [])), "项目类型或扩展名不符")
     for setting, key in (("D_RELEASE_BUNDLE_ID", "CFBundleIdentifier"),
                          ("D_DISPLAY_NAME", "CFBundleDisplayName"),
