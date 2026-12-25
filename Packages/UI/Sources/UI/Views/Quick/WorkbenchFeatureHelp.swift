@@ -33,6 +33,73 @@ struct WorkbenchFeature: Decodable, Identifiable {
     static func purpose(_ id: String, language: UILanguageStore?) -> String {
         feature(id).map { text($0.help_key, language: language) } ?? ""
     }
+
+    static let categories = ["project", "models", "build", "inspect", "organize", "view"]
+
+    // Group only the visible index. A menu command and a toolbar control can
+    // share a title but have different aliases, objects and availability.
+    static func topics(query: String, language: UILanguageStore?) -> [WorkbenchGuideTopic] {
+        var topics: [WorkbenchGuideTopic] = []
+        for category in categories {
+            for feature in all where feature.category == category {
+                let title = text(feature.name_key, language: language)
+                guard query.isEmpty || title.localizedCaseInsensitiveContains(query)
+                        || feature.aliases.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+                        || text(feature.help_key, language: language).localizedCaseInsensitiveContains(query)
+                else { continue }
+                if let index = topics.firstIndex(where: { $0.title == title }) {
+                    topics[index].others.append(feature)
+                } else {
+                    topics.append(.init(title: title, first: feature))
+                }
+            }
+        }
+        return topics
+    }
+}
+
+struct WorkbenchGuideTopic: Identifiable {
+    let title: String
+    let first: WorkbenchFeature
+    fileprivate(set) var others: [WorkbenchFeature] = []
+    var features: [WorkbenchFeature] { [first] + others }
+    var id: String { first.id }
+    var category: String { first.category }
+
+    static func current(in topics: [Self], preferredID: String?) -> Self? {
+        topics.first { topic in topic.features.contains { $0.id == preferredID } } ?? topics.first
+    }
+
+    @MainActor func details(preferredID: String?, language: UILanguageStore?) -> [Detail] {
+        var entries = features
+        if let index = entries.firstIndex(where: { $0.id == preferredID }), index != 0 {
+            let preferred = entries.remove(at: index)
+            entries.insert(preferred, at: 0)
+        }
+        var result: [Detail] = []
+        for entry in entries {
+            let copy = Copy(purpose: WorkbenchFeatures.text(entry.help_key, language: language),
+                            object: WorkbenchFeatures.text(entry.object_key, language: language),
+                            conditions: entry.conditions_key.map { WorkbenchFeatures.text($0, language: language) })
+            if let index = result.firstIndex(where: { $0.copy == copy }) {
+                result[index].featureIDs.append(entry.id)
+            } else {
+                result.append(.init(id: entry.id, copy: copy, featureIDs: [entry.id]))
+            }
+        }
+        return result
+    }
+
+    struct Copy: Equatable {
+        let purpose: String
+        let object: String
+        let conditions: String?
+    }
+    struct Detail: Identifiable {
+        let id: String
+        let copy: Copy
+        var featureIDs: [String]
+    }
 }
 struct WorkbenchHelpContext: Equatable {
     let featureID: String
@@ -44,6 +111,27 @@ struct WorkbenchHelpPresentation: Identifiable {
     let featureID: String?
     let token: UUID?
     let context: WorkbenchHelpContext?
+    // A starting point for browsing is independent of a pinned control.
+    var initialFeatureID: String? = nil
+
+    static func workspace(workflow: Bool, chat: Bool) -> Self {
+        .init(featureID: nil, token: nil, context: nil,
+              initialFeatureID: workflow ? "FLOW-SELECT" : (chat ? "TAB-CHAT-LEFT-CHATS" : "QUICK-MODALITY"))
+    }
+
+    static func panel(owner: String, initialFeatureID: String? = nil) -> Self {
+        let start: String
+        if let initialFeatureID {
+            start = initialFeatureID
+        } else if owner.hasPrefix("library:") {
+            start = "LIB-SEARCH"
+        } else if owner.hasPrefix("models:") {
+            start = owner.hasSuffix(":downloads") ? "MODELS-DOWNLOAD" : "MENU-RESOURCES-MODELS"
+        } else {
+            start = "APP-SETTINGS"
+        }
+        return .init(featureID: nil, token: nil, context: nil, initialFeatureID: start)
+    }
 }
 @MainActor @Observable final class WorkbenchHelpStore {
     var presentation: WorkbenchHelpPresentation?
@@ -98,87 +186,134 @@ struct WorkbenchFeatureGuide: View {
     let presentation: WorkbenchHelpPresentation
     let store: WorkbenchHelpStore
     @Environment(\.dLanguageStore) private var language
-    @WorkbenchDismiss private var dismiss
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     @State private var query = ""
     @State private var selected: String?
-    private let categories = ["project", "models", "build", "inspect", "organize", "view"]
-    private var selectedFeature: WorkbenchFeature? {
-        (presentation.featureID ?? selected).flatMap(WorkbenchFeatures.feature)
-    }
+
+    private var preferredID: String? { selected ?? presentation.initialFeatureID }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(consistencyText(language, "help.title")).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
-                Spacer()
-                Button(consistencyText(language, "help.close")) { dismiss() }
-                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("feature-guide-close")
-            }
-            HStack(alignment: .top, spacing: 16) {
-                if presentation.featureID == nil {
-                    VStack(alignment: .leading) {
-                        WorkbenchSearchField(label: consistencyText(language, "help.search"), text: $query)
-                        WorkbenchScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                ForEach(categories, id: \.self) { category in
-                                    let entries = WorkbenchFeatures.all.filter { $0.category == category && matches($0) }
-                                    if !entries.isEmpty {
-                                        Text(consistencyText(language, "help.category." + category)).font(.headline)
-                                        ForEach(entries) { feature in
-                                            Button { selected = feature.id } label: {
-                                                Text(WorkbenchFeatures.text(feature.name_key, language: language))
-                                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-                                            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
-                                                .help(WorkbenchFeatures.purpose(feature.id, language: language))
-                                                .accessibilityIdentifier("feature-guide-" + feature.id)
-                                        }
-                                    }
-                                }
-                            }.padding(8)
-                        }
-                    }.frame(width: 230)
-                }
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let feature = selectedFeature {
-                            Text(WorkbenchFeatures.text(feature.name_key, language: language)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
-                            if !store.isCurrent(presentation) {
-                                Text(consistencyText(language, "help.stale")).foregroundStyle(.orange)
-                            }
-                            section("purpose", feature.help_key)
-                            section("object", feature.object_key)
-                            if let key = feature.conditions_key { section("conditions", key) }
-                            if let reason = currentReason {
-                                Text(reason).foregroundStyle(.workbenchDetail)
-                            } else if presentation.token == nil {
-                                // Each visible occurrence retains its own captured owner and reason.
-                                ForEach(Array(store.contexts.filter { $0.value.featureID == feature.id && $0.value.unavailableReason != nil }.keys), id: \.self) { token in
-                                    if let reason = store.contexts[token]?.unavailableReason { Text(reason).foregroundStyle(.workbenchDetail) }
-                                }
-                            }
-                        } else {
-                            Text(consistencyText(language, "help.choose")).foregroundStyle(.workbenchDetail)
-                        }
-                    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        Group {
+            if let id = presentation.featureID {
+                // Pinned help always shows the original occurrence, even if
+                // another command has the same localized title.
+                detail(WorkbenchFeatures.feature(id).map {
+                    .init(title: WorkbenchFeatures.text($0.name_key, language: language), first: $0)
+                })
+            } else {
+                let topics = WorkbenchFeatures.topics(query: query, language: language)
+                let current = WorkbenchGuideTopic.current(in: topics, preferredID: preferredID)
+                HStack(alignment: .top, spacing: WorkbenchDesign.Space.groupInset) {
+                    index(topics, current: current).frame(maxWidth: .infinity)
+                    detail(current).frame(maxWidth: .infinity)
                 }
             }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchPresentation()
+        }
+        .workbenchSheetFont(WorkbenchDesign.Font.body)
+        .padding(WorkbenchDesign.Space.contentInset)
+        .workbenchPresentation()
     }
+
+    private func index(_ topics: [WorkbenchGuideTopic], current: WorkbenchGuideTopic?) -> some View {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            WorkbenchSearchField(label: consistencyText(language, "help.search"), text: $query)
+            ScrollViewReader { proxy in
+                WorkbenchScrollView {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                        ForEach(WorkbenchFeatures.categories, id: \.self) { category in
+                            let entries = topics.filter { $0.category == category }
+                            if !entries.isEmpty {
+                                Text(consistencyText(language, "help.category." + category))
+                                    .workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+                                    .padding(WorkbenchDesign.Space.inset)
+                                ForEach(entries) { topic in
+                                    row(topic, isSelected: current?.id == topic.id).id(topic.id)
+                                }
+                            }
+                        }
+                    }
+                }
+                .onChange(of: topics.map(\.id), initial: true) { _, _ in
+                    if let current { proxy.scrollTo(current.id, anchor: .center) }
+                }
+            }
+        }
+    }
+
+    private func row(_ topic: WorkbenchGuideTopic, isSelected: Bool) -> some View {
+        let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        let target = topic.features.first(where: { $0.id == preferredID }) ?? topic.first
+        let purpose = WorkbenchFeatures.purpose(target.id, language: language)
+        return Button { selected = target.id } label: {
+            Text(topic.title)
+                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: isSelected ? .semibold : .regular)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(WorkbenchDesign.Space.inset)
+                .background(palette.ink(isSelected ? WorkbenchDesign.Ink.listSelected : 0), in: WorkbenchControlShape.block)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
+        .help(topic.title + "\n" + purpose)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("feature-guide-" + target.id)
+    }
+
+    private func detail(_ topic: WorkbenchGuideTopic?) -> some View {
+        WorkbenchScrollView {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.groupInset) {
+                if let topic {
+                    Text(topic.title).workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold)
+                    if !store.isCurrent(presentation) {
+                        Text(consistencyText(language, "help.stale")).foregroundStyle(.workbenchCaution)
+                    }
+                    ForEach(topic.details(preferredID: preferredID, language: language)) { detail in
+                        section("purpose", detail.copy.purpose)
+                        section("object", detail.copy.object)
+                        if let conditions = detail.copy.conditions { section("conditions", conditions) }
+                        if let reason = currentReason {
+                            Text(reason).foregroundStyle(.workbenchDetail)
+                        } else if presentation.token == nil {
+                            // Keep the live reason attached to its original occurrence.
+                            let relevant = store.contexts.filter {
+                                detail.featureIDs.contains($0.value.featureID) && $0.value.unavailableReason != nil
+                            }
+                            ForEach(Array(relevant.keys), id: \.self) { token in
+                                if let reason = relevant[token]?.unavailableReason {
+                                    Text(reason).foregroundStyle(.workbenchDetail)
+                                }
+                            }
+                        }
+                    }
+                } else if !query.isEmpty {
+                    Text(workflowText(language, "chat.toolsPanel.noResults")).foregroundStyle(.workbenchDetail)
+                } else {
+                    Text(consistencyText(language, "help.choose")).foregroundStyle(.workbenchDetail)
+                }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(WorkbenchDesign.Space.inset)
+        }
+        .id(topic?.id)
+    }
+
     private var currentReason: String? {
         if store.isCurrent(presentation), let token = presentation.token { return store.contexts[token]?.unavailableReason }
         return presentation.context?.unavailableReason
     }
-    private func section(_ heading: String, _ key: String) -> some View {
+
+    private func section(_ heading: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-            Text(consistencyText(language, "help." + heading)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
+            Text(consistencyText(language, "help." + heading))
+                .workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+                .padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             WorkbenchSheetRows {
-                Text(WorkbenchFeatures.text(key, language: language)).fixedSize(horizontal: false, vertical: true)
+                Text(value).fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-    private func matches(_ feature: WorkbenchFeature) -> Bool {
-        query.isEmpty || (feature.aliases + [WorkbenchFeatures.text(feature.name_key, language: language), WorkbenchFeatures.text(feature.help_key, language: language)])
-            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
 
@@ -194,11 +329,14 @@ struct WorkbenchFeatureGuide: View {
 
 struct WorkbenchFeatureGuideButton: View {
     let store: WorkbenchHelpStore
+    var initialFeatureID: String? = nil
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.workbenchMenuContext) private var owner
+
     var body: some View {
-        Button { store.presentation = .init(featureID: nil, token: nil, context: nil) } label: {
+        Button { store.presentation = .panel(owner: owner, initialFeatureID: initialFeatureID) } label: {
             Image(systemName: "questionmark.circle")
         }.help(consistencyText(language, "help.open"))
-            .accessibilityLabel(consistencyText(language, "help.title"))
+            .accessibilityLabel(workflowText(language, "childPanel.name.help"))
     }
 }

@@ -218,7 +218,7 @@ struct ChatMessageContent: View {
                     HStack(spacing: 6) {
                         Image(systemName: attachment.reference.kind == .image ? "photo" :
                             attachment.reference.kind == .video ? "film" : "doc.text")
-                        Text(attachment.name).lineLimit(1)
+                        Text(attachment.name).lineLimit(1).help(attachment.name)
                         Button(label("preview", "预览")) { onPreview(attachment.reference) }
                     }
                     .font(.caption).padding(WorkbenchDesign.Space.iconLabelGap).modifier(ChatContentBlock())

@@ -117,7 +117,7 @@ struct DApp: App {
             .onAppear { consumeFallbackSettings() }
             .onChange(of: settingsRequest) { _, _ in consumeFallbackSettings() }
             .onChange(of: fallbackSettingsReady) { _, ready in if ready { consumeFallbackSettings() } }
-            .workbenchSheet(isPresented: $fallbackSettingsVisible, title: bootstrap.languageStore.text("refinement.settings.title", fallback: "设置")) {
+            .workbenchSheet(isPresented: $fallbackSettingsVisible, title: bootstrap.languageStore.text("refinement.settings.title", fallback: "设置"), size: .settings) {
                 if let model = bootstrap.model, let library = bootstrap.libraryModel {
                     VStack(spacing: 0) {
                         if let issue = bootstrap.startupError { WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).textSelection(.enabled).padding() }

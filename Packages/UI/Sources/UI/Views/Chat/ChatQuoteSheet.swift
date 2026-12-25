@@ -18,11 +18,6 @@ struct ChatQuoteSheet: View {
         let presetInstruction = chat.state.sessions.first { $0.id == sessionID }?.selectionInstruction
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(workflowText(language, "chat.quoteSheet.selectTextToQuote")).font(.headline)
-                Spacer()
-                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(language), fallback: onClose).keyboardShortcut(.cancelAction)
-            }
             Text(workflowText(language, "chat.quoteSheet.thisAddsAnEditableQuotationToTheOriginalConversationNothing"))
                 .font(.caption).foregroundStyle(.workbenchDetail)
             if let presetInstruction {

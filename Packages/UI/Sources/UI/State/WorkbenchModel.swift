@@ -606,7 +606,7 @@ public final class WorkbenchModel {
         alert.addButton(withTitle: workflowText(language, "childPanel.save"))
         alert.addButton(withTitle: workflowText(language, "childPanel.withoutSaving"))
         alert.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
-        switch await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertThirdButtonReturn) {
+        switch await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertThirdButtonReturn, destructiveIndices: [1]) {
         case .alertFirstButtonReturn: return .save
         case .alertSecondButtonReturn: return .discard
         default: return .cancel

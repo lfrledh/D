@@ -5,7 +5,13 @@ import Observation
 
 /// A presentation-only gate. Drafts and writes remain owned by the existing editor.
 @MainActor @Observable final class WorkbenchChildCloseGate {
-    var asksToClose = false
+    var asksToClose = false {
+        didSet {
+            if oldValue != asksToClose { surface?.promptChanged() }
+        }
+    }
+    fileprivate var showsBack = false
+    @ObservationIgnored fileprivate weak var surface: WorkbenchChildOverlay?
     var saving = false
     var failure: String?
     var failureKey: String?
@@ -116,36 +122,6 @@ extension EnvironmentValues {
     @Entry var workbenchContentClosesSheet = true
 }
 
-public struct WorkbenchChildPanelSize: Equatable {
-    public init(width: CGFloat = 840, height: CGFloat = 560, download: Bool = false) { self.width = width; self.height = height; self.download = download }
-    var width: CGFloat = 840
-    var height: CGFloat = 560
-    var download = false
-    var includesNavigationHeader = false
-    var isAlert = false
-
-    private init(_ size: CGSize) { self.init(width: size.width, height: size.height) }
-
-    static var alert: Self {
-        var size = Self(width: 560, height: 300)
-        size.isAlert = true
-        return size
-    }
-
-    static var centeredPopover: Self { Self(WorkbenchDesign.SheetGeometry.centeredPopoverSize) }
-
-    static var settings: Self {
-        var size = Self(WorkbenchDesign.SheetGeometry.settingsSize)
-        size.includesNavigationHeader = true
-        return size
-    }
-    func resolve(in parent: CGSize) -> CGSize {
-        let margin: CGFloat = download ? 64 : 48
-        return .init(width: max(1, min(width, parent.width * (download ? 0.82 : 1), parent.width - margin)),
-                     height: max(1, min(height, parent.height * (download ? 0.78 : 1), parent.height - margin)))
-    }
-}
-
 // A stable AppKit sibling of the workbench, installed through SwiftUI. Neither
 // the system frame nor NSHostingController.view permits adding our own subviews.
 private struct WorkbenchPanelLayer: NSViewRepresentable {
@@ -205,6 +181,7 @@ public extension View {
     }
     fileprivate static func add(_ view: WorkbenchChildOverlay) {
         registry.mounted.removeAll { $0.view == nil }; registry.mounted.append(WeakPanel(view))
+        revealTop(on: view.window)
         if escapeMonitor == nil {
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.window === NSApp.keyWindow, RunLoop.current.currentMode != .eventTracking,
@@ -215,7 +192,21 @@ public extension View {
     }
     fileprivate static func remove(_ view: WorkbenchChildOverlay) {
         registry.mounted.removeAll { $0.view == nil || $0.view === view }
+        revealTop(on: view.window)
         if registry.mounted.isEmpty, let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }
+    }
+    /// Keep the complete parent host mounted (including native editors, undo,
+    /// pending draft protections and scroll positions). Only an anchored popup
+    /// needs its source page visible. The top barrier owns all commands.
+    private static func revealTop(on window: NSWindow?) {
+        guard let window else { return }
+        let stack = registry.mounted.compactMap(\.view).filter { $0.window === window }
+        var visible = true
+        for (index, page) in stack.enumerated().reversed() {
+            page.gate.showsBack = index > 0
+            page.isHidden = !visible
+            if page.size != .popover { visible = false }
+        }
     }
     /// A removed/folded editor can leave the window/root as responder. Only that
     /// orphaned path needs a fallback; live child controls, menus and composition
@@ -400,37 +391,73 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
 
 /// Mirrors the title button's actual frame without becoming an event target.
 struct WorkbenchPanelTitleControl: NSViewRepresentable {
+    var titleRegion = false
     final class Anchor: NSView {
+        var titleRegion = false
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard window != nil else { return }
             var ancestor = superview
             while let view = ancestor {
-                if let panel = view as? WorkbenchChildOverlay { panel.controls.add(self); return }
+                if let panel = view as? WorkbenchChildOverlay {
+                    if titleRegion { panel.heading = self } else { panel.controls.add(self) }
+                    return
+                }
                 ancestor = view.superview
             }
         }
     }
-    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func makeNSView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.titleRegion = titleRegion
+        return anchor
+    }
     func updateNSView(_ view: Anchor, context: Context) {}
 }
 
 /// B is a native hit-test barrier. AppKit keeps the entire mouse gesture here,
 /// including a drag out of the parent. C never reaches this view.
-@MainActor private final class WorkbenchChildOverlay: NSView {
+@MainActor fileprivate final class WorkbenchChildOverlay: NSView {
     let gate: WorkbenchChildCloseGate
     let host: WorkbenchChildHostingView
-    var size: WorkbenchChildPanelSize
+    var size: WorkbenchChildPanelSize {
+        didSet { if oldValue != size { measurement = nil; needsLayout = true } }
+    }
+    weak var anchor: NSView?
+    private var openingPoint: CGPoint?
+    private var measurement: ChildMeasurement?
+    private var promptMeasurement: ChildMeasurement?
+    private var lastBounds: CGRect?
+    private var lastSize: WorkbenchChildPanelSize?
+    private var lastFrame: CGRect?
+    fileprivate func promptChanged() {
+        promptMeasurement = nil
+        lastFrame = nil
+        needsLayout = true
+    }
+    fileprivate func fit(_ value: ChildMeasurement, prompt: Bool) {
+        guard prompt == gate.asksToClose else { return }
+        let previous = prompt ? promptMeasurement : measurement
+        guard previous != value else { return }
+        if previous == nil || previous?.content.height == 0 { lastFrame = nil }
+        if prompt { promptMeasurement = value } else { measurement = value }
+        needsLayout = true
+    }
     private static var positions: [String: CGPoint] = [:]
+    weak var heading: NSView?
     let controls = NSHashTable<NSView>.weakObjects()
     var positionID = "viewer" { didSet { if oldValue != positionID { drag = nil; needsLayout = true } } }
-    private var positionKey: String { contentIsSettings || size.includesNavigationHeader ? "settings" : positionID }
+    private var positionKey: String { contentIsSettings || size == .settings ? "settings" : positionID }
     private var drag: (point: CGPoint, origin: CGPoint)?
     var contentIsSettings = false { didSet { if oldValue != contentIsSettings { needsLayout = true } } }
     weak var previousResponder: NSResponder?
     weak var previousEditorDelegate: AnyObject?
     func captureFocus(_ window: NSWindow) {
+        if size == .popover, let event = NSApp.currentEvent, event.window === window,
+           [.leftMouseUp, .leftMouseDown, .rightMouseUp, .rightMouseDown].contains(event.type) {
+            openingPoint = event.locationInWindow
+        }
         previousResponder = window.firstResponder
         previousEditorDelegate = (window.firstResponder as? NSTextView)?.delegate
     }
@@ -440,6 +467,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
         super.init(frame: .zero)
         autoresizingMask = [.width, .height]; host.sizingOptions = []
         addSubview(host)
+        gate.surface = self
         gate.isCurrentSurface = { [weak self] in
             guard let self, let window = self.window else { return false }
             return WorkbenchChildPanels.top(on: window) === self && window.attachedSheet == nil && NSApp.modalWindow == nil
@@ -449,21 +477,65 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override func layout() {
         super.layout()
-        let resolved = (contentIsSettings ? WorkbenchChildPanelSize.settings : size).resolve(in: bounds.size)
-        let center = CGPoint(x: bounds.midX - resolved.width / 2, y: bounds.midY - resolved.height / 2)
-        let remembered = Self.positions[positionKey]
-        let origin = clamped(remembered ?? center, size: resolved)
-        host.frame = CGRect(origin: origin, size: resolved)
-        if remembered != nil && bounds.width >= 16 && bounds.height >= 16 { Self.positions[positionKey] = origin }
+        let category: WorkbenchChildPanelSize = gate.asksToClose ? .ask : (contentIsSettings ? .settings : size)
+        let current = gate.asksToClose ? promptMeasurement : measurement
+        let metrics = current?.category == category ? current : nil
+        var resolved = category.resolve(in: bounds.size, content: metrics?.content ?? .zero,
+                                        fontSize: metrics?.fontSize ?? WorkbenchDesign.Font.body,
+                                        mediaAspectRatio: metrics?.aspect)
+        if category == .media {
+            // Extreme portrait and panoramic images still need a reachable
+            // title bar. Leave the picture's aspect-fit scaling to the viewer.
+            let line = metrics?.fontSize ?? WorkbenchDesign.Font.body
+            let inset = WorkbenchDesign.Sheet.contentInset
+            resolved.width = min(bounds.width - 48, bounds.width * 0.86, max(resolved.width, 8 * line + 2 * inset))
+            resolved.height = min(bounds.height - 48, bounds.height * 0.86, max(resolved.height, 6 * line + 2 * inset))
+        }
+        let samePage = lastBounds == bounds && lastSize == category
+        let frame: CGRect
+        if category == .popover, let window, let anchor, anchor.window === window {
+            let area = convert(window.contentLayoutRect, from: nil).intersection(bounds)
+            guard area.width > 0, area.height > 0 else { return }
+            let inset = min(WorkbenchDesign.Space.edge, min(area.width, area.height) / 4)
+            let available = area.insetBy(dx: inset, dy: inset)
+            var trigger = convert(anchor.bounds, from: anchor)
+            // Some legacy modifiers are on the whole browser/canvas. Prefer
+            // the opening click there, while button anchors follow live layout.
+            if trigger.height > available.height / 2 || trigger.width > available.width / 2 {
+                let click = openingPoint.map { convert($0, from: nil) }
+                let point = click.flatMap { trigger.contains($0) ? $0 : nil } ?? CGPoint(x: trigger.midX, y: trigger.minY)
+                let radius = WorkbenchDesign.Height.control / 2
+                trigger = CGRect(origin: point, size: .zero).insetBy(dx: -radius, dy: -radius)
+            }
+            frame = WorkbenchChildPanelSize.popoverFrame(size: resolved, anchor: trigger, area: available)
+        } else {
+            let remembered = gate.asksToClose ? nil : Self.positions[positionKey]
+            frame = WorkbenchChildPanelSize.frame(in: bounds, size: resolved,
+                top: samePage ? lastFrame?.minY : nil, dragged: remembered)
+            if remembered != nil && bounds.width >= 16 && bounds.height >= 16 {
+                Self.positions[positionKey] = frame.origin
+            }
+        }
+        guard frame != lastFrame || !samePage else { return }
+        let animate = samePage && lastFrame != nil && lastFrame?.size.width == frame.width
+            && category != .popover && metrics?.animates == true && !inLiveResize && !isHidden
+        lastBounds = bounds
+        lastSize = category
+        lastFrame = frame
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = WorkbenchDesign.Motion.contentFadeOut
+                self.host.animator().frame = frame
+            }
+        } else {
+            host.frame = frame
+        }
     }
     private func clamped(_ point: CGPoint, size: CGSize) -> CGPoint {
-        let dx = min(8, max(0, (bounds.width - size.width) / 2))
-        let dy = min(8, max(0, (bounds.height - size.height) / 2))
-        return CGPoint(x: max(bounds.minX + dx, min(point.x, bounds.maxX - size.width - dx)),
-                       y: max(bounds.minY + dy, min(point.y, bounds.maxY - size.height - dy)))
+        WorkbenchChildPanelSize.frame(in: bounds, size: size, dragged: point).origin
     }
     private var canMovePanel: Bool {
-        guard let window else { return false }
+        guard size != .popover, let window else { return false }
         return gate.isCurrentSurface() && !gate.asksToClose && !gate.saving && !WorkbenchPopupOverlay.isPresented(on: window)
     }
     // The hosting view can extend beneath the native title bar. SwiftUI places
@@ -474,9 +546,15 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     }
     private func onTitle(_ point: CGPoint) -> Bool {
         let top = visibleOrigin.y
-        guard host.frame.contains(point), point.y >= top, point.y < top + 44 else { return false }
+        guard host.frame.contains(point), point.y >= top else { return false }
         let live = controls.allObjects.filter { $0.window === window && $0.isDescendant(of: host) && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty }
-        guard !live.isEmpty else { return false }
+        if let heading, heading.window === window, !heading.bounds.isEmpty {
+            guard point.y < convert(heading.bounds, from: heading).maxY else { return false }
+        } else {
+            // Settings owns its heading and registers its controls directly.
+            let bottom = live.map { convert($0.bounds, from: $0).maxY }.max()
+            guard let bottom, point.y < max(top + WorkbenchDesign.Height.sheetRow, bottom) else { return false }
+        }
         return !live.contains { $0.bounds.contains($0.convert(point, from: self)) }
     }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -496,6 +574,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
         if event.type == .leftMouseDown, canMovePanel, onTitle(point) {
             if event.clickCount == 2 {
                 Self.positions.removeValue(forKey: positionKey)
+                lastFrame = nil
                 needsLayout = true
                 layoutSubtreeIfNeeded()
             } else { drag = (point, visibleOrigin) }
@@ -518,6 +597,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
                                      y: start.origin.y + point.y - start.point.y), size: host.frame.size)
         Self.positions[positionKey] = origin
         host.setFrameOrigin(origin)
+        lastFrame = host.frame
     }
     override func mouseUp(with event: NSEvent) { drag = nil }
     override func scrollWheel(with event: NSEvent) {}
@@ -533,13 +613,13 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     private var observer: NSObjectProtocol?
     var didClose: (() -> Void)?
     var isVisible: Bool { overlay.superview != nil }
-    init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .init(width: 800, height: 640)) {
+    init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .media) {
         guard let root = WorkbenchChildPanels.panelContainer(on: owner) else { return nil }
         self.content = content; self.title = title
         let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
-        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
+        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, size: size).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
         overlay.positionID = size.isAlert ? "alert" : "viewer"
         gate.commit = { [weak self] in self?.close() }
         WorkbenchPopupOverlay.dismissForNewPanel(on: owner)
@@ -557,7 +637,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     }
     func setTitle(_ title: String) {
         self.title = title
-        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, includesNavigationHeader: overlay.size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visualContext)))
+        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, size: overlay.size).modifier(WorkbenchVisualBridge(context: visualContext)))
     }
     func orderFront() {
         guard let parent = overlay.superview else { return }
@@ -580,43 +660,287 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var workbenchChoicePrimary: Bool? = nil
+}
+
+private enum ChildActionRank: LayoutValueKey {
+    static let defaultValue = 1
+}
+
+/// A pair shares a baseline and equal hit areas. If the titles cannot fit,
+/// switch to the same full-width stack used for three choices.
+private struct ChildActionLayout: Layout {
+    let form: Bool
+    private let gap = WorkbenchDesign.Space.gap
+
+    private func slots(_ views: Subviews, width: CGFloat?) -> (width: CGFloat, height: CGFloat, stacked: Bool) {
+        let ideal = views.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let size: WorkbenchChildPanelSize = form ? .form : .ask
+        let slot = size.actionSlots(count: views.count, widest: ideal, available: width)
+        let height = views.map { $0.sizeThatFits(.init(width: slot.width, height: nil)).height }.max() ?? 0
+        return (slot.width, height, slot.stacked)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let slot = slots(subviews, width: proposal.width)
+        let count = CGFloat(subviews.count)
+        let natural = slot.stacked ? slot.width : (slot.width + gap) * count - gap
+        return .init(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? natural,
+                     height: slot.stacked ? (slot.height + gap) * count - gap : slot.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let slot = slots(subviews, width: bounds.width)
+        let order = subviews.indices.sorted {
+            subviews[$0][ChildActionRank.self] < subviews[$1][ChildActionRank.self]
+        }
+        for (index, id) in order.enumerated() {
+            let x = bounds.maxX - slot.width - (slot.stacked ? 0 : CGFloat(index) * (slot.width + gap))
+            let y = bounds.minY + (slot.stacked ? CGFloat(index) * (slot.height + gap) : 0)
+            subviews[id].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                               proposal: .init(width: slot.width, height: slot.height))
+        }
+    }
+}
+
+/// Keep the original Button action and role. Only the primary, nondestructive
+/// choice gets Return, even if the supplied button had a default shortcut.
+private struct ChildChoiceStyle: PrimitiveButtonStyle {
+    @Environment(\.workbenchChoicePrimary) private var primary
+    @Environment(\.keyboardShortcut) private var shortcut
+    @Environment(\.workbenchChildClose) private var gate
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let cancel = configuration.role == .cancel || shortcut == .cancelAction
+        let destructive = configuration.role == .destructive
+        let prominent = !cancel && !destructive && (primary ?? true)
+        let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        let ink = prominent ? palette.canvasColor : (destructive ? Color.red : palette.foregroundColor)
+        let fill = prominent ? palette.accentColor : palette.ink(WorkbenchDesign.Ink.sheetButton)
+        let activation: KeyboardShortcut? = cancel ? .cancelAction : (prominent ? .defaultAction : nil)
+        Button(role: configuration.role, action: {
+            guard gate?.isCurrentSurface() != false else { return }
+            configuration.trigger()
+        }) {
+            configuration.label
+                .fontWeight(prominent ? .semibold : .regular)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, WorkbenchDesign.Space.contentInset)
+                .padding(.vertical, WorkbenchDesign.Space.compactInset)
+                .frame(maxWidth: .infinity, minHeight: max(WorkbenchDesign.Height.composerControl,
+                                                           CGFloat(preferences.textPointSize) * 1.7),
+                       maxHeight: .infinity)
+                .foregroundStyle(ink)
+                .background(fill, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(ChildChoiceFeedback())
+        .keyboardShortcut(activation)
+        .layoutValue(key: ChildActionRank.self, value: cancel ? 2 : prominent ? 0 : 1)
+    }
+}
+
+private struct ChildChoiceFeedback: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(WorkbenchButtonFeedback(shape: Capsule(), isPressed: configuration.isPressed))
+            .opacity(enabled ? 1 : WorkbenchDesign.Ink.disabled)
+    }
+}
+
+/// For pages with a footer. The title stays with the host. The document is
+/// measured inside its single scroll view and only the document can shrink.
+struct WorkbenchChildSections<BodyContent: View, Actions: View>: View {
+    var size: WorkbenchChildPanelSize = .form
+    @ViewBuilder let content: BodyContent
+    @ViewBuilder let actions: Actions
+    @State private var documentHeight: CGFloat? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { documentHeight = $0 }
+            }
+            .frame(idealHeight: documentHeight, maxHeight: documentHeight)
+            .scrollBounceBehavior(.basedOnSize)
+            ChildActionLayout(form: size == .form) {
+                Group(subviews: actions) { buttons in
+                    ForEach(buttons) { button in
+                        button.environment(\.workbenchChoicePrimary, buttons.count > 2 ? button.id == buttons.first?.id : nil)
+                    }
+                }
+            }
+            .buttonStyle(ChildChoiceStyle())
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+        }
+    }
+}
+
+private struct ChildMeasurement: Equatable, Sendable {
+    let category: WorkbenchChildPanelSize
+    let content: CGSize
+    let fontSize: CGFloat
+    let aspect: CGFloat?
+    let animates: Bool
+}
+
+/// Ask the live view for its ideal height at the actual wrapping width. The
+/// second subview is a non-interactive geometry reader, never another editor.
+private struct ChildMeasurementLayout: Layout {
+    let category: WorkbenchChildPanelSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let page = subviews[0]
+        page.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        var measured = CGSize.zero
+        if category == .ask || category == .form || category == .read || category == .popover {
+            let width = category == .popover ? ceil(page.sizeThatFits(.unspecified).width) : bounds.width
+            let ideal = page.sizeThatFits(.init(width: bounds.width, height: nil))
+            measured = CGSize(width: width.isFinite ? width : 0, height: ideal.height.isFinite ? ceil(ideal.height) : 0)
+            // A flexible native editor, List or GeometryReader can return only
+            // a placeholder as its ideal. Offer it the available viewport.
+            let minimum = page.sizeThatFits(.init(width: bounds.width, height: 0))
+            let placeholder = ProposedViewSize.unspecified.replacingUnspecifiedDimensions().height
+            if ideal.height.isFinite, ideal.height <= minimum.height + placeholder,
+               page.sizeThatFits(.init(width: bounds.width, height: ideal.height + 1)).height > ideal.height {
+                measured.height = 0
+                if category == .popover { measured.width = 0 }
+            }
+        }
+        subviews[1].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(measured))
+    }
+}
+
+private struct ChildMediaAspect: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = value ?? nextValue()
+    }
+}
+
+extension View {
+    /// Supply the displayed picture's width/height once its metadata is known.
+    func workbenchMediaAspectRatio(_ ratio: CGFloat?) -> some View {
+        preference(key: ChildMediaAspect.self, value: ratio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
+    }
+}
+
 private struct WorkbenchChildSurface: View {
     let content: AnyView
     let gate: WorkbenchChildCloseGate
     let title: String
-    @Environment(\.dLanguageStore) private var language
-    let includesNavigationHeader: Bool
+    let size: WorkbenchChildPanelSize
     var onSettingsLayout: ((Bool) -> Void)?
+    @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasSettingsContent = false
-    private var contentClosesSheet: Bool { includesNavigationHeader || hasSettingsContent }
+    @State private var aspect: CGFloat?
+    private var settings: Bool { size == .settings || hasSettingsContent }
+    private var hasExit: Bool { !settings && size != .ask && size != .form && size != .popover }
     private let shape = RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.childRadius, style: .continuous)
     private func t(_ key: String) -> String { workflowText(language, "childPanel." + key) }
-    var body: some View {
-        VStack(spacing: 0) {
-            if !contentClosesSheet {
-                HStack {
-                    Text(title).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).lineLimit(2)
-                    Spacer(minLength: WorkbenchDesign.Sheet.contentInset)
-                    Button { gate.requestClose() } label: {
-                        Image(systemName: "xmark").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-                    }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control))
-                    .accessibilityLabel(title.isEmpty ? CommonText.closePanel.text(language) : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
-                    .help(CommonText.closePanel.text(language)).accessibilityIdentifier("child-panel-close")
-                    .background(WorkbenchPanelTitleControl())
+
+    private var exitButton: some View {
+        let back = gate.showsBack
+        let label = back ? workflowText(language, "refinement.shell.back") : CommonText.closePanel.text(language)
+        let diameter = max(WorkbenchDesign.Height.control, CGFloat(preferences.textPointSize) * 1.6)
+        return Button { gate.requestClose() } label: {
+            Image(systemName: back ? "chevron.backward" : "xmark")
+                .frame(width: diameter, height: diameter)
+        }
+        .buttonStyle(WorkbenchIconButtonStyle(diameter: diameter))
+        .accessibilityLabel(back || title.isEmpty ? label : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
+        .help(label).accessibilityIdentifier("child-panel-close")
+        .background(WorkbenchPanelTitleControl())
+    }
+
+    private func heading(_ text: String, exit: Bool) -> some View {
+        HStack(alignment: .top, spacing: WorkbenchDesign.Space.block) {
+            if exit && gate.showsBack { exitButton }
+            Text(verbatim: text)
+                .workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
+                .lineLimit(2).help(text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if exit && !gate.showsBack { exitButton }
+        }
+        .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+        .padding(.bottom, WorkbenchDesign.Space.block)
+        .fixedSize(horizontal: false, vertical: true)
+        .background { if !gate.asksToClose { WorkbenchPanelTitleControl(titleRegion: true) } }
+        .layoutPriority(2)
+    }
+
+    private func measured<Page: View>(_ category: WorkbenchChildPanelSize, prompt: Bool,
+                                      @ViewBuilder page: () -> Page) -> some View {
+        let font = CGFloat(preferences.textPointSize)
+        let animate = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
+        let ratio = category == .media ? aspect : nil
+        return ChildMeasurementLayout(category: category) {
+            VStack(alignment: .leading, spacing: 0) { page() }
+                .padding(WorkbenchDesign.Sheet.contentInset)
+            Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+                .onGeometryChange(for: ChildMeasurement.self) { geometry in
+                    ChildMeasurement(category: category, content: geometry.size, fontSize: font,
+                                     aspect: ratio, animates: animate)
+                } action: { value in
+                    gate.surface?.fit(value, prompt: prompt)
                 }
-                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
-                .padding(.bottom, WorkbenchDesign.Space.block)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            measured(settings ? .settings : size, prompt: false) {
+                if !settings && (hasExit || !title.isEmpty) { heading(title, exit: hasExit) }
+                content.frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().disabled(gate.saving)
+            .opacity(gate.asksToClose ? 0 : 1)
+            .disabled(gate.asksToClose || gate.saving)
+            .allowsHitTesting(!gate.asksToClose)
+            .accessibilityHidden(gate.asksToClose)
+            .onPreferenceChange(WorkbenchSettingsSheetPreference.self) { preference in
+                guard preference != hasSettingsContent else { return }
+                hasSettingsContent = preference
+                onSettingsLayout?(preference)
+            }
+            .onPreferenceChange(ChildMediaAspect.self) { aspect = $0 }
+            .environment(\.workbenchContentClosesSheet, settings)
+            if gate.asksToClose {
+                measured(.ask, prompt: true) {
+                    heading(t(gate.save == nil ? "unsubmitted" : "unsaved"), exit: false)
+                    WorkbenchChildSections(size: .ask) {
+                        if let failure = gate.failure {
+                            WorkbenchIssueText(raw: failure, key: gate.failureKey, arguments: gate.failureArguments)
+                                .foregroundStyle(.red).textSelection(.enabled)
+                        }
+                        if gate.saving { ProgressView() }
+                    } actions: {
+                        if gate.save != nil { Button(t("save")) { gate.saveAndClose() } }
+                        if gate.allowsDiscard {
+                            Button(t(gate.save == nil ? "discard" : "withoutSaving"), role: .destructive) { gate.discard() }
+                        }
+                        Button(t("keep"), role: .cancel) { gate.keepEditing() }
+                    }
+                    .disabled(gate.saving)
+                }
+                .accessibilityIdentifier("child-panel-unsaved")
+            }
         }
-        .onPreferenceChange(WorkbenchSettingsSheetPreference.self) { preference in
-            guard preference != hasSettingsContent else { return }
-            hasSettingsContent = preference
-            onSettingsLayout?(preference)
-        }
-        .environment(\.workbenchContentClosesSheet, contentClosesSheet)
-        .padding(WorkbenchDesign.Sheet.contentInset)
         .workbenchSheetFont(WorkbenchDesign.Font.body)
         .environment(\.workbenchChildClose, gate)
         .groupBoxStyle(WorkbenchSheetGroupStyle())
@@ -625,26 +949,6 @@ private struct WorkbenchChildSurface: View {
         .workbenchTheme(paintsCanvas: false)
         .workbenchPanel(in: shape)
         .onExitCommand { gate.requestClose() }
-        .overlay {
-            if gate.asksToClose {
-                ZStack {
-                    shape.fill(Color.black.opacity(0.08)).contentShape(shape).onTapGesture { gate.keepEditing() }
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(t(gate.save == nil ? "unsubmitted" : "unsaved")).font(.headline)
-                        if let failure = gate.failure { WorkbenchIssueText(raw: failure, key: gate.failureKey, arguments: gate.failureArguments).foregroundStyle(.red).textSelection(.enabled) }
-                        if gate.saving { ProgressView() }
-                        HStack {
-                            Button(t("keep")) { gate.keepEditing() }.keyboardShortcut(.cancelAction)
-                            Spacer()
-                            if gate.allowsDiscard { Button(t(gate.save == nil ? "discard" : "withoutSaving"), role: .destructive) { gate.discard() } }
-                            if gate.save != nil { Button(t("save")) { gate.saveAndClose() }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction) }
-                        }.buttonStyle(WorkbenchGlassButtonStyle())
-                        .environment(\.workbenchActionHeight, WorkbenchDesign.Height.control).disabled(gate.saving)
-                    }.padding(WorkbenchDesign.Sheet.contentInset).frame(maxWidth: 520).workbenchPanel(cornerRadius: WorkbenchSurfaceMetrics.childRadius)
-                    .environment(\.workbenchChildClose, gate)
-                }.accessibilityIdentifier("child-panel-unsaved")
-            }
-        }
     }
 }
 
@@ -655,41 +959,55 @@ private struct WorkbenchChildSurface: View {
     public static func present(_ alert: NSAlert, owner: NSWindow?,
                                cancelResponse: NSApplication.ModalResponse = .alertSecondButtonReturn,
                                destructiveIndices: Set<Int> = []) async -> NSApplication.ModalResponse {
-        guard let owner, let canvas = WorkbenchBackgroundOwner.attachedCanvas(in: owner),
+        let cancelIndex = cancelResponse.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        let buttons = alert.buttons.enumerated().map { index, button in
+            Choice(id: index, title: button.title, isDefault: button.keyEquivalent == "\r",
+                   destructive: destructiveIndices.contains(index) || button.hasDestructiveAction,
+                   cancel: alert.buttons.count > 1 && index == cancelIndex, enabled: button.isEnabled)
+        }
+        guard !buttons.isEmpty, let owner, let canvas = WorkbenchBackgroundOwner.attachedCanvas(in: owner),
               let state = canvas.presentationState else {
+            for choice in buttons where choice.destructive {
+                let button = alert.buttons[choice.id]
+                button.hasDestructiveAction = true
+                if button.keyEquivalent == "\r" { button.keyEquivalent = "" }
+            }
             if let owner { return await alert.beginSheetModal(for: owner) }
             return alert.runModal()
         }
         let request = Pending()
         return await withCheckedContinuation { continuation in
             request.continuation = continuation
-            let buttons = alert.buttons.enumerated().map { index, button in
-                Choice(id: index, title: button.title, isDefault: button.keyEquivalent == "\r",
-                    destructive: destructiveIndices.contains(index))
-            }
-            let body = VStack(alignment: .leading, spacing: 16) {
-                ScrollView { Text(alert.informativeText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                HStack(spacing: 8) {
-                    ForEach(buttons) { choice in
-                        Button(choice.title, role: choice.destructive ? .destructive : nil) {
-                            request.finish(.init(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + choice.id))
-                        }.buttonStyle(WorkbenchGlassButtonStyle(prominent: choice.isDefault && !choice.destructive))
-                            .modifier(DefaultAction(enabled: choice.isDefault)).frame(minHeight: 36)
+            let candidate = buttons.first { $0.isDefault && !$0.cancel } ?? buttons.first { !$0.cancel }
+            let body = WorkbenchChildSections(size: .ask) {
+                if !alert.informativeText.isEmpty {
+                    Text(verbatim: alert.informativeText).textSelection(.enabled)
+                }
+            } actions: {
+                ForEach(buttons) { choice in
+                    let primary = choice.id == candidate?.id && !choice.destructive
+                    Button(choice.title, role: choice.role) {
+                        request.finish(.init(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + choice.id))
                     }
-                }.environment(\.workbenchActionHeight, 36).frame(maxWidth: .infinity, alignment: .trailing)
-            }.padding(20)
+                    .disabled(!choice.enabled)
+                    .environment(\.workbenchChoicePrimary, primary)
+                    .layoutValue(key: ChildActionRank.self, value: choice.cancel ? 2 : primary ? 0 : 1)
+                }
+            }
             request.panel = WorkbenchChildPanelHandle(owner: owner, title: alert.messageText, content: AnyView(body),
-                preferences: state, language: canvas.presentationLanguage, size: .alert)
+                preferences: state, language: canvas.presentationLanguage, size: .ask)
             request.panel?.didClose = { request.finish(cancelResponse) }
             if request.panel == nil { request.finish(cancelResponse) }
         }
     }
-    private struct Choice: Identifiable { let id: Int; let title: String; let isDefault: Bool; let destructive: Bool }
-    private struct DefaultAction: ViewModifier {
+    private struct Choice: Identifiable {
+        let id: Int
+        let title: String
+        let isDefault: Bool
+        let destructive: Bool
+        let cancel: Bool
         let enabled: Bool
-        @ViewBuilder func body(content: Content) -> some View {
-            if enabled { content.keyboardShortcut(.defaultAction) } else { content }
-        }
+        var role: ButtonRole? { destructive ? .destructive : (cancel ? .cancel : nil) }
     }
     @MainActor private final class Pending {
         var continuation: CheckedContinuation<NSApplication.ModalResponse, Never>?
@@ -732,6 +1050,9 @@ private struct ChildPresentation: NSViewRepresentable {
     let close: () -> Void
     let onDismiss: (() -> Void)?
     func makeNSView(context: Context) -> Marker { Marker() }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Marker, context: Context) -> CGSize? {
+        size == .popover ? proposal.replacingUnspecifiedDimensions() : .zero
+    }
     func updateNSView(_ marker: Marker, context: Context) {
         marker.positionID = positionID
         marker.configure(identity: identity, content: content, title: title, size: size,
@@ -773,7 +1094,7 @@ private struct ChildPresentation: NSViewRepresentable {
             gate.commit = close
             let visual = WorkbenchVisualContext.child(in: window, cached: presentedBackground, environment: environment)
             presentedBackground = visual.background
-            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader,
+            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, size: nextSize,
                 onSettingsLayout: { [weak self, weak gate] value in
                     guard let current = self?.overlay, current.gate === gate else { return }
                     current.contentIsSettings = value
@@ -784,6 +1105,7 @@ private struct ChildPresentation: NSViewRepresentable {
                 let panel = WorkbenchChildOverlay(content: surface, gate: gate, size: nextSize)
                 WorkbenchPopupOverlay.dismissForNewPanel(on: window)
                 panel.positionID = positionID
+                panel.anchor = self
                 panel.captureFocus(window); panel.frame = root.bounds
                 overlay = panel; root.addSubview(panel, positioned: .above, relativeTo: nil)
                 WorkbenchChildPanels.add(panel); panel.needsLayout = true
@@ -819,11 +1141,10 @@ extension View {
     func workbenchConfirmation<Actions: View, Message: View>(_ title: String,
         isPresented: Binding<Bool>, @ViewBuilder actions: () -> Actions,
         @ViewBuilder message: () -> Message) -> some View {
-        workbenchSheet(isPresented: isPresented, title: title, size: .alert) {
-            VStack(alignment: .leading, spacing: 16) {
-                ScrollView { message().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                HStack(spacing: 8) { actions() }.environment(\.workbenchActionHeight, 36).frame(maxWidth: .infinity, alignment: .trailing)
-            }.padding(20)
+        workbenchSheet(isPresented: isPresented, title: title, size: .ask) {
+            WorkbenchChildSections(size: .ask) {
+                message().textSelection(.enabled)
+            } actions: { actions() }
         }
     }
     func workbenchConfirmation<Value, Actions: View, Message: View>(_ title: String,
@@ -840,24 +1161,24 @@ extension View {
     func workbenchCloseProtection(isDirty: Bool, isSaving: Bool = false, allowsDiscard: Bool = true, save: (() async throws -> Void)? = nil) -> some View {
         background(ChildProtection(dirty: isDirty, busy: isSaving, allowsDiscard: allowsDiscard, save: save).frame(width: 0, height: 0))
     }
-    public func workbenchSheet<Content: View>(isPresented: Binding<Bool>, title: String = "", size: WorkbenchChildPanelSize = .init(), positionID: String? = nil,
+    public func workbenchSheet<Content: View>(isPresented: Binding<Bool>, title: String = "", size: WorkbenchChildPanelSize = .read, positionID: String? = nil,
                                       onDismiss: (() -> Void)? = nil, @ViewBuilder content: () -> Content) -> some View {
         background(ChildPresentation(positionID: positionID ?? String(reflecting: Content.self), identity: isPresented.wrappedValue ? AnyHashable(true) : nil,
             content: isPresented.wrappedValue ? AnyView(content()) : nil, title: title, size: size,
-            close: { isPresented.wrappedValue = false }, onDismiss: onDismiss).frame(width: 0, height: 0))
+            close: { isPresented.wrappedValue = false }, onDismiss: onDismiss))
     }
-    public func workbenchSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", size: WorkbenchChildPanelSize = .init(), positionID: String? = nil,
+    public func workbenchSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", size: WorkbenchChildPanelSize = .read, positionID: String? = nil,
                                                          onDismiss: (() -> Void)? = nil, @ViewBuilder content: (Item) -> Content) -> some View {
         let capturedID = item.wrappedValue?.id
         return background(ChildPresentation(positionID: positionID ?? String(reflecting: Content.self), identity: item.wrappedValue.map { AnyHashable($0.id) },
             content: item.wrappedValue.map { AnyView(content($0)) }, title: title, size: size,
-            close: { if item.wrappedValue?.id == capturedID { item.wrappedValue = nil } }, onDismiss: onDismiss).frame(width: 0, height: 0))
+            close: { if item.wrappedValue?.id == capturedID { item.wrappedValue = nil } }, onDismiss: onDismiss))
     }
     func workbenchPopover<Content: View>(isPresented: Binding<Bool>, title: String = "", arrowEdge: Edge = .top, @ViewBuilder content: () -> Content) -> some View {
-        workbenchSheet(isPresented: isPresented, title: title, size: .centeredPopover, content: content)
+        workbenchSheet(isPresented: isPresented, title: title, size: .popover, content: content)
     }
     func workbenchPopover<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", @ViewBuilder content: (Item) -> Content) -> some View {
-        workbenchSheet(item: item, title: title, size: .centeredPopover, content: content)
+        workbenchSheet(item: item, title: title, size: .popover, content: content)
     }
 }
 

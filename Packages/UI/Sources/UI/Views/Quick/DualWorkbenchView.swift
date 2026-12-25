@@ -948,7 +948,7 @@ public struct DualWorkbenchView: View {
             modes: Entry.allCases.map { mode in .init(action((mode == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)) { navigate(to: mode) }, selected: entry == mode) },
             sidebars: [action(systemMenuText(language, sidebarState.leading ? "hideLeft" : "showLeft")) { sidebarState.leading.toggle() },
                        action(systemMenuText(language, sidebarState.trailing ? "hideRight" : "showRight")) { sidebarState.trailing.toggle() }],
-            help: action(systemMenuText(language, "guide")) { featureHelp.presentation = .init(featureID: nil, token: nil, context: nil) },
+            help: action(systemMenuText(language, "guide")) { featureHelp.presentation = .workspace(workflow: entry == .workflow, chat: quick.category == .text && quick.textPresentation == .chat) },
             thirdPartyNotices: action(workflowText(language, "notices.title")) { noticesVisible = true },
             stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(CommonText.stopGeneration.text(language), enabled: originalQuick.isRunning && stopID != nil && !originalQuick.isCancelling) {
                 if let stopID { originalQuick.requestStop(for: stopID) }
@@ -976,7 +976,6 @@ public struct DualWorkbenchView: View {
     private let navigationModeWidth: CGFloat = WorkbenchDesign.Shell.modeGroupWidth
     private let navigationTop = WorkbenchDesign.Shell.stripTop
     @State private var windowControlSize = CGSize(width: 80, height: 32)
-    @Namespace private var modeIndicator
     @Environment(\.accessibilityReduceMotion) private var reduceShellMotion
     @Environment(\.colorScheme) private var shellScheme
     private var shellPalette: WorkbenchPalette {
@@ -985,23 +984,18 @@ public struct DualWorkbenchView: View {
     @State private var assetNavigationTarget = WorkflowAssetDragButton.Target()
 
     private var modeSwitcher: some View {
-        HStack(spacing: WorkbenchDesign.Space.segmentGap) {
-            ForEach(Entry.allCases, id: \.self) { mode in
-                let title = (mode == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)
-                Button { navigate(to: mode) } label: {
-                    Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: WorkbenchDesign.Icon.action))
-                        .foregroundStyle(shellPalette.ink(entry == mode ? 1 : WorkbenchDesign.Ink.toolbarResting)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-                        .background { if entry == mode { WorkbenchControlShape.circle.fill(shellPalette.ink(WorkbenchDesign.Ink.selected))
-                            .matchedGeometryEffect(id: "mode", in: modeIndicator) } }
-                }
-                .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(title).accessibilityLabel(title)
-                .accessibilityAddTraits(entry == mode ? .isSelected : [])
-                .accessibilityIdentifier("workbench-entry-" + mode.rawValue)
-                .background { if mode == .quick { WorkflowAssetDragButton(target: assetNavigationTarget).accessibilityHidden(true) } }
+        WorkbenchGlassSegments(title: consistencyText(language, "APP-MODE"),
+            selection: Binding(get: { entry }, set: { navigate(to: $0) }),
+            choices: Entry.allCases.map { ($0, ($0 == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)) },
+            identifiers: Entry.allCases.map { "workbench-entry-" + $0.rawValue },
+            trackThickness: WorkbenchDesign.Height.control,
+            symbols: Entry.allCases.map { $0 == .quick ? "bolt" : "flowchart" }, alwaysIcons: true)
+            .background(alignment: .leading) {
+                WorkflowAssetDragButton(target: assetNavigationTarget)
+                    .frame(width: WorkbenchDesign.Height.control).accessibilityHidden(true)
             }
-        }
-        .animation(reduceShellMotion || automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: entry)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("workbench-entry").workbenchHelp("APP-MODE")
+            .accessibilityIdentifier("workbench-entry")
+            .workbenchHelp("APP-MODE")
     }
     private func globalButton(_ id: String, symbol: String, action: @escaping () -> Void) -> some View {
         let title = workflowText(language, "shell.global." + id + "Help")
@@ -1013,6 +1007,39 @@ public struct DualWorkbenchView: View {
         .accessibilityIdentifier("workbench-global-" + id)
     }
 
+    @ViewBuilder private var localFeedback: some View {
+        if let issue {
+            HStack {
+                WorkbenchIssueText(raw: issue, key: issueValue?.code, arguments: issueArguments)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if let failedAssetRoute {
+                    Button(baselineText(language, "files.inspect")) {
+                        self.issue = nil; self.failedAssetRoute = nil
+                        if libraryVisible { returnToLibrary = true; pendingFilesRoute = failedAssetRoute; libraryVisible = false }
+                        else { filesRoute = failedAssetRoute }
+                    }
+                }
+                Button(baselineText(language, "label.ok")) { self.issue = nil; failedAssetRoute = nil }
+            }.padding(10).workbenchPanel(cornerRadius: 12)
+        }
+    }
+
+    @ViewBuilder private var cleanupFeedback: some View {
+        if automaticQuickModel.temporaryCleanupPending {
+            HStack {
+                Text(workflowText(language, "chat.temporary.cleanupPending"))
+                Spacer()
+                Button(workflowText(language, "workbench.startup.retry")) {
+                    automaticQuickModel.temporaryCleanupPending = false
+                    Task { @MainActor in await automaticQuickModel.retryTemporaryCleanup() }
+                }
+                Button(baselineText(language, "label.ok")) { automaticQuickModel.temporaryCleanupPending = false }
+            }.padding(10).workbenchPanel(cornerRadius: 12)
+        }
+    }
+
+    @State private var displayWidth = NSScreen.main?.visibleFrame.width ?? WorkbenchSidebarLayout.minimumWindowWidth
     @ViewBuilder private var workspaceContent: some View {
         #if DEBUG
         let _ = WorkbenchCategoryUpdateProbe.workbenchBody?()
@@ -1118,7 +1145,20 @@ public struct DualWorkbenchView: View {
             }
 
         }
-        .frame(minWidth: WorkbenchSidebarLayout.minimumWindowWidth, minHeight: 580)
+        .frame(minWidth: min(displayWidth, WorkbenchSidebarLayout.minimumWindowWidth), minHeight: 580)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { note in
+            if let window = note.object as? NSWindow, window.isMainWindow,
+               let width = window.screen?.visibleFrame.width { displayWidth = width }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            if let screen = NSApp.mainWindow?.screen { displayWidth = screen.visibleFrame.width }
+        }
+        .overlay(alignment: .bottom) {
+            VStack {
+                if !libraryVisible { localFeedback }
+                cleanupFeedback
+            }.padding(.horizontal, 12).padding(.bottom, 8)
+        }
 
         #if DEBUG
         .onAppear { testNavigationObserver?(navigate(to:)) }
@@ -1191,7 +1231,7 @@ public struct DualWorkbenchView: View {
         .focusedSceneValue(\.workbenchSave, canPresentSettings ? saveCommand : nil)
         .environment(\.workbenchSaveAction, canPresentSettings ? saveCommand : nil)
         .environment(\.workbenchHelpStore, featureHelp)
-        .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help")) { presentation in
+        .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help"), size: .read) { presentation in
             WorkbenchFeatureGuide(presentation: presentation, store: featureHelp)
                 .environment(\.dLanguageStore, language)
         }
@@ -1234,8 +1274,9 @@ public struct DualWorkbenchView: View {
             }
         }
         .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory.map { pickerTitle($0) } ?? CommonText.library.text(language),
-            size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), positionID: modelPickerCategory == nil ? "library" : "picker", onDismiss: finishLibraryDismissal) {
+            size: .browse, positionID: modelPickerCategory == nil ? "library" : "picker", onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
+                localFeedback
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
                     Text(t("checkingModel"))
                         .font(.caption).foregroundStyle(.workbenchDetail).padding(.vertical, 5)
@@ -1265,9 +1306,8 @@ public struct DualWorkbenchView: View {
             .task { await refreshLibrary(checkModels: true) }
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
-        .workbenchSheet(isPresented: $projectsVisible, title: workflowText(language, "childPanel.name.projects")) {
+        .workbenchSheet(isPresented: $projectsVisible, title: workflowText(language, "childPanel.name.projects"), size: .browse) {
             VStack(spacing: 0) {
-                HStack { Button(baselineText(language, "label.back")) { projectsVisible = false }.keyboardShortcut(.cancelAction); Text(baselineText(language, "label.projects")).font(.headline); Spacer() }.padding()
                 ProjectChooserView(recentProjects: model.recentProjects, isBusy: model.isChangingProject,
                     onNew: { Task { if await model.newProject() { projectsVisible = false; navigate(to: .workflow) } } },
                     onOpen: { Task { if await model.openProject() { projectsVisible = false; navigate(to: .workflow) } } },
@@ -1279,7 +1319,7 @@ public struct DualWorkbenchView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
-        .workbenchSheet(item: $filesRoute, title: workflowText(language, "childPanel.name.files")) { route in
+        .workbenchSheet(item: $filesRoute, title: workflowText(language, "childPanel.name.files"), size: .browse) { route in
             ProjectFilesView(store: route.store, instanceID: route.instanceID,
                 isActive: { (canvasModel.projectSession.currentStore === route.store &&
                     canvasModel.manifest?.effectiveInstanceID == route.instanceID) ||
@@ -1353,7 +1393,7 @@ public struct DualWorkbenchView: View {
     }
     private var presentedWorkspace: some View {
         workspacePanels
-        .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), positionID: library.workspace == "downloads" ? "downloads" : "models", onDismiss: restoreLibraryIfNeeded) {
+        .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .browse, positionID: library.workspace == "downloads" ? "downloads" : "models", onDismiss: restoreLibraryIfNeeded) {
             ModelLibraryView(model: library)
                 .startModelPicker(returnAfterDownload: returnToLibrary && modelPickerCategory != nil,
                                   didChooseTarget: { returnToLibrary = false },
@@ -1366,23 +1406,16 @@ public struct DualWorkbenchView: View {
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
 
-        .workbenchSheet(isPresented: $languageVisible, title: workflowText(language, "childPanel.name.language")) {
+        .workbenchSheet(isPresented: $languageVisible, title: workflowText(language, "childPanel.name.language"), size: .form) {
             VStack {
-                HStack { Button(baselineText(language, "label.back")) { languageVisible = false }.keyboardShortcut(.cancelAction); Spacer() }
                 if let language { LanguageSettingsView(store: language) }
+                HStack {
+                    Spacer()
+                    Button(workspaceText(language, "cancel"), role: .cancel) { languageVisible = false }.keyboardShortcut(.cancelAction)
+                }
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
-        .workbenchConfirmation(consistencyText(language, "error.incomplete"), isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil; failedAssetRoute = nil } })) {
-            Button(baselineText(language, "label.ok")) { issue = nil; failedAssetRoute = nil }.keyboardShortcut(.defaultAction)
-            if let failedAssetRoute {
-                Button(baselineText(language, "files.inspect", fallback: "查看文件位置")) {
-                    issue = nil; self.failedAssetRoute = nil
-                    if libraryVisible { returnToLibrary = true; pendingFilesRoute = failedAssetRoute; libraryVisible = false }
-                    else { filesRoute = failedAssetRoute }
-                }
-            }
-        } message: { WorkbenchIssueText(raw: issue ?? "", key: issueValue?.code, arguments: issueArguments) }
         .task {
             if quick.state.drafts.isEmpty && quick.state.navigation == nil { quick.select(operationID: "d.model.language", modelID: "") }
             await refreshLibrary(checkModels: false)
@@ -1390,21 +1423,13 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
-        .workbenchConfirmation(consistencyText(language, "error.incomplete"),
-            isPresented: Binding(get: { automaticQuickModel.temporaryCleanupPending },
-                set: { automaticQuickModel.temporaryCleanupPending = $0 })) {
-            Button(workflowText(language, "workbench.startup.retry")) {
-                automaticQuickModel.temporaryCleanupPending = false
-                Task { @MainActor in await automaticQuickModel.retryTemporaryCleanup() }
-            }
-            Button(baselineText(language, "label.ok")) { automaticQuickModel.temporaryCleanupPending = false }
-        } message: { Text(workflowText(language, "chat.temporary.cleanupPending")) }
         .workbenchSheet(isPresented: Binding(get: { pictureConfirmation != nil },
             set: { if !$0 { pictureConfirmation = nil } }), title: workflowText(language, "chat.transfer.imageTitle"),
-            size: .init(width: 560, height: PicturePrompt.height(pictureConfirmation?.text ?? ""))) {
+            size: .form) {
             VStack(alignment: .leading, spacing: 10) {
                 TextEditor(text: Binding(get: { pictureConfirmation?.text ?? "" },
                     set: { pictureConfirmation?.text = $0 }))
+                    .frame(minHeight: 70, idealHeight: max(70, PicturePrompt.height(pictureConfirmation?.text ?? "") - 206))
                     .font(.body).accessibilityIdentifier("chat-transfer-editor")
                     .accessibilityLabel(workflowText(language, "chat.transfer.imageTitle"))
                 Text(workflowText(language, "chat.transfer.trim"))
@@ -1418,7 +1443,8 @@ public struct DualWorkbenchView: View {
                               !request.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                         pictureConfirmation = nil
                         beginPictureTransfer(request)
-                    }.disabled(pictureConfirmation?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+                    }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                    .disabled(pictureConfirmation?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
                         .accessibilityIdentifier("chat-transfer-confirm")
                 }
             }.padding(20)
@@ -1478,14 +1504,13 @@ public struct DualWorkbenchView: View {
     public var body: some View {
         presentedWorkspace
         .disclosureGroupStyle(WorkbenchDisclosureStyle())
-        .workbenchSheet(item: $previewAsset, title: workflowText(language, "childPanel.name.preview"), onDismiss: {
+        .workbenchSheet(item: $previewAsset, title: workflowText(language, "childPanel.name.preview"), size: .media, onDismiss: {
             if let pendingFilesRoute {
                 returnToLibrary = false; filesRoute = pendingFilesRoute; self.pendingFilesRoute = nil
             }
             else { restoreLibraryIfNeeded() }
         }) { value in
             VStack {
-                HStack { Button(baselineText(language, "label.back")) { previewAsset = nil }.keyboardShortcut(.cancelAction); Spacer() }
                 QuickAssetPreview(store: value.store, reference: value.reference, compact: false)
                 if let target = value.chatTarget, let sessionID = value.chatSessionID, let choice = value.chatChoice {
                     ChatLibraryAttachmentButton(chat: target, sessionID: sessionID, source: value.store, choice: choice,
@@ -1501,13 +1526,16 @@ public struct DualWorkbenchView: View {
                         previewAsset = nil
                     }
                 }
-            }.padding(20).frame(minWidth: 560, minHeight: 360)
+            }.padding(20)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
-        .workbenchSheet(item: $libraryInfo, title: workflowText(language, "childPanel.name.details"), onDismiss: restoreLibraryIfNeeded) { value in
-            VStack(alignment: .leading, spacing: 14) { HStack { Button(baselineText(language, "label.back")) { libraryInfo = nil }; Text(value.item.title).font(.title2); Spacer() }
-                Text(value.item.detail); ForEach(value.facts, id: \.self) { Text($0).textSelection(.enabled) }
-            }.padding(24).frame(minWidth: 550, minHeight: 280)
+        .workbenchSheet(item: $libraryInfo, title: libraryInfo?.item.title ?? CommonText.library.text(language), size: .read, onDismiss: restoreLibraryIfNeeded) { value in
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+                    Text(value.item.detail)
+                    ForEach(value.facts, id: \.self) { Text($0).textSelection(.enabled) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .environment(\.metadataEditorLifecycle, MetadataEditorLifecycle(begin: model.beginEditing, end: model.endEditing))

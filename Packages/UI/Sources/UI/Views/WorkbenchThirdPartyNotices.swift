@@ -10,6 +10,37 @@ struct WorkbenchNoticeFile: Identifiable, Sendable, Equatable {
     let byteCount: Int?
     let sha256: String?
     var id: String { group + ":" + relativePath }
+
+    // Only presentation uses these names. Selection, validation and reading
+    // always use the complete inventory entry, including its relative path.
+    var componentName: String {
+        let parts = relativePath.split(separator: "/")
+        let stem = documentName
+        if let distribution = parts.last(where: { $0.hasSuffix(".dist-info") && $0 != ".dist-info" }) {
+            return String(distribution.dropLast(".dist-info".count))
+        }
+        if stem.hasPrefix("LICENSE."), stem != "LICENSE." { return String(stem.dropFirst("LICENSE.".count)) }
+        for suffix in ["-THIRD_PARTY_NOTICES", "-MIT-LICENSE", "-LICENSE", "-MIT"] where stem.hasSuffix(suffix) && stem != suffix {
+            return String(stem.dropLast(suffix.count))
+        }
+        if let parent = parts.dropLast().last, parent.lowercased() == "licenses" {
+            if !["LICENSE", "LICENCE", "NOTICE", "AUTHORS", "COPYING", "SOURCES", "SOURCE"].contains(stem.uppercased()) {
+                return stem
+            }
+            return parts.dropLast(2).last.map(String.init) ?? group
+        }
+        guard let parent = parts.dropLast().last,
+              !["_D_runtime_notices", "native", "vendor", "site-packages"].contains(String(parent)) else { return group }
+        return String(parent)
+    }
+
+    var documentName: String {
+        let name = relativePath.split(separator: "/").last.map(String.init) ?? group
+        for suffix in [".txt", ".md", ".json"] where name.lowercased().hasSuffix(suffix) {
+            return String(name.dropLast(suffix.count))
+        }
+        return name
+    }
 }
 
 enum WorkbenchNoticeReader {
@@ -81,22 +112,23 @@ struct WorkbenchThirdPartyNotices: View {
     @State private var failed = false
     private func t(_ key: String) -> String { workflowText(language, "notices." + key) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(t("scope")).font(.caption).foregroundStyle(.workbenchDetail)
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+            Text(t("scope")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if failed { Text(t("unavailable")).foregroundStyle(.red) }
-            HStack(spacing: 16) {
-                List(selection: $selection) {
-                    ForEach(files) { file in
-                        VStack(alignment: .leading) {
-                            Text(file.group).font(.caption).foregroundStyle(.workbenchDetail)
-                            Text(file.relativePath).font(.caption).lineLimit(2)
-                        }.tag(file.id).listRowBackground(Color.clear)
+            GeometryReader { geometry in
+                HStack(spacing: WorkbenchDesign.Space.groupInset) {
+                    List(files, selection: $selection) { file in
+                        row(file).tag(file.id).workbenchListRow(selected: selection == file.id)
                     }
-                }.listStyle(.plain).scrollContentBackground(.hidden)
-                .frame(width: 250).accessibilityLabel(t("list"))
-                NoticeReadOnlyText(text: bodyText).accessibilityLabel(t("document"))
+                    .workbenchListStyle()
+                    .frame(width: geometry.size.width / 3)
+                    .accessibilityLabel(t("list"))
+                    NoticeReadOnlyText(text: bodyText).accessibilityLabel(t("document"))
+                }
             }
-        }.padding(20).frame(width: 760, height: 540)
+        }
+        .workbenchSheetFont(WorkbenchDesign.Font.body)
+        .padding(WorkbenchDesign.Space.contentInset)
         .task {
             guard let engines = Bundle.main.resourceURL?.appendingPathComponent("Engines"), let ui = Bundle.module.resourceURL else { failed = true; return }
             do { files = try await Task.detached(priority: .utility) { try WorkbenchNoticeReader.index(engines: engines, ui: ui) }.value; selection = files.first?.id }
@@ -110,22 +142,56 @@ struct WorkbenchThirdPartyNotices: View {
             } catch { guard !Task.isCancelled else { return }; bodyText = ""; failed = true }
         }
     }
+
+    private func row(_ file: WorkbenchNoticeFile) -> some View {
+        let component = file.componentName
+        let name = file.documentName
+        let document: String
+        if file.relativePath == "Chat-Third-Party-Notices.txt" {
+            document = CommonText.chat.text(language)
+        } else if name.hasPrefix(component + "-") {
+            document = String(name.dropFirst(component.count + 1))
+        } else if name == "LICENSE." + component {
+            document = String(name.dropLast(component.count + 1))
+        } else {
+            document = name
+        }
+        let detail = [file.group, document].filter { $0 != component }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            Text(component)
+                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: selection == file.id ? .semibold : .regular)
+            if !detail.isEmpty {
+                Text(detail).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            }
+        }
+        .lineLimit(2)
+        .help([component, detail].filter { !$0.isEmpty }.joined(separator: "\n"))
+    }
 }
 
 private struct NoticeReadOnlyText: NSViewRepresentable {
     let text: String
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView(), editor = NSTextView()
         editor.isEditable = false; editor.isSelectable = true; editor.isRichText = false
-        editor.drawsBackground = false; editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        editor.textColor = .labelColor; editor.isVerticallyResizable = true; editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = true; editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]; editor.textContainer?.widthTracksTextView = true
         editor.maxSize = .init(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.documentView = editor
         return scroll
     }
     func updateNSView(_ view: NSScrollView, context: Context) {
-        guard let editor = view.documentView as? NSTextView, editor.string != text else { return }
-        editor.string = text; editor.scrollToBeginningOfDocument(nil)
+        guard let editor = view.documentView as? NSTextView else { return }
+        let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        let font = NSFont.monospacedSystemFont(ofSize: CGFloat(preferences.textPointSize), weight: .regular)
+        if editor.font != font { editor.font = font }
+        WorkbenchNativeTextAppearance.apply(view, editor: editor, color: NSColor(palette.foregroundColor))
+        if editor.string != text {
+            editor.string = text
+            editor.scrollToBeginningOfDocument(nil)
+        }
     }
 }

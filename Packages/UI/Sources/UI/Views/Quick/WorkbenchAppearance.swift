@@ -458,8 +458,8 @@ private struct WorkbenchThemeModifier: ViewModifier {
     @Environment(\.colorScheme) private var systemScheme
     func body(content: Content) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? systemScheme)
-        content.foregroundStyle(palette.foregroundColor, palette.secondaryColor)
-            .focusEffectDisabled()
+        content.workbenchScrollOverlays()
+            .foregroundStyle(palette.foregroundColor, palette.secondaryColor)
             .tint(palette.accentColor)
             .buttonStyle(WorkbenchGlassButtonStyle())
             .menuStyle(WorkbenchGlassMenuStyle())
@@ -553,143 +553,6 @@ private struct WorkbenchGlassButtonBody: View {
             .background(fill, in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))
             .opacity(isEnabled ? 1 : 0.45)
-    }
-}
-/// All finite lens selectors share local preview; business bindings only receive a
-/// final choice. Native buttons retain keyboard and accessibility activation.
-struct WorkbenchGlassSegments<Value: Hashable>: View {
-    let title: String
-    @Binding var selection: Value
-    let choices: [(Value, String)]
-    var featureIDs: [String]? = nil
-    var identifiers: [String]? = nil
-    var owner: AnyHashable? = nil
-    var standard = false
-    var trackThickness: CGFloat? = nil
-    var compactNavigation = false
-    var direction: WorkbenchSegmentGeometry.Direction = .horizontal
-    var unavailable: Set<Value> = []
-    var minimumItemLength: CGFloat = 0
-    @Environment(\.workbenchChildClose) private var childPanel
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.workbenchContentVisible) private var visible
-    @Environment(\.chatDisplayPreferences) private var preferences
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var focus: Value?
-    @State private var identity = NSObject()
-    @State private var preview: CGFloat?
-    @State private var hovered: Int?
-    @State private var pressed: Int?
-    private var indices: Set<Int> { Set(choices.indices.filter { !unavailable.contains(choices[$0].0) }) }
-    private var index: Int { choices.firstIndex(where: { $0.0 == selection }) ?? -1 }
-    private var inSheet: Bool { childPanel != nil && !compactNavigation && direction == .horizontal }
-    private var thickness: CGFloat { inSheet ? WorkbenchDesign.Height.tab : trackThickness ?? (standard ? 44 : 32) }
-    private var itemMinimum: CGFloat {
-        if compactNavigation { return WorkbenchDesign.Shell.categorySegmentWidth }
-        if inSheet {
-            let font = NSFont.systemFont(ofSize: CGFloat(preferences.textPointSize), weight: .semibold)
-            let widest = choices.map { ($0.1 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-            return max(minimumItemLength, ceil(widest) + WorkbenchDesign.Sheet.segmentInlinePadding)
-        }
-        if standard && minimumItemLength == 0 { return 66 }
-        return max(minimumItemLength, (choices.map { ($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max() ?? 0) + 24)
-    }
-    private var minimumTrackLength: CGFloat {
-        // The sheet track reserves its 2 pt inter-item gaps in addition to each label's two 12 pt insets.
-        itemMinimum * CGFloat(choices.count) + (inSheet ? CGFloat(max(0, choices.count - 1)) * WorkbenchDesign.Space.segmentGap : 0)
-    }
-    private var motion: Animation? {
-        let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
-            reduceTransparency: false, increasedContrast: false)
-        guard policy.morphDuration != nil else { return nil }
-        return compactNavigation ? WorkbenchDesign.Motion.select : policy.morphAnimation
-    }
-    private func select(_ i: Int) {
-        guard enabled && visible, indices.contains(i), choices[i].0 != selection else { return }
-        selection = choices[i].0
-    }
-    private func clear() { preview = nil; hovered = nil; pressed = nil }
-    var body: some View {
-        GeometryReader { proxy in
-            let length = direction == .horizontal ? proxy.size.width : proxy.size.height
-            let geometry = WorkbenchSegmentGeometry(direction: direction, count: choices.count, length: length, thickness: thickness, compactNavigation: compactNavigation || inSheet)
-            ZStack(alignment: .topLeading) {
-                if !compactNavigation && !inSheet { Capsule().fill(.clear).frame(width: geometry.track.width, height: geometry.track.height)
-                    .workbenchPanel(in: Capsule()).offset(x: geometry.track.minX, y: geometry.track.minY)
-                    .allowsHitTesting(false) }
-                ForEach(Array(choices.enumerated()), id: \.element.0) { i, choice in
-                    let rect = geometry.lens(CGFloat(i), engagement: 0)
-                    Button { select(i); focus = selection } label: { Text(choice.1).foregroundStyle(.clear) }
-                        .buttonStyle(WorkbenchCategoryButtonStyle(height: rect.height, onPressChanged: { down in
-                            if down { pressed = i } else if pressed == i { pressed = nil }
-                        }))
-                        .frame(width: rect.width, height: rect.height)
-                        .offset(x: rect.minX, y: rect.minY)
-                        .disabled(unavailable.contains(choice.0))
-                        .focusable().focusEffectDisabled()
-                        .focused($focus, equals: choice.0)
-                        .accessibilityAddTraits(selection == choice.0 ? .isSelected : [])
-                        .accessibilityIdentifier(identifiers.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? "")
-                        .workbenchHelp(featureIDs.flatMap { $0.indices.contains(i) ? $0[i] : nil })
-                }
-                if !choices.isEmpty {
-                    WorkbenchCategoryLensTrack(selection: preview ?? CGFloat(max(0, index)), titles: choices.map(\.1),
-                        engagement: preview != nil || pressed == index ? 1 : 0, hovered: hovered,
-                        pressed: preview.flatMap { geometry.target($0, available: indices, original: index) } ?? pressed,
-                        focused: choices.firstIndex { $0.0 == focus },
-                        dragReceiver: WorkbenchCategoryDragReceiver(selection: index, owner: owner ?? AnyHashable(ObjectIdentifier(identity)),
-                            enabled: enabled && visible, onPreview: { preview = $0 }, onCommit: select,
-                            onFinish: { focus = selection },
-                            onHover: { if hovered != $0 { hovered = $0 } },
-                            geometry: geometry, options: choices.map { AnyHashable($0.0) }, available: indices),
-                        geometry: geometry, available: indices, showsSelection: index >= 0,
-                        selectionOpacity: inSheet ? WorkbenchDesign.Ink.sheetSelection : WorkbenchDesign.Ink.selected)
-                        .animation(preview == nil ? motion : nil, value: preview ?? CGFloat(index))
-                        .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : .easeOut(duration: 0.1), value: preview != nil || pressed == index)
-                }
-
-            }.frame(width: geometry.slotSize.width, height: geometry.slotSize.height)
-                .onChange(of: geometry) { _, _ in clear() }
-        }
-        .frame(minWidth: direction == .horizontal ? minimumTrackLength : thickness + 8,
-               idealWidth: direction == .horizontal ? minimumTrackLength : thickness + 8,
-               maxWidth: direction == .horizontal ? .infinity : thickness + 8,
-               minHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
-               idealHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
-               maxHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : .infinity)
-        .padding(inSheet ? WorkbenchDesign.Space.segmentGap : 0)
-        .background {
-            if inSheet { Capsule().fill(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.field)) }
-        }
-        .opacity(enabled ? 1 : 0.45)
-        .onChange(of: visible) { _, value in if !value { clear() } }
-        .onChange(of: enabled) { _, value in if !value { clear() } }
-        .onChange(of: owner) { _, _ in clear() }
-        .onChange(of: choices.map(\.0)) { _, _ in clear() }
-        .onChange(of: unavailable) { _, _ in clear() }
-        .onChange(of: selection) { _, value in
-            preview = nil
-            // Some adapters publish their authoritative selection on the next
-            // render. Follow that accepted value without focusing an editor-outside change.
-            if focus != nil { focus = value }
-        }
-        .onDisappear { clear() }
-        .accessibilityElement(children: .contain).accessibilityLabel(title)
-        .onMoveCommand { command in
-            guard enabled && visible, let current = choices.firstIndex(where: { $0.0 == selection }) else { return }
-            let delta: Int
-            switch (direction, command) {
-            case (.horizontal, .left), (.vertical, .up): delta = -1
-            case (.horizontal, .right), (.vertical, .down): delta = 1
-            default: return
-            }
-            var next = current + delta
-            while choices.indices.contains(next) {
-                if indices.contains(next) { select(next); focus = selection; return }
-                next += delta
-            }
-        }
     }
 }
 
@@ -788,23 +651,6 @@ struct WorkbenchIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Fixed capsule targets sit above the decorative moving lens.
-struct WorkbenchCategoryButtonStyle: ButtonStyle {
-    var height: CGFloat = 44
-    var onPressChanged: (Bool) -> Void = { _ in }
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body)
-            .frame(maxWidth: .infinity).frame(height: height)
-            .contentShape(.interaction, WorkbenchSegmentGeometry.shape)
-            .contentShape(.focusEffect, WorkbenchSegmentGeometry.shape)
-            .onChange(of: configuration.isPressed) { _, pressed in onPressChanged(isEnabled && pressed) }
-            .opacity(isEnabled ? 1 : 0.45)
-    }
-}
-
 struct WorkbenchRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
     @Environment(\.isEnabled) private var isEnabled
@@ -834,11 +680,12 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isFocused) private var focused
+    // A hosting ancestor can be focused while none of its children is.
+    // Prefer the native button focus effect; only custom owners supply a ring.
     @State private var hovering = false
 
     func body(content: Content) -> some View {
-        let showsFocus = isEnabled && keyboardFocusVisible && (focusOverride ?? focused)
+        let showsFocus = isEnabled && keyboardFocusVisible && focusOverride == true
         let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
@@ -1044,15 +891,18 @@ extension View {
 // Item-local feedback: hover changes only this surface, never a sidebar host.
 struct WorkbenchItemFeedback: ViewModifier {
     @Environment(\.workbenchKeyboardFocusVisible) private var keyboardFocusVisible
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     let selected: Bool
     let focused: Bool
     let shape: WorkbenchControlShape
     func body(content: Content) -> some View {
         content
-            .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: shape)
+            .background(selected ? preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.listSelected) : .clear, in: shape)
+            .fontWeight(selected ? .semibold : nil)
             .modifier(WorkbenchGestureFeedback(shape: shape, hoverOpacity: 0.05, focusOverride: focused))
             .overlay(alignment: .leading) {
-                if focused && keyboardFocusVisible { Capsule().fill(Color.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
+                if focused && keyboardFocusVisible { Capsule().fill(preferences.resolvedAppearance.palette(for: scheme).accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
             }
     }
 }
@@ -1070,10 +920,7 @@ struct WorkbenchTextInk: ShapeStyle {
         switch role {
         case .primary: return AnyShapeStyle(palette.foregroundColor)
         case .block: return AnyShapeStyle(palette.ink(WorkbenchDesign.Ink.hover))
-        case .detail:
-            return scheme == .light ? AnyShapeStyle(palette.secondaryColor) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
-        case .group:
-            return scheme == .light ? AnyShapeStyle(palette.secondaryColor) : AnyShapeStyle(HierarchicalShapeStyle.primary.opacity(0.55))
+        case .detail, .group: return AnyShapeStyle(palette.secondaryColor)
         case .caution:
             return scheme == .light ? AnyShapeStyle(palette.foregroundColor) : AnyShapeStyle(Color.orange)
         }

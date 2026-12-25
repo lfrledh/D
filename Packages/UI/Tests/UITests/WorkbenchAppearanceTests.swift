@@ -188,100 +188,65 @@ import Testing
         }
     }
 
-    /// Split native host events prove there is no category commit before release.
-    /// This remains a component test, not desktop-pointer acceptance.
-    @Test func movingCategoryLensLeavesClicksWithTheButtonUnderThePointer() {
-        let geometry = WorkbenchSegmentGeometry(length: 230, thickness: 28, compactNavigation: true)
-        let available: Set<Int> = [0, 1, 2, 3]
-        let movingPosition: CGFloat = 1.35
-        let video = geometry.lens(2, engagement: 0)
-        let edge = CGPoint(x: video.minX + 1, y: video.midY)
-        #expect(WorkbenchSegmentGeometry.shape.path(in: geometry.lens(movingPosition, engagement: 0)).contains(edge))
-        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
-                                       previewPosition: movingPosition, available: available, original: 1) == 2)
-        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: true,
-                                       previewPosition: movingPosition, available: available, original: 1) == 1)
-        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
-                                       previewPosition: movingPosition, available: [0, 1, 3], original: 3) == nil)
-        let gap = CGPoint(x: video.minX - geometry.gap / 2, y: video.midY)
-        #expect(geometry.releaseTarget(at: gap, from: gap, didDrag: false,
-                                       previewPosition: movingPosition, available: available, original: 3) == nil)
-        #expect(geometry.releaseTarget(at: gap, from: edge, didDrag: false,
-                                       previewPosition: movingPosition, available: available, original: 3) == nil)
+    @Test func categoryActionUsesLatestTargetAfterRapidChanges() throws {
+        let fixture = NativeTabFixture(width: WorkbenchDesign.Shell.navContextWidth,
+            content: .init(compact: true, thickness: WorkbenchDesign.Height.control))
+        defer { fixture.close() }
+        let tabs = try fixture.tabs()
+        let selection = fixture.content.selection
+        for index in [1, 3, 2, 0] {
+            try tabs.sendTabAction(index)
+            let current = try fixture.update()
+            #expect(current === tabs && current.selectedSegment == index)
+            #expect(selection.value == index)
+        }
+        try tabs.dragSample(at: 2)
+        fixture.content.unavailable = [2]
+        let updated = try fixture.update()
+        #expect(updated.selectedSegment == 0 && !updated.isEnabled(forSegment: 2))
+        try updated.sendTabAction(2)
+        #expect(selection.value == 0 && selection.requests == [1, 3, 2, 0])
     }
 
-    @Test func categoryLensDragDefersCommitAndCancelsWithoutTakingFocus() throws {
-        let application = NSApplication.shared
-        let oldPolicy = application.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
-        defer { NSApp.setActivationPolicy(oldPolicy) }
+    @Test func categoryDragAndCancellationPreserveEditorFocusAndMarkedText() throws {
+        let fixture = NativeTabFixture()
+        defer { fixture.close() }
+        let window = fixture.window
         let root = NSView(frame: CGRect(x: 0, y: 0, width: 420, height: 100))
-        let receiver = WorkbenchCategoryDragView(frame: CGRect(x: 10, y: 40, width: 264, height: 52))
         let editor = NSTextView(frame: CGRect(x: 280, y: 0, width: 140, height: 90))
-        root.addSubview(receiver); root.addSubview(editor)
-        let window = NSWindow(contentRect: root.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = root
-        HostingControlClick.presentKeyWindow(window)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-        defer { receiver.cancel(); window.close() }
-        try #require(window.isKeyWindow)
-        editor.string = "保留草稿"; editor.allowsUndo = true
+        window.setContentSize(root.bounds.size)
+        window.contentView = root
+        fixture.host.frame = CGRect(x: 10, y: 18, width: 264, height: 64)
+        root.addSubview(fixture.host)
+        root.addSubview(editor)
+        let tabs = try fixture.tabs()
+        editor.string = "保留草稿"
+        editor.allowsUndo = true
         try #require(window.makeFirstResponder(editor))
         editor.setMarkedText("pinyin", selectedRange: NSRange(location: 6, length: 0),
             replacementRange: NSRange(location: NSNotFound, length: 0))
-        let owner = NSObject(); receiver.owner = ObjectIdentifier(owner)
-        var previews: [CGFloat?] = [], commits: [Int] = []
-        receiver.onPreview = { previews.append($0) }; receiver.onCommit = { commits.append($0) }
-        func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: receiver.convert(point, to: nil),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 120, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+        try #require(editor.hasMarkedText())
+        let draft = editor.string, marked = editor.markedRange()
+        let selection = fixture.content.selection
+        for position: CGFloat in [0, 1.5, 3, 5, -2] {
+            try tabs.dragSample(at: position)
+            #expect(selection.requests.isEmpty)
+            #expect(window.firstResponder === editor && editor.hasMarkedText())
         }
-        // Start 1pt inside the visible lens edge, not its center.
-        let plate = receiver.geometry.lens(0, engagement: 0)
-        let start = CGPoint(x: plate.minX + 1, y: plate.midY), target = CGPoint(x: plate.minX + 1 + 3 * receiver.geometry.itemLength, y: plate.midY)
-        try #require(root.hitTest(receiver.convert(start, to: root)) === receiver)
-        try send(.leftMouseDown, start)
-        #expect(commits.isEmpty && previews.last! == 0)
-        try send(.leftMouseDragged, target)
-        #expect(commits.isEmpty && previews.last! == 3)
+        fixture.content.enabled = false
+        let disabled = try fixture.update()
+        try disabled.sendTabAction(3)
+        #expect(selection.requests.isEmpty && selection.value == 0)
+        #expect(window.firstResponder === editor && editor.markedRange() == marked)
+        fixture.content.enabled = true
+        let active = try fixture.update()
+        #expect(active.selectedSegment == 0)
+        try active.dragSample(at: 3)
+        #expect(window.firstResponder === editor && editor.markedRange() == marked)
+        try active.sendCurrentTabAction()
+        #expect(selection.requests == [3] && selection.value == 3)
         #expect(window.firstResponder === editor && editor.hasMarkedText())
-        try send(.leftMouseUp, target)
-        #expect(commits == [3] && previews.last! == nil)
-        try send(.leftMouseUp, target)
-        #expect(commits == [3], "Only one commit per gesture")
-        try send(.leftMouseDown, start); try send(.leftMouseDragged, target)
-        try send(.leftMouseUp, CGPoint(x: target.x, y: 90))
-        #expect(commits == [3] && previews.last! == nil)
-        try send(.leftMouseDown, start); try send(.leftMouseDragged, target)
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        try send(.leftMouseUp, target)
-        #expect(commits == [3] && previews.last! == nil)
-        try send(.leftMouseDown, start)
-        receiver.enabled = false
-        try send(.leftMouseDragged, target); try send(.leftMouseUp, target)
-        #expect(commits == [3] && previews.last! == nil)
-        receiver.enabled = true
-        try send(.leftMouseDown, start)
-        let replacement = NSObject(); receiver.owner = ObjectIdentifier(replacement)
-        try send(.leftMouseUp, target)
-        #expect(commits == [3] && previews.last! == nil)
-        #expect(window.firstResponder === editor && editor.hasMarkedText())
-        #expect(root.hitTest(receiver.convert(CGPoint(x: 150, y: 18), to: root)) !== receiver,
-            "Other category buttons must remain reachable")
-        // A new press during settling grabs the actual visible lens, not the
-        // integer target or its old location, and continues without a position jump.
-        receiver.selection = 3; receiver.presentationSelection = 1.5
-        receiver.presentation = receiver.geometry.lens(1.5, engagement: 0)
-        let middle = CGPoint(x: receiver.presentation.midX, y: receiver.presentation.midY)
-        try #require(root.hitTest(receiver.convert(middle, to: root)) === receiver)
-        try send(.leftMouseDown, middle)
-        #expect(previews.last! == 1.5)
-        try send(.leftMouseDragged, CGPoint(x: middle.x + receiver.geometry.itemLength / 2, y: middle.y))
-        #expect(previews.last! == 2 && commits == [3])
-        try send(.leftMouseUp, CGPoint(x: middle.x + receiver.geometry.itemLength / 2, y: middle.y))
-        #expect(commits == [3, 2])
+        #expect(editor.string == draft && editor.markedRange() == marked)
     }
 
     @Test func sidebarPlateHasOneMaterialWithConcentricButtonAtBothEndpoints() {
@@ -302,105 +267,64 @@ import Testing
         }
     }
 
-    @Test func categoryRefractionSamplesRealContentAndPreservesTransparency() throws {
-        func pixels(enabled: Bool, offset: CGFloat) throws -> [NSColor] {
-            let probe = Canvas { context, _ in
-                for x in stride(from: CGFloat(0), to: 256, by: 8) {
-                    context.fill(Path(CGRect(x: x + offset, y: 0, width: 2, height: 36)), with: .color(.black))
-                }
-            }.frame(width: 256, height: 36)
-                .modifier(WorkbenchCategoryRefraction(origin: 64.5, enabled: enabled))
-            let renderer = ImageRenderer(content: probe); renderer.scale = 2
-            let image = try #require(renderer.cgImage)
-            let bitmap = NSBitmapImageRep(cgImage: image)
-            return try (0..<72).flatMap { y in try (0..<512).map { x in try #require(bitmap.colorAt(x: x, y: y)) } }
-        }
-        let plain = try pixels(enabled: false, offset: 0)
-        let bent = try pixels(enabled: true, offset: 0)
-        let moved = try pixels(enabled: true, offset: 2)
-        let changed = plain.indices.filter { plain[$0] != bent[$0] }
-        #expect(changed.count > 60, "The actual shader must bend source pixels, not just add a rim")
-        #expect(changed.allSatisfy { (129...254).contains($0 % 512) }, "No effect outside the selected lens")
-        let interior = (20..<52).flatMap { y in (150..<232).map { y * 512 + $0 } }
-        #expect(interior.filter { bent[$0].alphaComponent < 0.05 }.count > 500,
-                "Clear source must remain transmissive, not become an opaque replacement plate")
-        #expect(interior.contains { bent[$0] != moved[$0] }, "Refraction must follow changed source content")
-    }
-
-    @Test func categoryFeedbackUsesTheUnengagedSlotInBothRenderingBranches() throws {
-        let sizeScale = 2
-        // The delivery measurements use 8-bit sRGB channels from a composited window.
-        typealias Pixel = SIMD3<UInt8>
-        func byte(_ component: CGFloat) -> UInt8 {
-            UInt8(clamping: Int((component * 255).rounded()))
-        }
-        func channelDistance(_ a: Pixel, _ b: Pixel) -> Int {
-            max(abs(Int(a.x) - Int(b.x)), abs(Int(a.y) - Int(b.y)), abs(Int(a.z) - Int(b.z)))
-        }
-        func pixels(geometry: WorkbenchSegmentGeometry, selection: CGFloat, feedback: String?,
-                    material: WorkbenchLocalAppearance.Material, scheme: ColorScheme) throws -> [Pixel] {
-            var appearance = WorkbenchAppearance()
-            appearance.local = WorkbenchLocalAppearance(material: material)
-            var preferences = ChatDisplayPreferences()
-            preferences.appearance = appearance
-            let renderer = ImageRenderer(content: WorkbenchCategoryLensTrack(selection: selection,
-                titles: ["文本", "图像", "视频", "音频"], hovered: feedback == "hover" ? 1 : nil,
-                pressed: feedback == "press" ? 1 : nil, focused: feedback == "focus" ? 1 : nil,
-                geometry: geometry)
-                .environment(\.chatDisplayPreferences, preferences)
-                .environment(\.colorScheme, scheme)
-                .background(appearance.palette(for: scheme).canvasColor))
-            // Compare the composited surface visible to the user, including its text and antialiasing.
-            renderer.isOpaque = true
-            renderer.scale = CGFloat(sizeScale)
-            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-            try #require(bitmap.pixelsWide == Int(geometry.slotSize.width * CGFloat(sizeScale)))
-            try #require(bitmap.pixelsHigh == Int(geometry.slotSize.height * CGFloat(sizeScale)))
-            return try (0..<bitmap.pixelsHigh).flatMap { y in
-                try (0..<bitmap.pixelsWide).map { x in
-                    let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                    return Pixel(byte(color.redComponent), byte(color.greenComponent), byte(color.blueComponent))
-                }
+    @Test func nativeCategoryControlKeepsSystemBezelAndSegmentIdentity() throws {
+        let fixture = NativeTabFixture(width: 288, content: .init(panel: WorkbenchChildCloseGate()))
+        defer { fixture.close() }
+        let tabs = try fixture.tabs()
+        let frame = tabs.convert(tabs.bounds, to: fixture.host)
+        #expect(!frame.isEmpty && fixture.host.bounds.contains(frame))
+        #expect(tabs.borderShape == .capsule && tabs.trackingMode == .selectOne)
+        if #available(macOS 27.0, *) { #expect(tabs.role == .tabs) }
+        #expect(tabs.selectedSegmentBezelColor == nil)
+        let original = fixture.content.selection
+        for choices in [fixture.content.choices, [(2, "Video"), (1, "Image"), (0, "Text")]] {
+            fixture.content.choices = choices
+            let updated = try fixture.update()
+            try #require(updated.segmentCount == choices.count)
+            #expect(fixture.host.bounds.contains(updated.convert(updated.bounds, to: fixture.host)))
+            for (index, choice) in choices.enumerated() {
+                #expect(updated.label(forSegment: index) == choice.1)
+                #expect(updated.isSelected(forSegment: index) == (choice.0 == original.value))
+                // AppKit vends NSAccessibilitySegment through the cell, not an NSView.
+                let children = try #require(updated.cell?.accessibilityChildren())
+                try #require(children.count == choices.count)
+                let child = try #require(children[index] as? NSAccessibilityProtocol)
+                #expect(child.accessibilityIdentifier() == "item-\(choice.0)")
+                #expect(child.accessibilityLabel() == choice.1)
             }
         }
-        for geometry in [WorkbenchSegmentGeometry(), .init(length: 232, thickness: 28, compactNavigation: true)] {
-            let width = Int(geometry.slotSize.width) * sizeScale
-            let slot = geometry.lens(1, engagement: 0)
-            let tolerance = WorkbenchSegmentGeometry.shape.inset(by: -1).path(in: slot)
+        #expect(original.requests.isEmpty)
+        try fixture.tabs().sendTabAction(0)
+        #expect(original.requests == [2])
+    }
+
+    @Test func categoryFeedbackStaysInOneControlAcrossThemes() throws {
+        for compact in [false, true] {
+            let width: CGFloat = compact ? WorkbenchDesign.Shell.navContextWidth : 264
+            let fixture = NativeTabFixture(width: width, content: .init(compact: compact,
+                thickness: compact ? WorkbenchDesign.Height.control : 32))
+            defer { fixture.close() }
+            let initial = try fixture.tabs()
+            let frame = initial.convert(initial.bounds, to: fixture.host)
+            try #require(fixture.window.makeFirstResponder(initial))
             for material: WorkbenchLocalAppearance.Material in [.solid, .glass] {
                 for scheme: ColorScheme in [.light, .dark] {
-                    for selection: CGFloat in [0, 1] {
-                        func frame(_ state: String?) throws -> [Pixel] {
-                            try pixels(geometry: geometry, selection: selection, feedback: state,
-                                       material: material, scheme: scheme)
-                        }
-                        let cold = try frame(nil)
-                        let firstNeutral = try frame(nil)
-                        let rest = try frame(nil)
-                        let outside = rest.indices.filter { i in
-                            let center = CGPoint(x: (CGFloat(i % width) + 0.5) / CGFloat(sizeScale),
-                                                 y: (CGFloat(i / width) + 0.5) / CGFloat(sizeScale))
-                            return !tolerance.contains(center)
-                        }
-                        func outsideDistance(_ first: [Pixel], _ second: [Pixel]) -> Int {
-                            outside.map { channelDistance(first[$0], second[$0]) }.max() ?? 0
-                        }
-                        let identity = "\(material)/\(scheme) selection=\(selection) width=\(width)"
-                        // Unchanged 8-bit glyphs and lens compositing vary by one channel level on this renderer.
-                        // Bound the neutral noise independently of each feedback frame and keep the 1 pt spatial limit.
-                        let neutralPeak = max(outsideDistance(cold, firstNeutral), outsideDistance(firstNeutral, rest))
-                        try #require(neutralPeak <= 1, "Neutral sRGB variation for \(identity): \(neutralPeak)")
-                        for feedback in ["hover", "press", "focus"] {
-                            let active = try frame(feedback)
-                            let restored = try frame(nil)
-                            try #require(active.count == rest.count && restored.count == rest.count)
-                            let restoredPeak = outsideDistance(rest, restored)
-                            try #require(restoredPeak <= 1, "Neutral sRGB variation following \(identity) \(feedback): \(restoredPeak)")
-                            let changed = rest.indices.filter { channelDistance(rest[$0], active[$0]) > 1 }
-                            #expect(changed.count > 20)
-                            let leaked = outside.filter { channelDistance(rest[$0], active[$0]) > 1 }
-                            #expect(leaked.isEmpty,
-                                    "Feedback outside slot for \(identity) \(feedback): \(leaked.prefix(32))")
+                    var appearance = WorkbenchAppearance()
+                    appearance.local = WorkbenchLocalAppearance(material: material)
+                    fixture.content.preferences.appearance = appearance
+                    fixture.content.scheme = scheme
+                    for selection in [0, 1] {
+                        fixture.content.selection.value = selection
+                        let tabs = try fixture.update()
+                        #expect(tabs === initial && fixture.window.firstResponder === tabs)
+                        #expect(tabs.selectedSegment == selection)
+                        #expect(tabs.selectedSegmentBezelColor == nil)
+                        for highlighted in [true, false] {
+                            tabs.isHighlighted = highlighted
+                            fixture.host.layoutSubtreeIfNeeded()
+                            #expect(tabs.convert(tabs.bounds, to: fixture.host) == frame)
+                            #expect(tabs.selectedSegment == selection)
+                            #expect(fixture.content.selection.requests.isEmpty)
                         }
                     }
                 }
@@ -443,7 +367,7 @@ import Testing
         for inset: CGFloat in [0, 0.5, 2] {
             #expect(WorkbenchControlShape.circle.inset(by: inset).path(in: rect) ==
                 Circle().inset(by: inset).path(in: rect))
-            #expect(WorkbenchSegmentGeometry.shape.inset(by: inset).path(in: rect) ==
+            #expect(WorkbenchControlShape.capsule.inset(by: inset).path(in: rect) ==
                 Capsule().inset(by: inset).path(in: rect))
             let rounded: [(WorkbenchControlShape, CGFloat)] = [
                 (.rectangle, 0), (.block, WorkbenchDesign.Radius.block),
@@ -536,38 +460,35 @@ import Testing
         }
     }
 
-    /// Production lens paint samples for inspecting glyph alignment and the
-    /// reduced-effects selection marker. This is not a native-window screenshot.
-    @Test func categoryLensPaintSamples() throws {
+    /// Capture the hosted AppKit control. ImageRenderer omits native views.
+    @Test func nativeCategorySamplesKeepLabelsAcrossReducedEffects() throws {
         let titles = ["文本", "图像", "视频", "音频"]
-        var lightweight = ChatDisplayPreferences()
-        lightweight.appearance = WorkbenchAppearance(lightweight: true)
-        let samples = HStack(spacing: 20) {
-            ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
-                VStack(spacing: 16) {
-                    ForEach([CGFloat(0), 1, 1.5, 2, 3], id: \.self) { position in
-                        WorkbenchCategoryLensTrack(selection: position, titles: titles)
-                            .padding(4).workbenchPanel(in: Capsule())
+        let fixture = NativeTabFixture(content: .init(choices: titles.enumerated().map { ($0.offset, $0.element) }))
+        defer { fixture.close() }
+        let initial = try fixture.tabs().bounds.size
+        for scheme: ColorScheme in [.light, .dark] {
+            fixture.content.scheme = scheme
+            fixture.window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            for lightweight in [false, true] {
+                fixture.content.preferences.appearance = WorkbenchAppearance(lightweight: lightweight)
+                for index in titles.indices {
+                    fixture.content.selection.value = index
+                    let tabs = try fixture.update()
+                    try #require(tabs.segmentCount == titles.count)
+                    #expect(tabs.selectedSegment == index && tabs.bounds.size == initial)
+                    #expect(titles.indices.allSatisfy { tabs.label(forSegment: $0) == titles[$0] })
+                    if index == 2, let directory = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] {
+                        let bitmap = try #require(tabs.bitmapImageRepForCachingDisplay(in: tabs.bounds))
+                        tabs.cacheDisplay(in: tabs.bounds, to: bitmap)
+                        #expect(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
+                        let name = "native-tabs-\(scheme)-\(lightweight ? "reduced" : "standard").png"
+                        try #require(bitmap.representation(using: .png, properties: [:]))
+                            .write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
                     }
-                    WorkbenchCategoryLensTrack(selection: 2, titles: titles)
-                        .padding(4).workbenchPanel(in: Capsule())
-                        .environment(\.chatDisplayPreferences, lightweight)
-                    WorkbenchCategoryLensTrack(selection: 0, titles: titles, hovered: 1)
-                        .padding(4).workbenchPanel(in: Capsule())
-                    WorkbenchCategoryLensTrack(selection: 1, titles: titles, hovered: 1)
-                        .padding(4).workbenchPanel(in: Capsule())
-                }.padding(20).workbenchTheme().environment(\.colorScheme, scheme)
+                }
             }
         }
-        let renderer = ImageRenderer(content: samples)
-        renderer.scale = 2
-        let image = try #require(renderer.cgImage)
-        #expect(image.width > 1000 && image.height > 500)
-        if let directory = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] {
-            let bitmap = NSBitmapImageRep(cgImage: image)
-            try #require(bitmap.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent("lens-paint-samples.png"))
-        }
+        #expect(fixture.content.selection.requests.isEmpty)
     }
 
     /// A rectangular content probe must not change the plate's outer shadow.
@@ -783,7 +704,8 @@ import Testing
         // Form's accessibility children can be absent in a component host. The
         // preview heading is the only full-width, tall custom plate in this form.
         let plates = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
-            .filter { !$0.isCanvas }
+            // Scroll geometry markers share the native class but never paint a plate.
+            .filter { !$0.isCanvas && !$0.isGeometryOnly }
         let headingCards = plates.filter { $0.bounds.width > width * 0.75 && $0.bounds.height > 60 }
         try #require(!headingCards.isEmpty,
             "Missing heading plate; hosted plate sizes: \(plates.map { $0.bounds.size })")

@@ -526,6 +526,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) TipPreview.strings";
 				CODE_SIGN_ENTITLEMENTS = D/D.entitlements;
 				INFOPLIST_FILE = D/Info.plist;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;

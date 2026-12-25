@@ -15,56 +15,60 @@ public struct LanguageSettingsView: View {
     public var body: some View {
         WorkbenchSheetForm {
             Section {
-                WorkbenchPicker(store.text("language.selection", fallback: "显示语言"), selection: selectionBinding) {
-                    WorkbenchChoiceForEach(store.availableLanguages) { language in
-                        WorkbenchChoice(language.displayName, value:language.id)
+                let label = store.text("language.selection", fallback: "显示语言")
+                WorkbenchSettingRow(label, note: workflowText(store, "language.menuRestart"),
+                                    noteIdentifier: "language-menu-restart") {
+                    WorkbenchSettingPicker(label, selection: selectionBinding) {
+                        WorkbenchChoiceForEach(store.availableLanguages) { language in
+                            WorkbenchChoice(language.displayName, value: language.id)
+                        }
                     }
+                    .accessibilityIdentifier("language-selection")
                 }
-                .accessibilityIdentifier("language-selection")
-
-                LabeledContent(store.text("language.effective", fallback: "当前显示")) {
-                    Text(effectiveDisplayName)
+                WorkbenchSettingRow(store.text("language.effective", fallback: "当前显示")) {
+                    Text(verbatim: effectiveDisplayName).multilineTextAlignment(.trailing).help(effectiveDisplayName)
                 }
             } header: {
                 Text(store.text("language.section.display", fallback: "显示"))
-            } footer: {
-                Text(workflowText(store, "language.menuRestart"))
-                    .accessibilityIdentifier("language-menu-restart")
             }
 
             Section {
-                Button(store.text("language.import.action", fallback: "导入并使用语言包…"),
-                       systemImage: "square.and.arrow.down") {
-                    isImporting = true
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                    WorkbenchActionRow(store.text("language.import.action", fallback: "导入并使用语言包…"),
+                                       icon: "square.and.arrow.down") {
+                        isImporting = true
+                    }
+                    .accessibilityIdentifier("language-import")
+                    Text(store.text(
+                        "language.import.footer",
+                        fallback: "选择 JSON 格式的语言包。导入成功后，界面会立即切换为该语言。语言包只提供界面文字，不能运行代码或访问网络。"
+                    )).workbenchSettingNote()
                 }
-                .accessibilityIdentifier("language-import")
 
                 if let importIssue {
-                    Label(importIssue.summary(store), systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("language-error")
-                    DisclosureGroup(consistencyText(store, "error.original")) {
-                        Text(importIssue.diagnostic).textSelection(.enabled)
+                    VStack(alignment: .leading) {
+                        Label(importIssue.summary(store), systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("language-error")
+                        DisclosureGroup(consistencyText(store, "error.original")) {
+                            Text(verbatim: importIssue.diagnostic).textSelection(.enabled)
+                        }
                     }
                 }
                 ForEach(Array(store.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
-                    Label(diagnostic.summary(store), systemImage: "info.circle")
-                        .font(.caption)
-                        .textSelection(.enabled)
-                    if !diagnostic.technicalDetails.isEmpty {
-                        DisclosureGroup(consistencyText(store, "error.original")) {
-                            Text(diagnostic.technicalDetails).font(.caption).textSelection(.enabled)
+                    VStack(alignment: .leading) {
+                        Label(diagnostic.summary(store), systemImage: "info.circle")
+                            .workbenchSettingNote().textSelection(.enabled)
+                        if !diagnostic.technicalDetails.isEmpty {
+                            DisclosureGroup(consistencyText(store, "error.original")) {
+                                Text(verbatim: diagnostic.technicalDetails).workbenchSettingNote().textSelection(.enabled)
+                            }
                         }
                     }
                 }
             } header: {
                 Text(store.text("language.section.packs", fallback: "语言包"))
-            } footer: {
-                Text(store.text(
-                    "language.import.footer",
-                    fallback: "选择 JSON 格式的语言包。导入成功后，界面会立即切换为该语言。语言包只提供界面文字，不能运行代码或访问网络。"
-                ))
             }
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in

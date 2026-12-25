@@ -7,6 +7,7 @@ import SwiftUI
 struct QuickResultThumbnail: View {
     let store: ProjectStore
     let reference: WorkflowAssetReference
+    var selected = false
 
     private struct Poster {
         let identity: QuickResultMediaIdentity
@@ -30,7 +31,7 @@ struct QuickResultThumbnail: View {
         let duration = currentPoster?.seconds.map { Duration.seconds($0).formatted(.time(pattern: .minuteSecond)) }
         GeometryReader { proxy in
             ZStack {
-                palette.ink(WorkbenchDesign.Ink.block)
+                palette.ink(selected ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block)
                 if let image = currentPoster?.image {
                     Image(decorative: image, scale: 1)
                         .resizable()
@@ -46,17 +47,18 @@ struct QuickResultThumbnail: View {
                 if let duration {
                     Text(verbatim: duration)
                         .font(.system(size: WorkbenchDesign.Font.caption * CGFloat(preferences.textPointSize)
-                                      / WorkbenchDesign.Font.body).monospacedDigit())
-                        .foregroundStyle(palette.secondaryColor)
+                                      / WorkbenchDesign.Font.body, weight: .semibold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(palette.canvasColor)
                         .padding(.horizontal, WorkbenchDesign.Space.dividerGap)
                         .padding(.vertical, WorkbenchDesign.Space.segmentGap)
-                        .background(palette.ink(WorkbenchDesign.Ink.thumbnailBadge), in: Capsule())
+                        .background(palette.foregroundColor, in: Capsule())
                         .padding(WorkbenchDesign.Space.compactInset)
                 }
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .help(name)
+        .help([name, duration].compactMap { $0 }.joined(separator: " · "))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(duration ?? "")

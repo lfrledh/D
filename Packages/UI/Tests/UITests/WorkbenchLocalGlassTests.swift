@@ -193,7 +193,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(window.titlebarAppearsTransparent)
     }
 
-    @Test func navigationClearanceUsesWindowCoordinatesAndPressedLens() {
+    @Test func navigationClearanceUsesWindowCoordinatesAndNativeControlBounds() throws {
         for top in [CGFloat(680), 1080] {
             let y = WorkbenchTopNavigationGeometry.top(rootTop: top, layoutTop: top - 28, safeTop: 0, controlsBottom: top - 40)
             #expect(y == 48)
@@ -202,10 +202,18 @@ private actor LocalGlassNoInference: InferenceEngine {
             let full = WorkbenchTopNavigationGeometry.top(rootTop: top, layoutTop: top, safeTop: 0, controlsBottom: nil)
             #expect(full == 8)
         }
-        let geometry = WorkbenchSegmentGeometry(count: 4, length: 264, thickness: 32)
-        #expect(geometry.track.height == 32 && geometry.slotSize == CGSize(width: 264, height: 40))
-        #expect(geometry.lens(0, engagement: 1).height == 36)
-        #expect(CGRect(origin: .zero, size: geometry.slotSize).contains(geometry.lens(3, engagement: 1)))
+        let fixture = NativeTabFixture(width: 264)
+        defer { fixture.close() }
+        let tabs = try fixture.tabs()
+        let slot = tabs.convert(tabs.bounds, to: fixture.host)
+        #expect(slot.width == 264 && slot.height > 0 && fixture.host.bounds.contains(slot))
+        for index in [0, 3] {
+            tabs.isHighlighted = true
+            try tabs.dragSample(at: CGFloat(index))
+            #expect(tabs.convert(tabs.bounds, to: fixture.host) == slot)
+            tabs.isHighlighted = false
+        }
+        #expect(fixture.content.selection.requests.isEmpty)
     }
 
     @Test func floatingChromeHandlesLateAndReplacedNativeButtonsWithoutResize() throws {
@@ -341,26 +349,28 @@ private actor LocalGlassNoInference: InferenceEngine {
             for size in [CGSize(width: 1080, height: 680), CGSize(width: 1440, height: 900)] {
                 window.setContentSize(size)
                 for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
-                let category = try #require(children(host).compactMap { $0 as? WorkbenchCategoryDragView }.first { $0.geometry.count == 4 })
+                let category = try NativeTabFixture.categories(in: host)
                 let slot = category.convert(category.bounds, to: nil)
                 let controlHost = try #require(window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost)
                 let controls = controlHost.convert(controlHost.bounds, to: nil)
-                #expect(category.bounds.size == CGSize(width: 232, height: 28))
+                #expect(slot.width == WorkbenchDesign.Shell.navContextWidth)
+                #expect(slot.height > 0 && slot.height <= WorkbenchDesign.Height.bar)
                 #expect(!slot.intersects(controls))
                 #expect(abs(slot.midY - controls.midY) <= 1)
+                #expect(!category.mouseDownCanMoveWindow && category.isEnabled)
                 let frameView = try #require(host.superview)
-                for x in [category.presentation.minX + 1, category.presentation.midX, category.presentation.maxX - 1] {
-                    let point = category.convert(CGPoint(x: x, y: category.presentation.midY), to: nil)
+                let original = quick.category
+                for index in QuickCategory.allCases.indices {
+                    let x = slot.minX + (CGFloat(index) + 0.5) * slot.width / CGFloat(category.segmentCount)
+                    let point = CGPoint(x: x, y: slot.midY)
                     let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
-                    try #require(hit === category)
-                    let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
-                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                    hit.mouseDown(with: down)
-                    let up = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: 2,
-                        windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
-                    hit.mouseUp(with: up)
-                    #expect(window.dragEvents.isEmpty)
+                    try #require(hit === category || hit.isDescendant(of: category))
+                    try category.dragSample(at: CGFloat(index))
+                    #expect(quick.category == original && window.dragEvents.isEmpty)
                 }
+                let destination = original == .text ? QuickCategory.image : .text
+                try category.sendTabAction(try #require(QuickCategory.allCases.firstIndex(of: destination)))
+                #expect(quick.category == destination && window.dragEvents.isEmpty)
             }
             // Test the real canvas hit hierarchy in the same native window.
             // The Xcode UI test exercises the actual mode-button transition.

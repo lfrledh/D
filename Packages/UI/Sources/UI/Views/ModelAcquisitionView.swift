@@ -50,8 +50,12 @@ struct ModelAccessActions: View {
             if primary == nil || primary == recommended {
                 Group {
                     switch action {
-                    case .setToken: Button(token, action: setToken)
-                    case .checkAccess: Button(check, action: recheck)
+                    case .setToken:
+                        if primary == true { Button(token, action: setToken) }
+                        else { WorkbenchActionRow(token, icon: "key", action: setToken) }
+                    case .checkAccess:
+                        if primary == true { Button(check, action: recheck) }
+                        else { WorkbenchActionRow(check, icon: "checkmark.shield", opens: false, action: recheck) }
                     case .requestAccess(let url): Link(request, destination: url)
                     default: EmptyView()
                     }
@@ -120,32 +124,64 @@ struct ModelAcquisitionView: View {
     }
     private var available: [ModelCatalogEntry] { selected.filter(downloadable) }
     private var held: Bool { model.snapshot?.holdsNewDownloads == true }
+    private func summaryStatus(_ entry: ModelCatalogEntry) -> String {
+        if matchingResources(entry).count > 1 { return workflowText(language, "workflow.preparation.ambiguousCopies") }
+        if let current = task(entry) {
+            if current.preparationRunning == true { return workflowText(language, "modelManagement.operation.preparing") }
+            return workflowText(language, "modelManagement.task." + current.state.rawValue)
+        }
+        if let value = resource(entry) {
+            if value.record.availability != .available {
+                let issue = value.record.locationIssue?.rawValue ?? ("availability." + value.record.availability.rawValue)
+                return workflowText(language, "modelManagement." + issue)
+            }
+            return workflowText(language, "modelManagement.files." + value.control.fileState.rawValue)
+        }
+        if PickerModelFacts.noLocalFiles(catalogID: entry.id, inventory: model.snapshot) {
+            return workflowText(language, "start.picker.notDownloaded")
+        }
+        return t("access." + (entry.acquisitionDisclosure?.access ?? .unverified).rawValue)
+    }
+
+    private func summary(_ entry: ModelCatalogEntry, selected: Bool) -> some View {
+        ModelSummaryRow(name: entry.title, descriptor: ModelAcquisitionInformation.descriptor(entry),
+                        fallbackPurpose: workflowText(language, "modelManagement.catalog." + entry.id + ".spec", fallback: entry.modelSpec),
+                        bytes: entry.totalBytes, status: summaryStatus(entry), selected: selected)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !confirming {
-                Text(t("choose")).font(.headline).padding([.horizontal, .top], 20)
                 WorkbenchSearchField(label: t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).padding(20)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Toggle(entry.title, isOn: Binding(get: { selection.contains(entry.id) }, set: { if $0 { selection.insert(entry.id) } else { selection.remove(entry.id) } }))
-                                ModelSpecificationFields(descriptor: ModelAcquisitionInformation.descriptor(entry), font: .caption)
-                                Text(ModelLibraryModel.formatBytes(entry.totalBytes)).font(.caption).foregroundStyle(.workbenchDetail)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            let checked = selection.contains(entry.id)
+                            Toggle(isOn: Binding(get: { selection.contains(entry.id) }, set: {
+                                if $0 { selection.insert(entry.id) } else { selection.remove(entry.id) }
+                            })) {
+                                summary(entry, selected: checked)
+                            }
+                            .toggleStyle(WorkbenchCheckboxStyle())
+                            .padding(WorkbenchDesign.Space.inset)
+                            .modifier(WorkbenchItemFeedback(selected: checked, focused: false, shape: .block))
                         }
                     }.padding(.horizontal, 20).padding(.bottom, 20)
                 }
             } else {
+                if request.target == nil && !returningToPicker {
+                    Button(t("back"), systemImage: "chevron.left") { agreed = false; confirming = false }
+                        .padding(.horizontal, 20).padding(.top, WorkbenchDesign.Space.inset)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(selected) { entry in
-                            Text(entry.title).font(.headline)
+                            summary(entry, selected: false)
                             let licenses = Set(entry.acquisitionDisclosure?.components.compactMap { $0.license } ?? [])
                             DisclosureGroup(workflowText(language, "start.picker.license", arguments: [
                                 "license": licenses.isEmpty ? t("unverified") : licenses.sorted().joined(separator: ", ")
                             ])) {
-                                ModelAcquisitionInformation(entry: entry)
+                                ModelAcquisitionInformation(entry: entry, showsSummary: false)
                             }
                             if let extra = entry.additionalPreparationBytes {
                                 let kind = entry.preparation == .none ? "aceDerived"
@@ -158,13 +194,13 @@ struct ModelAcquisitionView: View {
                             }
                             existingActions(entry)
                             accessActions(entry)
-                            Divider()
                         }
                         storage
                         Text(t("afterDownload")).font(.headline)
                         Text(workflowText(language, "modelManagement.local.add"))
                         if let target = request.target {
                             Toggle(t("useTarget", ["target": target.title]), isOn: $useTarget)
+                                .toggleStyle(WorkbenchCheckboxStyle())
                                 .disabled(!target.isCurrent())
                             if !target.isCurrent() { Text(t("targetChanged")).foregroundStyle(.orange) }
                         }
@@ -173,6 +209,7 @@ struct ModelAcquisitionView: View {
                         }
                         if needsAgreement {
                             Toggle(workflowText(language, "start.picker.agree"), isOn: $agreed)
+                                .toggleStyle(WorkbenchCheckboxStyle())
                         }
                         if held { Text(t("queuePaused")).font(.caption) }
                         if available.count != selected.count {
@@ -182,20 +219,18 @@ struct ModelAcquisitionView: View {
                     }.padding(20)
                 }
             }
-            Divider()
+            WorkbenchDivider()
             HStack(spacing: 8) {
-                WorkbenchRequestCloseButton(title: CommonText.cancelPanel.text(language), fallback: { model.acquisitionRequest = nil })
-                if confirming, request.target == nil { Button(t("back")) { if returningToPicker { model.acquisitionRequest = nil } else { agreed = false; confirming = false } } }
                 Spacer(minLength: 8)
-                primary
-            }.buttonStyle(WorkbenchGlassButtonStyle()).environment(\.workbenchActionHeight, 36).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 16)
+                primary.keyboardShortcut(.defaultAction)
+            }.buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 16)
         }
         .buttonStyle(WorkbenchGlassButtonStyle())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("model-acquisition-confirmation")
         .task(id: confirming) { await model.refreshStorageStatus() }
         .workbenchCloseProtection(isDirty: ModelAcquisitionPresentation.hasEdits(selection, initial: request.catalogIDs, useTarget: useTarget), isSaving: pending)
-        .workbenchSheet(isPresented: $tokenVisible, title: workflowText(language, "modelManagement.accessToken"), size: .init(width: 600, height: 380)) {
+        .workbenchSheet(isPresented: $tokenVisible, title: workflowText(language, "modelManagement.accessToken"), size: .form) {
             ModelAccessTokenEditor(model: model)
         }
         .onChange(of: selection) { _, _ in
@@ -213,7 +248,8 @@ struct ModelAcquisitionView: View {
                 .help(t("additional.help"))
             HStack {
                 if let status = model.storageStatus {
-                    Text(storageLocationText(status, language: language, download: true)).textSelection(.enabled)
+                    let location = storageLocationText(status, language: language, download: true)
+                    Text(location).textSelection(.enabled).help(status.rootURL?.path ?? location)
                 } else { ProgressView() }
                 Spacer()
                 if model.recovery?.action != .chooseRoot {
@@ -231,7 +267,7 @@ struct ModelAcquisitionView: View {
     @ViewBuilder private var primary: some View {
         if !confirming {
             Button(t("review", ["count": String(selection.count)])) { confirming = true }
-                .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
+                .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(selected.isEmpty)
         } else if selected.count == 1, let entry = selected.first, matchingResources(entry).count > 1 {
             Button(t("viewExisting")) { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }.buttonStyle(WorkbenchPrimaryButtonStyle())
         } else if selected.count == 1, let entry = selected.first, let current = task(entry) {
@@ -257,18 +293,17 @@ struct ModelAcquisitionView: View {
                 if let proposal { submit(available, queueOnly: held, credentialVersion: version, proposal: proposal) }
             }.disabled(submission != nil || proposal == nil || (needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
-                .keyboardShortcut(.defaultAction)
         }
     }
     @ViewBuilder private func existingActions(_ entry: ModelCatalogEntry) -> some View {
         if matchingResources(entry).count > 1 {
-            Button(t("viewExisting")) { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }
+            WorkbenchActionRow(t("viewExisting"), icon: "shippingbox") { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }
         } else if let current = task(entry) {
             Text(t(ModelAcquisitionPresentation.taskMessageKey(current.state))).font(.caption)
-            Button(t(ModelAcquisitionPresentation.taskActionKey(current.state))) { stayInManager(); model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }
+            WorkbenchActionRow(t(ModelAcquisitionPresentation.taskActionKey(current.state)), icon: "arrow.down.circle") { stayInManager(); model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }
         } else if let current = resource(entry), current.control.fileState == .verified {
             Text(t("existingFiles")).font(.caption)
-            Button(t("viewExisting")) { viewResource(current) }
+            WorkbenchActionRow(t("viewExisting"), icon: "shippingbox") { viewResource(current) }
         } else if let date = resource(entry)?.control.retryNotBefore, date > Date() {
             Text(workflowText(language, "modelManagement.retryAfter", arguments: ["time": date.formatted()]))
         }
@@ -277,7 +312,7 @@ struct ModelAcquisitionView: View {
         if [.readToken, .sourceWebsiteApproval].contains(entry.acquisitionDisclosure?.access ?? .unverified),
            matchingResources(entry).count <= 1, task(entry) == nil, resource(entry)?.control.fileState != .verified,
            let scope = model.accessScope(for: entry, requestID: request.id) {
-            HStack {
+            VStack(alignment: .leading) {
                 if accessRequired(entry) { accessButtons(entry, primary: selected.count == 1 ? false : nil) }
                 if accessChecks.checking == scope { ProgressView().controlSize(.small) }
             }
@@ -356,6 +391,7 @@ struct ModelAcquisitionView: View {
 /// Reused for download confirmation and local registration. Facts remain catalog-owned.
 struct ModelAcquisitionInformation: View {
     let entry: ModelCatalogEntry
+    var showsSummary = true
     @Environment(\.dLanguageStore) private var language
     @State private var sourcesVisible = false
     static func descriptor(_ entry: ModelCatalogEntry) -> ModelNodeDescriptor? {
@@ -374,20 +410,20 @@ struct ModelAcquisitionInformation: View {
     var body: some View {
         let disclosure = entry.acquisitionDisclosure ?? .unknown
         VStack(alignment: .leading, spacing: 8) {
-            Text(entry.title).font(.headline)
+            if showsSummary { Text(entry.title).font(.headline) }
             Text(entry.repository).font(.caption).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
-            if let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
+            if showsSummary, let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
             Text(t("licenseAccess")).font(.headline).padding(.top, 8)
             field("commercial", "commercial." + disclosure.commercialUse.rawValue)
             field("fee", "fee." + disclosure.licenseFee.rawValue)
             field("access", "access." + disclosure.access.rawValue)
             Text(workflowText(language, disclosure.summaryKey)).font(.callout).textSelection(.enabled)
-            Button(t("sources"), systemImage: "chevron.right") { sourcesVisible = true }
+            WorkbenchActionRow(t("sources") + "…", icon: "doc.text") { sourcesVisible = true }
             Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).font(.caption).foregroundStyle(.workbenchDetail)
             if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).font(.caption) }
         }.frame(maxWidth: .infinity, alignment: .leading)
-        .workbenchSheet(isPresented: $sourcesVisible, title: t("sources"), size: .init(width: 640, height: 520)) {
+        .workbenchSheet(isPresented: $sourcesVisible, title: t("sources"), size: .read) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(t("sourceNotice")).font(.callout)

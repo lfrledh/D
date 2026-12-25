@@ -8,6 +8,7 @@ struct ChatMCPPanel: View {
     let session: ChatSession
     @Environment(\.dLanguageStore) private var copyLanguage
     let wording: (String, String) -> String
+    @Environment(\.chatDisplayPreferences) private var preferences
     @State private var endpoint = ""
     @State private var tool = ""
     @State private var arguments = "{}"
@@ -20,21 +21,22 @@ struct ChatMCPPanel: View {
         Group {
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(copyLanguage, "chat.mCPPanel.externalToolsMCP")).font(.headline)
-                TextField(workflowText(copyLanguage, "chat.mCPPanel.address"), text: $endpoint).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                ChatSettingField(title: workflowText(copyLanguage, "chat.mCPPanel.address"), text: $endpoint)
                     .disabled(chat.mcpSessionID != nil)
                 DisclosureGroup(workflowText(copyLanguage, "chat.mCPPanel.technical")) {
                     Text(workflowText(copyLanguage, "chat.mCPPanel.streamableHTTPHTTPSOrLocalLoopbackOnlyNoLoginCredential")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
-                Toggle(workflowText(copyLanguage, "chat.mCPPanel.allowThisConnectionAndSendTheExplicitlyEnteredArguments"), isOn: $permission)
+                ChatSettingSwitch(title: workflowText(copyLanguage, "chat.mCPPanel.allowThisConnectionAndSendTheExplicitlyEnteredArguments"), isOn: $permission)
                     .onChange(of: permission) { _, value in if !value && ownsConnection { Task { await chat.disconnectMCP() } } }
-                HStack {
-                    Button(workflowText(copyLanguage, "chat.mCPPanel.connectAndListTools")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkbenchActionRow(workflowText(copyLanguage, "chat.mCPPanel.connectAndListTools"), icon: "link", opens: false) {
                         let captured = endpoint
                         Task { do { try await chat.connectMCP(endpoint: captured, sessionID: session.id, permitted: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
                     }.disabled(!permission || chat.mcpSessionID != nil || chat.isToolRunning)
                         .help(workflowText(copyLanguage, "chat.mCPPanel.connectHelp"))
                     if ownsConnection {
-                        Button(workflowText(copyLanguage, "chat.mCPPanel.stopDisconnect")) { Task { await chat.disconnectMCP() } }
+                        WorkbenchDivider()
+                        WorkbenchActionRow(workflowText(copyLanguage, "chat.mCPPanel.stopDisconnect"), icon: "stop", opens: false) { Task { await chat.disconnectMCP() } }
                             .help(workflowText(copyLanguage, "chat.mCPPanel.disconnectHelp"))
                     }
                 }
@@ -46,15 +48,15 @@ struct ChatMCPPanel: View {
                     WorkbenchPicker(workflowText(copyLanguage, "chat.mCPPanel.selectATool"), selection: $tool) {
                         WorkbenchChoice(workflowText(copyLanguage, "chat.mCPPanel.selectATool"), value:"")
                         WorkbenchChoiceForEach(chat.mcpTools, id: \.name) { WorkbenchChoice($0.title ?? $0.name, value:$0.name) }
-                    }
+                    }.help(chat.mcpTools.first(where: { $0.name == tool })?.title ?? tool)
                     if let selected = chat.mcpTools.first(where: { $0.name == tool }) {
                         if let description = selected.description { Text(description).font(.caption).textSelection(.enabled) }
                         DisclosureGroup(workflowText(copyLanguage, "chat.mCPPanel.declaredArgumentsUntrustedServerData")) {
                             Text(selected.inputSchemaJSON).font(.caption.monospaced()).textSelection(.enabled)
                         }
-                        TextEditor(text: $arguments).font(.body.monospaced()).frame(minHeight: 100, maxHeight: 180).workbenchInputSurface()
+                        TextEditor(text: $arguments).font(.body.monospaced()).frame(minHeight: CGFloat(preferences.textPointSize) * 7, maxHeight: CGFloat(preferences.textPointSize) * 12).workbenchInputSurface()
                             .accessibilityLabel(workflowText(copyLanguage, "chat.mCPPanel.mCPArgumentsJSON"))
-                        Button(workflowText(copyLanguage, "chat.mCPPanel.sendTheseArgumentsAndCallTool")) {
+                        WorkbenchActionRow(workflowText(copyLanguage, "chat.mCPPanel.sendTheseArgumentsAndCallTool"), icon: "play", opens: false) {
                             guard case .connected(let address) = chat.mcpStatus else { return }
                             let request = ChatToolRequest.mcp(endpoint: address, tool: selected.name, argumentsJSON: arguments)
                             Task { do { try await chat.executeTool(request, sessionID: session.id, mcpPermission: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }

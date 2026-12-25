@@ -43,49 +43,49 @@ struct ChatConversationImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(workflowText(language, "chat.conversationImportSheet.importConversation")).font(.headline)
-            Text(title)
-            Text(workflowText(language, "chat.conversationImportSheet.summary"))
-            DisclosureGroup(workflowText(language, "chat.conversationImportSheet.formats")) {
-                Text(workflowText(language, "chat.conversationImportSheet.openWebUIHistoryDMappingV1OrDRoleContent"))
-            }.font(.caption)
-            if !choices.isEmpty {
-                Text(workflowText(language, "chat.conversationImportSheet.activeBranch")).font(.caption)
-            }
-            if choices.count > 1 {
-                WorkbenchPicker(workflowText(language, "chat.conversationImportSheet.conversation"), selection: $selectedIndex) {
-                    WorkbenchChoice(workflowText(language, "chat.conversationImportSheet.chooseAConversation"), value:-1)
-                    WorkbenchChoiceForEach(choices, id: \.index) { item in WorkbenchChoice(item.title, value:item.index) }
-                }.disabled(saving || pendingSave).accessibilityIdentifier("chat-import-conversation-choice")
-            }
-            if let preview {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !preview.systemPrompt.isEmpty { Text(workflowText(language, "chat.role.system") + "\n" + preview.systemPrompt).textSelection(.enabled) }
-                        ForEach(preview.messages.indices, id: \.self) { index in
-                            VStack(alignment: .leading) {
-                                Text(workflowText(language, "chat.role." + preview.messages[index].role.rawValue)).font(.caption.bold())
-                                Text(preview.messages[index].text).textSelection(.enabled)
-                            }
-                        }
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+                    Text(title)
+                    Text(workflowText(language, "chat.conversationImportSheet.summary"))
+                    DisclosureGroup(workflowText(language, "chat.conversationImportSheet.formats")) {
+                        Text(workflowText(language, "chat.conversationImportSheet.openWebUIHistoryDMappingV1OrDRoleContent"))
+                    }.font(.caption)
+                    if !choices.isEmpty {
+                        Text(workflowText(language, "chat.conversationImportSheet.activeBranch")).font(.caption)
+                    }
+                    if choices.count > 1 {
+                        WorkbenchPicker(workflowText(language, "chat.conversationImportSheet.conversation"), selection: $selectedIndex) {
+                            WorkbenchChoice(workflowText(language, "chat.conversationImportSheet.chooseAConversation"), value:-1)
+                            WorkbenchChoiceForEach(choices, id: \.index) { item in WorkbenchChoice(item.title, value:item.index) }
+                        }.disabled(saving || pendingSave).accessibilityIdentifier("chat-import-conversation-choice")
+                    }
+                    if let preview {
+                        VStack(alignment: .leading, spacing: 12) {
+                                if !preview.systemPrompt.isEmpty { Text(workflowText(language, "chat.role.system") + "\n" + preview.systemPrompt).textSelection(.enabled) }
+                                ForEach(preview.messages.indices, id: \.self) { index in
+                                    VStack(alignment: .leading) {
+                                        Text(workflowText(language, "chat.role." + preview.messages[index].role.rawValue)).font(.caption.bold())
+                                        Text(preview.messages[index].text).textSelection(.enabled)
+                                    }
+                                }
+                                if !preview.losses.isEmpty {
+                                    Text(workflowText(language, "chat.conversationImportSheet.fieldsThatCannotBeImported")).font(.headline)
+                                    Text(workflowText(language, "chat.conversationImportSheet.lossIntro")).font(.caption)
+                                    ChatImportLossList(losses: preview.losses)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                         if !preview.losses.isEmpty {
-                            Text(workflowText(language, "chat.conversationImportSheet.fieldsThatCannotBeImported")).font(.headline)
-                            Text(workflowText(language, "chat.conversationImportSheet.lossIntro")).font(.caption)
-                            ChatImportLossList(losses: preview.losses)
+                            Toggle(workflowText(language, "chat.conversationImportSheet.iAcceptTheseLossesKeepTheSourceUnchanged"), isOn: $acceptLosses).disabled(saving || pendingSave)
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !preview.losses.isEmpty {
-                    Toggle(workflowText(language, "chat.conversationImportSheet.iAcceptTheseLossesKeepTheSourceUnchanged"), isOn: $acceptLosses).disabled(saving || pendingSave)
-                }
-            } else { Spacer() }
-            if let issue {
-                if let issueKey {
-                    WorkbenchIssueText(raw: issue, key: issueKey, arguments: issueArguments).foregroundStyle(.red)
-                } else { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                    }
+                    if let issue {
+                        if let issueKey {
+                            WorkbenchIssueText(raw: issue, key: issueKey, arguments: issueArguments).foregroundStyle(.red)
+                        } else { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                WorkbenchRequestCloseButton(title: workflowText(language, "workflow.action.cancel"), fallback: onClose).disabled(saving)
                 Spacer()
                 Button(workflowText(language, pendingSave ? "chat.retrySave" : "chat.conversationImportSheet.createImportedConversation")) {
                     Task { @MainActor in

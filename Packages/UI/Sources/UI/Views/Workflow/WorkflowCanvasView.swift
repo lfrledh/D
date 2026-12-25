@@ -222,6 +222,7 @@ public struct WorkflowCanvasView: View {
     @State private var runSettingsVisible = false
     @State private var runOptions = WorkflowWorkspaceRunOptions()
     @State private var recordsDetail = false
+    @State private var reviewTarget: WorkflowCallReference?
     @State private var visitedRecords = false
     @State private var visitedRecordsDetail = false
     @State private var overlayState = WorkbenchSidebarState(leading: true, trailing: true)
@@ -321,6 +322,10 @@ public struct WorkflowCanvasView: View {
         WorkflowContainerNavigation(reveal: revealLibrary, source: { call in
             guard let run = controller.runs.first(where: { $0.id == call.address.runID }),
                   let record = WorkflowWorkspacePanels.records(in: run).first(where: { $0.id == call.stepID && $0.address == call.address }) else { return }
+            if record.step.status == .waiting, run.status != .saving, run.planCheckpoint?.state != .paused {
+                inspectPending(run, call: record)
+                return
+            }
             panelsState.selectRun(run.id); panelsState.selectResult(node: record.step.node.id, call: call)
             activityVisible = true; recordsDetail = true; workspaceDraft = nil; runSettingsVisible = false
         })
@@ -334,32 +339,31 @@ public struct WorkflowCanvasView: View {
         .environment(\.workflowContainerNavigation, containerNavigation)
         .environment(\.workbenchMenuContext, canvasMenuContext)
         .workbenchConfirmation(text("workflow.scope.rerunCall","重新运行具体调用"),isPresented:Binding(get:{pendingHistoryRetry != nil},set:{if !$0 { pendingHistoryRetry=nil }})) {
+            Button(workspaceText(languageStore, "cancel"),role:.cancel) { pendingHistoryRetry=nil }.keyboardShortcut(.cancelAction)
             Button(workspaceText(languageStore, "retryFrozen")) {
                 if let call=pendingHistoryRetry { pendingHistoryRetry=nil;Task { await controller.rerunCall(call) } }
-            }.keyboardShortcut(.defaultAction)
-            Button(workspaceText(languageStore, "cancel"),role:.cancel) { pendingHistoryRetry=nil }.keyboardShortcut(.cancelAction)
+            }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
         } message: { Text(workspaceText(languageStore, "retryHistoryExplanation")) }
-        .workbenchSheet(item: $nodeToolDetails, title: workflowText(languageStore, "childPanel.name.tools")) { request in
+        .workbenchSheet(item: $nodeToolDetails, title: workflowText(languageStore, "canvas.tool.fixedTitle"), size: .read) { request in
             WorkflowFixedToolSheet(controller: controller, reference: request.reference,
-                onClose: { nodeToolDetails = nil }, onCopy: {
+                onCopy: {
                     nodeToolDetails = nil
                     rememberViewContext()
                     controller.openToolCopy(request.reference, suffix: workflowText(languageStore, "workflow.language.tools.copySuffix"))
                 })
         }
-        .workbenchSheet(isPresented: $toolsPresented, title: workflowText(languageStore, extractSelection ? "workflow.language.tools.selectionTitle" : "workflow.language.tools.title")) {
-            VStack(alignment: .leading) {
-                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(languageStore), fallback: { toolsPresented = false }).padding([.top, .leading])
-                WorkflowToolPanel(controller: controller, selectionOnly: extractSelection)
-            }.workbenchPresentation()
+        .workbenchSheet(isPresented: $toolsPresented, title: workflowText(languageStore, extractSelection ? "workflow.language.tools.selectionTitle" : "workflow.language.tools.title"), size: .form) {
+            WorkflowToolPanel(controller: controller, selectionOnly: extractSelection)
+                .workbenchPresentation()
         }
-        .workbenchSheet(isPresented: $interfacePresented, title: workflowText(languageStore, "childPanel.name.interface")) {
+        .workbenchSheet(isPresented: $interfacePresented, title: workflowText(languageStore, "childPanel.name.interface"), size: .read) {
             if let graph = controller.graph {
-                VStack(alignment: .leading) {
-                    Button(workflowText(languageStore, "baseline02.ui.label.back"), systemImage: "chevron.left") { interfacePresented = false }.padding([.top, .leading])
-                    WorkbenchScrollView { WorkflowGraphInterfaceEditor(graph: Binding(get: { controller.graph?.id == graph.id ? controller.graph! : graph }, set: { controller.updateInterface($0.interface, in: graph.id) }), registry: controller.registry, tools: controller.tools).padding() }
-                }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).workbenchPresentation()
+                WorkbenchScrollView {
+                    WorkflowGraphInterfaceEditor(graph: Binding(
+                        get: { controller.graph?.id == graph.id ? controller.graph! : graph },
+                        set: { controller.updateInterface($0.interface, in: graph.id) }),
+                        registry: controller.registry, tools: controller.tools).padding()
+                }.workbenchPresentation()
             }
         }
         .onChange(of: controller.graph?.id) { _, _ in
@@ -368,6 +372,7 @@ public struct WorkflowCanvasView: View {
             runPreview = nil
         }
         .onChange(of: runContext) { _, _ in
+            reviewTarget = nil
             workspaceDraft = nil; planInputLabels = [:]; runRange = 0
             runPreview = nil; scopePresentation = nil; runOptions.choices = [:]
         }
@@ -1066,9 +1071,10 @@ public struct WorkflowCanvasView: View {
     private var resourcePanel:some View {
         VStack(spacing:6) {
             HStack(spacing: WorkbenchDesign.Space.segmentGap) {
-                Text(resourceContext?.displayName(in: controller, language: languageStore) ?? libraryProjectName)
+                let title = resourceContext?.displayName(in: controller, language: languageStore) ?? libraryProjectName
+                Text(title)
                     .font(.system(size: WorkbenchDesign.Font.body)).foregroundStyle(.workbenchDetail)
-                    .lineLimit(1).truncationMode(.tail)
+                    .lineLimit(1).truncationMode(.tail).help(title)
                 if resourceContext != nil {
                     Button(action: clearLibraryLocation) {
                         Image(systemName: "xmark.circle.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
@@ -1117,44 +1123,101 @@ public struct WorkflowCanvasView: View {
         var seen = Set<UUID>()
         return (run.graph.nodes + WorkflowWorkspacePanels.records(in: run).map(\.step.node)).filter { seen.insert($0.id).inserted }
     }
+    private var reviewing: Bool {
+        reviewTarget != nil && panelsState.output == .node && panelsState.call == reviewTarget &&
+            selectedResultRecord?.step.status == .waiting
+    }
     private var outputPanel: some View {
-        VStack(spacing: 0) {
-            WorkbenchSidebarTabs(title: workspaceText(languageStore, "activity"), selection: $panelsState.output, choices: [
-                (WorkflowWorkspacePanels.Output.node, text("workspace.nodeResults", "节点结果")),
-                (.overview, text("workspace.runOverview", "运行总览")),
-                (.batches, workspaceText(languageStore, "batches"))], helpPrefix: "TAB-WORKFLOW-RIGHT-", paintsPlate: false)
-            WorkbenchPicker(text("workspace.selectedRun", "所选运行"), selection: Binding(get: { panelsState.runID }, set: { panelsState.selectRun($0) })) {
-                WorkbenchChoice(text("workspace.chooseRun", "选择运行记录"), value:UUID?.none)
-                WorkbenchChoiceForEach(controller.runs.reversed()) { run in
-                    WorkbenchChoice(WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore), value:Optional(run.id))
-                }
-            }.padding(.horizontal, 10).accessibilityIdentifier("workflow-result-run").workbenchHelp("RESULT-RUN")
+        VStack(spacing: WorkbenchDesign.Space.gap) {
+            if !reviewing {
+                WorkbenchSidebarTabs(title: workspaceText(languageStore, "activity"), selection: $panelsState.output, choices: [
+                    (WorkflowWorkspacePanels.Output.node, text("workspace.nodeResults", "节点结果")),
+                    (.overview, text("workspace.runOverview", "运行总览")),
+                    (.batches, workspaceText(languageStore, "batches"))], helpPrefix: "TAB-WORKFLOW-RIGHT-", paintsPlate: false)
+                HStack(spacing: WorkbenchDesign.Space.gap) {
+                    let label = text("workspace.selectedRun", "所选运行")
+                    let fullTitle = selectedResultRun.map {
+                        WorkflowHumanPresentation.run($0, in: controller.runs, stages: controller.batchStages, language: languageStore)
+                    }
+                    Text(label).foregroundStyle(.workbenchDetail).fixedSize()
+                    WorkbenchPicker(label, selection: Binding(get: { panelsState.runID }, set: { panelsState.selectRun($0) })) {
+                        WorkbenchChoice(text("workspace.chooseRun", "选择运行记录"), value:UUID?.none)
+                        WorkbenchChoiceForEach(controller.runs.reversed()) { run in
+                            WorkbenchChoice(WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore), value:Optional(run.id))
+                        }
+                    }.labelsHidden().lineLimit(1)
+                        .accessibilityIdentifier("workflow-result-run")
+                        .workbenchHelp("RESULT-RUN", tooltip: fullTitle)
+                    Spacer(minLength: 0)
+                }.padding(.horizontal, 10)
+            }
             ZStack {
                 if visitedOutput.contains(.node) || panelsState.output == .node {
                     retained(resultsPanel.buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle()), visible: panelsState.output == .node, id: "workflow-results-host")
                 }
                 retained(runOverview.buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle()), visible: panelsState.output == .overview, id: "workflow-overview-host")
                 if panelsState.output == .batches {
-                    WorkflowBatchPanel(controller: controller, revealLibrary: revealLibrary) { run, record in
-                        panelsState.selectRun(run.id)
-                        panelsState.selectResult(node: record.step.node.id, call: .init(address: record.address, stepID: record.id))
-                    }
+                    WorkflowBatchPanel(controller: controller, revealLibrary: revealLibrary, inspect: inspectPending)
                 }
             }
         }
     }
     private var resultHelpTarget: String { "result:\(panelsState.runID):\(panelsState.nodeID):\(panelsState.call?.stepID):\(selectedResultRecord?.address)" }
-    private var resultsPanel: some View {
+    @ViewBuilder private var resultsPanel: some View {
+        if reviewing, let run = selectedResultRun, let record = selectedResultRecord {
+            reviewPanel(run, record: record)
+        } else {
+            resultDetails
+        }
+    }
+    private func reviewPanel(_ run: WorkflowRun, record: WorkflowPlanCallRecord) -> some View {
+        let title = WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)
+        let source = WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)
+        let call = WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.gap) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).lineLimit(1).help(title)
+                    Text(source + " · " + call).font(.caption).lineLimit(1).help(source + " · " + call)
+                }
+                Spacer(minLength: 0)
+                Button(workspaceText(languageStore, "viewReadonly"), systemImage: "arrow.up.right.square") {
+                    openCall(run, record: record)
+                }.labelStyle(.iconOnly).help(workspaceText(languageStore, "viewReadonly")).disabled(viewerModel == nil)
+                Button(text("workspace.nodeResults", "节点结果"), systemImage: "list.bullet") { reviewTarget = nil }
+                    .labelStyle(.iconOnly).help(text("workspace.nodeResults", "节点结果"))
+            }
+            if let task = record.step.humanTask {
+                WorkflowReviewForm(task: task, onSaveDraft: { controller.editHumanDraft(stepID: record.id, value: $0) },
+                    onSubmit: { value in Task { await controller.decideHuman(stepID: record.id, value: value, expectedTask: task) } },
+                    onReject: { Task { await controller.decideHuman(stepID: record.id, value: nil, reject: true, expectedTask: task) } })
+                    .disabled(controller.isRunning || isReadOnly)
+            } else {
+                WorkflowWaitingDecision(controller: controller, step: record.step, readOnly: isReadOnly,
+                    preview: controller.preview, flatControls: true, focusedReview: true).disabled(controller.isRunning)
+            }
+        }.id(record.id).id(record.address).id(ObjectIdentifier(controller))
+    }
+
+    private var resultDetails: some View {
         VStack(spacing: 8) {
-            Toggle(text("workspace.pinResult", "固定查看"), isOn: Binding(get: { panelsState.pinned }, set: { value in
-                if value, let record = selectedResultRecord { panelsState.call = .init(address: record.address, stepID: record.step.id) }
-                panelsState.pinned = value
-            })).workbenchHelp("RESULT-PIN", unavailableReason: panelsState.nodeID == nil ? consistencyText(languageStore, "help.reason.result") : nil, target: resultHelpTarget).toggleStyle(.button).disabled(panelsState.nodeID == nil).padding(.horizontal, 10)
-            WorkbenchPicker(text("workflow.results.node", "查看节点结果"), selection: Binding(get: { panelsState.nodeID }, set: { id in
-                panelsState.nodeID = id; panelsState.call = nil
-            })) {
-                WorkbenchChoice(text("workflow.results.choose", "选择节点"), value:UUID?.none)
-                WorkbenchChoiceForEach(resultSourceNodes) { node in WorkbenchChoice(WorkflowHumanPresentation.name(node, in: resultSourceNodes, language: languageStore), value:Optional(node.id)) }
+            HStack(spacing: WorkbenchDesign.Space.gap) {
+                WorkbenchPicker(text("workflow.results.node", "查看节点结果"), selection: Binding(get: { panelsState.nodeID }, set: { id in
+                    panelsState.nodeID = id; panelsState.call = nil
+                })) {
+                    WorkbenchChoice(text("workflow.results.choose", "选择节点"), value:UUID?.none)
+                    WorkbenchChoiceForEach(resultSourceNodes) { node in WorkbenchChoice(WorkflowHumanPresentation.name(node, in: resultSourceNodes, language: languageStore), value:Optional(node.id)) }
+                }.labelsHidden()
+                    .help(resultSourceNodes.first(where: { $0.id == panelsState.nodeID }).map {
+                        WorkflowHumanPresentation.name($0, in: resultSourceNodes, language: languageStore)
+                    } ?? text("workflow.results.choose", "选择节点"))
+                Spacer(minLength: 0)
+                Toggle(text("workspace.pinResult", "固定查看"), isOn: Binding(get: { panelsState.pinned }, set: { value in
+                    if value, let record = selectedResultRecord { panelsState.call = .init(address: record.address, stepID: record.step.id) }
+                    panelsState.pinned = value
+                })).toggleStyle(WorkbenchCheckboxStyle()).fixedSize()
+                    .workbenchHelp("RESULT-PIN", unavailableReason: panelsState.nodeID == nil ? consistencyText(languageStore, "help.reason.result") : nil, target: resultHelpTarget)
+                    .disabled(panelsState.nodeID == nil)
             }.padding(.horizontal, 10)
             if let run = selectedResultRun {
                 let calls = WorkflowWorkspacePanels.records(in: run).filter { $0.step.node.id == panelsState.nodeID }
@@ -1166,13 +1229,18 @@ public struct WorkflowCanvasView: View {
                         WorkbenchChoiceForEach(calls) { call in
                             WorkbenchChoice(WorkflowHumanPresentation.call(call, in: WorkflowWorkspacePanels.records(in: run), language: languageStore), value:Optional(call.id))
                         }
-                    }.workbenchHelp("RESULT-CALL", target: resultHelpTarget).padding(.horizontal, 10)
+                    }.workbenchHelp("RESULT-CALL", target: resultHelpTarget, tooltip: selectedResultRecord.map {
+                        WorkflowHumanPresentation.call($0, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)
+                    }).padding(.horizontal, 10)
                 }
             }
             if let record = selectedResultRecord {
                 WorkbenchScrollView {
                     VStack(alignment:.leading,spacing:10) {
-                        Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
+                        if let run = selectedResultRun, WorkflowReviewStatus.allReviewed(run) {
+                            Label(WorkflowReviewStatus.title(run, language: languageStore), systemImage: "checkmark.circle").font(.headline)
+                        }
+                        WorkbenchActionRow(CommonText.showInProjectAssetLibrary.text(languageStore), icon: "tray.full") {
                             revealLibrary(.init(controller: controller, source: .call(.init(address: record.address, stepID: record.id)), name: record.step.node.title + " · " + WorkflowHumanPresentation.call(record, in: selectedResultRun.map(WorkflowWorkspacePanels.records) ?? [], language: languageStore)))
                         }.accessibilityIdentifier("call-locate-results")
                         HStack { Text(record.step.node.title).font(.headline);Spacer();WorkflowStatusBadge(status:record.step.status,comparison:.matching) }
@@ -1239,11 +1307,11 @@ public struct WorkflowCanvasView: View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let run = selectedResultRun {
-                    Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
+                    WorkbenchActionRow(CommonText.showInProjectAssetLibrary.text(languageStore), icon: "tray.full") {
                         revealLibrary(.init(controller: controller, source: .run(run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)))
                     }.accessibilityIdentifier("run-locate-results")
                     Text(run.graph.name).font(.headline)
-                    Text(WorkflowHumanPresentation.runStatus(run, language: languageStore)).font(.title3)
+                    Text(WorkflowReviewStatus.title(run, language: languageStore)).font(.title3)
                     Text(run.graph.nodes.first(where: { $0.id == run.targetNodeID })?.title ?? text("workspace.unavailableTarget", "目标已不可访问")).font(.callout)
                     if let issue = run.planCheckpoint?.error {
                         let ended = [.cancelled, .rejected].contains(run.status) && run.planCheckpoint?.state == .cancelled && run.planCheckpoint?.records.contains { $0.step.humanTask?.rejected == true } == true
@@ -1253,9 +1321,7 @@ public struct WorkflowCanvasView: View {
                             WorkbenchIssueText(raw: "", key: saveCode, arguments: run.planCheckpoint?.saveErrorArguments ?? [:]).foregroundStyle(.red)
                         }
                     }
-                    if WorkflowCanvasPresentation.canResume(run.status) {
-                        recoveryActions(run)
-                    }
+                    if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
                     let terminalStep = controller.presentedLanguageRunID == run.id ? controller.presentedLanguageStepID : nil
                     let languageRecord = WorkflowWorkspacePanels.records(in: run).last { record in
                         terminalStep.map { $0 == record.id } ?? WorkflowModelRoutes.isLanguage(record.step.node.operationID)
@@ -1277,6 +1343,10 @@ public struct WorkflowCanvasView: View {
                     }
                     ForEach(WorkflowWorkspacePanels.records(in: run)) { record in
                         Button {
+                            if record.step.status == .waiting, run.status != .saving, run.planCheckpoint?.state != .paused {
+                                inspectPending(run, call: record)
+                                return
+                            }
                             panelsState.selectResult(node: record.step.node.id, call: .init(address: record.address, stepID: record.id))
                         } label: {
                             HStack {
@@ -1506,7 +1576,31 @@ public struct WorkflowCanvasView: View {
     }
     private func dockText(_ key: String) -> String { text("workflow.dock." + key, "") }
     private var pendingCalls: [WorkflowPlanCallRecord] {
-        controller.runs.flatMap(WorkflowWorkspacePanels.records).filter { $0.step.status == .waiting }
+        // Records lists newest runs first. Keep the executor's order inside each run.
+        controller.runs.reversed().flatMap { run -> [WorkflowPlanCallRecord] in
+            guard WorkflowCanvasPresentation.canResume(run.status), run.status != .saving,
+                  run.planCheckpoint?.state != .paused else { return [] }
+            let calls = WorkflowWorkspacePanels.records(in: run).filter { $0.step.status == .waiting }
+            guard !calls.isEmpty, let root = controller.rootGraph,
+                  controller.presentationRootGraphID(for: run.id) == root.id else { return [] }
+            if let attempt = controller.batchStages.lazy.flatMap(\.attempts).first(where: { $0.runID == run.id }) {
+                return WorkflowBatchPanel.pendingReviews(in: run, attempt: attempt)
+            }
+            guard run.scope?.originCall != nil || run.graph.revision == root.revision else { return [] }
+            return calls
+        }
+    }
+    private var reviewedRun: WorkflowRun? {
+        // Never route a batch parent into resume(runID:). Its continuation owns a new stage.
+        let target = panelsState.runID == nil ? recoveryRun : selectedResultRun
+        guard let run = target, WorkflowReviewStatus.allReviewed(run),
+              !controller.runs.contains(where: { $0.batchParent?.runID == run.id }),
+              let root = controller.rootGraph, controller.presentationRootGraphID(for: run.id) == root.id,
+              controller.bodyPath.isEmpty else { return nil }
+        if isBatchRun(run.id) {
+            guard controller.batchContinuationIssue(run.id) == nil else { return nil }
+        } else if run.scope?.originCall == nil, run.graph.revision != root.revision { return nil }
+        return run
     }
     private func runningSummary(fallback: String) -> String {
         if controller.activePresentationRun?.status == .cancelling { return dockText("cancelling") }
@@ -1517,15 +1611,16 @@ public struct WorkflowCanvasView: View {
         return controller.progressPresentation.map { workflowProgressText($0, language: languageStore) }
             ?? (controller.progressMessage.isEmpty ? fallback : workflowRecoveryProgressText(controller.progressMessage, language: languageStore))
     }
-    private var dockSummary: String {
+    private func dockSummary(pendingCount: Int) -> String {
         if controller.isRunning { return runningSummary(fallback: dockText("running")) }
         if controller.hasPendingSaves { return controller.hasSaveFailure ? workflowText(languageStore, "workflow.save.failed") : dockText("savePending") }
         let pausedQueues = WorkflowDockRecovery.pausedQueues(controller)
         if let stage = pausedQueues.first {
             return dockText("paused") + " · " + (pausedQueues.count == 1 ? WorkflowHumanPresentation.stage(stage, language: languageStore) : String(pausedQueues.count))
         }
-        if !pendingCalls.isEmpty { return dockText("waiting") + " · \(pendingCalls.count)" }
+        if pendingCount > 0 { return dockText("waiting") + " · \(pendingCount)" }
         if let run = recoveryRun, run.planCheckpoint?.state == .paused { return dockText("paused") + " · " + run.graph.name }
+        if reviewedRun != nil { return workflowText(languageStore, "close04.run.allReviewed") }
         guard let target = validRunTarget else {
             return workflowText(languageStore, controller.graph?.nodes.isEmpty == false ? "workflow.start.choose" : "workflow.start.empty")
         }
@@ -1539,6 +1634,14 @@ public struct WorkflowCanvasView: View {
         return dockText("range." + String(runRange)) + " · " + target.title
     }
     private func openRecords() {
+        // Paused queues keep both dock controls. The counted Records button can
+        // still open a pending call directly without dispatching the queue.
+        if !activityVisible, !controller.isRunning, !controller.hasPendingSaves,
+           !WorkflowDockRecovery.capture(controller).targets.isEmpty,
+           let call = pendingCalls.first, let run = controller.runs.first(where: { $0.id == call.address.runID }) {
+            inspectPending(run, call: call)
+            return
+        }
         activityVisible.toggle(); recordsDetail = false; workspaceDraft = nil; runSettingsVisible = false
     }
     private func inspectRun(_ run: WorkflowRun) {
@@ -1546,25 +1649,30 @@ public struct WorkflowCanvasView: View {
         recordsDetail = true; activityVisible = true; workspaceDraft = nil; runSettingsVisible = false
     }
     private var runDock: some View {
-        HStack(spacing: WorkbenchDesign.Space.compactInset) {
-            Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail).lineLimit(1)
-                .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
+        let pending = pendingCalls
+        let summary = dockSummary(pendingCount: pending.count)
+        let minimumScale = min(1, WorkbenchDesign.Font.body / CGFloat(displayPreferences.textPointSize))
+        return HStack(spacing: WorkbenchDesign.Space.compactInset) {
+            Text(summary).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).lineLimit(1)
+                .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : summary)
                 .padding(.trailing, WorkbenchDesign.Space.iconLabelGap).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
-            dockMainAction.fixedSize(horizontal: true, vertical: false)
+            dockMainAction(firstPending: pending.first)
+                .lineLimit(1).minimumScaleFactor(minimumScale)
+            let recordsTitle = dockText("records") + (pending.isEmpty ? "" : " · \(pending.count)")
             Button { openRecords() } label: {
-                Text(dockText("records") + (pendingCalls.isEmpty ? "" : " · \(pendingCalls.count)"))
-                    .lineLimit(1).padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
+                Text(recordsTitle).help(recordsTitle)
+                    .lineLimit(1).padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(minHeight: WorkbenchDesign.Workflow.runControlHeight)
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).fixedSize()
                 .accessibilityIdentifier("workflow-records")
-        }.font(.system(size: WorkbenchDesign.Font.body))
-            .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
+        }.workbenchSheetFont(WorkbenchDesign.Font.body)
+            .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.runDock)
             // A container without its own shape keeps the first width it reported, and the
             // summary's width changes with the workflow.
             .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain)
             .contentShape(.accessibility, Rectangle()).accessibilityIdentifier("workflow-run-dock")
     }
-    @ViewBuilder private var dockMainAction: some View {
+    @ViewBuilder private func dockMainAction(firstPending: WorkflowPlanCallRecord?) -> some View {
         if controller.isRunning {
             let stopping = controller.activePresentationRun?.status == .cancelling
             HStack(spacing: WorkbenchDesign.Space.compactInset) {
@@ -1584,17 +1692,33 @@ public struct WorkflowCanvasView: View {
             WorkflowPausedBatchControls(controller: controller) {
                 activityVisible = true; recordsDetail = false; workspaceDraft = nil; runSettingsVisible = false
             }.disabled(isReadOnly)
-        } else if !pendingCalls.isEmpty {
-            let assetsOnly = pendingCalls.allSatisfy { WorkflowBatchPanel.reviewActionKey(for: $0.step, registry: controller.registry) == "reviewGate" }
-            Button(dockText(assetsOnly ? "reviewAssets" : "reviewHuman")) {
-                activityVisible = true; recordsDetail = false; workspaceDraft = nil; runSettingsVisible = false
+        } else if let call = firstPending {
+            let assets = WorkflowBatchPanel.reviewActionKey(for: call.step, registry: controller.registry) == "reviewGate"
+            let context = runContext
+            Button(dockText(assets ? "reviewAssets" : "reviewHuman")) {
+                guard context == runContext, !controller.isRunning, !controller.hasPendingSaves,
+                      let run = controller.runs.first(where: { $0.id == call.address.runID }) else { return }
+                inspectPending(run, call: call)
             }.buttonStyle(WorkflowDockButtonStyle())
+                .accessibilityIdentifier("workflow-review-first")
+        } else if let run = reviewedRun {
+            HStack(spacing: WorkbenchDesign.Space.compactInset) {
+                let context = runContext
+                let batch = isBatchRun(run.id)
+                Button(consistencyText(languageStore, "DECISION-CONTINUE")) {
+                    Task { await continueReviewed(run.id, batch: batch, context: context) }
+                }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                    .disabled(isReadOnly || controller.isSaving)
+                    .help(batch ? workspaceText(languageStore, "continueSelected") : consistencyText(languageStore, "DECISION-CONTINUE"))
+                    .accessibilityIdentifier("workflow-continue-reviewed")
+                runSettingsButton
+            }
         } else {
             HStack(spacing: 0) {
                 let runLabel = HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                         Image(systemName: "play.fill").font(.system(size: WorkbenchDesign.Icon.small))
                         Text(dockText("run"))
-                    }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
+                    }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(minHeight: WorkbenchDesign.Workflow.runControlHeight)
                 Group {
                     if let graph = controller.graph, !graph.nodes.isEmpty, validRunTarget == nil {
                         let sources = Set(graph.connections.map(\.sourceNode))
@@ -1611,15 +1735,33 @@ public struct WorkflowCanvasView: View {
                     .help(runHelpReason ?? dockText("run"))
                     .accessibilityHint(runHelpReason ?? "")
                     .accessibilityIdentifier("workflow-run")
-                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.listSelected)).frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Workflow.runDividerHeight).accessibilityHidden(true)
-                Button {
-                    toggleRunSettings()
-                } label: { Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron)).frame(width: WorkbenchDesign.Workflow.runDisclosureWidth, height: WorkbenchDesign.Workflow.runControlHeight) }
-                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle, hoverOpacity: WorkbenchDesign.Ink.hover))
-                    .accessibilityLabel(dockText("settings")).accessibilityIdentifier("workflow-run-settings")
+                WorkbenchDivider(axis: .vertical)
+                    .frame(height: WorkbenchDesign.Workflow.runControlHeight)
+                runSettingsButton
             }
                 .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
         }
+    }
+    private func continueReviewed(_ id: UUID, batch: Bool, context: WorkflowRunTarget.Context) async {
+        guard context == runContext, reviewedRun?.id == id, pendingCalls.isEmpty,
+              isBatchRun(id) == batch, WorkflowDockRecovery.capture(controller).targets.isEmpty,
+              !isReadOnly, !controller.isRunning, !controller.isSaving, !controller.hasPendingSaves else { return }
+        if batch {
+            // The existing selection and confirmation remain explicit.
+            panelsState.selectRun(id)
+            panelsState.output = .batches
+            activityVisible = true; recordsDetail = true
+            workspaceDraft = nil; runSettingsVisible = false
+        } else {
+            await controller.resume(runID: id)
+        }
+    }
+    private var runSettingsButton: some View {
+        Button(action: toggleRunSettings) {
+            Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
+                .frame(minWidth: WorkbenchDesign.Workflow.runDisclosureWidth, minHeight: WorkbenchDesign.Workflow.runControlHeight)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle, hoverOpacity: WorkbenchDesign.Ink.hover))
+            .accessibilityLabel(dockText("settings")).accessibilityIdentifier("workflow-run-settings")
     }
     private var runSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1642,8 +1784,9 @@ public struct WorkflowCanvasView: View {
                             }.tag(mode)
                         }
                     }.pickerStyle(.radioGroup).labelsHidden().accessibilityIdentifier("workflow-run-range")
-                    Divider()
+                    WorkbenchDivider()
                     Toggle(workspaceText(languageStore, "batchGenerate"), isOn: $runOptions.batch)
+                        .toggleStyle(WorkbenchCheckboxStyle())
                     if runOptions.batch {
                         Stepper(workspaceText(languageStore, "stageCount") + " \(runOptions.repetitions)", value: $runOptions.repetitions, in: 1...64)
                     }
@@ -1663,6 +1806,7 @@ public struct WorkflowCanvasView: View {
                 Button(dockText("close")) { runSettingsVisible = false }
                 Spacer()
                 Button(CommonText.reviewPlanAndRun.text(languageStore)) { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } }
+                    .buttonStyle(WorkbenchPrimaryButtonStyle())
                     .disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
             }
         }.buttonStyle(WorkbenchGlassButtonStyle()).padding(WorkbenchDesign.Space.contentInset)
@@ -1678,51 +1822,61 @@ public struct WorkflowCanvasView: View {
                 if recordsDetail { Button(dockText("backToRecords")) { recordsDetail = false } }
                 else { Text(dockText("records")).font(.headline) }
                 Spacer()
-                Button(dockText("close")) { activityVisible = false }
+                Button(dockText("close"), systemImage: "xmark") { activityVisible = false }
+                    .labelStyle(.iconOnly).help(dockText("close"))
             }
             ZStack {
-            if visitedRecordsDetail || recordsDetail { retained(outputPanel.buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle()), visible: recordsDetail, id: "workflow-record-details-retained") }
-            if !recordsDetail {
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if controller.errorMessage != nil || controller.readOnlyReason != nil { statusStrip }
-                        if controller.hasPendingSaves {
-                            Button(dockText("saveRecord")) { Task { await controller.save() } }
-                                .disabled(controller.isRunning || controller.isSaving)
-                        }
-                        if !controller.batchStages.isEmpty {
-                            Button(workspaceText(languageStore, "batches")) { panelsState.output = .batches; recordsDetail = true }
-                        }
-                        ForEach(controller.runs.reversed()) { run in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Button { inspectRun(run) } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)).font(.subheadline)
-                                        if let seconds = controller.batchStages.lazy.flatMap(\.attempts).first(where: { $0.runID == run.id })?.activeSeconds {
-                                            Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).font(.caption)
-                                        }
-                                    }.frame(maxWidth: .infinity, alignment: .leading)
-                                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
-                                HStack {
-                                    Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
-                                        revealLibrary(.init(controller: controller, source: .run(run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)))
-                                    }
-                                    if isBatchRun(run.id) {
-                                        Button(workspaceText(languageStore, "batches")) { panelsState.selectRun(run.id); panelsState.output = .batches; recordsDetail = true }
-                                    } else if run.id == controller.pendingPausedStopRunID {
-                                        Button(CommonText.retrySaving.text(languageStore)) { Task { await controller.retryRunSaving(runID: run.id) } }
-                                            .help(workspaceText(languageStore, "saveOnly.help"))
-                                    } else if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
+                if visitedRecordsDetail || recordsDetail { retained(outputPanel.buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle()), visible: recordsDetail, id: "workflow-record-details-retained") }
+                if !recordsDetail {
+                    WorkbenchScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if controller.errorMessage != nil || controller.readOnlyReason != nil { statusStrip }
+                            if controller.hasPendingSaves {
+                                Button(dockText("saveRecord")) { Task { await controller.save() } }
+                                    .disabled(controller.isRunning || controller.isSaving)
+                            }
+                            if !controller.batchStages.isEmpty {
+                                WorkbenchActionRow(workspaceText(languageStore, "batches"), icon: "square.stack") {
+                                    panelsState.output = .batches; recordsDetail = true
                                 }
-                            }.padding(8).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        if controller.runs.isEmpty { Text(dockText("noRecords")).foregroundStyle(.workbenchDetail) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            ForEach(controller.runs.reversed()) { run in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    let selected = panelsState.runID == run.id
+                                    let title = WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)
+                                    Button { inspectRun(run) } label: {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(title).font(.subheadline).fontWeight(selected ? .semibold : nil)
+                                            if let seconds = controller.batchStages.lazy.flatMap(\.attempts).first(where: { $0.runID == run.id })?.activeSeconds {
+                                                Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).font(.caption)
+                                            }
+                                        }.frame(maxWidth: .infinity, alignment: .leading)
+                                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
+                                    HStack {
+                                        if isBatchRun(run.id) {
+                                            Button(workspaceText(languageStore, "batches")) { panelsState.selectRun(run.id); panelsState.output = .batches; recordsDetail = true }
+                                        } else if run.id == controller.pendingPausedStopRunID {
+                                            Button(CommonText.retrySaving.text(languageStore)) { Task { await controller.retryRunSaving(runID: run.id) } }
+                                                .help(workspaceText(languageStore, "saveOnly.help"))
+                                        } else if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
+                                        Spacer(minLength: 0)
+                                        Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
+                                            revealLibrary(.init(controller: controller, source: .run(run.id), name: title))
+                                        }.labelStyle(.iconOnly).help(CommonText.showInProjectAssetLibrary.text(languageStore))
+                                    }
+                                }.padding(8)
+                                    .background(palette.ink(panelsState.runID == run.id ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block),
+                                                in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+                            }
+                            if controller.runs.isEmpty { Text(dockText("noRecords")).foregroundStyle(.workbenchDetail) }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
-            }
         }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle())
-            .onChange(of: recordsDetail, initial: true) { _, visible in if visible { visitedRecordsDetail = true } }
+            .onChange(of: recordsDetail, initial: true) { _, visible in
+                if visible { visitedRecordsDetail = true } else { reviewTarget = nil }
+            }
     }
 
     private func cornerTools(targetWidth: CGFloat) -> some View {
@@ -1750,17 +1904,24 @@ public struct WorkflowCanvasView: View {
 
     @ViewBuilder private func recoveryActions(_ run: WorkflowRun) -> some View {
         let waiting = WorkflowWorkspacePanels.records(in: run).filter { $0.step.status == .waiting }
-        if WorkflowHumanPresentation.opensPendingDecision(run) {
-            WorkbenchMenu(text("semantics.pending", "处理待确认内容")) {
-                WorkbenchMenuForEach(waiting) { call in
-                    WorkbenchMenuAction(WorkflowHumanPresentation.name(call.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore) + " · " + WorkflowHumanPresentation.call(call, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)) {
-                        inspectPending(run, call: call)
+        if WorkflowHumanPresentation.opensPendingDecision(run), run.planCheckpoint?.state != .paused, let first = waiting.first {
+            Button(text("semantics.pending", "处理待确认内容")) { inspectPending(run, call: first) }
+                .accessibilityIdentifier("workflow-open-pending-" + run.id.uuidString)
+            if waiting.count > 1 {
+                WorkbenchMenu(text("semantics.pending", "处理待确认内容")) {
+                    WorkbenchMenuForEach(waiting) { call in
+                        WorkbenchMenuAction(WorkflowHumanPresentation.name(call.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore) + " · " + WorkflowHumanPresentation.call(call, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)) {
+                            inspectPending(run, call: call)
+                        }
                     }
-                }
-            }.accessibilityIdentifier("workflow-open-pending-" + run.id.uuidString)
+                } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel(text("semantics.pending", "处理待确认内容"))
+            }
+        } else if isBatchRun(run.id) {
+            Button(workspaceText(languageStore, "batches")) { panelsState.selectRun(run.id); panelsState.output = .batches; recordsDetail = true }
         } else {
             WorkflowRunRecoveryButton(controller: controller, run: run, readOnly: isReadOnly || controller.isRunning)
-            if run.planCheckpoint?.state == .paused && !isBatchRun(run.id) {
+            if run.planCheckpoint?.state == .paused {
                 Button(dockText("stop")) { Task { await controller.stopPausedRun(runID: run.id) } }
                     .disabled(isReadOnly || controller.isRunning || controller.hasPendingSaves)
             }
@@ -1768,10 +1929,15 @@ public struct WorkflowCanvasView: View {
     }
 
     private func inspectPending(_ run: WorkflowRun, call: WorkflowPlanCallRecord) {
-        guard controller.runs.contains(where: { $0.id == run.id }),
-              controller.callRecords(runID: run.id).contains(where: { $0.id == call.id && $0.address == call.address }) else { return }
+        guard call.address.runID == run.id, let current = controller.runs.first(where: { $0.id == run.id }),
+              current.status != .saving, current.planCheckpoint?.state != .paused,
+              WorkflowWorkspacePanels.records(in: current).contains(where: {
+                  $0.id == call.id && $0.address == call.address && $0.step.node.id == call.step.node.id && $0.step.status == .waiting
+              }) else { return }
+        let target = WorkflowCallReference(address: call.address, stepID: call.id)
         panelsState.selectRun(run.id)
-        panelsState.selectResult(node: call.step.node.id, call: .init(address: call.address, stepID: call.id))
+        panelsState.selectResult(node: call.step.node.id, call: target)
+        reviewTarget = target
         recordsDetail = true; activityVisible = true; workspaceDraft = nil; runSettingsVisible = false
     }
 
@@ -2182,12 +2348,11 @@ private struct WorkflowNodeInspector: View {
         .environment(\.workbenchMenuContext, "inspector:\(ObjectIdentifier(controller)):\(controller.projectID):\(controller.projectInstanceID):\(controller.bodyPath):\(controller.rootGraph?.revision.uuidString ?? "none"):\(controller.graph?.id.uuidString ?? "none"):\(controller.graph?.revision.uuidString ?? "none"):\(node?.id.uuidString ?? "none"):\(resultRunID):\(resultRecord?.id):\(resultRecord?.address)")
         .accessibilityIdentifier("workflow-inspector")
         .onChange(of: node?.id) { _, _ in videoFieldText.removeAll() }
-        .workbenchSheet(item: $scopePresentation, title: workflowText(languageStore, "childPanel.name.scope")) { request in
+        .workbenchSheet(item: $scopePresentation, title: workflowText(languageStore, "workflow.scope.title"), size: .read) { request in
             WorkflowScopePanel(controller: controller, graphID: request.graphID, revision: request.revision, nodeID: request.nodeID, initialMode: request.mode).workbenchPresentation()
         }
-        .workbenchSheet(item: $fixedToolPresentation, title: workflowText(languageStore, "childPanel.name.tools")) { request in
+        .workbenchSheet(item: $fixedToolPresentation, title: workflowText(languageStore, "canvas.tool.fixedTitle"), size: .read) { request in
             WorkflowFixedToolSheet(controller: controller, reference: request.reference,
-                onClose: { fixedToolPresentation = nil },
                 onCopy: {
                     fixedToolPresentation = nil
                     onOpenTool(request.reference)
@@ -2195,11 +2360,11 @@ private struct WorkflowNodeInspector: View {
         }
         .workbenchConfirmation(workflowText(languageStore, "workflow.scope.rerunCall"),
                isPresented: Binding(get: { pendingCall != nil }, set: { if !$0 { pendingCall = nil } })) {
+            Button(workflowText(languageStore, "workflow.scope.cancel"), role: .cancel) { pendingCall = nil }.keyboardShortcut(.cancelAction)
             Button(workspaceText(languageStore, "retryFrozen")) {
                 if let reference = pendingCall { Task { await controller.rerunCall(reference) } }
                 pendingCall = nil
-            }.keyboardShortcut(.defaultAction)
-            Button(workflowText(languageStore, "workflow.scope.cancel"), role: .cancel) { pendingCall = nil }.keyboardShortcut(.cancelAction)
+            }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
         } message: {
             Text(workflowText(languageStore, "workflow.scope.callExplanation"))
         }
@@ -2346,7 +2511,7 @@ private struct WorkflowNodeInspector: View {
                                 ? controller.selectedNodeID == node.id : controller.selectedNodeIDs == [node.id])
                     }, report: { controller.reportIssue($0) })
             }
-        } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+        } label: { Image(systemName: "ellipsis").frame(minWidth: WorkbenchDesign.Height.control, minHeight: WorkbenchDesign.Height.control) }
             .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
             .accessibilityLabel(workflowText(languageStore, "container.more"))
             .accessibilityIdentifier("workflow-inspector-node-menu")
@@ -2440,14 +2605,14 @@ private struct WorkflowNodeInspector: View {
                     changeUnavailableReason: canvasHelpReason(controller, readOnly: readOnly, language: languageStore),
                     usingDefault: model.automatic)
                 if let target, let selection = model.selection, selection.isAutomatic {
-                    Button(workflowText(languageStore, "modelManagement.selectResource")) {
+                    WorkbenchActionRow(workflowText(languageStore, "modelManagement.selectResource"), icon: "pin", opens: false) {
                         guard !readOnly else { return }
                         pinAutomaticModel(selection, to: target)
                     }
                     .disabled(readOnly || !controller.canEditCanvas)
                     .accessibilityIdentifier("workflow-model-pin-automatic")
                 } else if let target, target.canFollowDefault, controller.allowsSelection(target) {
-                    Button(workflowText(languageStore, "workflow.model.followDefault")) {
+                    WorkbenchActionRow(workflowText(languageStore, "workflow.model.followDefault"), icon: "arrow.uturn.backward", opens: false) {
                         guard !readOnly else { return }
                         controller.followDefault(target)
                     }
@@ -2597,8 +2762,8 @@ private struct WorkflowNodeInspector: View {
                         }
                         ForEach(incoming) { connection in
                             HStack {
-                                Text(WorkflowConnectionPresentation.title(connection, graph: controller.graph, registry: controller.registry, tools: controller.tools, language: languageStore))
-                                    .font(.caption.monospaced()).lineLimit(1)
+                                let title = WorkflowConnectionPresentation.title(connection, graph: controller.graph, registry: controller.registry, tools: controller.tools, language: languageStore)
+                                Text(title).font(.caption.monospaced()).lineLimit(1).help(title)
                                 Spacer()
                                 Button(workflowText(languageStore, "workflow.action.disconnect"),
                                        systemImage: "link.badge.minus") {
@@ -2705,7 +2870,7 @@ private struct WorkflowNodeInspector: View {
                     HStack {
                         Text(run.createdAt, format: .dateTime.month().day().hour().minute())
                         Spacer()
-                        Text(WorkflowHumanPresentation.runStatus(run, language: languageStore))
+                        Text(WorkflowReviewStatus.title(run, language: languageStore))
                             .foregroundStyle(.workbenchDetail)
                     }
                     WorkflowTechnicalDetails(value: run.id.uuidString)
@@ -2791,7 +2956,6 @@ private struct WorkflowNodeInspector: View {
 private struct WorkflowFixedToolSheet: View {
     let controller: WorkflowController
     let reference: WorkflowToolReference
-    let onClose: () -> Void
     let onCopy: () -> Void
     @Environment(\.dLanguageStore) private var language
 
@@ -2801,18 +2965,12 @@ private struct WorkflowFixedToolSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button(workflowText(language, "baseline02.ui.label.back"), systemImage: "chevron.left") { onClose() }
-                Text(workflowText(language, "canvas.tool.fixedTitle"))
-                    .font(.title2.weight(.semibold))
-                Spacer()
-            }
-            Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).font(.caption)
-            WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
-            if let tool {
-                Text(tool.name).font(.headline)
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: 15) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).font(.caption)
+                    WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
+                    if let tool {
+                        Text(tool.name).font(.headline)
                         WorkflowInspectorSection(workflowText(language, "canvas.tool.interface", fallback: "公开端口")) {
                             if let interface = tool.graph.interface {
                                 Text(workflowText(language, "workflow.port.inputs"))
@@ -2861,20 +3019,23 @@ private struct WorkflowFixedToolSheet: View {
                                     .font(.caption.monospaced()).textSelection(.enabled)
                             }
                         }
+                    } else {
+                        Label(workflowText(language, "canvas.tool.unavailable", fallback: "固定工具的版本或摘要不匹配，无法查看或复制。"),
+                              systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if tool != nil {
                 HStack {
                     Spacer()
-                    Button(workflowText(language, "canvas.tool.copy"), action: onCopy).help(workflowText(language, "workflow.language.tools.copyHelp"))
+                    Button(workflowText(language, "canvas.tool.copy"), action: onCopy)
+                        .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                        .help(workflowText(language, "workflow.language.tools.copyHelp"))
                         .disabled(!controller.canEditCanvas)
                 }
-            } else {
-                Label(workflowText(language, "canvas.tool.unavailable", fallback: "固定工具的版本或摘要不匹配，无法查看或复制。"),
-                      systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
             }
         }
-        .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(20)
         .accessibilityIdentifier("canvas-fixed-tool-sheet")
     }
 }
@@ -3272,7 +3433,7 @@ private struct WorkflowStepValues: View {
             await resultQuery.load(identity: resultIdentity) { try await controller.services.store.libraryMetadataSnapshots() }
         }
         .onDisappear { resultQuery.invalidate() }
-        .workbenchSheet(item: $annotationRequest, title: workflowText(languageStore, "childPanel.name.metadata")) { request in
+        .workbenchSheet(item: $annotationRequest, title: workflowText(languageStore, "childPanel.name.metadata"), size: .form) { request in
             AssetAnnotationEditor(snapshot: request.snapshot, context: request.context, validate: request.validate, save: request.save) { annotationRequest = nil }
         }
     }
@@ -3343,7 +3504,9 @@ struct WorkflowRunRecoveryButton: View {
         } == true
         let exportStep = controller.retryableExportStep(in: run)
         let key = exportStep != nil ? "workflow.action.retryMissingExport" : savingFailure ? "workflow.action.saveFailureRecord" : run.status == .failed ? "workflow.action.retryComputation" : run.status == .saving ? "workflow.dock.retrySave" : "workflow.action.resume"
-        Button(workflowText(languageStore, key)) {
+        let title = key == "workflow.action.resume" && WorkflowReviewStatus.allReviewed(run)
+            ? consistencyText(languageStore, "DECISION-CONTINUE") : workflowText(languageStore, key)
+        Button(title) {
             Task {
                 if run.status == .saving { await controller.retryRunSaving(runID: run.id) }
                 else { await controller.resume(runID: run.id, confirmingExport: exportStep) }
@@ -3359,6 +3522,7 @@ struct WorkflowRunRecoveryButton: View {
 struct WorkflowAssetPreview: View {
     let controller: WorkflowController
     let reference: WorkflowAssetReference
+    var expandedMedia = false
     @State var state = WorkflowAssetPreviewState()
     @State private var inspectImage: NSImage?
     @Environment(\.dLanguageStore) private var languageStore
@@ -3396,7 +3560,9 @@ struct WorkflowAssetPreview: View {
                                 catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                             } else { inspectImage=image }
                         } label: {
-                            Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 180)
+                            Image(nsImage: image).resizable().scaledToFit()
+                                .frame(maxHeight: expandedMedia ? nil : 180)
+                                .workbenchMediaAspectRatio(expandedMedia ? image.size.width / max(1, image.size.height) : nil)
                         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
                             .help(metadataText(languageStore, "inspectImage"))
                     } else {
@@ -3432,11 +3598,11 @@ struct WorkflowAssetPreview: View {
                 }
             }
         }
-        .workbenchSheet(isPresented: Binding(get: { inspectImage != nil }, set: { if !$0 { inspectImage = nil } }), title: workflowText(languageStore, "childPanel.name.preview")) {
-            VStack {
-                HStack { Button(metadataText(languageStore, "close")) { inspectImage = nil }; Spacer() }
-                if let inspectImage { ScrollView([.horizontal, .vertical]) { Image(nsImage: inspectImage).resizable().scaledToFit().frame(maxWidth: 1000, maxHeight: 750) } }
-            }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .workbenchSheet(isPresented: Binding(get: { inspectImage != nil }, set: { if !$0 { inspectImage = nil } }), title: workflowText(languageStore, "childPanel.name.preview"), size: .media) {
+            if let inspectImage {
+                Image(nsImage: inspectImage).resizable().scaledToFit()
+                    .workbenchMediaAspectRatio(inspectImage.size.width / max(1, inspectImage.size.height))
+            }
         }
         .task(id: identity) {
             await state.load(identity: identity, preview: {
@@ -3456,6 +3622,8 @@ struct WorkflowCandidatePreview: View {
     let candidate: WorkflowCandidate
     let selected: Bool
     let onSelect: (() -> Void)?
+    @Environment(\.chatDisplayPreferences) private var displayPreferences
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dLanguageStore) private var languageStore
 
     var body: some View {
@@ -3482,7 +3650,8 @@ struct WorkflowCandidatePreview: View {
                 }
             }
             .padding(7)
-            .background(selected ? Color.accentColor.opacity(0.14) : Color.clear,
+            .fontWeight(selected ? .semibold : nil)
+            .background(selected ? displayPreferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.listSelected) : .clear,
                         in: WorkbenchControlShape.rounded(8))
     }
 }
@@ -3493,6 +3662,7 @@ struct WorkflowWaitingDecision: View {
     let readOnly: Bool
     let preview: @MainActor (WorkflowAssetReference) async throws -> Data
     var flatControls = false
+    var focusedReview = false
     @State private var draft = ""
     @State private var highlightedCandidateID: UUID?
     @State private var acceptPartial = false
@@ -3515,13 +3685,15 @@ struct WorkflowWaitingDecision: View {
 
     var body: some View {
         if interaction == .containerReview {
-            WorkflowAssetContainerView(controller: controller, node: step.node, forcedStepID: step.id, height: 340)
+            WorkflowAssetContainerView(controller: controller, node: step.node, forcedStepID: step.id,
+                                       height: 340, focusedReview: focusedReview)
         } else { legacyBody }
     }
     private var legacyBody: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(workflowText(languageStore, "workflow.decision.title"))
-                .font(.headline)
+            if !focusedReview {
+                Text(workflowText(languageStore, "workflow.decision.title")).font(.headline)
+            }
             if interaction == .textReview {
                 NativeTextEditor(value: draft, editEpoch: 0,
                     isEditable: !readOnly && textReady,
@@ -3536,7 +3708,7 @@ struct WorkflowWaitingDecision: View {
                         controller.runs.lazy.flatMap { WorkflowWorkspacePanels.records(in: $0) }
                             .first { $0.step.id == step.id && $0.step.node.id == step.node.id }?.step.reviewTextDraft ?? draft
                     }, set: { _ in }))
-                    .frame(minHeight: 100)
+                    .frame(minHeight: focusedReview ? nil : 100, maxHeight: focusedReview ? .infinity : nil)
                     .workbenchInputSurface()
                     .task(id: textReference?.version) { await loadDraft() }
                 HStack {
@@ -3551,20 +3723,10 @@ struct WorkflowWaitingDecision: View {
                 }
                 .disabled(decisionDisabled)
             } else if interaction == .candidateReview {
-                ForEach(candidates) { candidate in
-                    WorkflowCandidatePreview(
-                        controller: controller,
-                        candidate: candidate,
-                        selected: highlightedCandidateID == candidate.id,
-                        onSelect: { highlightedCandidateID = candidate.id }
-                    )
-                }
-                if candidates.contains(where: { $0.error != nil }) {
-                    Toggle(workflowText(
-                        languageStore,
-                        "workflow.decision.acceptPartial",
-                        fallback: "接受部分成功的候选"
-                    ), isOn: $acceptPartial).disabled(readOnly)
+                if focusedReview {
+                    WorkbenchScrollView { candidateMaterials }
+                } else {
+                    candidateMaterials
                 }
                 HStack {
                     Button(workflowText(languageStore, "workflow.action.acceptHighlighted")) {
@@ -3592,6 +3754,26 @@ struct WorkflowWaitingDecision: View {
         }
         .padding(10)
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var candidateMaterials: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(candidates) { candidate in
+                WorkflowCandidatePreview(
+                    controller: controller,
+                    candidate: candidate,
+                    selected: highlightedCandidateID == candidate.id,
+                    onSelect: { highlightedCandidateID = candidate.id }
+                )
+            }
+            if candidates.contains(where: { $0.error != nil }) {
+                Toggle(workflowText(
+                    languageStore,
+                    "workflow.decision.acceptPartial",
+                    fallback: "接受部分成功的候选"
+                ), isOn: $acceptPartial).toggleStyle(WorkbenchCheckboxStyle()).disabled(readOnly)
+            }
+        }
     }
 
     private func loadDraft() async {
@@ -3637,7 +3819,6 @@ private struct WorkflowRunPlanSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Button(workflowText(languageStore, "baseline02.ui.label.back"), systemImage: "chevron.left", action: onCancel)
             Text(preview.only
                  ? workflowText(languageStore, "workflow.plan.rerunTitle")
                  : workflowText(languageStore, "workflow.plan.runTitle"))
@@ -3673,7 +3854,6 @@ private struct WorkflowRunPlanSheet: View {
             }
         }
         .padding(24)
-        .frame(minWidth: 540, minHeight: 360)
         .interactiveDismissDisabled(false)
         .accessibilityIdentifier("workflow-run-plan")
     }
@@ -3735,7 +3915,8 @@ struct WorkflowStatusBadge: View {
         VStack(alignment: .leading, spacing: 4 * scale) {
             HStack(spacing: 4 * scale) {
                 Circle().fill(WorkflowCanvasPresentation.statusColor(status)).frame(width: 7 * scale, height: 7 * scale)
-                Text(WorkflowCanvasPresentation.statusTitle(status, language: languageStore)).lineLimit(1)
+                let title = WorkflowCanvasPresentation.statusTitle(status, language: languageStore)
+                Text(title).lineLimit(1).help(title)
             }
             if comparison != .matching {
                 Text(WorkflowOutputComparisonText.title(comparison, language: languageStore))
@@ -4158,8 +4339,8 @@ struct WorkbenchWindowWorkflowNavigation: View {
             WorkbenchWorkflowNavigation(controller: controller, commands: commands)
                 .environment(\.workbenchMenuContext, [menuContext, commands.navigationContextID, active ? "visible" : "hidden"].joined(separator: ":"))
         } else {
-            Text(controller?.rootGraph?.name ?? workflowText(language, "workflow.toolbar.noGraph"))
-                .lineLimit(1).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.control)
+            let name = controller?.rootGraph?.name ?? workflowText(language, "workflow.toolbar.noGraph")
+            Text(name).lineLimit(1).help(name).frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.control)
         }
     }
 }
@@ -4214,7 +4395,7 @@ struct WorkbenchWorkflowNavigation: View {
             } label: {
                 HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                     if original || copy { Image(systemName: original ? "lock" : "doc.on.doc").font(.system(size: WorkbenchDesign.Icon.compactAction)) }
-                    Text(name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(name).font(.body.weight(.semibold)).lineLimit(1).help(name)
                     Group {
                         switch state {
                         case "saved": Image(systemName: "checkmark").font(.system(size: WorkbenchDesign.Icon.small)).foregroundStyle(ink.opacity(WorkbenchDesign.Ink.saved))

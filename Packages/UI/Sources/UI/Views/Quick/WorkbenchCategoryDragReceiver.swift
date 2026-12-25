@@ -1,218 +1,252 @@
 import AppKit
 import SwiftUI
 
-/// One geometry owns the track, painted lens, hit region and release candidates.
-struct WorkbenchSegmentGeometry: Equatable {
-    static let shape = WorkbenchControlShape.capsule
-    enum Direction: Hashable { case horizontal, vertical }
-    var direction: Direction = .horizontal
-    var count = 4
-    var length: CGFloat = 264
-    var thickness: CGFloat = 44
-    var compactNavigation = false
-    var gap: CGFloat { compactNavigation ? WorkbenchDesign.Space.segmentGap : 0 }
-    var itemLength: CGFloat { count > 0 ? (length - gap * CGFloat(count - 1)) / CGFloat(count) : 0 }
-    var stride: CGFloat { itemLength + gap }
-    var crossInset: CGFloat { compactNavigation ? 0 : WorkbenchDesign.Space.compactInset }
-    var slotSize: CGSize { direction == .horizontal ? .init(width: length, height: thickness + 2 * crossInset) : .init(width: thickness + 2 * crossInset, height: length) }
-    var track: CGRect { direction == .horizontal ? .init(x: 0, y: crossInset, width: length, height: thickness) : .init(x: crossInset, y: 0, width: thickness, height: length) }
-    func coordinate(_ point: CGPoint) -> CGFloat { direction == .horizontal ? point.x : point.y }
-    func lens(_ position: CGFloat, engagement: CGFloat) -> CGRect {
-        let cross = thickness + crossInset * min(1, max(0, engagement))
-        let along = position * stride
-        return direction == .horizontal ? .init(x: along, y: (thickness + 2 * crossInset - cross) / 2, width: itemLength, height: cross)
-            : .init(x: (thickness + 2 * crossInset - cross) / 2, y: along, width: cross, height: itemLength)
-    }
-    func hoveredItem(at point: CGPoint, available: Set<Int>) -> Int? {
-        (0..<count).first { available.contains($0) && Self.shape.path(in: lens(CGFloat($0), engagement: 0)).contains(point) }
-    }
-    func releaseTarget(at point: CGPoint, from start: CGPoint, didDrag: Bool,
-                       previewPosition: CGFloat, available: Set<Int>, original: Int) -> Int? {
-        // A tap belongs to the fixed button under the pointer, even as the selection
-        // lens travels across it. A drag continues from the lens the user grabbed.
-        if !didDrag {
-            guard let item = hoveredItem(at: start, available: available),
-                  hoveredItem(at: point, available: available) == item else { return nil }
-            return item
-        }
-        return target(previewPosition, available: available, original: original)
-    }
-    func target(_ position: CGFloat, available: Set<Int>, original: Int) -> Int? {
-        let candidates = available.filter { $0 >= 0 && $0 < count }
-        return candidates.min { a, b in
-            let da = abs(CGFloat(a) - position), db = abs(CGFloat(b) - position)
-            if abs(da - db) < 0.000001 {
-                if a == original { return true }; if b == original { return false }; return a < b
+/// AppKit recreates the accessibility segments on each query. Decorate the native
+/// children at that boundary, leaving their actions, hit testing and roles intact.
+private final class WorkbenchTabCell: NSSegmentedCell {
+    var labels: [String] = []
+    var identifiers: [String] = []
+    var details: [(String, NSAccessibilityCustomAction)] = []
+    private var decorating = false
+
+    override func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren()
+        // Setting AX properties may ask the cell for the element's index.
+        guard !decorating else { return children }
+        decorating = true
+        defer { decorating = false }
+        for (i, child) in (children ?? []).enumerated() where labels.indices.contains(i) {
+            guard let tab = child as? NSAccessibilityProtocol else { continue }
+            tab.setAccessibilityLabel(labels[i])
+            if identifiers.indices.contains(i) { tab.setAccessibilityIdentifier(identifiers[i]) }
+            if details.indices.contains(i) {
+                tab.setAccessibilityHelp(details[i].0)
+                tab.setAccessibilityCustomActions([details[i].1])
             }
-            return da < db
         }
+        return children
     }
 }
 
-/// Only the existing lens receives a drag. The four real buttons underneath
-/// retain ordinary clicks, keyboard focus and accessibility activation.
-struct WorkbenchCategoryDragReceiver: NSViewRepresentable {
-    let selection: Int
-    let owner: AnyHashable
-    let enabled: Bool
-    let onPreview: (CGFloat?) -> Void
-    let onCommit: (Int) -> Void
-    var onFinish: () -> Void = {}
-    var onHover: (Int?) -> Void = { _ in }
-    var geometry = WorkbenchSegmentGeometry()
-    var options: [AnyHashable] = (0..<4).map { AnyHashable($0) }
-    var available: Set<Int> = [0, 1, 2, 3]
-    var presentation = CGRect(x: 0, y: 4, width: 66, height: 44)
-    var presentationSelection: CGFloat = 0
-    @Environment(\.isEnabled) private var environmentEnabled
-
-    func makeNSView(context: Context) -> WorkbenchCategoryDragView {
-        let view = WorkbenchCategoryDragView()
-        view.setAccessibilityElement(false)
-        return view
+/// AppKit owns the lens, hit testing, focus ring and accessible tab children.
+/// Tracking runs a nested event loop. A binding update during tracking invalidates
+/// the press if the owner, choices, availability or authoritative value changed.
+@MainActor final class WorkbenchNativeTabs: NSSegmentedControl {
+    struct Context: Equatable {
+        let owner: AnyHashable?
+        let values: [AnyHashable]
+        let enabled: Set<Int>
+        let selected: Int
+        let interactive: Bool
     }
-    func updateNSView(_ view: WorkbenchCategoryDragView, context: Context) {
-        let accepts = enabled && environmentEnabled
-        if view.owner != owner || view.selection != selection || view.options != options || view.available != available || view.geometry != geometry || !accepts {
-            // SwiftUI clears its preview for owner/availability changes. Never
-            // publish state from inside a representable update.
-            view.cancel(notify: false)
-        }
-        view.geometry = geometry; view.options = options; view.available = available
-        view.selection = selection; view.owner = owner; view.enabled = accepts
-        view.onPreview = onPreview; view.onCommit = onCommit; view.onFinish = onFinish; view.onHover = onHover
-        view.presentation = presentation; view.presentationSelection = presentationSelection
-        #if DEBUG
-        WorkbenchCategoryUpdateProbe.presentationTrace()
-        #endif
+    var snapshot: Context? {
+        didSet { if oldValue != snapshot { generation &+= 1 } }
     }
-    static func dismantleNSView(_ view: WorkbenchCategoryDragView, coordinator: ()) {
-        view.cancel(notify: false)
+    var submit: ((Int) -> Void)?
+    private var generation: UInt = 0
+    private var tracking = false
+    private var signature: [String] = []
+    var wraps = false
+    private weak var helpStore: WorkbenchHelpStore?
+    private var helpToken: UUID?
+    func clearHelp() {
+        if let helpToken { helpStore?.remove(helpToken) }
+        helpToken = nil
     }
-}
-
-final class WorkbenchCategoryDragView: NSView {
-    static let itemWidth: CGFloat = 66
-    static let stride: CGFloat = 66
-    var selection = 0
-    var owner: AnyHashable?
-    var enabled = true
-    var onPreview: (CGFloat?) -> Void = { _ in }
-    var onCommit: (Int) -> Void = { _ in }
-    var onFinish: () -> Void = {}
-    var onHover: (Int?) -> Void = { _ in }
-    var geometry = WorkbenchSegmentGeometry() { didSet { if oldValue != geometry { cancel() } } }
-    var options: [AnyHashable] = (0..<4).map { AnyHashable($0) } { didSet { if oldValue != options { cancel() } } }
-    var available: Set<Int> = [0, 1, 2, 3] { didSet { if oldValue != available { cancel() } } }
-    var presentation = CGRect(x: 0, y: 4, width: 66, height: 44)
-    var presentationSelection: CGFloat = 0
-    private var lastPreview: CGFloat?
-    private var startPresentation: CGFloat = 0
-    private var start: CGPoint?
-    private var didDrag = false
-    private var startSelection = 0
-    private var startOwner: AnyHashable?
-    private var escapeMonitor: Any?
-    private var resignObserver: NSObjectProtocol?
-    private var hoverTracking: NSTrackingArea?
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { false }
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard enabled, available.contains(selection), geometry.count > 0, !isHiddenOrHasHiddenAncestor else { return nil }
-        let local = convert(point, from: superview)
-        return WorkbenchSegmentGeometry.shape.path(in: presentation).contains(local) ? self : nil
-    }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        guard hoverTracking == nil else { return }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited], owner: self)
-        addTrackingArea(area)
-        hoverTracking = area
-    }
-    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseMoved(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        onHover(enabled && !isHiddenOrHasHiddenAncestor ? geometry.hoveredItem(at: point, available: available) : nil)
-    }
-    override func mouseExited(with event: NSEvent) { onHover(nil) }
-    override func mouseDown(with event: NSEvent) {
-        guard enabled, available.contains(selection), geometry.itemLength > 0, !isHiddenOrHasHiddenAncestor, event.buttonNumber == 0, let window, window.isKeyWindow else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        guard WorkbenchSegmentGeometry.shape.path(in: presentation).contains(point) else { return }
-        cancel(notify: false)
-        #if DEBUG
-        WorkbenchCategoryUpdateProbe.beginTrace()
-        #endif
-        start = point
-        startSelection = selection; startOwner = owner; startPresentation = presentationSelection
-        lastPreview = startPresentation
-        onPreview(startPresentation)
-        // A temporary, window-scoped Escape monitor cancels a drag without
-        // stealing the editor's first responder or invoking the sidebar shortcut.
-        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.start != nil, event.window === self.window, event.keyCode == 53 else { return event }
-            self.cancel(); return nil
-        }
-        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
-            object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.cancel() }
-            }
-    }
-    private func preview(at point: CGPoint) -> CGFloat {
-        guard let start else { return CGFloat(selection) }
-        return min(CGFloat(max(0, geometry.count - 1)), max(0, startPresentation + (geometry.coordinate(point) - geometry.coordinate(start)) / geometry.stride))
-    }
-    override func mouseDragged(with event: NSEvent) {
-        guard start != nil, enabled, !isHiddenOrHasHiddenAncestor, owner == startOwner, selection == startSelection else { cancel(); return }
-        mouseMoved(with: event)
-        let next = preview(at: convert(event.locationInWindow, from: nil))
-        guard next != lastPreview else { return }
-        didDrag = true
-        #if DEBUG
-        WorkbenchCategoryUpdateProbe.inputTrace()
-        #endif
-        lastPreview = next; onPreview(next)
-    }
-    override func mouseUp(with event: NSEvent) {
-        guard let start else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let target = geometry.releaseTarget(at: point, from: start, didDrag: didDrag,
-                                            previewPosition: preview(at: point), available: available, original: startSelection)
-        let accepts = enabled && !isHiddenOrHasHiddenAncestor && owner == startOwner && selection == startSelection
-            && geometry.track.insetBy(dx: -12, dy: -12).contains(point) && window?.isKeyWindow == true
-        cancel()
-        mouseMoved(with: event)
-        if accepts, let target {
-            if target != selection {
-            #if DEBUG
-            WorkbenchCategoryUpdateProbe.beginCommit()
-            #endif
-            onCommit(target)
-            #if DEBUG
-            WorkbenchCategoryUpdateProbe.phase("owner-returned")
-            #endif
-            }
-            // Only an accepted release requests selector focus. Cancellation
-            // preserves the editor/IME owner; rejected bindings stay authoritative.
-            onFinish()
+    func installHelp(_ help: [(id: String, purpose: String)], labels: [String], action: String,
+                     owner: String, store: WorkbenchHelpStore?) {
+        if helpStore !== store { clearHelp(); helpStore = store }
+        guard let cell = cell as? WorkbenchTabCell else { return }
+        cell.details = zip(labels.indices, help).map { i, item in
+            setToolTip(labels[i] + "\n" + item.purpose, forSegment: i)
+            return (item.purpose, NSAccessibilityCustomAction(name: action) { [weak self, weak store] in
+                guard let self, let store, self.window != nil, self.isEnabled else { return false }
+                self.clearHelp()
+                let token = UUID()
+                self.helpToken = token
+                store.update(token, context: .init(featureID: item.id, owner: owner, unavailableReason: nil))
+                store.pin(token)
+                return true
+            })
         }
     }
-    func cancel(notify: Bool = true) {
-        #if DEBUG
-        WorkbenchCategoryUpdateProbe.endTrace()
-        #endif
-        let wasActive = start != nil
-        start = nil; startOwner = nil; lastPreview = nil; didDrag = false
-        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }; escapeMonitor = nil
-        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }; resignObserver = nil
-        if notify && wasActive { onPreview(nil) }
-    }
-    override func viewDidHide() { cancel(); super.viewDidHide() }
+    override var acceptsFirstResponder: Bool { isEnabled }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow !== window { cancel() }
+        if window !== newWindow { generation &+= 1 }
         super.viewWillMove(toWindow: newWindow)
+    }
+    func update(_ labels: [String], icons: [String], identifiers: [String], pointSize: CGFloat) {
+        let key = labels + ["|"] + icons + ["|"] + identifiers + [String(describing: pointSize)]
+        guard signature != key else { return }
+        signature = key
+        generation &+= 1
+        if segmentCount != labels.count { segmentCount = labels.count }
+        font = .systemFont(ofSize: pointSize)
+        controlSize = pointSize > 16 ? .large : .regular
+        for i in labels.indices {
+            let symbol = icons.indices.contains(i) ? NSImage(systemSymbolName: icons[i], accessibilityDescription: labels[i]) : nil
+            setLabel(symbol == nil ? labels[i] : "", forSegment: i)
+            setImage(symbol?.withSymbolConfiguration(.init(pointSize: max(13, pointSize), weight: .regular)), forSegment: i)
+            setToolTip(labels[i], forSegment: i)
+        }
+        if let cell = cell as? WorkbenchTabCell {
+            cell.labels = labels
+            cell.identifiers = identifiers
+            cell.details = []
+        }
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, !tracking, let source = window, source === event.window else { return }
+        let version = generation
+        let initialBounds = bounds
+        NotificationCenter.default.addObserver(self, selector: #selector(abandonTracking),
+                                               name: NSWindow.didResignKeyNotification, object: source)
+        defer { NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: source) }
+        tracking = true
+        super.mouseDown(with: event)
+        tracking = false
+        guard version == generation, source === window, source.isKeyWindow, initialBounds == bounds, !isHiddenOrHasHiddenAncestor else { synchronize(); return }
+        if isEnabled, snapshot?.enabled.contains(selectedSegment) == true, selectedSegment != snapshot?.selected {
+            source.makeFirstResponder(self)
+        }
+        commit(selectedSegment)
+    }
+    @objc private func abandonTracking() { generation &+= 1 }
+    override func cancelOperation(_ sender: Any?) {
+        if tracking { abandonTracking() } else { super.cancelOperation(sender) }
+    }
+    func synchronize() {
+        guard !tracking, let snapshot, selectedSegment != snapshot.selected else { return }
+        // Deselecting an item alone leaves selectedSegment pointing at its old index.
+        selectedSegment = snapshot.selected
+    }
+    @objc func activated(_ sender: NSSegmentedControl) {
+        if !tracking { commit(selectedSegment) }
+    }
+    private func commit(_ index: Int) {
+        guard let snapshot, isEnabled, snapshot.interactive, snapshot.enabled.contains(index),
+              index != snapshot.selected else { synchronize(); return }
+        #if DEBUG
+        WorkbenchCategoryUpdateProbe.beginCommit()
+        #endif
+        submit?(index)
+        #if DEBUG
+        WorkbenchCategoryUpdateProbe.phase("owner-returned")
+        #endif
+        // A guard at the owner may reject an otherwise valid selection.
+        DispatchQueue.main.async { [weak self] in self?.synchronize() }
+    }
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.option,.command,.control,.shift]).isEmpty,
+              event.keyCode == 123 || event.keyCode == 124, isEnabled,
+              let snapshot, snapshot.interactive, segmentCount > 0 else { super.keyDown(with: event); return }
+        let delta = event.keyCode == 124 ? 1 : -1
+        var i = selectedSegment
+        for _ in 0..<segmentCount {
+            i += delta
+            if wraps { i = (i + segmentCount) % segmentCount }
+            guard (0..<segmentCount).contains(i) else { break }
+            if snapshot.enabled.contains(i) { selectedSegment = i; commit(i); break }
+        }
+    }
+}
+
+private struct NativeTabHost: NSViewRepresentable {
+    @Environment(\.dLanguageStore) private var language
+    @Environment(\.workbenchMenuContext) private var menuOwner
+    @Environment(\.workbenchHelpStore) private var helpStore
+    let featureIDs: [String]?
+    let title: String
+    let labels: [String]
+    let icons: [String]
+    let identifiers: [String]
+    let contextValue: WorkbenchNativeTabs.Context
+    let wraps: Bool
+    let pointSize: CGFloat
+    let height: CGFloat
+    let submit: (Int) -> Void
+
+    func makeNSView(context: Context) -> WorkbenchNativeTabs {
+        let ns = WorkbenchNativeTabs(frame: .zero)
+        ns.cell = WorkbenchTabCell()
+        if #available(macOS 27.0, *) { ns.role = .tabs }
+        ns.borderShape = .capsule
+        ns.trackingMode = .selectOne
+        ns.segmentDistribution = .fillEqually
+        ns.target = ns
+        ns.action = #selector(WorkbenchNativeTabs.activated(_:))
+        ns.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return ns
+    }
+    func updateNSView(_ ns: WorkbenchNativeTabs, context: Context) {
+        ns.submit = submit
+        ns.snapshot = contextValue
+        ns.wraps = wraps
+        ns.setAccessibilityLabel(title)
+        ns.update(labels, icons: icons, identifiers: identifiers, pointSize: pointSize)
+        if ns.isEnabled != contextValue.interactive { ns.isEnabled = contextValue.interactive }
+        for i in labels.indices where ns.isEnabled(forSegment: i) != contextValue.enabled.contains(i) {
+            ns.setEnabled(contextValue.enabled.contains(i), forSegment: i)
+        }
+        if let featureIDs {
+            ns.installHelp(featureIDs.map { ($0, WorkbenchFeatures.purpose($0, language: language)) },
+                           labels: labels, action: consistencyText(language, "help.open"), owner: menuOwner, store: helpStore)
+        }
+        ns.synchronize()
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: WorkbenchNativeTabs, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: height)
+    }
+    static func dismantleNSView(_ view: WorkbenchNativeTabs, coordinator: ()) {
+        view.clearHelp(); view.snapshot = nil; view.submit = nil
+    }
+}
+struct WorkbenchGlassSegments<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    var featureIDs: [String]? = nil
+    var identifiers: [String]? = nil
+    var owner: AnyHashable? = nil
+    var standard = false
+    var trackThickness: CGFloat? = nil
+    var compactNavigation = false
+    var unavailable: Set<Value> = []
+    var minimumItemLength: CGFloat = 0
+    var symbols = [String]()
+    var alwaysIcons = false
+    var wraps = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.workbenchContentVisible) private var visible
+    @Environment(\.chatDisplayPreferences) private var preferences
+
+    private var pointSize: CGFloat { CGFloat(preferences.textPointSize) }
+    private var height: CGFloat { max(trackThickness ?? (standard ? 44 : 32), ceil(pointSize * 2)) }
+    private var compactSymbols: [String] {
+        if !symbols.isEmpty { return symbols }
+        if compactNavigation { return ["text.alignleft", "photo", "film", "waveform"] }
+        return []
+    }
+    var body: some View {
+        let selected = choices.firstIndex { $0.0 == selection } ?? -1
+        let eligible = Set(choices.indices.filter { !unavailable.contains(choices[$0].0) })
+        let values = choices.map { AnyHashable($0.0) }
+        let font = NSFont.systemFont(ofSize: pointSize, weight: .medium)
+        let maxText = choices.map { ($0.1 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let wanted = max(minimumItemLength, ceil(maxText) + 17) * CGFloat(choices.count)
+        GeometryReader { proxy in
+            let icons = alwaysIcons || proxy.size.width < wanted ? compactSymbols : []
+            NativeTabHost(featureIDs: featureIDs, title: title, labels: choices.map(\.1), icons: icons, identifiers: identifiers ?? [],
+                          contextValue: .init(owner: owner, values: values, enabled: eligible, selected: selected,
+                                              interactive: enabled && visible), wraps: wraps,
+                          pointSize: pointSize, height: height) { i in
+                guard enabled && visible, eligible.contains(i), choices.indices.contains(i),
+                      (!choices.indices.contains(selected) || selection == choices[selected].0), selection != choices[i].0 else { return }
+                selection = choices[i].0
+            }
+            .frame(width: proxy.size.width, height: height)
+        }
+        .frame(minWidth: minimumItemLength * CGFloat(choices.count), maxWidth: .infinity)
+        .frame(height: height)
     }
 }

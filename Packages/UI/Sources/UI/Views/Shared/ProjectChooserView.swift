@@ -14,7 +14,7 @@ public struct ProjectChooserView: View {
     private let onRecent: (String) -> Void
     private let onModels: () -> Void
     private var layoutProbe: ((String, CGRect) -> Void)?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var recoveryModel: WorkbenchModel?
 
     public init(
         recentProjects: [RecentProjectSummary],
@@ -42,20 +42,15 @@ public struct ProjectChooserView: View {
     /// Access to named projects when the automatic workspace could not be opened.
     @MainActor public static func recovering(model: WorkbenchModel, library: ModelLibraryModel,
                                              language: UILanguageStore) -> some View {
-        ProjectChooserView(recentProjects: model.recentProjects, isBusy: model.isChangingProject,
+        var chooser = ProjectChooserView(recentProjects: model.recentProjects, isBusy: model.isChangingProject,
             onNew: { Task { await model.newProject() } },
             onOpen: { Task { await model.openProject() } },
             onRecent: { id in Task { await model.openRecentProject(id: id) } },
             onModels: { library.presentManagement() })
-            .workbenchConfirmation(consistencyText(language, "error.incomplete"), isPresented: Binding(
-                get: { model.errorMessage != nil }, set: { if !$0 { model.clearError() } })) {
-                Button(workflowText(language, "common.done")) { model.clearError() }
-            } message: {
-                WorkbenchIssueText(raw: model.errorMessage ?? "", key: model.projectSession.errorCode,
-                                   arguments: model.projectSession.errorArguments)
-            }
+        chooser.recoveryModel = model
+        return chooser
             .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }),
-                            title: CommonText.modelLibrary.text(language)) {
+                            title: CommonText.modelLibrary.text(language), size: .browse) {
                 ModelLibraryView(model: library)
             }
             .workbenchTheme(paintsCanvas: false)
@@ -65,11 +60,11 @@ public struct ProjectChooserView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        WorkbenchScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 12) {
                     Image(systemName: "square.stack.3d.up.fill")
-                        .font(.system(size: 46, weight: .light))
+                        .font(.largeTitle.weight(.light))
                         .foregroundStyle(.tint)
                         .accessibilityHidden(true)
                     Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.222"))
@@ -79,11 +74,28 @@ public struct ProjectChooserView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                chooserActions
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    chooserActions
+                    if let model = recoveryModel, let error = model.errorMessage {
+                        HStack(alignment: .top) {
+                            if let code = model.projectSession.errorCode {
+                                WorkbenchIssueText(raw: error, key: code, arguments: model.projectSession.errorArguments)
+                            } else {
+                                Text(verbatim: error)
+                            }
+                            Spacer(minLength: 0)
+                            Button { model.clearError() } label: { Image(systemName: "xmark") }
+                                .buttonStyle(WorkbenchIconButtonStyle())
+                                .accessibilityLabel(CommonText.closePanel.text(legacyLanguage))
+                        }
+                        .foregroundStyle(.workbenchCaution)
+                        .textSelection(.enabled)
+                    }
+                }.frame(maxWidth: 680, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 12) {
                     Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.224"))
-                        .font(.headline)
+                        .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
                         .accessibilityAddTraits(.isHeader)
                     if recentProjects.isEmpty {
                         VStack(spacing: 9) {
@@ -91,9 +103,9 @@ public struct ProjectChooserView: View {
                                 .font(.title2)
                                 .foregroundStyle(.workbenchDetail)
                             Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.225"))
-                                .font(.headline)
+                                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
                             Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.226"))
-                                .font(.callout)
+                                .workbenchSheetFont(WorkbenchDesign.Font.body)
                                 .foregroundStyle(.workbenchDetail)
                         }
                         .frame(maxWidth: .infinity)
@@ -109,22 +121,21 @@ public struct ProjectChooserView: View {
                                         Image(systemName: "folder")
                                             .font(.title3)
                                             .foregroundStyle(.tint)
-                                            .frame(width: 28)
                                             .accessibilityHidden(true)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(project.name)
-                                                .font(.body.weight(.medium))
-                                                .lineLimit(2)
+                                                .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .medium)
+                                                .lineLimit(2).help(project.name)
                                             if !project.detail.isEmpty {
                                                 Text(project.detail)
-                                                    .font(.caption)
+                                                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
                                                     .foregroundStyle(.workbenchDetail)
-                                                    .lineLimit(2)
+                                                    .lineLimit(2).help(project.detail)
                                             }
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
+                                            .workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
                                             .foregroundStyle(.tertiary)
                                             .accessibilityHidden(true)
                                     }
@@ -159,36 +170,16 @@ public struct ProjectChooserView: View {
 
     @ViewBuilder
     private var chooserActions: some View {
-        let buttons = HStack(spacing: 14) {
-            Button(action: onNew) {
-                Label(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.227"), systemImage: "plus")
-                    .padding(.horizontal, 6)
-            }
-            .accessibilityIdentifier("new-project")
-            .navigationMeasured("new-project", probe: layoutProbe)
-
-            Button(action: onOpen) {
-                Label(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.228"), systemImage: "folder")
-                    .padding(.horizontal, 6)
-            }
-            .accessibilityIdentifier("open-project")
-            .navigationMeasured("open-project", probe: layoutProbe)
-
-            Button(action: onModels) {
-                Label(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.229"), systemImage: "cube.transparent")
-                    .padding(.horizontal, 6)
-            }
-            .accessibilityIdentifier("open-model-library")
-            .navigationMeasured("open-model-library", probe: layoutProbe)
-        }
-        .controlSize(.large)
-
-        if reduceTransparency {
-            buttons.buttonStyle(WorkbenchGlassButtonStyle())
-        } else {
-            GlassEffectContainer(spacing: 18) {
-                buttons.buttonStyle(WorkbenchGlassButtonStyle())
-            }
+        WorkbenchSheetRows {
+            WorkbenchActionRow(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.227"), icon: "plus", action: onNew)
+                .accessibilityIdentifier("new-project")
+                .navigationMeasured("new-project", probe: layoutProbe)
+            WorkbenchActionRow(workflowText(legacyLanguage, "consistency.legacy.WorkbenchNavigationViews.228"), icon: "folder", action: onOpen)
+                .accessibilityIdentifier("open-project")
+                .navigationMeasured("open-project", probe: layoutProbe)
+            WorkbenchActionRow(workflowText(legacyLanguage, "close04.panel.opens", arguments: ["name": CommonText.modelLibrary.text(legacyLanguage)]), icon: "cube.transparent", action: onModels)
+                .accessibilityIdentifier("open-model-library")
+                .navigationMeasured("open-model-library", probe: layoutProbe)
         }
     }
 }

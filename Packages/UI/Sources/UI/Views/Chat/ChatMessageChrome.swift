@@ -1,4 +1,18 @@
+import AppKit
 import SwiftUI
+
+/// Match the native text container, including the first and last line insets.
+@MainActor func chatEditorLineHeight(lines: Int, font: NSFont) -> CGFloat {
+    NativeTextEditor.fittedHeight(text: String(repeating: "M\n", count: lines - 1) + "M",
+        font: font, width: WorkbenchDesign.Shell.minimumCenterWidth, range: 0...CGFloat.greatestFiniteMagnitude)
+}
+
+@MainActor func chatEditorHeightRange(pointSize: CGFloat) -> ClosedRange<CGFloat> {
+    let font = NSFont.systemFont(ofSize: pointSize)
+    let minimum = chatEditorLineHeight(lines: WorkbenchDesign.Chat.minimumRulesLines, font: font)
+    let maximum = chatEditorLineHeight(lines: WorkbenchDesign.Chat.maximumRulesLines, font: font)
+    return minimum...maximum
+}
 
 /// Shared by the conversation and single-generation titles. The caller owns the actions.
 struct ChatTitleCapsule<Status: View, Actions: View>: View {
@@ -20,7 +34,7 @@ struct ChatTitleCapsule<Status: View, Actions: View>: View {
         }
         .foregroundStyle(palette.foregroundColor)
         .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.compactInset)
-        .frame(height: WorkbenchDesign.Height.bar)
+        .frame(minHeight: WorkbenchDesign.Height.bar)
         .workbenchPanel(in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("glass-chat-title")
@@ -40,7 +54,7 @@ struct ChatChromeIconStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let ink = preferences.resolvedAppearance.palette(for: scheme).foregroundColor
         let shape = WorkbenchControlShape.circle
-        configuration.label.frame(width: diameter, height: diameter)
+        configuration.label.frame(minWidth: diameter, minHeight: diameter)
             .foregroundStyle(ink)
             .background(ink.opacity(fill), in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
@@ -76,7 +90,7 @@ struct ChatFormatPopover<Editor: View>: View {
                 ChatSettingsMenuLabel(title: value)
             }
             .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
-            .help(title).accessibilityLabel(title).accessibilityValue(value)
+            .help(title + " · " + value).accessibilityLabel(title).accessibilityValue(value)
             .workbenchPopover(isPresented: $isPresented, title: title) {
                 WorkbenchScrollView {
                     editor()
@@ -94,12 +108,12 @@ struct ChatSettingsMenuLabel: View {
     let title: String
     var body: some View {
         HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
-            Text(title).lineLimit(1)
+            Text(title).lineLimit(1).help(title)
             Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
                 .accessibilityHidden(true)
         }
         .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.block)
-        .frame(height: WorkbenchDesign.Height.control)
+        .frame(minHeight: WorkbenchDesign.Height.control)
     }
 }
 

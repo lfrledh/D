@@ -59,17 +59,18 @@ struct ChatSpeechPanel: View {
                         }
                     }.help(workflowText(language, "chat.speechPanel.authorizationHelp"))
                 }
-                HStack {
-                    Button(workflowText(language, "chat.speechPanel.chooseAudioAndTranscribe")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkbenchActionRow(workflowText(language, "chat.speechPanel.chooseAudioAndTranscribe"), icon: "waveform") {
                         if let recognitionLanguage { onImportAudio(recognitionLanguage.rawValue) }
                     }
                         .disabled(project.isBusy || capability?.canTranscribeLocally != true)
                         .accessibilityIdentifier("chat-transcribe-file")
+                    WorkbenchDivider()
                     if project.chatRecordingSessionID != nil {
                         Button(workflowText(language, "chat.speechPanel.finishRecording")) { Task { await project.finishChatRecording() } }
                             .buttonStyle(WorkbenchPrimaryButtonStyle())
                     } else {
-                        Button(workflowText(language, "chat.speechPanel.recordVoice")) {
+                        WorkbenchActionRow(workflowText(language, "chat.speechPanel.recordVoice"), icon: "mic", opens: false) {
                             if let recognitionLanguage {
                                 Task { await project.startChatRecording(sessionID: sessionID, controller: chat,
                                                                         locale: recognitionLanguage.rawValue,
@@ -80,28 +81,34 @@ struct ChatSpeechPanel: View {
                         }.disabled(project.isBusy || capability?.canTranscribeLocally != true)
                     }
                     if chat.isTranscribing {
-                        Button(workflowText(language, "chat.speechPanel.stopTranscription")) { Task { await chat.cancelSpeechTranscription() } }
+                        WorkbenchDivider()
+                        WorkbenchActionRow(workflowText(language, "chat.speechPanel.stopTranscription"), icon: "stop", opens: false) { Task { await chat.cancelSpeechTranscription() } }
                         Text(chatRecognitionText(chat.speechRecognitionState, language: language)).font(.caption)
                     }
                 }
                 if let draft = chat.speechDrafts[sessionID] {
                     Text(workflowText(language, "chat.speechPanel.transcribedText")).font(.headline)
                     Text(draft.textSnapshot ?? "").textSelection(.enabled)
-                    HStack {
-                        Button(workflowText(language, "chat.speechPanel.appendToDraft")) { change { try chat.adoptSpeechDraft(sessionID: sessionID) } }.help(workflowText(language, "chat.speechPanel.appendHelp"))
-                        Button(workflowText(language, "chat.speechPanel.dismissTranscript")) { change { try chat.discardSpeechDraft(sessionID: sessionID) } }.help(workflowText(language, "chat.speechPanel.dismissHelp"))
+                    VStack(alignment: .leading, spacing: 0) {
+                        WorkbenchActionRow(workflowText(language, "chat.speechPanel.appendToDraft"), icon: "text.badge.plus", opens: false) { change { try chat.adoptSpeechDraft(sessionID: sessionID) } }.help(workflowText(language, "chat.speechPanel.appendHelp"))
+                        WorkbenchDivider()
+                        WorkbenchActionRow(workflowText(language, "chat.speechPanel.dismissTranscript"), icon: "xmark", opens: false) { change { try chat.discardSpeechDraft(sessionID: sessionID) } }.help(workflowText(language, "chat.speechPanel.dismissHelp"))
                     }
                 }
-                Divider()
-                Button(workflowText(language, "chat.speechPanel.voiceAndSpeedSettings")) { onOpenSettings?() }
+                WorkbenchDivider()
+                WorkbenchActionRow(workflowText(language, "chat.speechPanel.voiceAndSpeedSettings"), icon: "gearshape") { onOpenSettings?() }
                     .disabled(onOpenSettings == nil)
-                HStack {
-                    Button(workflowText(language, "chat.speechPanel.readDraft")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkbenchActionRow(workflowText(language, "chat.speechPanel.readDraft"), icon: "speaker.wave.2", opens: false) {
                         change { try chat.speech.speak(chat.state.sessions.first { $0.id == sessionID }?.draft ?? "") }
                     }.disabled(chat.speechPlaybackState != .idle)
-                    if chat.speechPlaybackState == .speaking { Button(workflowText(language, "chat.speechPanel.pauseReading")) { chat.speech.pauseSpeech() } }
-                    if chat.speechPlaybackState == .paused { Button(workflowText(language, "chat.speechPanel.resume")) { chat.speech.resumeSpeech() } }
-                    if chat.speechPlaybackState != .idle { Button(workflowText(language, "chat.speechPanel.stopReading")) { chat.speech.stopSpeech() } }
+                    if chat.speechPlaybackState != .idle { WorkbenchDivider() }
+                    if chat.speechPlaybackState == .speaking { WorkbenchActionRow(workflowText(language, "chat.speechPanel.pauseReading"), icon: "pause", opens: false) { chat.speech.pauseSpeech() } }
+                    if chat.speechPlaybackState == .paused { WorkbenchActionRow(workflowText(language, "chat.speechPanel.resume"), icon: "play", opens: false) { chat.speech.resumeSpeech() } }
+                    if chat.speechPlaybackState != .idle {
+                        WorkbenchDivider()
+                        WorkbenchActionRow(workflowText(language, "chat.speechPanel.stopReading"), icon: "stop", opens: false) { chat.speech.stopSpeech() }
+                    }
                 }
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
                 if let message = project.errorMessage { WorkbenchIssueText(raw: message, key: project.errorCode, arguments: project.errorArguments ?? [:]).foregroundStyle(.red).font(.caption) }

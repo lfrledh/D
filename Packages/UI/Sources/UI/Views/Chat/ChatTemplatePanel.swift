@@ -6,6 +6,7 @@ import DInference
 struct ChatTemplatePanel: View {
     let chat: ChatController
     let sessionID: UUID
+    @Environment(\.chatDisplayPreferences) private var preferences
     @State private var result: TextTemplatePreview?
     @State private var error: String? { didSet { errorCode = nil; errorArguments = [:] } }
     @State private var errorCode: String?
@@ -17,8 +18,8 @@ struct ChatTemplatePanel: View {
             Text(workflowText(language, "chat.templatePanel.templateAndTokenPreview")).font(.headline)
             Text(workflowText(language, "chat.templatePanel.readsTheInstalledTokenizerOnlyMediaPlaceholdersPrecedeVisionProcessing"))
                 .font(.caption).foregroundStyle(.workbenchDetail)
-            HStack {
-                Button(workflowText(language, "chat.templatePanel.previewCurrentRequest")) {
+            VStack(alignment: .leading, spacing: 0) {
+                WorkbenchActionRow(workflowText(language, "chat.templatePanel.previewCurrentRequest"), icon: "doc.text.magnifyingglass", opens: false) {
                     error = nil; result = nil
                     task = Task { @MainActor in
                         defer { task = nil }
@@ -26,8 +27,12 @@ struct ChatTemplatePanel: View {
                         catch is CancellationError {} catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                     }
                 }.disabled(task != nil).accessibilityIdentifier("chat-preview-template")
-                if task != nil { Button(workflowText(language, "chat.templatePanel.cancelPreview")) { task?.cancel() } }
-                Button(workflowText(language, "chat.templatePanel.useModelTemplate")) {
+                if task != nil {
+                    WorkbenchDivider()
+                    WorkbenchActionRow(workflowText(language, "chat.templatePanel.cancelPreview"), icon: "stop", opens: false) { task?.cancel() }
+                }
+                WorkbenchDivider()
+                WorkbenchActionRow(workflowText(language, "chat.templatePanel.useModelTemplate"), icon: "arrow.uturn.backward", opens: false) {
                     do {
                         guard var node = chat.state.sessions.first(where: { $0.id == sessionID })?.configuration else { return }
                         node.parameters["chatTemplateOverride"] = .text("")
@@ -38,10 +43,10 @@ struct ChatTemplatePanel: View {
             if let error { Text(ChatErrorText.display(error, code: errorCode, arguments: errorArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             if let result {
                 DisclosureGroup(workflowText(language, "chat.templatePanel.installedSource")) {
-                    ScrollView { Text(result.sourceTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 220)
+                    WorkbenchScrollView { Text(result.sourceTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
                 }
                 DisclosureGroup(workflowText(language, "chat.templatePanel.renderedRequest")) {
-                    ScrollView { Text(result.renderedTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 220)
+                    WorkbenchScrollView { Text(result.renderedTemplate).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: CGFloat(preferences.textPointSize) * 16)
                 }
                 Text(workflowText(language, "chat.templatePanel.templateTokens") + String(result.templateTokenIDs.count))
                 Text(result.diagnostics.joined(separator: "\n")).font(.caption).textSelection(.enabled)

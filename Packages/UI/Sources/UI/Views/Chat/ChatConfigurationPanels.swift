@@ -2,6 +2,63 @@ import DWorkbench
 import Foundation
 import SwiftUI
 
+/// Keep the caption with its setting and let long labels grow vertically.
+struct ChatSettingSwitch: View {
+    let title: String
+    var detail: String? = nil
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: WorkbenchDesign.Space.block) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.cornerInset) {
+                Text(title)
+                if let detail { Text(detail).font(.caption).foregroundStyle(.workbenchDetail) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
+            Toggle(title, isOn: $isOn)
+                .labelsHidden().toggleStyle(.switch)
+                .accessibilityLabel(title).accessibilityHint(detail ?? "")
+        }
+        .frame(minHeight: WorkbenchDesign.Height.row)
+    }
+}
+
+struct ChatSettingRow<Control: View>: View {
+    let title: String
+    var numeric = false
+    @ViewBuilder let control: () -> Control
+
+    var body: some View {
+        HStack(spacing: WorkbenchDesign.Space.block) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            control()
+                .multilineTextAlignment(numeric ? .trailing : .leading)
+                .frame(maxWidth: numeric ? WorkbenchDesign.Control.textFieldMaxWidth : .infinity, alignment: .trailing)
+        }
+        .frame(minHeight: WorkbenchDesign.Height.row)
+    }
+}
+
+struct ChatSettingField: View {
+    let title: String
+    @Binding var text: String
+    var numeric = false
+    var identifier: String? = nil
+
+    var body: some View {
+        ChatSettingRow(title: title, numeric: numeric) {
+            let field = TextField("", text: $text)
+                .textFieldStyle(WorkbenchGlassTextFieldStyle())
+                .accessibilityLabel(title)
+            if let identifier { field.accessibilityIdentifier(identifier) }
+            else { field }
+        }
+    }
+}
+
 /// Commands shared by the hosted panels and their controller-backed presentation tests.
 @MainActor enum ChatConfigurationActions {
     static func matchesFrozenInput(_ candidate: ChatAttempt, source: ChatAttempt) -> Bool {
@@ -69,6 +126,8 @@ import SwiftUI
 struct ChatPresetsPanel: View {
     @Environment(\.dLanguageStore) private var language
     let chat: ChatController
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     let isAvailable: @MainActor () -> Bool
     let sessionID: UUID?
     let onImport: () -> Void
@@ -157,16 +216,34 @@ struct ChatPresetsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsHeading { Text(CommonText.chatPresets.text(language)).font(.headline) }
-            Text(text("future"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
+            HStack {
+                Text(text("future"))
+                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                let add = text("new") + "\n" + text("import")
+                WorkbenchMenu(text("presetActions"), keyboardFocusable: true) {
+                    WorkbenchMenuAction(text("new"), systemImage: "plus") { load(nil) }
+                    WorkbenchMenuAction(text("import"), systemImage: "square.and.arrow.down", action: onImport)
+                } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(add).help(add)
+                    .disabled(closeSaveApplied)
+                WorkbenchMenu(text("presetActions"), keyboardFocusable: true) {
+                    WorkbenchMenuAction(text("export"), systemImage: "square.and.arrow.up") { onExport(chat.state.presets) }
+                        .help(workflowText(language, "chat.config.exportHelp"))
+                        .disabled(chat.state.presets.isEmpty)
+                } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel(text("presetActions")).help(text("presetActions"))
+                    .disabled(closeSaveApplied || chat.state.presets.isEmpty)
+            }
             if chat.state.presets.isEmpty {
                 Text(text("empty"))
                     .foregroundStyle(.workbenchDetail)
             }
             ForEach(chat.state.presets) { preset in
+                let selected = editorOpen && editingID == preset.id
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(preset.name).lineLimit(1)
+                        Text(preset.name).fontWeight(selected ? .semibold : .regular).lineLimit(1).help(preset.name)
                         Text(preset.configuration == nil
                             ? text("promptOnly")
                             : text("withSettings"))
@@ -192,14 +269,15 @@ struct ChatPresetsPanel: View {
                         .menuStyle(.borderlessButton)
                         .accessibilityLabel(text("presetActions") + ": " + preset.name)
                 }
-            }.disabled(closeSaveApplied)
-            HStack {
-                Button(text("new")) { load(nil) }
-                Spacer()
-                Button(text("import"), action: onImport)
-                Button(text("export")) { onExport(chat.state.presets) }
-                    .help(workflowText(language, "chat.config.exportHelp"))
-                    .disabled(chat.state.presets.isEmpty)
+                .padding(.horizontal, WorkbenchDesign.Space.block)
+                .frame(minHeight: WorkbenchDesign.Height.row)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)
+                            .fill(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.listSelected))
+                    }
+                }
             }.disabled(closeSaveApplied)
             if editorOpen { editor }
             if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
@@ -220,35 +298,40 @@ struct ChatPresetsPanel: View {
         DisclosureGroup(isExpanded: Binding(get: { editorOpen }, set: { if !closeSaveApplied && !saving { editorOpen = $0 } })) {
             VStack(alignment: .leading, spacing: 8) {
                 Group {
-                TextField(text("name"), text: $name)
-                    .accessibilityLabel(text("name"))
-                    .accessibilityIdentifier("chat-preset-name")
-                Text(text("system"))
-                NativeTextEditor(value: prompt, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
-                    accessibilityIdentifier: "chat-preset-prompt", onEdit: { if !closeSaveApplied && !saving { prompt = $0 } })
-                    .id("prompt:" + (editingID?.uuidString ?? "new"))
-                    .accessibilityLabel(text("system"))
-                    .frame(height: 90).workbenchInputSurface()
-                Text(text("selection"))
-                NativeTextEditor(value: selectionInstruction, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
-                    accessibilityIdentifier: "chat-preset-selection", onEdit: { if !closeSaveApplied && !saving { selectionInstruction = $0 } })
-                    .id("selection:" + (editingID?.uuidString ?? "new"))
-                    .accessibilityLabel(text("selection"))
-                    .frame(height: 70).workbenchInputSurface()
-                Toggle(text(editingID == nil ? "capture" : "updateConfiguration"),
-                    isOn: $captureConfiguration)
-                    .help(editingID == nil ? "" : text("updateConfigurationHelp"))
-                    .disabled(session?.configuration == nil)
-                if invalidCapture {
-                    Text(text("invalid"))
-                        .font(.caption).foregroundStyle(.red)
-                }
+                    ChatSettingField(title: text("name"), text: $name, identifier: "chat-preset-name")
+                    WorkbenchDivider()
+                    ChatSettingRow(title: text("system")) {
+                        NativeTextEditor(value: prompt, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
+                            accessibilityIdentifier: "chat-preset-prompt", onEdit: { if !closeSaveApplied && !saving { prompt = $0 } },
+                            pointSize: CGFloat(preferences.textPointSize))
+                            .id("prompt:" + (editingID?.uuidString ?? "new"))
+                            .accessibilityLabel(text("system"))
+                            .frame(minHeight: CGFloat(preferences.textPointSize) * 6).workbenchInputSurface()
+                    }
+                    WorkbenchDivider()
+                    ChatSettingRow(title: text("selection")) {
+                        NativeTextEditor(value: selectionInstruction, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
+                            accessibilityIdentifier: "chat-preset-selection", onEdit: { if !closeSaveApplied && !saving { selectionInstruction = $0 } },
+                            pointSize: CGFloat(preferences.textPointSize))
+                            .id("selection:" + (editingID?.uuidString ?? "new"))
+                            .accessibilityLabel(text("selection"))
+                            .frame(minHeight: CGFloat(preferences.textPointSize) * 5).workbenchInputSurface()
+                    }
+                    WorkbenchDivider()
+                    ChatSettingSwitch(title: text(editingID == nil ? "capture" : "updateConfiguration"),
+                        isOn: $captureConfiguration)
+                        .help(editingID == nil ? "" : text("updateConfigurationHelp"))
+                        .disabled(session?.configuration == nil)
+                    if invalidCapture {
+                        Text(text("invalid"))
+                            .font(.caption).foregroundStyle(.red)
+                    }
                 }.disabled(closeSaveApplied)
+                WorkbenchActionRow(text("restore"), icon: "arrow.uturn.backward", opens: false) { load(original) }
+                    .disabled(original == nil || closeSaveApplied)
+                    .help(text("restoreHelp"))
                 HStack {
-                    Button(text("restore")) { load(original) }
-                        .disabled(original == nil || closeSaveApplied)
-                        .help(text("restoreHelp"))
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button(text("cancel")) { editorOpen = false; draftLoaded = false; issue = nil }
                         .disabled(closeSaveApplied)
                     Button(closeSaveApplied ? CommonText.retrySaving.text(language) : text("save")) {
@@ -260,6 +343,7 @@ struct ChatPresetsPanel: View {
                         .disabled(!isAvailable() || !chat.isLoaded || (!closeSaveApplied &&
                             (!validName || invalidCapture || prompt.utf8.count > 65_536 ||
                              selectionInstruction.utf8.count > 16_384 || chat.saveIssue != nil)))
+                        .buttonStyle(WorkbenchPrimaryButtonStyle())
                         .accessibilityIdentifier("chat-preset-save")
                 }
             }.padding(.top, 8)
@@ -278,17 +362,18 @@ struct ChatComparisonPanel: View {
     let chat: ChatController
     let sessionID: UUID
     let sourceAttemptID: UUID
-    let onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.chatDisplayPreferences) private var preferences
     @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
     @State private var issueArguments: [String: String] = [:]
     @State private var issueCode: String?
 
+    // The read sheet now owns dismissal. Keep the original call signature for its host.
     init(chat: ChatController, sessionID: UUID, sourceAttemptID: UUID,
-         onClose: @escaping () -> Void) {
+         onClose _: @escaping () -> Void) {
         self.chat = chat
         self.sessionID = sessionID
         self.sourceAttemptID = sourceAttemptID
-        self.onClose = onClose
     }
 
     private var session: ChatSession? { chat.state.sessions.first { $0.id == sessionID } }
@@ -321,45 +406,50 @@ struct ChatComparisonPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(text("comparison")).font(.headline)
-                Spacer()
-                Button(text("close"), action: onClose)
-                    .accessibilityIdentifier("chat-comparison-close")
-            }
             if let session, let source {
-                Text(text("fixedInput"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-                DisclosureGroup(text("input")) {
-                    if let user = session.messages.first(where: { $0.id == source.userMessageID }) {
-                        Text(text("question") + ": " + user.text)
-                            .textSelection(.enabled)
-                    }
-                    Text(text("system") + ": " + source.systemPrompt)
-                        .textSelection(.enabled)
-                    Text(text("mediaPorts") + ": " +
-                         (source.inputs.isEmpty ? "—" : source.inputs.keys.sorted().map { key in
-                             WorkflowCanvasPresentation.portTitle(operationID: source.node.operationID, portID: key,
-                                 fallback: key, input: true, language: language)
-                         }.joined(separator: ", ")))
-                        .font(.caption).foregroundStyle(.workbenchDetail)
-                }
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(ChatConfigurationActions.answers(in: session, source: source)) { attempt in
-                            answer(attempt, session: session, source: source)
+                WorkbenchScrollView {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+                        Text(text("fixedInput"))
+                            .font(.caption).foregroundStyle(.workbenchDetail)
+                        DisclosureGroup(text("input")) {
+                            if let user = session.messages.first(where: { $0.id == source.userMessageID }) {
+                                Text(text("question") + ": " + user.text)
+                                    .textSelection(.enabled)
+                            }
+                            Text(text("system") + ": " + source.systemPrompt)
+                                .textSelection(.enabled)
+                            Text(text("mediaPorts") + ": " +
+                                 (source.inputs.isEmpty ? "—" : source.inputs.keys.sorted().map { key in
+                                     WorkflowCanvasPresentation.portTitle(operationID: source.node.operationID, portID: key,
+                                         fallback: key, input: true, language: language)
+                                 }.joined(separator: ", ")))
+                                .font(.caption).foregroundStyle(.workbenchDetail)
                         }
-                    }.padding(.vertical, 4)
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: WorkbenchDesign.Space.block) {
+                                ForEach(ChatConfigurationActions.answers(in: session, source: source)) { attempt in
+                                    answer(attempt, session: session, source: source)
+                                }
+                            }.padding(.vertical, 4)
+                        }
+                        Text(text("draft"))
+                            .font(.caption).foregroundStyle(.workbenchDetail)
+                        if let originalError = source.issue {
+                            Text(text("sourceIssue") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
+                                .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack {
-                    Button(text("compareCurrent")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkbenchActionRow(text("compareCurrent"), icon: "rectangle.split.2x1", opens: false) {
                         launch { try await ChatConfigurationActions.compareCurrent(source,
                             sessionID: sessionID, chat: chat) }
                     }
                     .disabled(!ChatConfigurationActions.canCompare(session, source: source, chat: chat))
                     .accessibilityIdentifier("chat-comparison-new")
                     .help(text("compareHelp"))
-                    Button(CommonText.regenerateWithOriginalSettings.text(language)) {
+                    WorkbenchDivider()
+                    WorkbenchActionRow(CommonText.regenerateWithOriginalSettings.text(language), icon: "arrow.clockwise", opens: false) {
                         launch { try await chat.reproduce(sourceAttemptID, sessionID: sessionID) }
                     }
                     .disabled(!ChatRunAdmission.allowsReplay(session, attempt: source,
@@ -367,13 +457,7 @@ struct ChatComparisonPanel: View {
                         hasSaveIssue: chat.saveIssue != nil) || !chat.isLoaded)
                     .accessibilityIdentifier("chat-comparison-reproduce")
                     .help(workflowText(language, "chat.clarity.reproduceHelp"))
-                }
-                Text(text("draft"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-                if let originalError = source.issue {
-                    Text(text("sourceIssue") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
-                        .font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                }
+                }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             } else {
                 Text(text("missing"))
                     .foregroundStyle(.workbenchDetail)
@@ -387,10 +471,13 @@ struct ChatComparisonPanel: View {
     }
 
     private func answer(_ attempt: ChatAttempt, session: ChatSession, source: ChatAttempt) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let selected = session.selectedLeafID == attempt.assistantMessageID
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let minimumColumnWidth = CGFloat(preferences.textPointSize) * 18
+        return VStack(alignment: .leading, spacing: 8) {
             Text(attempt.id == source.id ? text("source") :
                 text("candidate"))
-                .font(.subheadline.bold())
+                .font(.subheadline.weight(selected ? .semibold : .regular))
             Text(status(attempt)).font(.caption).foregroundStyle(.workbenchDetail)
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
@@ -413,21 +500,26 @@ struct ChatComparisonPanel: View {
                     }
                 }
             }
-            ScrollView {
+            WorkbenchScrollView {
                 Text(attempt.answerBody).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(minHeight: 120, maxHeight: 260)
+            }.frame(idealHeight: CGFloat(preferences.textPointSize) * 12, maxHeight: CGFloat(preferences.textPointSize) * 18)
             if let issue = attempt.issue {
                 WorkbenchIssueText(raw: issue, key: attempt.issueCode, arguments: attempt.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
-            Button(text("choose")) {
+            WorkbenchActionRow(text("choose"), icon: "checkmark", opens: false) {
                 perform { try ChatConfigurationActions.choose(attempt, sessionID: sessionID, chat: chat) }
             }
             .disabled(!ChatConfigurationActions.canChoose(session, attempt: attempt, chat: chat))
             .accessibilityIdentifier("chat-comparison-choose-\(attempt.id.uuidString)")
         }
         .padding(12)
-        .frame(width: 300, alignment: .leading)
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .containerRelativeFrame(.horizontal) { width, _ in
+            let pairWidth = (width - WorkbenchDesign.Space.block) / 2
+            return pairWidth >= minimumColumnWidth ? pairWidth : width
+        }
+        .background(palette.ink(selected ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block),
+                    in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -42,9 +42,9 @@ struct SharedLibraryTagSection: View {
                     Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).font(.caption).foregroundStyle(.workbenchDetail)
                 }
                 if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).font(.caption).foregroundStyle(.orange) }
-                Button(CommonText.editTags.text(language)) { editing = true }
+                WorkbenchActionRow(text("edit", "编辑标签…"), icon: "tag") { editing = true }
                     .accessibilityIdentifier("organization-tags-edit")
-                    .workbenchSheet(isPresented: $editing, title: workflowText(language, "childPanel.name.tags")) { SharedLibraryTagEditor(store: store, targets: [target], validateTarget: validateTarget) }
+                    .workbenchSheet(isPresented: $editing, title: workflowText(language, "canvas.library.editTags"), size: .form) { SharedLibraryTagEditor(store: store, targets: [target], validateTarget: validateTarget) }
             } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .font(.caption).foregroundStyle(.workbenchDetail) }
         }
     }
@@ -79,47 +79,50 @@ struct SharedLibraryTagEditor: View {
     private func text(_ key: String, _ fallback: String) -> String { workflowText(language, "metadata.tags." + key, fallback: fallback) }
     private var orderedTags: [SharedLibraryTag] { baseline.tags.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(text("edit", "编辑标签…")).font(.headline)
-            Text(targets.map(\.title).joined(separator: " · ")).lineLimit(3)
+        let integrated = baseline.integratedKeys.isSuperset(of: Set(targets.filter { !$0.isRuntime }.map(\.key)))
+        let blocked = targets.isEmpty || targets.contains { $0.legacyFailure != nil && !baseline.integratedKeys.contains($0.key) } || !name.isEmpty
+        SharedLibraryForm(primary: integrated ? text("saveOnly", "保存标签") : text("save", "确认整合并保存标签"),
+                          disabled: blocked, cancelTitle: text("cancel", "取消"), cancel: { dismiss() }, submit: {
+            do { try saveDraft(); $dismiss() }
+            catch { self.error = error }
+        }) {
+            let titles = targets.map(\.title).joined(separator: " · ")
+            Text(titles).lineLimit(3).help(titles)
             if targets.contains(where: { !$0.isRuntime }) { Text(text("storage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
             if targets.contains(where: \.isRuntime) { Text(text("runtimeStorage", "")).font(.caption).foregroundStyle(.workbenchDetail) }
             ForEach(targets) { SharedLibrarySystemTags(target: $0) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(orderedTags) { tag in
-                        let count = baseline.assignments.values.filter { $0.contains(tag.id) }.count
-                        Toggle(tag.name + (count > 0 && count < baseline.assignments.count ? " (\(count)/\(baseline.assignments.count))" : ""), isOn: Binding(get: {
-                            add.contains(tag.id) || (!remove.contains(tag.id) && count == baseline.assignments.count)
-                        }, set: { included in
-                            if included { add.insert(tag.id); remove.remove(tag.id) }
-                            else { remove.insert(tag.id); add.remove(tag.id) }
-                        }))
-                    }
-                    ForEach(targets.filter { !baseline.integratedKeys.contains($0.key) }) { target in
-                        if !target.legacy.isEmpty {
-                            Divider()
-                            Text(target.title + " · " + text("legacy", "旧标签（尚未整合）")).font(.subheadline)
-                            Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .font(.caption).foregroundStyle(.workbenchDetail)
-                            ForEach(target.legacy.indices, id: \.self) { index in
-                                Toggle(target.legacy[index], isOn: Binding(get: { selectedLegacy[target.id]?.contains(index) == true }, set: { value in
-                                    if value { selectedLegacy[target.id, default: []].insert(index) }
-                                    else { selectedLegacy[target.id]?.remove(index) }
-                                }))
-                            }
-                        }
-                        if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).foregroundStyle(.orange) }
-                    }
-                    ForEach(names.indices, id: \.self) { index in
-                        HStack {
-                            Text(names[index])
-                            Button { names.remove(at: index) } label: { Image(systemName: "minus.circle") }
-                                .help(workflowText(language, "metadata.tags.removePending"))
-                                .accessibilityLabel(workflowText(language, "metadata.tags.removePending"))
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(orderedTags) { tag in
+                    let count = baseline.assignments.values.filter { $0.contains(tag.id) }.count
+                    Toggle(tag.name + (count > 0 && count < baseline.assignments.count ? " (\(count)/\(baseline.assignments.count))" : ""), isOn: Binding(get: {
+                        add.contains(tag.id) || (!remove.contains(tag.id) && count == baseline.assignments.count)
+                    }, set: { included in
+                        if included { add.insert(tag.id); remove.remove(tag.id) }
+                        else { remove.insert(tag.id); add.remove(tag.id) }
+                    }))
+                }
+                ForEach(targets.filter { !baseline.integratedKeys.contains($0.key) }) { target in
+                    if !target.legacy.isEmpty {
+                        Text(target.title + " · " + text("legacy", "旧标签（尚未整合）")).font(.subheadline)
+                        Text(text("chooseLegacy", "只整合下方勾选的旧标签；未选内容保留在原记录中。存在共享改动时默认不合并。")) .font(.caption).foregroundStyle(.workbenchDetail)
+                        ForEach(target.legacy.indices, id: \.self) { index in
+                            Toggle(target.legacy[index], isOn: Binding(get: { selectedLegacy[target.id]?.contains(index) == true }, set: { value in
+                                if value { selectedLegacy[target.id, default: []].insert(index) }
+                                else { selectedLegacy[target.id]?.remove(index) }
+                            }))
                         }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+                    if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).foregroundStyle(.orange) }
+                }
+                ForEach(names.indices, id: \.self) { index in
+                    HStack {
+                        Text(names[index])
+                        Button { names.remove(at: index) } label: { Image(systemName: "minus.circle") }
+                            .help(workflowText(language, "metadata.tags.removePending"))
+                            .accessibilityLabel(workflowText(language, "metadata.tags.removePending"))
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
             HStack {
                 TextField(text("new", "创建标签并添加到这些对象"), text: $name).textFieldStyle(WorkbenchGlassTextFieldStyle())
                 Button(text("stage", "加入待保存")) {
@@ -132,15 +135,9 @@ struct SharedLibraryTagEditor: View {
             }
             if invalidName { Text(text("invalidName", "")).foregroundStyle(.red).font(.caption) }
             if let error { SharedLibraryIssueText(error: error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
-            HStack {
-                Button(text("cancel", "取消")) { dismiss() }
-                Spacer()
-                Button(baseline.integratedKeys.isSuperset(of: Set(targets.filter { !$0.isRuntime }.map(\.key))) ? text("saveOnly", "保存标签") : text("save", "确认整合并保存标签")) {
-                    do { try saveDraft(); $dismiss() }
-                    catch { self.error = error }
-                }.buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(targets.isEmpty || targets.contains { $0.legacyFailure != nil && !baseline.integratedKeys.contains($0.key) } || !name.isEmpty)
-            }
-        }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity).interactiveDismissDisabled()
+        }
+        .toggleStyle(WorkbenchCheckboxStyle())
+        .interactiveDismissDisabled()
         .workbenchCloseProtection(isDirty: !add.isEmpty || !remove.isEmpty || !names.isEmpty || !name.isEmpty || selectedLegacy.values.contains(where: { !$0.isEmpty }), save: { try saveDraft() })
         .onAppear { lifecycle.begin() }.onDisappear { lifecycle.end() }
     }
@@ -260,8 +257,7 @@ private struct SharedLibrarySystemTags: View {
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         if target.contentKind != nil || !target.inputs.isEmpty || !target.outputs.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(workflowText(language, "metadata.tags.systemFacts")).font(.caption.weight(.semibold))
+            DisclosureGroup(workflowText(language, "metadata.tags.systemFacts")) {
                 if let kind = target.contentKind { Text(WorkflowCanvasPresentation.kind(kind, language: language)) }
                 if !target.inputs.isEmpty { row("metadata.tags.inputs", target.inputs) }
                 if !target.outputs.isEmpty { row("metadata.tags.outputs", target.outputs) }

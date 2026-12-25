@@ -35,6 +35,7 @@ struct SharedAssetMetadataPanel: View {
     let library: SharedLibraryStore?
     let validate: () throws -> Void
     let save: SharedLibraryAnnotationSave?
+    var showsName = true
     var onQuery: ((SharedLibraryPropertyQuery) -> Void)? = nil
     var onOpenSource: ((WorkflowAssetReference) -> Void)? = nil
     var onEdit: ((AssetAnnotationRequest) -> Void)? = nil
@@ -46,21 +47,22 @@ struct SharedAssetMetadataPanel: View {
     private var logicalKey: String { "asset:" + snapshot.projectID.uuidString + ":" + snapshot.asset.id.uuidString }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            GroupBox(t("description")) {
-                VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 7) {
+                if showsName {
+                    Text(t("description")).font(.subheadline.weight(.semibold))
                     row(t("displayName"), snapshot.asset.name)
-                    row(t("note"), snapshot.asset.note)
-                    row(t("favorite"), snapshot.asset.isFavorite ? t("yes") : t("no"))
-                    if let save {
-                        Button(t("edit")) {
-                            let request = AssetAnnotationRequest(snapshot: snapshot, validate: validate, save: save)
-                            if let onEdit { onEdit(request) } else { editing = request }
-                        }.accessibilityIdentifier("asset-annotations-edit").workbenchHelp("RESULT-INFO", target: "asset:\(snapshot.projectID):\(snapshot.instanceID):\(snapshot.asset.id):\(snapshot.record?.reference)")
-                    }
-                    SharedLibraryTagSection(store: library, target: .init(key: logicalKey, title: snapshot.asset.name, legacy: snapshot.asset.tags, contentKind: snapshot.asset.workflowContentKind), validateTarget: validate)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            GroupBox(t("technical")) {
+                }
+                row(t("note"), snapshot.asset.note)
+                row(t("favorite"), snapshot.asset.isFavorite ? t("yes") : t("no"))
+                if let save {
+                    WorkbenchActionRow(t("edit"), icon: "pencil") {
+                        let request = AssetAnnotationRequest(snapshot: snapshot, validate: validate, save: save)
+                        if let onEdit { onEdit(request) } else { editing = request }
+                    }.accessibilityIdentifier("asset-annotations-edit").workbenchHelp("RESULT-INFO", target: "asset:\(snapshot.projectID):\(snapshot.instanceID):\(snapshot.asset.id):\(snapshot.record?.reference)")
+                }
+                SharedLibraryTagSection(store: library, target: .init(key: logicalKey, title: snapshot.asset.name, legacy: snapshot.asset.tags, contentKind: snapshot.asset.workflowContentKind), validateTarget: validate)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            DisclosureGroup(t("technical")) {
                 VStack(alignment: .leading, spacing: 6) {
                     row(t("format"), snapshot.asset.mediaType)
                     if snapshot.asset.workflowContentKind == .image || snapshot.asset.workflowContentKind == .video {
@@ -96,9 +98,9 @@ struct SharedAssetMetadataPanel: View {
                     Text(t("unknownRule")).font(.caption2).foregroundStyle(.workbenchDetail)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            GroupBox(t("source")) {
+            if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+            DisclosureGroup(t("source")) {
                 VStack(alignment: .leading, spacing: 7) {
-                    if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
                     if let model = snapshot.facts.model {
                         row(model.kind == .recordedIdentity ? t("model") : t("localModel"), model.kind == .recordedIdentity ? t("modelNameUnrecorded") : URL(fileURLWithPath: model.value).lastPathComponent)
                         if model.revision != nil { row(t("revision"), t("exactRecordedVersion")) }
@@ -136,7 +138,7 @@ struct SharedAssetMetadataPanel: View {
                     }
                     if snapshot.record != nil || snapshot.job != nil {
                         DisclosureGroup(t("raw"), isExpanded: $showsRaw) {
-                            if showsRaw { ScrollView { Text(rawSource).font(.caption2.monospaced()).textSelection(.enabled) }.frame(maxHeight: 200) }
+                            if showsRaw { Text(rawSource).font(.caption2.monospaced()).textSelection(.enabled) }
                         }
                     }
                     row(t("rights"), t("rightsUnknown"))
@@ -161,7 +163,7 @@ struct SharedAssetMetadataPanel: View {
                 Text(t("exportLimit")).font(.caption)
             }
         }.font(.caption).textSelection(.enabled)
-        .workbenchSheet(item: $editing, title: workflowText(language, "childPanel.name.metadata")) { request in
+        .workbenchSheet(item: $editing, title: t("editResultInfo"), size: .form) { request in
             AssetAnnotationEditor(snapshot: request.snapshot, validate: request.validate, save: request.save) { editing = nil }
         }
     }
@@ -225,8 +227,22 @@ struct AssetAnnotationEditor: View {
     }
     private func t(_ key: String, _ zh: String = "", _ en: String = "") -> String { metadataText(language, key, zh, en) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(t("editResultInfo") + " · " + initial.name).font(.headline)
+        SharedLibraryForm(primary: t("save"), disabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          cancelHelp: "ANNOTATION-CANCEL", primaryHelp: "ANNOTATION-SAVE",
+                          primaryAccessibilityLabel: t("saveResultInfo"),
+                          cancel: { if let closeGate { closeGate.requestClose() } else { dismiss() } },
+                          submit: {
+            guard !saving else { return }
+            saving = true
+            Task { @MainActor in
+                defer { saving = false }
+                do {
+                    try await saveDraft()
+                    dismiss()
+                } catch { failure = error }
+            }
+        }) {
+            Text(initial.name).textSelection(.enabled)
             Text(context ?? "").font(.caption).textSelection(.enabled)
             Text(t("annotationImpact")).font(.callout)
             Text(t("resultName")).font(.subheadline)
@@ -236,22 +252,8 @@ struct AssetAnnotationEditor: View {
             Toggle(t("favorite"), isOn: $favorite)
             Text(metadataText(language, ownershipKey, "", "")).font(.caption)
             if let failure { SharedLibraryIssueText(error: failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            HStack {
-                Spacer()
-                Button(t("cancel")) { if let closeGate { closeGate.requestClose() } else { dismiss() } }.workbenchHelp("ANNOTATION-CANCEL").keyboardShortcut(.cancelAction)
-                Button(t("saveResultInfo")) {
-                    saving = true
-                    Task { @MainActor in
-                        defer { saving = false }
-                        do {
-                            try await saveDraft()
-                            dismiss()
-                        } catch { failure = error }
-                    }
-                }.workbenchHelp("ANNOTATION-SAVE").keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
             WorkflowTechnicalDetails(value: identity)
-        }.padding(24).frame(minWidth: 410, idealWidth: 480).disabled(saving).interactiveDismissDisabled()
+        }.disabled(saving).interactiveDismissDisabled()
         .workbenchCloseProtection(isDirty: name != initial.name || note != initial.note || favorite != initial.favorite,
                                   isSaving: saving, save: { try await saveDraft() })
         .onAppear { lifecycle.begin() }.onDisappear { lifecycle.end() }
@@ -272,6 +274,7 @@ struct RuntimeValueMetadataPanel: View {
     let title: String
     let library: SharedLibraryStore
     let validate: () throws -> Void
+    var showsName = true
     @Environment(\.dLanguageStore) private var language
     @State private var draft: Draft?
     private struct Draft: Identifiable {
@@ -284,16 +287,16 @@ struct RuntimeValueMetadataPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             let annotation = library.metadata.runtimeAnnotations[identity.storageKey]
-            Text(annotation?.name ?? title).font(.headline).textSelection(.enabled)
+            if showsName || (annotation?.name ?? title) != title { Text(annotation?.name ?? title).font(.headline).textSelection(.enabled) }
             if let note = annotation?.note, !note.isEmpty { Text(note).textSelection(.enabled) }
-            Button(metadataText(language, "edit", "", "")) {
+            WorkbenchActionRow(metadataText(language, "edit"), icon: "pencil") {
                 draft = Draft(expected: annotation, initial: annotation ?? .init(name: title), identity: identity, validate: validate)
             }.accessibilityIdentifier("runtime-annotations-edit")
             SharedLibraryTagSection(store: library,
                 target: .init(key: identity.storageKey, title: annotation?.name ?? title, legacy: [], contentKind: value.kind), validateTarget: validate)
             Text(metadataText(language, "runtimeOwnership", "", "")).font(.caption).foregroundStyle(.workbenchDetail)
         }
-        .workbenchSheet(item: $draft, title: workflowText(language, "childPanel.name.metadata")) { captured in
+        .workbenchSheet(item: $draft, title: workflowText(language, "childPanel.name.metadata"), size: .form) { captured in
             AssetAnnotationEditor(initial: captured.initial, context: value.createdAt.formatted(date: .abbreviated, time: .standard),
                 identity: captured.identity.storageKey, ownershipKey: "runtimeOwnership", validate: captured.validate, save: { updated in
                     // No suspension between target validation, CAS and durable publication.

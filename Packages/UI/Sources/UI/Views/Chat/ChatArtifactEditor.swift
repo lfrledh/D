@@ -217,7 +217,7 @@ struct ChatArtifactEditor: View {
     let mermaidDocument: ((String) throws -> String)?
     let onSave: @MainActor (ChatArtifactContent) async throws -> ChatArtifactContent
     let onClose: @MainActor () -> Void
-    @Environment(\.workbenchChildClose) private var closeGate
+    @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.dLanguageStore) private var language
     @State private var state: ChatArtifactEditorState
 
@@ -245,14 +245,39 @@ struct ChatArtifactEditor: View {
     }
 
     var body: some View {
-        ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(workflowText(language, "chat.artifactEditor.artifact")).font(.title2)
-                Spacer()
-                Text(workflowText(language, "chat.artifactEditor.revision", arguments: ["revision": String(state.baseline.revision)]))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+        VStack(alignment: .trailing, spacing: WorkbenchDesign.Space.block) {
+            WorkbenchScrollView {
+                editorContent.padding(WorkbenchDesign.Space.groupInset)
             }
+            Button(workflowText(language, state.baseline.output == nil ? "chat.artifactEditor.saveAsset" : "chat.artifactEditor.saveNewVersion")) {
+                Task { await state.save(using: onSave) }
+            }
+            .buttonStyle(WorkbenchPrimaryButtonStyle())
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!state.canSave)
+            .accessibilityIdentifier("chat-artifact-save")
+            .padding([.horizontal, .bottom], WorkbenchDesign.Space.groupInset)
+        }
+        .interactiveDismissDisabled(state.isDirty || state.isSaving)
+        .workbenchCloseProtection(isDirty: state.isDirty, isSaving: state.isSaving, save: {
+            await state.save(using: onSave)
+            if let issue = state.issue { throw WorkflowIssue(issue, code: state.issueCode ?? "workflow.stepStatus.failed", arguments: state.issueArguments) }
+            guard !state.isDirty else { throw WorkflowIssue(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"), code: "chat.artifactEditor.discardUnsavedEdits") }
+        })
+        .workbenchConfirmation(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"),
+                            isPresented: $state.asksToDiscard) {
+            Button(workflowText(language, "chat.artifactEditor.keepEditing"), role: .cancel) { state.asksToDiscard = false }.keyboardShortcut(.cancelAction)
+            Button(workflowText(language, "chat.artifactEditor.discardEdits"), role: .destructive) {
+                state.asksToDiscard = false; state.discardAndClose(onClose)
+            }
+        }
+    }
+
+    private var editorContent: some View {
+        let pointSize = CGFloat(preferences.textPointSize)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
+            Text(workflowText(language, "chat.artifactEditor.revision", arguments: ["revision": String(state.baseline.revision)]))
+                .font(.caption).foregroundStyle(.workbenchDetail)
             TextField(workflowText(language, "chat.artifactEditor.title"), text: Binding(
                 get: { state.draft.title }, set: { state.updateTitle($0) }))
                 .accessibilityIdentifier("chat-artifact-title")
@@ -273,13 +298,14 @@ struct ChatArtifactEditor: View {
                     .font(.caption).foregroundStyle(.workbenchDetail)
             }
             NativeTextEditor(value: state.draft.text, editEpoch: 0, isEditable: true,
-                accessibilityIdentifier: "chat-artifact-source", onEdit: { state.updateText($0) })
-                .frame(height: 240).workbenchInputSurface()
+                accessibilityIdentifier: "chat-artifact-source", onEdit: { state.updateText($0) },
+                pointSize: pointSize, contentHeight: chatEditorHeightRange(pointSize: pointSize))
+                .fixedSize(horizontal: false, vertical: true).workbenchInputSurface()
             HStack {
                 Toggle(workflowText(language, "chat.artifactEditor.showPreview"), isOn: Binding(
                     get: { state.isPreviewing },
                     set: { _ in state.togglePreview(mermaidDocument: mermaidDocument) }))
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(WorkbenchCheckboxStyle())
                     .accessibilityIdentifier("chat-artifact-preview-toggle")
                 if state.isPreviewing {
                     Button(workflowText(language, "chat.artifactEditor.refreshPreview")) {
@@ -296,7 +322,7 @@ struct ChatArtifactEditor: View {
                 Toggle(workflowText(language, "chat.artifactEditor.allowLocalJavaScriptForThisPreview"),
                        isOn: Binding(get: { state.javaScriptEnabled },
                                      set: { state.setJavaScriptEnabled($0) }))
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(WorkbenchCheckboxStyle())
                     .accessibilityIdentifier("chat-artifact-javascript")
                     .help(workflowText(language, "chat.artifactEditor.javaScriptHelp"))
             }
@@ -308,7 +334,7 @@ struct ChatArtifactEditor: View {
                 if let preview = state.preview {
                     previewView(preview)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 280)
+                        .aspectRatio(2, contentMode: .fit)
                         .accessibilityIdentifier("chat-artifact-preview")
                 }
                 if let error = state.previewIssue {
@@ -320,35 +346,6 @@ struct ChatArtifactEditor: View {
                 Text(ChatErrorText.display(issue, code: state.issueCode, arguments: state.issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled)
                     .accessibilityIdentifier("chat-artifact-save-error")
             }
-            HStack {
-                Spacer()
-                Button(CommonText.closePanel.text(language)) { if let closeGate { closeGate.requestClose() } else { state.requestClose(onClose) } }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(state.isSaving)
-                    .accessibilityIdentifier("chat-artifact-close")
-                Button(workflowText(language, state.baseline.output == nil ? "chat.artifactEditor.saveAsset" : "chat.artifactEditor.saveNewVersion")) {
-                    Task { await state.save(using: onSave) }
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(!state.canSave)
-                .accessibilityIdentifier("chat-artifact-save")
-            }
-        }
-        .padding(16)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .interactiveDismissDisabled(state.isDirty || state.isSaving)
-        .workbenchCloseProtection(isDirty: state.isDirty, isSaving: state.isSaving, save: {
-            await state.save(using: onSave)
-            if let issue = state.issue { throw WorkflowIssue(issue, code: state.issueCode ?? "workflow.stepStatus.failed", arguments: state.issueArguments) }
-            guard !state.isDirty else { throw WorkflowIssue(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"), code: "chat.artifactEditor.discardUnsavedEdits") }
-        })
-        .workbenchConfirmation(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"),
-                            isPresented: $state.asksToDiscard) {
-            Button(workflowText(language, "chat.artifactEditor.discardEdits"), role: .destructive) {
-                state.asksToDiscard = false; state.discardAndClose(onClose)
-            }
-            Button(workflowText(language, "chat.artifactEditor.keepEditing"), role: .cancel) { state.asksToDiscard = false }.keyboardShortcut(.cancelAction)
         }
     }
 

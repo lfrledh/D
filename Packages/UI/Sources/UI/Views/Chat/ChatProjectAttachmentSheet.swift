@@ -86,22 +86,30 @@ struct ChatProjectAttachmentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
-            if !loaded { ProgressView() }
-            else if choices.isEmpty { Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.noSupportedPublishedAssetsInThisProject")) }
-            List(choices, selection: $selected) { choice in
-                VStack(alignment: .leading) {
-                    Text(choice.name)
-                    Text(WorkflowCanvasPresentation.kind(choice.reference.kind, language: copyLanguage))
+            List(selection: $selected) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
                         .font(.caption).foregroundStyle(.workbenchDetail)
-                    DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
-                        Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
+                    if !loaded { ProgressView() }
+                    else if choices.isEmpty {
+                        Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.noSupportedPublishedAssetsInThisProject"))
                     }
-                }.tag(choice.id)
-                .workbenchListRow(selected: selected == choice.id)
+                    if let issue {
+                        WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }.selectionDisabled(true).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                ForEach(choices) { choice in
+                    VStack(alignment: .leading) {
+                        Text(choice.name).fontWeight(selected == choice.id ? .semibold : .regular).help(choice.name)
+                        Text(WorkflowCanvasPresentation.kind(choice.reference.kind, language: copyLanguage))
+                            .font(.caption).foregroundStyle(.workbenchDetail)
+                        DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
+                            Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
+                        }
+                    }.tag(choice.id)
+                        .workbenchListRow(selected: selected == choice.id)
+                }
             }.workbenchListStyle().accessibilityIdentifier("chat-project-attachments")
-            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled) }
             Button(workflowText(copyLanguage, "chat.projectAttachmentSheet.addToDraft")) {
                 guard task == nil, let choice = choices.first(where: { $0.id == selected }) else { return }
                 task = Task { @MainActor in
@@ -114,9 +122,11 @@ struct ChatProjectAttachmentSheet: View {
                     }
                     catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }
-            }.disabled(task != nil || selected == nil)
+            }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                .disabled(task != nil || selected == nil)
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-project-attachment-add")
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(20)
             .workbenchCloseProtection(isDirty: false, isSaving: task != nil)
             .task {
                 do { choices = try await ChatProjectAttachmentChoice.load(from: chat.store) }

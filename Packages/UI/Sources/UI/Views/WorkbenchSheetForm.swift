@@ -25,7 +25,7 @@ struct WorkbenchSheetForm<Content: View>: View {
 
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
-        ScrollView {
+        WorkbenchScrollView {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 ForEach(sections: content) { section in
                     if !section.header.isEmpty {
@@ -47,6 +47,7 @@ struct WorkbenchSheetForm<Content: View>: View {
             }
         }
         .toggleStyle(.switch)
+        .tint(palette.accentColor)
     }
 }
 
@@ -62,14 +63,16 @@ struct WorkbenchSheetRows<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: WorkbenchDesign.Stroke.hairline)
-                            .accessibilityHidden(true)
+                        WorkbenchDivider()
                     }
-                    row.frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.sheetRow, alignment: .leading)
+                    row.padding(.vertical, WorkbenchDesign.Space.compactInset)
+                        .padding(.leading, WorkbenchDesign.Sheet.blockLeading)
+                        .padding(.trailing, WorkbenchDesign.Sheet.blockTrailing)
+                        .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.sheetRow, alignment: .leading)
                 }
             }
         }
-        .padding(.leading, WorkbenchDesign.Sheet.blockLeading).padding(.trailing, WorkbenchDesign.Sheet.blockTrailing)
+        .padding(.vertical, WorkbenchDesign.Space.block)
         .background(palette.ink(WorkbenchDesign.Ink.block),
                     in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock, style: .continuous))
     }
@@ -83,5 +86,101 @@ struct WorkbenchSheetGroupStyle: GroupBoxStyle {
             WorkbenchSheetRows { configuration.content }
         }
         .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
+    }
+}
+
+private struct WorkbenchSettingNote: ViewModifier {
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.workbenchSheetFont(WorkbenchDesign.Font.caption)
+            .foregroundStyle(preferences.resolvedAppearance.palette(for: scheme).secondaryColor)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension View {
+    func workbenchSettingNote() -> some View { modifier(WorkbenchSettingNote()) }
+}
+
+/// A note belongs to its label, so the enclosing card only separates controls.
+struct WorkbenchSettingRow<Control: View>: View {
+    let title: String
+    let note: String?
+    let noteIdentifier: String?
+    let control: Control
+
+    init(_ title: String, note: String? = nil, noteIdentifier: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.note = note
+        self.noteIdentifier = noteIdentifier
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(spacing: WorkbenchDesign.Space.contentInset) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                Text(verbatim: title).fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(verbatim: note).workbenchSettingNote().modifier(WorkbenchMeasuredID(id: noteIdentifier))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Keep the workbench popup's checks, keyboard handling and context validation.
+struct WorkbenchSettingPicker<Value: Hashable>: View {
+    let title: String
+    let selection: Binding<Value>
+    let choices: WorkbenchChoiceRows<Value>
+    let display: String?
+
+    init(_ title: String, selection: Binding<Value>, display: String? = nil,
+         @WorkbenchChoiceBuilder<Value> content: () -> WorkbenchChoiceRows<Value>) {
+        self.title = title
+        self.selection = selection
+        self.choices = content()
+        self.display = display
+    }
+
+    var body: some View {
+        let value = display ?? choices.choices.first { $0.value == selection.wrappedValue }?.title ?? title
+        WorkbenchMenu(title, keyboardFocusable: true) {
+            WorkbenchPickerOptions(title, selection: selection) { choices }
+        } label: {
+            HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                Text(verbatim: value).lineLimit(2).multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.up.chevron.down")
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).accessibilityHidden(true)
+            }
+            .padding(.vertical, WorkbenchDesign.Space.compactInset)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title).accessibilityValue(value).help(value)
+    }
+}
+
+/// WorkbenchValueSlider owns drag cancellation and commits in the unit interval.
+struct WorkbenchSettingSlider: View {
+    let title: String
+    let value: Double
+    var range: ClosedRange<Double> = 0...1
+    var preview: (Double?) -> Void = { _ in }
+    let commit: (Double) -> Void
+    @Environment(\.chatDisplayPreferences) private var preferences
+
+    var body: some View {
+        let span = range.upperBound - range.lowerBound
+        let points = CGFloat(preferences.textPointSize)
+        WorkbenchValueSlider(value: (value - range.lowerBound) / span, label: title,
+            preview: { candidate in preview(candidate.map { range.lowerBound + $0 * span }) },
+            commit: { commit(range.lowerBound + $0 * span) })
+            .frame(maxWidth: points * 14, minHeight: max(WorkbenchDesign.Height.tab, points * 1.5))
     }
 }

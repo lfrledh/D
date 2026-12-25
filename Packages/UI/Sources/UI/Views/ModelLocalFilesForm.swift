@@ -86,95 +86,14 @@ struct ModelLocalFilesForm: View {
         }
     }
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 16) {
-            if !reuseOnly && knownSource == nil && copyingModelID == nil {
-                if model.localFileSelection == nil {
-                    Text(t("local.intro")).foregroundStyle(.workbenchDetail)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button(t("chooseFolder")) { startManualInspection() }
-                    .disabled(model.isChoosingLocation || model.globalOperation != nil)
-            }
-            if model.localFileChoices.count > 1 {
-                WorkbenchPicker(t("local.chooseModel"), selection: Binding(get: { model.selectedLocalCandidateID }, set: model.selectLocalCandidate)) {
-                    WorkbenchChoice(t("local.chooseModel"), value: "")
-                    WorkbenchChoiceForEach(model.localCandidateOptions) { WorkbenchChoice($0.title, value: $0.id) }
-                }.disabled(model.globalOperation != nil)
-            }
-            if let selection = model.localFileSelection, let entry {
-                Text(entry.title).font(.headline)
-                Text(selection.directory.path).font(.caption).textSelection(.enabled)
-                if selection.splitVideoSource {
-                    Text(t("local.textEncoderRequired"))
-                    if let location = selection.textEncoderDirectory { Text(location.path).font(.caption).textSelection(.enabled) }
-                    Button(t("local.chooseTextEncoder")) { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
-                        .disabled(model.isChoosingLocation || model.globalOperation != nil)
-                }
-                ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
-                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
-                        (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"),
-                    foreignInstallation: selection.isForeignInstallation)
-                    .disabled(model.globalOperation != nil)
-                if selection.isForeignInstallation {
-                    Text(workflowText(language, storage == .managed || selection.requiresIndependentCopy ?
-                        "modelRecovery.copy" : "modelManagement.local.foreignHelp"))
-                } else {
-                    Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
-                }
-                if storage == .managed {
-                    Text(model.rootURL?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
-                    Button(t("local.changeLocation")) {
-                        Task {
-                            guard surfaceActive, model.localFileSelection == selection else { return }
-                            await model.chooseRoot { surfaceActive && model.localFileSelection == selection }
-                        }
-                    }.disabled(!model.canChooseRoot)
-                    if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
-                    if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).font(.caption) }
-                    if let space = currentCopySpace {
-                        Text(space.destination?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
-                        LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
-                        LabeledContent(t("local.additionalBytes"), value: ModelLibraryModel.formatBytes(space.additionalBytes))
-                        LabeledContent(t("local.requiredSpace"), value: ModelLibraryModel.formatBytes(space.requiredFreeBytes))
-                        if let available = space.availableBytes {
-                            LabeledContent(t("local.availableSpace"), value: ModelLibraryModel.formatBytes(available))
-                            if available < space.requiredFreeBytes {
-                                Text(workflowText(language, "modelRecovery.space")).foregroundStyle(.orange)
-                            }
-                        }
-                    } else { Text(t("local.spaceUnknown")).font(.caption) }
-                    if let spaceIssue {
-                        ModelFailureText(failure: spaceIssue).font(.caption).foregroundStyle(.orange)
-                    }
-                    if spaceIssue != nil || (currentCopySpace != nil && copySpaceUnavailable && model.rootURL != nil) {
-                        Button(workflowText(language, "modelRecovery.recheck")) { spaceCheck = UUID() }
-                            .disabled(model.globalOperation != nil)
-                            .accessibilityIdentifier("model-recovery-check-space")
-                    }
-                    Color.clear.frame(height: 0).task(id: CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID, check: spaceCheck)) {
-                        let expected = CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID, check: spaceCheck)
-                        space = nil; spaceContext = nil; spaceIssue = nil
-                        do {
-                            guard let checked = try await model.localFileSpace(selection) else {
-                                throw WorkflowIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
-                            }
-                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
-                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
-                            space = checked; spaceContext = expected
-                        } catch {
-                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
-                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
-                            spaceIssue = ModelLibraryModel.failure(error)
-                        }
-                    }
-                }
-                if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
-                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).font(.caption)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView { localContent }
+            if model.globalOperation != nil {
+                Button(t("cancel")) { model.cancelImport() }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding([.horizontal, .bottom], 20)
+            } else if let selection = model.localFileSelection, entry != nil {
                 let preparationBlock = model.preparationBlock(for: selection)
-                if let preparationBlock, let failure = ModelLibraryModel.failure(preparationBlock) {
-                    ModelFailureText(failure: failure).foregroundStyle(.orange)
-                }
                 Button(t("local.add")) {
                     guard surfaceActive, !copySpaceUnavailable, storage != .external || selection.supportsOriginal,
                           let submission = model.captureLocalSubmission(matching: knownSource) else { return }
@@ -185,21 +104,12 @@ struct ModelLocalFilesForm: View {
                            surfaceActive, model.isCurrentLocalSubmission(submission) { onComplete(result) }
                     }
                 }
-                    .buttonStyle(WorkbenchPrimaryButtonStyle())
-                    .disabled(preparationBlock != nil || selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
-                    .accessibilityIdentifier("model-local-submit")
+                .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                .disabled(preparationBlock != nil || selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
+                .accessibilityIdentifier("model-local-submit")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding([.horizontal, .bottom], 20)
             }
-            if let operation = model.globalOperation {
-                HStack {
-                    ProgressView()
-                    Text(t(operation == .registering ? "local.checking" : "operation." + operation.rawValue))
-                }
-                Button(t("cancel")) { model.cancelImport() }
-            } else if initialInspectionID != nil || model.isInspectingLocalFiles {
-                HStack { ProgressView(); Text(t("local.checking")) }
-            }
-            if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
-        }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
         }
         .background(WorkbenchChildFileDrop(enabled: !reuseOnly && knownSource == nil && copyingModelID == nil && surfaceActive &&
             !model.isChoosingLocation && model.globalOperation == nil) { urls in
@@ -234,6 +144,109 @@ struct ModelLocalFilesForm: View {
         .onDisappear { appeared = false; initialInspectionID = nil; cancelManualInspection() }
         .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
     }
+    private var localContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !reuseOnly && knownSource == nil && copyingModelID == nil {
+                if model.localFileSelection == nil {
+                    Text(t("local.intro")).foregroundStyle(.workbenchDetail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                WorkbenchActionRow(t("chooseFolder"), icon: "folder") { startManualInspection() }
+                    .disabled(model.isChoosingLocation || model.globalOperation != nil)
+            }
+            if model.localFileChoices.count > 1 {
+                WorkbenchPicker(t("local.chooseModel"), selection: Binding(get: { model.selectedLocalCandidateID }, set: model.selectLocalCandidate)) {
+                    WorkbenchChoice(t("local.chooseModel"), value: "")
+                    WorkbenchChoiceForEach(model.localCandidateOptions) { WorkbenchChoice($0.title, value: $0.id) }
+                }.disabled(model.globalOperation != nil)
+            }
+            if let selection = model.localFileSelection, let entry {
+                Text(entry.title).font(.headline)
+                Text(selection.directory.path).font(.caption).textSelection(.enabled)
+                if selection.splitVideoSource {
+                    Text(t("local.textEncoderRequired"))
+                    if let location = selection.textEncoderDirectory { Text(location.path).font(.caption).textSelection(.enabled) }
+                    WorkbenchActionRow(t("local.chooseTextEncoder"), icon: "folder") { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
+                        .disabled(model.isChoosingLocation || model.globalOperation != nil)
+                }
+                ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
+                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
+                        (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"),
+                    foreignInstallation: selection.isForeignInstallation)
+                    .disabled(model.globalOperation != nil)
+                if selection.isForeignInstallation {
+                    Text(workflowText(language, storage == .managed || selection.requiresIndependentCopy ?
+                        "modelRecovery.copy" : "modelManagement.local.foreignHelp"))
+                } else {
+                    Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
+                }
+                if storage == .managed {
+                    Text(model.rootURL?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
+                    WorkbenchActionRow(t("local.changeLocation"), icon: "folder") {
+                        Task {
+                            guard surfaceActive, model.localFileSelection == selection else { return }
+                            await model.chooseRoot { surfaceActive && model.localFileSelection == selection }
+                        }
+                    }.disabled(!model.canChooseRoot)
+                    if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
+                    if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).font(.caption) }
+                    if let space = currentCopySpace {
+                        Text(space.destination?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
+                        LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
+                        LabeledContent(t("local.additionalBytes"), value: ModelLibraryModel.formatBytes(space.additionalBytes))
+                        LabeledContent(t("local.requiredSpace"), value: ModelLibraryModel.formatBytes(space.requiredFreeBytes))
+                        if let available = space.availableBytes {
+                            LabeledContent(t("local.availableSpace"), value: ModelLibraryModel.formatBytes(available))
+                            if available < space.requiredFreeBytes {
+                                Text(workflowText(language, "modelRecovery.space")).foregroundStyle(.orange)
+                            }
+                        }
+                    } else { Text(t("local.spaceUnknown")).font(.caption) }
+                    if let spaceIssue {
+                        ModelFailureText(failure: spaceIssue).font(.caption).foregroundStyle(.orange)
+                    }
+                    if spaceIssue != nil || (currentCopySpace != nil && copySpaceUnavailable && model.rootURL != nil) {
+                        WorkbenchActionRow(workflowText(language, "modelRecovery.recheck"), icon: "arrow.clockwise", opens: false) { spaceCheck = UUID() }
+                            .disabled(model.globalOperation != nil)
+                            .accessibilityIdentifier("model-recovery-check-space")
+                    }
+                    Color.clear.frame(height: 0).task(id: CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID, check: spaceCheck)) {
+                        let expected = CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID, check: spaceCheck)
+                        space = nil; spaceContext = nil; spaceIssue = nil
+                        do {
+                            guard let checked = try await model.localFileSpace(selection) else {
+                                throw WorkflowIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
+                            }
+                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
+                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
+                            space = checked; spaceContext = expected
+                        } catch {
+                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
+                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
+                            spaceIssue = ModelLibraryModel.failure(error)
+                        }
+                    }
+                }
+                if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
+                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).font(.caption)
+                }
+                let preparationBlock = model.preparationBlock(for: selection)
+                if let preparationBlock, let failure = ModelLibraryModel.failure(preparationBlock) {
+                    ModelFailureText(failure: failure).foregroundStyle(.orange)
+                }
+            }
+            if let operation = model.globalOperation {
+                HStack {
+                    ProgressView()
+                    Text(t(operation == .registering ? "local.checking" : "operation." + operation.rawValue))
+                }
+            } else if initialInspectionID != nil || model.isInspectingLocalFiles {
+                HStack { ProgressView(); Text(t("local.checking")) }
+            }
+            if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
+        }.padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
     static func droppedFileURL(_ bytes: Data) throws -> URL {
         guard let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL,
               let path = (url as NSURL).filePathURL else { throw CocoaError(.fileReadUnsupportedScheme) }
@@ -263,7 +276,7 @@ struct ModelFileUseChoices: View {
                     originalTitle: workflowText(language, foreignInstallation ? "modelManagement.local.foreignReference" : "modelManagement.local.original"),
                     copyTitle: workflowText(language, "modelManagement.local.copy"),
                     groupTitle: workflowText(language, "modelManagement.local.usage"))
-                    .fixedSize()
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let reasonKey { Text(workflowText(language, reasonKey)).fixedSize(horizontal: false, vertical: true) }
         }
@@ -278,6 +291,11 @@ struct ModelFileUseChoices: View {
     let copyTitle: String
     let groupTitle: String
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    private var palette: WorkbenchPalette {
+        preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+    }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSStackView {
         let original = NSButton(radioButtonWithTitle: originalTitle, target: context.coordinator, action: #selector(Coordinator.select(_:)))
@@ -297,7 +315,11 @@ struct ModelFileUseChoices: View {
         context.coordinator.refresh()
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSStackView, context: Context) -> CGSize? {
-        nsView.fittingSize
+        let natural = nsView.fittingSize
+        guard let width = proposal.width, width > 0, width < natural.width else { return natural }
+        let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
+        let heights = nsView.arrangedSubviews.compactMap { ($0 as? NSButton)?.cell?.cellSize(forBounds: bounds).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + nsView.spacing)
     }
     @MainActor final class Coordinator: NSObject {
         var parent: ModelFileUseRadioGroup
@@ -306,6 +328,19 @@ struct ModelFileUseChoices: View {
         init(_ parent: ModelFileUseRadioGroup) { self.parent = parent }
         func refresh() {
             original?.title = parent.originalTitle; copy?.title = parent.copyTitle
+            let size = CGFloat(parent.preferences.textPointSize)
+            let palette = parent.palette
+            // Keep native radio grouping, key handling and individual disabled states.
+            let style = NSImage.SymbolConfiguration(pointSize: size, weight: .regular)
+            let off = NSImage(systemSymbolName: "circle", accessibilityDescription: nil)?
+                .withSymbolConfiguration(style.applying(.init(paletteColors: [NSColor(palette.secondaryColor)])))
+            let on = NSImage(systemSymbolName: "largecircle.fill.circle", accessibilityDescription: nil)?
+                .withSymbolConfiguration(style.applying(.init(paletteColors: [NSColor(palette.accentColor)])))
+            for button in [original, copy].compactMap({ $0 }) {
+                if let off, let on { button.image = off; button.alternateImage = on }
+                button.font = .systemFont(ofSize: size)
+                button.cell?.wraps = true
+            }
             original?.isEnabled = parent.isEnabled && parent.supportsOriginal
             copy?.isEnabled = parent.isEnabled
             // Do not turn an unsupported original default into copy consent.

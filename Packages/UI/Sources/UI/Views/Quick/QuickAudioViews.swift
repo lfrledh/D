@@ -14,9 +14,7 @@ struct QuickAudioSettings: View {
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var advanced = false
-    @Namespace private var vocalSelection
 
     private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
 
@@ -76,11 +74,7 @@ struct QuickAudioSettings: View {
         }
     }
 
-    private var separator: some View {
-        Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator))
-            .frame(height: WorkbenchDesign.Stroke.hairline).padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
-            .accessibilityHidden(true)
-    }
+    private var separator: some View { WorkbenchDivider() }
 
     private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: 0) {
@@ -94,41 +88,13 @@ struct QuickAudioSettings: View {
 
     private func vocalRow(_ draft: QuickDraft) -> some View {
         let title = audioText(language, "vocal")
-        let vocal = draft.node.parameters["vocal"]?.string ?? "instrumental"
-        let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
-            reduceTransparency: false, increasedContrast: false)
+        let vocal = Binding(get: { draft.node.parameters["vocal"]?.string ?? "instrumental" },
+                            set: { quick.setParameter("vocal", value: .text($0), draftID: draft.id) })
         return row(title) {
-            HStack(spacing: WorkbenchDesign.Space.segmentGap) {
-                vocalButton("instrumental", label: audioText(language, "instrumental"), selected: vocal, draft: draft)
-                vocalButton("lyrics", label: audioText(language, "lyricsMode"), selected: vocal, draft: draft)
-            }
-            .padding(WorkbenchDesign.Space.segmentGap)
-            .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
-            .animation(policy.morphDuration == nil ? nil : WorkbenchDesign.Motion.select, value: vocal)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(title)
+            WorkbenchGlassSegments(title: title, selection: vocal,
+                choices: [("instrumental", audioText(language, "instrumental")), ("lyrics", audioText(language, "lyricsMode"))],
+                owner: AnyHashable(draft.id))
         }
-    }
-
-    private func vocalButton(_ value: String, label: String, selected: String, draft: QuickDraft) -> some View {
-        Button {
-            quick.setParameter("vocal", value: .text(value), draftID: draft.id)
-        } label: {
-            Text(label)
-                .fontWeight(selected == value ? .semibold : .regular)
-                .lineLimit(1)
-                .padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                .frame(height: WorkbenchDesign.Height.tab)
-                .background {
-                    if selected == value {
-                        WorkbenchControlShape.capsule.fill(palette.ink(WorkbenchDesign.Ink.selected))
-                            .matchedGeometryEffect(id: "audio-vocal", in: vocalSelection)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
-        .help(label)
-        .accessibilityAddTraits(selected == value ? .isSelected : [])
     }
 
     @ViewBuilder private func parameter(_ id: String, draft: QuickDraft, title: String? = nil) -> some View {
@@ -154,6 +120,9 @@ struct QuickAudioSettings: View {
                         .help(label)
                 }
             case .choice(let options):
+                let selected = options.contains(string.wrappedValue)
+                    ? WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language)
+                    : label
                 row(label) {
                     WorkbenchMenu(label, keyboardFocusable: true) {
                         WorkbenchPickerOptions(label, selection: string) {
@@ -164,19 +133,17 @@ struct QuickAudioSettings: View {
                         }
                     } label: {
                         HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
-                            Text(options.contains(string.wrappedValue)
-                                ? WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language)
-                                : label).lineLimit(1)
+                            Text(selected).lineLimit(1).help(selected)
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
                                 .accessibilityHidden(true)
                         }
                         .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.block)
-                        .frame(height: WorkbenchDesign.Height.control)
+                        .frame(minHeight: WorkbenchDesign.Height.control)
                     }
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .accessibilityLabel(label)
                     .accessibilityValue(WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language))
-                    .help(label)
+                    .help(selected == label ? label : label + " · " + selected)
                 }
                 if id == "loadingStrategy" {
                     settingNote(workflowText(language, value.string == "automatic" ? "memory.automaticHelp" : "memory.fixedHelp"))
@@ -216,7 +183,7 @@ private struct QuickAudioParameterInput: View {
         TextField(title, text: $value)
             .textFieldStyle(.plain).focused($focused).focusEffectDisabled()
             .multilineTextAlignment(.trailing).monospacedDigit()
-            .padding(.horizontal, WorkbenchDesign.Space.labelInset).frame(width: width, height: WorkbenchDesign.Height.control)
+            .padding(.horizontal, WorkbenchDesign.Space.labelInset).frame(width: width).frame(minHeight: WorkbenchDesign.Height.control)
             .background(palette.ink(focused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
             .accessibilityIdentifier(id)
     }
@@ -237,8 +204,7 @@ struct QuickAudioPromptFields: View {
                     placeholder: audioText(language, "placeholder"), draft: draft)
                 if QuickAudioPresentation.form(for: draft) == .aceGenerate {
                     if draft.node.parameters["vocal"]?.string == "lyrics" {
-                        Rectangle().fill(palette.ink(WorkbenchDesign.Ink.menuSeparator))
-                            .frame(height: WorkbenchDesign.Stroke.hairline).padding(.horizontal, WorkbenchDesign.Space.labelInset).accessibilityHidden(true)
+                        WorkbenchDivider()
                         let lyrics = audioText(language, "lyrics")
                         editor("lyricsText", label: lyrics, placeholder: lyrics, draft: draft)
                     } else if !(draft.node.parameters["lyricsText"]?.string ?? "").isEmpty {
@@ -246,7 +212,7 @@ struct QuickAudioPromptFields: View {
                         Button {
                             quick.setParameter("vocal", value: .text("lyrics"), draftID: draft.id)
                         } label: {
-                            Text(title).padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.composerControl)
+                            Text(title).padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(minHeight: WorkbenchDesign.Height.composerControl)
                                 .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: WorkbenchControlShape.capsule)
                         }
                         .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
@@ -261,7 +227,8 @@ struct QuickAudioPromptFields: View {
     private func editor(_ key: String, label: String, placeholder: String, draft: QuickDraft) -> some View {
         QuickPromptEditor(value: draft.node.parameters[key]?.string ?? "", id: "quick-audio-" + key,
             label: label, placeholder: placeholder, maxLines: WorkbenchDesign.Audio.promptMaximumLines,
-            onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) }, onSubmit: onSubmit)
+            onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) }, onSubmit: onSubmit,
+            editorCount: QuickAudioPresentation.form(for: draft) == .aceGenerate && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
             .id([draft.id, key])
     }
 }
@@ -282,17 +249,18 @@ struct QuickAudioLanguageField: View {
                 Text(title)
                     .font(audioFont(WorkbenchDesign.Font.caption, preferences: preferences))
                     .foregroundStyle(palette.secondaryColor)
-                    .lineLimit(1).accessibilityHidden(true)
+                    .lineLimit(1).help(title).accessibilityHidden(true)
                 TextField(title, text: Binding(get: { draft.node.parameters["language"]?.string ?? "en" },
                     set: { quick.setParameter("language", value: .text($0), draftID: draft.id) }))
                     .textFieldStyle(.plain)
                     .font(audioFont(WorkbenchDesign.Font.body, preferences: preferences))
                     .frame(width: WorkbenchDesign.Control.languageFieldWidth)
                     .accessibilityLabel(title).accessibilityIdentifier("quick-audio-language")
+                    .help(draft.node.parameters["language"]?.string ?? "en")
                     .id(draft.id)
             }
             .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
-            .frame(height: WorkbenchDesign.Height.composerControl)
+            .frame(minHeight: WorkbenchDesign.Height.composerControl)
             .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
             .accessibilityElement(children: .contain).accessibilityIdentifier("glass-audio-language")
             .workbenchMeasureLayout("glass-audio-language")
@@ -321,7 +289,7 @@ struct QuickAudioWorkflowRecovery: View {
                     Text(action)
                         .font(audioFont(WorkbenchDesign.Font.body, preferences: preferences))
                         .lineLimit(1)
-                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
+                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(minHeight: WorkbenchDesign.Height.control)
                         .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: WorkbenchControlShape.capsule)
                 }
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
@@ -329,7 +297,7 @@ struct QuickAudioWorkflowRecovery: View {
                 .layoutPriority(1)
             }
             .padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.compactInset)
-            .frame(height: WorkbenchDesign.Height.bar)
+            .frame(minHeight: WorkbenchDesign.Height.bar)
             .workbenchPanel(in: Capsule())
         }
     }
@@ -383,6 +351,7 @@ struct QuickAudioCandidate: View {
     let store: ProjectStore
     let reference: WorkflowAssetReference
     let attempt: Int?
+    var selected = false
     @State private var metadata: (identity: Identity, name: String, seconds: Double?)?
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
@@ -422,7 +391,8 @@ struct QuickAudioCandidate: View {
         }
         .padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.ink(WorkbenchDesign.Ink.block),
+        .fontWeight(selected ? .semibold : .regular)
+        .background(palette.ink(selected ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block),
             in: WorkbenchControlShape.block)
         .task(id: identity) {
             let manifest = await store.snapshot()
@@ -489,7 +459,7 @@ struct QuickAudioPlayer: View {
                         HStack(spacing: WorkbenchDesign.Space.block) {
                             Image(systemName: "speaker.wave.2").font(.system(size: WorkbenchDesign.Icon.largeAction)).accessibilityHidden(true)
                             Slider(value: Binding(get: { Double(transport.volume) }, set: { transport.setVolume(Float($0)) }), in: 0...1)
-                                .controlSize(.small).frame(width: WorkbenchDesign.Audio.volumeWidth)
+                                .controlSize(.small).tint(palette.accentColor).frame(width: WorkbenchDesign.Audio.volumeWidth)
                                 .help(volume).accessibilityLabel(volume).accessibilityIdentifier("quick-audio-volume")
                         }
                     }

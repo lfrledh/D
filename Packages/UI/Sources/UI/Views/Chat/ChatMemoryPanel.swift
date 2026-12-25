@@ -59,6 +59,7 @@ struct ChatMemoryPanel: View {
             .compactMap { $0.max { $0.revision < $1.revision } }.sorted { $0.createdAt < $1.createdAt }
     }
     var body: some View {
+        let pointSize = CGFloat(preferences.textPointSize)
         DisclosureGroup(workflowText(copyLanguage, "chat.memoryPanel.summariesAndMemory")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(workflowText(copyLanguage, "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff"))
@@ -71,18 +72,19 @@ struct ChatMemoryPanel: View {
                     }))
                     provenanceDetails(provenance)
                     Text(summary.text).lineLimit(4).font(.caption).textSelection(.enabled)
-                    Button(workflowText(copyLanguage, "chat.memoryPanel.editANewRevision")) { summaryText = summary.text; editingSummary = summary.id }
+                    WorkbenchActionRow(workflowText(copyLanguage, "chat.memoryPanel.editANewRevision"), icon: "pencil", opens: false) { summaryText = summary.text; editingSummary = summary.id }
                 }
                 NativeTextEditor(value: summaryText, editEpoch: 0, isEditable: true,
                     accessibilityIdentifier: "chat-summary-editor", onEdit: { summaryText = $0 },
+                    pointSize: pointSize, contentHeight: chatEditorHeightRange(pointSize: pointSize),
                     transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
-                    .frame(minHeight: 65).padding(8).workbenchPanel(cornerRadius: 10)
-                Button(editingSummary == nil ? workflowText(copyLanguage, "chat.memoryPanel.saveReviewedSummary") : workflowText(copyLanguage, "chat.memoryPanel.saveSummaryRevision")) {
+                    .fixedSize(horizontal: false, vertical: true).workbenchInputSurface()
+                WorkbenchActionRow(editingSummary == nil ? workflowText(copyLanguage, "chat.memoryPanel.saveReviewedSummary") : workflowText(copyLanguage, "chat.memoryPanel.saveSummaryRevision"), icon: "checkmark", opens: false) {
                     change { try chat.writeSummary(text: summaryText, sessionID: session.id, replacingID: editingSummary); summaryText = ""; editingSummary = nil }
                 }.disabled(summaryText.isEmpty || chat.isRunning)
                     .help(workflowText(copyLanguage, editingSummary == nil ? "chat.memoryPanel.summariesReplaceOnlyReviewedContextOriginalsRemainMemoryIsOff" : "chat.memoryPanel.editSummaryHelp"))
-                Divider()
                 if !chat.isTemporary {
+                WorkbenchDivider()
                 Text(workflowText(copyLanguage, "chat.memoryPanel.permissionHelp")).font(.caption).foregroundStyle(.workbenchDetail)
                 ChatAssistancePanel(chat: chat, session: session, section: .memory, wording: wording)
                 Toggle(workflowText(copyLanguage, "chat.memoryPanel.usePersonalMemories"), isOn: scopeBinding(.personal))
@@ -101,8 +103,18 @@ struct ChatMemoryPanel: View {
                                 if entry.acceptance == .suggested {
                                     Button(workflowText(copyLanguage, "chat.memoryPanel.confirmMemory")) { write { try entry.approved() } }
                                 }
-                                Button(CommonText.edit.text(copyLanguage)) { editingMemory = entry; memoryText = entry.text; personal = entry.scope == .personal }
-                                Button(workflowText(copyLanguage, "chat.memoryPanel.forget"), role: .destructive) { pendingDeactivation = entry }
+                                Spacer(minLength: 0)
+                                let more = workflowText(language, "chat.clarity.more")
+                                WorkbenchMenu(more) {
+                                    WorkbenchMenuAction(CommonText.edit.text(copyLanguage)) {
+                                        editingMemory = entry; memoryText = entry.text; personal = entry.scope == .personal
+                                    }
+                                    WorkbenchMenuAction(workflowText(copyLanguage, "chat.memoryPanel.forget")) {
+                                        pendingDeactivation = entry
+                                    }
+                                } label: { Image(systemName: "ellipsis") }
+                                    .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                                    .help(more).accessibilityLabel(more)
                             }
                         } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).font(.caption).foregroundStyle(.workbenchDetail) }
                     }
@@ -113,9 +125,10 @@ struct ChatMemoryPanel: View {
                 }.disabled(editingMemory != nil)
                 NativeTextEditor(value: memoryText, editEpoch: 0, isEditable: true,
                     accessibilityIdentifier: "chat-memory-editor", onEdit: { memoryText = $0 },
+                    pointSize: pointSize, contentHeight: chatEditorHeightRange(pointSize: pointSize),
                     transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
-                    .frame(minHeight: 65).padding(8).workbenchPanel(cornerRadius: 10)
-                Button(workflowText(copyLanguage, "chat.memoryPanel.saveMemory")) {
+                    .fixedSize(horizontal: false, vertical: true).workbenchInputSurface()
+                WorkbenchActionRow(workflowText(copyLanguage, "chat.memoryPanel.saveMemory"), icon: "checkmark", opens: false) {
                     write(clearEditor: true) {
                         if let editingMemory { return try editingMemory.edited(text: memoryText) }
                         guard let projectID = chat.projectIdentity else { throw WorkflowIssue("项目尚未准备。", code: "chat.error.projectNotReady") }
@@ -125,14 +138,16 @@ struct ChatMemoryPanel: View {
                 } else { Text(workflowText(copyLanguage, "chat.memoryPanel.temporaryChatDoesNotReadOrWriteLongTermMemory")).font(.caption) }
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
             }.padding(.top, 6)
-        }.workbenchConfirmation(workflowText(copyLanguage, "chat.memoryPanel.deactivateConfirm"), isPresented: Binding(
+        }.workbenchConfirmation(workflowText(copyLanguage, "close04.chat.stopMemoryQuestion"), isPresented: Binding(
             get: { pendingDeactivation != nil }, set: { if !$0 { pendingDeactivation = nil } })) {
-            Button(workflowText(copyLanguage, "chat.memoryPanel.deactivateConfirm"), role: .destructive) {
+            Button(workflowText(copyLanguage, "chat.memoryPanel.deactivateCancel"), role: .cancel) {
+                pendingDeactivation = nil
+            }.keyboardShortcut(.cancelAction)
+            Button(workflowText(copyLanguage, "close04.chat.stopMemory")) {
                 guard let captured = pendingDeactivation else { return }
                 pendingDeactivation = nil
                 write { try captured.forgotten() }
-            }
-            Button(workflowText(copyLanguage, "chat.memoryPanel.deactivateCancel"), role: .cancel) { pendingDeactivation = nil }
+            }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
         } message: {
             Text(workflowText(copyLanguage, "chat.memoryPanel.deactivateHelp"))
         }

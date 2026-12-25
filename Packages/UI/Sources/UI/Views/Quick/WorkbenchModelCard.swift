@@ -54,7 +54,7 @@ struct WorkbenchModelCard: View {
                 let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)
                 let prefix = [name, descriptor?.precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") + " · "
                 WorkbenchMenu(function) {
-                    WorkbenchMenuAction(CommonText.details.text(language)) { details = true }
+                    WorkbenchMenuAction(workflowText(language, "partial.details") + "…") { details = true }
                     if let change {
                         WorkbenchMenuDivider()
                         WorkbenchMenuAction(consistencyText(language, "MODEL-CHANGE"), action: change).disabled(!canChange)
@@ -65,18 +65,17 @@ struct WorkbenchModelCard: View {
                     WorkbenchModelBlockLabel(symbol: blockSymbol, title: function) {
                         if let statusProject, let modelID {
                             WorkbenchModelStatusText(identity: modelID, project: statusProject, fallback: status, prefix: prefix)
-                        } else { Text(prefix + status) }
+                                .lineLimit(1).help(prefix + status)
+                        } else { Text(prefix + status).lineLimit(1).help(prefix + status) }
                     }
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .help(function + " · " + prefix + status)
                     .accessibilityIdentifier("quick-model-block")
             } else { originalCard }
         }.environment(\.workbenchMenuContext, "\(helpOwner):model:\(definition.id):\(modelID ?? "none")")
-        .workbenchSheet(isPresented: $details, title: workflowText(language, "childPanel.name.model")) {
+        .workbenchSheet(isPresented: $details, title: name, size: .read) {
             ScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
-                    HStack { Text(CommonText.details.text(language)).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
-                    Text(name).font(.title3).textSelection(.enabled)
                     Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).textSelection(.enabled)
                     if blockSymbol != nil {
                         ModelSpecificationSummary(descriptor: descriptor)
@@ -99,12 +98,12 @@ struct WorkbenchModelCard: View {
                         }.font(.caption.monospaced())
                     }
                 }.padding(WorkbenchDesign.Space.historyInset)
-            }.frame(minWidth: 480, idealWidth: 580, minHeight: 360).workbenchPresentation()
+            }.workbenchPresentation()
         }
     }
     private var originalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(name).workbenchHelp("MODEL-CARD").font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(name).workbenchHelp("MODEL-CARD").workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if definition.modelKind != nil { ModelSpecificationSummary(descriptor: descriptor) }
             if !compact {
             Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).workbenchHelp("MODEL-PURPOSE")
@@ -127,9 +126,14 @@ struct WorkbenchModelCard: View {
                     } else { Text(status) }
                 }.workbenchHelp("MODEL-STATUS").font(.callout).foregroundStyle(.workbenchDetail)
             }
-            HStack {
-                if let change { Button(consistencyText(language, "MODEL-CHANGE"), action: change).workbenchHelp("MODEL-CHANGE", unavailableReason: canChange ? nil : changeUnavailableReason).disabled(!canChange) }
-                Button(CommonText.details.text(language)) { details = true }.workbenchHelp("MODEL-DETAILS")
+            WorkbenchSheetRows {
+                if let change {
+                    WorkbenchActionRow(consistencyText(language, "MODEL-CHANGE"), icon: "arrow.left.arrow.right", action: change)
+                        .workbenchHelp("MODEL-CHANGE", unavailableReason: canChange ? nil : changeUnavailableReason)
+                        .disabled(!canChange)
+                }
+                WorkbenchActionRow(workflowText(language, "partial.details") + "…", icon: "info.circle") { details = true }
+                    .workbenchHelp("MODEL-DETAILS")
             }
         }
     }
@@ -161,16 +165,19 @@ struct WorkbenchModelBlockLabel<Subtitle: View>: View {
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        let scale = CGFloat(preferences.textPointSize) / CGFloat(ChatDisplayPreferences.defaultTextPointSize)
+        let side = WorkbenchDesign.Control.rowControl * max(1, scale)
         HStack(spacing: WorkbenchDesign.Space.labelInset) {
-            Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.largeAction)).frame(width: WorkbenchDesign.Control.rowControl, height: WorkbenchDesign.Control.rowControl)
+            Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.largeAction * scale)).frame(width: side, height: side)
                 .background(palette.ink(WorkbenchDesign.Ink.toggle), in: Circle())
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
-                Text(title).font(.body.weight(.semibold))
-                subtitle().font(.caption).foregroundStyle(palette.secondaryColor)
-            }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.small))
-        }.padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.modelBlock)
+                Text(title).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold).lineLimit(1).help(title)
+                subtitle().workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(palette.secondaryColor)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.small * scale))
+        }.padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(minHeight: WorkbenchDesign.Height.modelBlock * max(1, scale))
+            .foregroundStyle(palette.foregroundColor)
             .background(palette.ink(WorkbenchDesign.Ink.block), in: WorkbenchControlShape.block)
     }
 }

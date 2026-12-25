@@ -9,6 +9,8 @@ struct WorkbenchValueSlider: NSViewRepresentable {
     let preview: (Double?) -> Void
     let commit: (Double) -> Void
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.chatDisplayPreferences) private var display
+    @Environment(\.colorScheme) private var scheme
     func makeNSView(context: Context) -> WorkbenchValueSliderView {
         let slider = WorkbenchValueSliderView()
         slider.minValue = 0; slider.maxValue = 1; slider.target = slider; slider.action = #selector(WorkbenchValueSliderView.changed)
@@ -17,6 +19,7 @@ struct WorkbenchValueSlider: NSViewRepresentable {
     func updateNSView(_ slider: WorkbenchValueSliderView, context: Context) {
         slider.preview = preview; slider.commit = commit; slider.isEnabled = enabled
         slider.setAccessibilityLabel(label)
+        slider.trackFillColor = NSColor(display.resolvedAppearance.palette(for: scheme).accentColor)
         if !slider.tracking { slider.doubleValue = value }
     }
     static func dismantleNSView(_ slider: WorkbenchValueSliderView, coordinator: ()) { slider.cancelCandidate() }

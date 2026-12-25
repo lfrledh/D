@@ -68,10 +68,11 @@ import SwiftUI
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 Text(text("plan")).font(.headline)
-                Text(draft.mode == 0 ? workflowText(language, "workflow.plan.through",
-                    arguments: ["node": name(draft.target)]) : name(draft.target)).lineLimit(2)
+                let target = draft.mode == 0 ? workflowText(language, "workflow.plan.through",
+                    arguments: ["node": name(draft.target)]) : name(draft.target)
+                Text(target).lineLimit(2).help(target)
                 Spacer()
-                Button(text("close"),systemImage:"xmark",action:close)
+                Button(text("close"), systemImage: "xmark", action: close).labelStyle(.iconOnly).help(text("close"))
             }
             if !current { Label(text("stalePlan"),systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
             WorkbenchScrollView {
@@ -166,9 +167,7 @@ import SwiftUI
                         }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
                     }
                     }
-                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        WorkflowTechnicalDetails(value:"\(draft.project) / \(draft.instance)\n\(draft.graph.id) / \(draft.graph.revision)\n\(draft.target)")
-                    }
+                    WorkflowTechnicalDetails(value:"\(draft.project) / \(draft.instance)\n\(draft.graph.id) / \(draft.graph.revision)\n\(draft.target)")
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
             HStack {
@@ -229,14 +228,11 @@ struct WorkflowPlanBadge:View {
     let mark:WorkflowPlanMark
     let scale:CGFloat
     @Environment(\.dLanguageStore) private var language
-    @Environment(\.workbenchModelReadiness) private var readiness
     var body:some View {
+        // The plan lists the mark text. Keep the canvas outline and spoken
+        // description without drawing a second label over the ports.
         RoundedRectangle(cornerRadius:13*scale,style:.continuous)
             .strokeBorder(mark.kind == .historicalInput ? Color.orange : Color.accentColor,style:StrokeStyle(lineWidth:2*scale,dash:mark.kind == .mayReuse ? [6*scale,4*scale] : []))
-            .overlay(alignment:.bottom) {
-                Label(mark.title(language),systemImage:mark.icon).font(.system(size:10*scale,weight:.semibold))
-                    .padding(3*scale).background(.background,in:RoundedRectangle(cornerRadius:4*scale))
-                    .offset(y:10*scale)
-            }.allowsHitTesting(false).accessibilityLabel(mark.title(language))
+            .allowsHitTesting(false).accessibilityElement().accessibilityLabel(mark.title(language))
     }
 }

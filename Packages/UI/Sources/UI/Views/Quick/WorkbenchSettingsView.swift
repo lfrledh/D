@@ -30,7 +30,7 @@ public enum WorkbenchBuildInfo {
 
 extension View {
     @MainActor func workbenchNoticesSheet(isPresented: Binding<Bool>, language: UILanguageStore?) -> some View {
-        workbenchSheet(isPresented: isPresented, title: workflowText(language, "notices.title")) {
+        workbenchSheet(isPresented: isPresented, title: workflowText(language, "notices.title"), size: .browse) {
             WorkbenchThirdPartyNotices().environment(\.dLanguageStore, language)
         }
     }
@@ -56,8 +56,11 @@ public struct WorkbenchSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lowMemoryDecisions) private var lowMemoryDecisions
     @Environment(\.workbenchTips) private var tips
-    @Environment(\.workbenchContentClosesSheet) private var contentClosesSheet
-    @WorkbenchDismiss private var dismiss
+    @WorkbenchDismiss private var closeSettings
+    @State private var storageOwner: ChatController?
+    @State private var fileStore: ProjectStore?
+    @State private var fileInstance: UUID?
+    @State private var wheelPreview: Double?
 
     public init(model: WorkbenchModel, library: ModelLibraryModel, language: UILanguageStore,
                 projectPath: String?, searchTargetLabel: String?,
@@ -65,6 +68,9 @@ public struct WorkbenchSettingsView: View {
                 chat: ChatController? = nil, initialSection: String = "appearance",
                 isChatContextValid: @escaping @MainActor () -> Bool = { true }) {
         self.model = model; self.library = library; self.language = language
+        _storageOwner = State(initialValue: model.projectSession.chat)
+        _fileStore = State(initialValue: model.projectSession.currentStore)
+        _fileInstance = State(initialValue: model.manifest?.effectiveInstanceID)
         self.projectPath = projectPath; self.searchTargetLabel = searchTargetLabel
         self.onProjectFiles = onProjectFiles; self.onSearchSettings = onSearchSettings
         self.chat = chat; self.isChatContextValid = isChatContextValid
@@ -89,147 +95,234 @@ public struct WorkbenchSettingsView: View {
         }
     }
     private var unavailableChat: some View {
-        Text(text("chatUnavailable2")).foregroundStyle(.workbenchDetail)
+        Text(text("chatUnavailable2")).workbenchSettingNote()
     }
     @ViewBuilder private func settingsPage(_ section: Section) -> some View {
         switch section {
-                    case .about:
-                        WorkbenchSheetForm {
-                            Text("D").workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
-                            Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.version")))
-                                .textSelection(.enabled).accessibilityIdentifier("settings-about-version")
-                            Button(workflowText(language, "notices.title")) { noticesVisible = true }
-                                .accessibilityIdentifier("settings-third-party-notices")
-                            Button(workflowText(language, "tips.settings")) { tips?.presented = true }
-                                .disabled(tips == nil).accessibilityIdentifier("settings-tips")
-                        }
-                    case .appearance:
-                        ChatDisplayPreferencesPanel(state: model.chatDisplaySettings)
-                            .accessibilityIdentifier("settings-appearance-scroll")
-                    case .language: LanguageSettingsView(store: language).workbenchHelp("SETTINGS-LANGUAGE")
-                    case .files:
-                        WorkbenchSheetForm {
-                            if let projectPath {
-                                LabeledContent(text("targetProject"), value: projectPath)
-                                Button(text("projectFiles"), action: { onProjectFiles?() })
-                                    .accessibilityIdentifier("settings-project-files").disabled(onProjectFiles == nil)
-                            } else {
-                                Text(text("noProject"))
-                                Button(text("openProject"), action: { onProjectFiles?() })
-                                    .accessibilityIdentifier("settings-open-project").disabled(onProjectFiles == nil)
-                            }
-                            if onProjectFiles == nil {
-                                Text(text("filesUnavailable")).font(.caption).foregroundStyle(.workbenchDetail)
-                            }
-                            Text(text("cacheNote"))
-                                .font(.caption).foregroundStyle(.workbenchDetail)
-                            if let error = library.errorMessage { WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red) }
-                        }
-                    case .models:
-                        WorkbenchSheetForm {
-                            if let lowMemoryDecisions {
-                                LowMemoryPreferenceControl(owner: lowMemoryDecisions)
-                                    .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
-                                    .padding(.bottom, WorkbenchDesign.Space.groupInset)
-                            }
-                            // The row separator between these two groups gets the
-                            // same clearance as the dividers inside the next one.
-                            ModelStorageDownloadSettings(model: library)
-                                .padding(.top, lowMemoryDecisions == nil ? 0 : WorkbenchDesign.Space.groupInset)
-                        }
-                    case .network:
-                        WorkbenchSheetForm {
-                            Text(text("proxyNote")).font(.caption).foregroundStyle(.workbenchDetail)
-                            if let chat { ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid()) } else { unavailableChat }
-                        }
-                    case .defaults:
-                        WorkbenchSheetForm {
-                            if let chat {
-                                if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.workbenchDetail) }
-                                ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid())
-                            } else { unavailableChat }
-                        }
-                    case .voice:
-                        WorkbenchSheetForm {
-                            Toggle(text("endSound"), isOn: Binding(
-                                get: { model.chatDisplaySettings.preferences.endSound == true },
-                                set: { value in var next = model.chatDisplaySettings.preferences; next.endSound = value; model.chatDisplaySettings.update(next) }))
-                                .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                .accessibilityIdentifier("chat-display-end-sound")
-                            if let chat { ChatSpeechSettingsPanel(chat: chat).disabled(!isChatContextValid()) } else { unavailableChat }
-                        }
-                    case .assistance:
-                        WorkbenchSheetForm {
-                            WorkflowKeyboardSettings(state: model.chatDisplaySettings)
-                            WorkbenchPicker(text("sendShortcut"), selection: Binding(
-                                get: { model.chatDisplaySettings.preferences.sendShortcut },
-                                set: { value in var next = model.chatDisplaySettings.preferences; next.sendShortcut = value; model.chatDisplaySettings.update(next) })) {
-                                    WorkbenchChoice("Command–Return", value:ChatDisplayPreferences.SendShortcut.commandReturn)
-                                    WorkbenchChoice(text("return"), value:ChatDisplayPreferences.SendShortcut.return)
-                                }.accessibilityIdentifier("chat-display-send-shortcut")
-                                .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                            Text(text("inputHelp2"))
-                            SwiftUI.Section(text("canvas")) {
-                                HStack {
-                                    Text(text("wheelSpeed")).workbenchHelp("WORKSPACE-ZOOM-SPEED")
-                                    Spacer()
-                                    Text(workflowText(language, "common.format.multiplier", arguments: [
-                                        "value": String(format: "%.2f", model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1.0)
-                                    ]))
-                                        .monospacedDigit()
-                                }
-                                HStack {
-                                    Text(text("slow"))
-                                    Slider(value: Binding(get: { model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1 },
-                                        set: { value in
-                                            var next = model.chatDisplaySettings.preferences
-                                            next.canvasNavigation = .init(wheelSpeed: value)
-                                            model.chatDisplaySettings.update(next)
-                                        }), in: WorkflowCanvasNavigationPreferences.speedRange)
-                                        .accessibilityIdentifier("canvas-wheel-speed")
-                                        .accessibilityLabel(text("wheelSpeed"))
-                                    Text(text("fast"))
-                                    Button(text("resetWheelSpeed")) {
-                                        var next = model.chatDisplaySettings.preferences; next.canvasNavigation = .init()
-                                        model.chatDisplaySettings.update(next)
-                                    }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
-                                }.disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                Text(text("canvasHelp"))
-                            }
-                        }
+        case .about:
+            WorkbenchSheetForm {
+                WorkbenchSettingRow("D") {
+                    Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.version")))
+                        .textSelection(.enabled).accessibilityIdentifier("settings-about-version")
+                }
+                WorkbenchActionRow(workflowText(language, "notices.title"), icon: "doc.text") {
+                    noticesVisible = true
+                }.accessibilityIdentifier("settings-third-party-notices")
+                WorkbenchActionRow(workflowText(language, "tips.settings"), icon: "heart") {
+                    tips?.presented = true
+                }.disabled(tips == nil).accessibilityIdentifier("settings-tips")
+            }
+        case .appearance:
+            ChatDisplayPreferencesPanel(state: model.chatDisplaySettings)
+                .accessibilityIdentifier("settings-appearance-scroll")
+        case .language:
+            LanguageSettingsView(store: language).workbenchHelp("SETTINGS-LANGUAGE")
+        case .files:
+            fileSettings
+        case .models:
+            WorkbenchSheetForm {
+                if let lowMemoryDecisions {
+                    SwiftUI.Section { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
+                }
+                SwiftUI.Section { ModelStorageDownloadSettings(model: library) }
+            }
+        case .network:
+            WorkbenchSheetForm {
+                if let chat {
+                    ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid, networkNote: text("proxyNote"))
+                        .disabled(!isChatContextValid())
+                } else {
+                    VStack(alignment: .leading) {
+                        unavailableChat
+                        Text(text("proxyNote")).workbenchSettingNote()
+                    }
+                }
+            }
+        case .defaults:
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.groupInset) {
+                    if let storageOwner {
+                        WorkbenchChatStorageSection(chat: storageOwner, isAvailable: isStorageContextValid)
+                            .disabled(!isStorageContextValid())
+                    }
+                    if let chat {
+                        ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid)
+                            .disabled(!isChatContextValid())
+                    } else { unavailableChat }
+                }
+            }
+        case .voice:
+            WorkbenchSheetForm {
+                SwiftUI.Section {
+                    WorkbenchSettingRow(text("endSound")) {
+                        Toggle(text("endSound"), isOn: Binding(
+                            get: { model.chatDisplaySettings.preferences.endSound == true },
+                            set: { value in
+                                var next = model.chatDisplaySettings.preferences
+                                next.endSound = value
+                                model.chatDisplaySettings.update(next)
+                            }))
+                            .labelsHidden()
+                            .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
+                            .accessibilityIdentifier("chat-display-end-sound")
+                    }
+                }
+                SwiftUI.Section {
+                    if let chat { ChatSpeechSettingsPanel(chat: chat).disabled(!isChatContextValid()) }
+                    else { unavailableChat }
+                }
+            }
+        case .assistance:
+            operationSettings
         }
     }
-    private var navigation: some View {
-        let ink = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor
-        return VStack(alignment: .leading, spacing: WorkbenchDesign.Sheet.navRowGap) {
-            Text(workflowText(language, "childPanel.name.settings"))
-                .workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold)
-                .padding(.top, WorkbenchDesign.Sheet.navLabelInset).padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset).padding(.bottom, WorkbenchDesign.Sheet.titleBottomInset)
-            ForEach(Section.allCases, id: \.self) { section in
-                Button { visited.insert(section); selected = section } label: {
-                    Text(title(section)).fontWeight(selected == section ? .semibold : .regular)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+
+    private var activeProjectURL: URL? {
+        guard let projectPath, let fileStore, let instance = fileInstance,
+              !model.projectSession.isChangingProject, model.projectSession.currentStore === fileStore,
+              model.manifest?.effectiveInstanceID == instance, fileStore.rootURL.path == projectPath else { return nil }
+        return fileStore.rootURL
+    }
+
+    private func isStorageContextValid() -> Bool {
+        guard let target = storageOwner, let fileStore, !target.isTemporary else { return false }
+        return model.projectSession.chat === target && target.store === fileStore
+            && model.projectSession.currentStore === fileStore && !model.projectSession.isChangingProject
+            && model.manifest?.effectiveInstanceID == fileInstance
+    }
+
+    private var fileSettings: some View {
+        WorkbenchSheetForm {
+            if let projectPath {
+                let components = URL(fileURLWithPath: projectPath).pathComponents
+                let path = components.count > 2 ? components.suffix(2).joined(separator: "/") : projectPath
+                WorkbenchSettingRow(text("targetProject"), note: text("cacheNote")) {
+                    HStack {
+                        Text(verbatim: path).lineLimit(1).truncationMode(.middle)
+                            .help(projectPath).accessibilityLabel(projectPath)
+                        Button {
+                            guard let url = activeProjectURL else { return }
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        } label: {
+                            Image(systemName: "folder")
+                        }
+                        .buttonStyle(.plain).disabled(activeProjectURL == nil)
+                        .help(CommonText.showInFinder.text(language))
+                        .accessibilityLabel(CommonText.showInFinder.text(language))
+                        .accessibilityIdentifier("settings-show-project-in-finder")
+                    }
                 }
-                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: selected == section ? WorkbenchDesign.Ink.navigationSelection : 0))
-                .accessibilityIdentifier("settings-" + section.rawValue)
-                .accessibilityAddTraits(selected == section ? .isSelected : [])
+            } else {
+                WorkbenchSettingRow(text("noProject"), note: text("cacheNote")) { EmptyView() }
             }
-            Spacer(minLength: WorkbenchDesign.Space.compactInset)
-            if let searchTargetLabel {
-                Text(searchTargetLabel).font(.caption).foregroundStyle(.workbenchDetail).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+            VStack(alignment: .leading) {
+                WorkbenchActionRow(text(projectPath == nil ? "openProject" : "projectFiles"), icon: "folder") {
+                    onProjectFiles?()
+                }
+                .accessibilityIdentifier(projectPath == nil ? "settings-open-project" : "settings-project-files")
+                .disabled(onProjectFiles == nil)
+                if onProjectFiles == nil { Text(text("filesUnavailable")).workbenchSettingNote() }
             }
-            if Bundle.main.infoDictionary?["DBuildLabel"] != nil {
-                Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.settings")))
-                    .font(.caption).foregroundStyle(colorScheme == .light ? model.chatDisplaySettings.preferences.resolvedAppearance.light.secondaryColor : ink.opacity(0.45)).textSelection(.enabled)
-                    .lineLimit(1).minimumScaleFactor(0.85).accessibilityIdentifier("settings-build-label")
-            }
-            if contentClosesSheet {
-                Button(text("done"), action: dismiss)
-                    .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: WorkbenchDesign.Ink.hover))
-                    .accessibilityIdentifier("child-panel-close")
+            if let error = library.errorMessage {
+                WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red)
             }
         }
-        .padding(WorkbenchDesign.Sheet.navInset).frame(width: WorkbenchDesign.Sheet.navWidth)
+    }
+
+    private var operationSettings: some View {
+        let state = model.chatDisplaySettings
+        let speed = state.preferences.canvasNavigation?.wheelSpeed ?? 1
+        let wheelTitle = workflowText(language, "consistency.help.WORKSPACE-ZOOM-SPEED.name")
+        let multiplier = workflowText(language, "common.format.multiplier", arguments: [
+            "value": String(format: "%.2f", wheelPreview ?? speed)
+        ])
+        return WorkbenchSheetForm {
+            SwiftUI.Section {
+                WorkbenchSettingRow(text("sendShortcut"), note: text("inputHelp2")) {
+                    WorkbenchSettingPicker(text("sendShortcut"), selection: Binding(
+                        get: { state.preferences.sendShortcut },
+                        set: { value in
+                            var next = state.preferences
+                            next.sendShortcut = value
+                            state.update(next)
+                        })) {
+                            WorkbenchChoice(workflowText(language, "refinement.appearance.commandReturn"), value: ChatDisplayPreferences.SendShortcut.commandReturn)
+                            WorkbenchChoice(text("return"), value: ChatDisplayPreferences.SendShortcut.return)
+                        }
+                        .accessibilityIdentifier("chat-display-send-shortcut")
+                        .disabled(state.hasInvalidStoredRecord)
+                }
+            }
+            SwiftUI.Section(workflowText(language, "consistency.help.WORKSPACE-ZOOM-SPEED.object")) {
+                WorkbenchSettingRow(WorkbenchDisplayFormat.labelValue(wheelTitle, multiplier, language: language),
+                                    note: text("canvasHelp")) {
+                    HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                        Image(systemName: "tortoise").accessibilityHidden(true)
+                        WorkbenchSettingSlider(title: wheelTitle, value: speed,
+                            range: WorkflowCanvasNavigationPreferences.speedRange,
+                            preview: { wheelPreview = $0 }) { value in
+                                var next = state.preferences
+                                next.canvasNavigation = .init(wheelSpeed: value)
+                                state.update(next)
+                            }
+                            .accessibilityIdentifier("canvas-wheel-speed")
+                            .accessibilityLabel(wheelTitle).accessibilityValue(multiplier)
+                            .help(multiplier)
+                        Image(systemName: "hare").accessibilityHidden(true)
+                    }
+                }.workbenchHelp("WORKSPACE-ZOOM-SPEED")
+                WorkbenchActionRow(workflowText(language, "chat.displayPreferencesPanel.restoreGlassDefaults"),
+                                   icon: "arrow.counterclockwise", opens: false) {
+                    var next = state.preferences
+                    next.canvasNavigation = .init()
+                    state.update(next)
+                }
+            }.disabled(state.hasInvalidStoredRecord)
+            SwiftUI.Section { WorkflowKeyboardSettings(state: state) }
+        }
+    }
+
+    private var navigation: some View {
+        let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
+        let ink = palette.foregroundColor
+        let build = WorkbenchBuildInfo.formatted(workflowText(language, "build.settings"))
+        return GeometryReader { proxy in
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Sheet.navRowGap) {
+                    ForEach(Section.allCases, id: \.self) { section in
+                        Button { visited.insert(section); selected = section } label: {
+                            Text(title(section)).fontWeight(selected == section ? .semibold : .regular)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(SettingsNavigationButtonStyle(ink: ink,
+                            opacity: selected == section ? WorkbenchDesign.Ink.listSelected : 0))
+                        .help(title(section))
+                        .accessibilityIdentifier("settings-" + section.rawValue)
+                        .accessibilityAddTraits(selected == section ? .isSelected : [])
+                    }
+                    Spacer(minLength: WorkbenchDesign.Space.block)
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                        if let searchTargetLabel {
+                            Text(verbatim: searchTargetLabel).lineLimit(2).help(searchTargetLabel)
+                        }
+                        if Bundle.main.infoDictionary?["DBuildLabel"] != nil {
+                            Text(verbatim: build).textSelection(.enabled)
+                                .lineLimit(2).help(build).accessibilityIdentifier("settings-build-label")
+                        }
+                    }
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    .foregroundStyle(palette.secondaryColor)
+                    .padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset)
+                    .padding(.bottom, WorkbenchDesign.Space.compactInset)
+                }
+                .padding(WorkbenchDesign.Sheet.navInset)
+                .frame(minHeight: proxy.size.height, alignment: .topLeading)
+            }
+        }
+        .workbenchSheetFont(WorkbenchDesign.Font.body)
+        .frame(maxWidth: WorkbenchDesign.Sheet.navWidth)
         .background(ink.opacity(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock))
         .accessibilityElement(children: .contain).accessibilityIdentifier("settings-navigation")
     }
@@ -242,6 +335,12 @@ public struct WorkbenchSettingsView: View {
                     Text(title(selected)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                     Spacer()
                     WorkbenchFeatureGuideButton(store: featureHelp)
+                        .background(WorkbenchPanelTitleControl())
+                    Button(action: closeSettings) { Image(systemName: "xmark") }
+                        .buttonStyle(WorkbenchIconButtonStyle())
+                        .help(CommonText.closePanel.text(language))
+                        .accessibilityLabel(CommonText.closePanel.text(language))
+                        .accessibilityIdentifier("child-panel-close")
                         .background(WorkbenchPanelTitleControl())
                 }.padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 if chat != nil && !isChatContextValid() {
@@ -267,10 +366,11 @@ public struct WorkbenchSettingsView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }.padding(.top, WorkbenchDesign.Sheet.bodyTopInset).padding(.trailing, WorkbenchDesign.Sheet.bodyTrailingInset)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .preference(key: WorkbenchSettingsSheetPreference.self, value: true)
             .environment(\.workbenchHelpStore, featureHelp)
             .workbenchNoticesSheet(isPresented: $noticesVisible, language: language)
-            .workbenchSheet(item: $featureHelp.presentation, title: workflowText(nil, "childPanel.name.help")) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
+            .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help"), size: .read) {
+                WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language)
+            }
             .workbenchTheme(paintsCanvas: false)
             .environment(\.dLanguageStore, language)
             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
@@ -287,6 +387,7 @@ private struct SettingsNavigationButtonStyle: ButtonStyle {
         let shape = WorkbenchControlShape.rounded(WorkbenchDesign.Radius.sheetRow)
         configuration.label
             .padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset)
+            .padding(.vertical, WorkbenchDesign.Space.compactInset)
             .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Sheet.navRowHeight)
             .background(ink.opacity(opacity), in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))

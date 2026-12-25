@@ -1,10 +1,10 @@
 {
   "bilingual_strings": 0,
-  "corner_radius_literals": 112,
+  "corner_radius_literals": 38,
   "hashed_keys": 0,
   "issues_without_code": 0,
   "pack_problems": 0,
-  "plain_buttons": 38,
+  "plain_buttons": 4,
   "raw_ui_chinese": 0,
   "reverse_lookup_entries": 0,
   "specialized_branches": 13

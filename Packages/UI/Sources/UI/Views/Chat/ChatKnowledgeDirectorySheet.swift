@@ -16,20 +16,27 @@ struct ChatKnowledgeDirectorySheet: View {
     @State private var issueArguments: [String: String] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.chooseDocumentsToCopy")).font(.headline)
-            Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.onlySelectedDirectFilesAreImportedFoldersLinksAndUnsupported"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
-            ScrollView {
-                ForEach(inventory.entries) { entry in
-                    Toggle(entry.name + " · \(entry.byteCount) B", isOn: Binding(get: { selected.contains(entry.url) }, set: {
-                        if $0 { selected.insert(entry.url) } else { selected.remove(entry.url) }
-                    })).disabled(importing)
-                }
-                ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.workbenchDetail) }
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.onlySelectedDirectFilesAreImportedFoldersLinksAndUnsupported"))
+                        .font(.caption).foregroundStyle(.workbenchDetail)
+                    ForEach(inventory.entries) { entry in
+                        let checked = selected.contains(entry.url)
+                        Toggle(entry.name + " · \(entry.byteCount) B", isOn: Binding(get: { checked }, set: {
+                            if $0 { selected.insert(entry.url) } else { selected.remove(entry.url) }
+                        }))
+                        .toggleStyle(WorkbenchCheckboxStyle())
+                        .fontWeight(checked ? .semibold : .regular)
+                        .help(entry.name).disabled(importing)
+                    }
+                    ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if let issue {
+                        Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language))
+                            .foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
-                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: close).disabled(importing).keyboardShortcut(.cancelAction)
                 Spacer()
                 if importing { ProgressView().controlSize(.small) }
                 Button(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.importSelectedCopies")) {
@@ -44,9 +51,10 @@ struct ChatKnowledgeDirectorySheet: View {
                             catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]; break }
                         }
                     }
-                }.disabled(importing || selected.isEmpty)
+                }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                    .disabled(importing || selected.isEmpty)
             }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(20)
             .workbenchCloseProtection(isDirty: !selected.isEmpty, isSaving: importing).interactiveDismissDisabled(importing)
     }
 }

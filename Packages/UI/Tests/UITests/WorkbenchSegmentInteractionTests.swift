@@ -6,113 +6,300 @@ import Testing
 import UniformTypeIdentifiers
 @testable import UI
 
-/// Deterministic AppKit component state tests. This window models key ownership;
-/// these do not claim desktop input, native animation timing or IME acceptance.
-@MainActor private final class SegmentFixtureWindow: NSWindow {
-    var admitted = true
-    override var isKeyWindow: Bool { admitted }
+/// Host the production representable with an independently observable binding.
+@MainActor final class NativeTabFixture {
+    final class Window: NSWindow {
+        var admitted = true
+        override var isKeyWindow: Bool { admitted }
+    }
+
+    @MainActor final class Selection {
+        var value = 0
+        var accepts = true
+        var requests: [Int] = []
+        var binding: Binding<Int> {
+            Binding(get: { self.value }, set: {
+                self.requests.append($0)
+                if self.accepts { self.value = $0 }
+            })
+        }
+    }
+
+    @MainActor struct Content {
+        var selection = Selection()
+        var choices = [(0, "A"), (1, "B"), (2, "C"), (3, "D")]
+        var owner = 1
+        var enabled = true
+        var visible = true
+        var unavailable: Set<Int> = []
+        var compact = false
+        var thickness: CGFloat = 32
+        var preferences = ChatDisplayPreferences()
+        var scheme: ColorScheme = .light
+        var panel: WorkbenchChildCloseGate?
+
+        var view: some View {
+            WorkbenchGlassSegments(title: "Categories", selection: selection.binding, choices: choices,
+                identifiers: choices.map { "item-\($0.0)" }, owner: AnyHashable(owner),
+                standard: true, trackThickness: thickness, compactNavigation: compact, unavailable: unavailable)
+                .disabled(!enabled)
+                .environment(\.workbenchContentVisible, visible)
+                .environment(\.workbenchChildClose, panel)
+                .environment(\.chatDisplayPreferences, preferences)
+                .environment(\.colorScheme, scheme)
+        }
+    }
+
+    let window: Window
+    let host: NSHostingView<AnyView>
+    var content: Content
+
+    init(width: CGFloat = 264, content: Content = Content()) {
+        self.content = content
+        host = NSHostingView(rootView: AnyView(content.view))
+        host.sizingOptions = []
+        host.frame = CGRect(x: 0, y: 0, width: width, height: 64)
+        window = Window(contentRect: host.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    func tabs() throws -> WorkbenchNativeTabs {
+        host.layoutSubtreeIfNeeded()
+        let controls = Self.controls(in: host)
+        try #require(controls.count == 1)
+        return try #require(controls.first)
+    }
+
+    @discardableResult func update() throws -> WorkbenchNativeTabs {
+        // A fresh binding reads the owner's value even after a rejected write.
+        host.rootView = AnyView(content.view)
+        return try tabs()
+    }
+
+    fileprivate static func controls(in root: NSView) -> [WorkbenchNativeTabs] {
+        if let tabs = root as? WorkbenchNativeTabs { return [tabs] }
+        return root.subviews.flatMap { controls(in: $0) }
+    }
+
+    static func categories(in root: NSView) throws -> WorkbenchNativeTabs {
+        let labels = QuickCategory.allCases.map { workflowText(nil, "quick.category.\($0.rawValue)", fallback: $0.rawValue) }
+        let matches = controls(in: root).filter { tabs in
+            tabs.segmentCount == labels.count && labels.indices.allSatisfy { tabs.label(forSegment: $0) == labels[$0] }
+        }
+        try #require(matches.count == 1)
+        return try #require(matches.first)
+    }
+}
+
+@MainActor extension WorkbenchNativeTabs {
+    /// Exercise window-local drag events and transient native values separately
+    /// from target/action. Never enter AppKit's blocking mouseDown tracking loop.
+    private func tabEvent(_ type: NSEvent.EventType, at position: CGFloat) throws -> NSEvent {
+        let owner = try #require(window)
+        try #require(segmentCount > 0)
+        let point = CGPoint(x: (position + 0.5) * bounds.width / CGFloat(segmentCount), y: bounds.midY)
+        return try #require(NSEvent.mouseEvent(with: type, location: convert(point, to: nil),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: owner.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+    }
+
+    func releaseSample(at position: CGFloat) throws {
+        mouseUp(with: try tabEvent(.leftMouseUp, at: position))
+    }
+
+    func dragSample(at position: CGFloat) throws {
+        mouseDragged(with: try tabEvent(.leftMouseDragged, at: position))
+        let index = Int(position.rounded())
+        if (0..<segmentCount).contains(index), isEnabled(forSegment: index) { selectedSegment = index }
+    }
+
+    func sendTabAction(_ index: Int) throws {
+        try #require((0..<segmentCount).contains(index))
+        selectedSegment = index
+        try sendCurrentTabAction()
+    }
+
+    func sendCurrentTabAction() throws {
+        let index = selectedSegment
+        let selector = try #require(action)
+        let recipient = try #require(target)
+        let delivered = sendAction(selector, to: recipient)
+        if isEnabled, (0..<segmentCount).contains(index), isEnabled(forSegment: index) {
+            #expect(delivered)
+        }
+    }
 }
 
 @Suite @MainActor struct WorkbenchSegmentInteractionTests {
-    @Test(arguments: [WorkbenchSegmentGeometry.Direction.horizontal, .vertical], [CGFloat(32), 44])
-    func oneGeometryKeepsAxisLengthAndAllowsCrossAxisLift(direction: WorkbenchSegmentGeometry.Direction, thickness: CGFloat) {
-        for count in [0, 1, 2, 4, 7] {
-            let g = WorkbenchSegmentGeometry(direction: direction, count: count, length: CGFloat(count) * 66, thickness: thickness)
-            #expect(g.itemLength == (count == 0 ? 0 : 66))
-            for i in 0..<count {
-                let idle = g.lens(CGFloat(i), engagement: 0), held = g.lens(CGFloat(i), engagement: 1)
-                #expect(idle.midX == held.midX && idle.midY == held.midY)
-                #expect(CGRect(origin: .zero, size: g.slotSize).contains(held))
-                if direction == .horizontal { #expect(idle.width == held.width && held.height == thickness + 4) }
-                else { #expect(idle.height == held.height && held.width == thickness + 4) }
-            }
-            #expect(g.target(2, available: [], original: 0) == nil)
+    @Test(arguments: [1, 2, 4, 7], [CGFloat(32), 44])
+    func nativeSegmentsKeepFirstLayoutAndSingleSelection(count: Int, thickness: CGFloat) throws {
+        let width = CGFloat(count) * 66
+        let fixture = NativeTabFixture(width: width, content: .init(
+            choices: (0..<count).map { ($0, String($0)) }, thickness: thickness))
+        defer { fixture.close() }
+        let tabs = try fixture.tabs()
+        let initial = tabs.convert(tabs.bounds, to: fixture.host)
+        #expect(initial.width == width && initial.height > 0)
+        #expect(fixture.host.bounds.contains(initial))
+        #expect(tabs.segmentCount == count && tabs.trackingMode == .selectOne)
+        #expect(tabs.borderShape == .capsule)
+        if #available(macOS 27.0, *) { #expect(tabs.role == .tabs) }
+        for index in 0..<count {
+            fixture.content.selection.value = index
+            let updated = try fixture.update()
+            #expect(updated === tabs)
+            #expect(updated.convert(updated.bounds, to: fixture.host) == initial)
+            #expect(updated.selectedSegment == index)
+            #expect((0..<count).filter { updated.isSelected(forSegment: $0) } == [index])
         }
-        let g = WorkbenchSegmentGeometry(direction: direction, count: 4)
-        #expect(g.target(1.5, available: [0, 1, 2, 3], original: 1) == 1)
-        #expect(g.target(1.5, available: [0, 1, 2, 3], original: 2) == 2)
-        #expect(g.target(1.5, available: [0, 3], original: 3) == 3)
-        #expect(g.target(2.8, available: [0, 1], original: 0) == 1)
+        #expect(fixture.content.selection.requests.isEmpty)
     }
 
-    @Test(arguments: [WorkbenchSegmentGeometry.Direction.horizontal, .vertical])
-    func releaseOnlyAndContextCancellation(direction: WorkbenchSegmentGeometry.Direction) throws {
-        let geometry = WorkbenchSegmentGeometry(direction: direction, count: 4, length: 264, thickness: 32)
-        let window = SegmentFixtureWindow(contentRect: .init(origin: .zero, size: geometry.slotSize), styleMask: [], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let root = NSView(frame: .init(origin: .zero, size: geometry.slotSize))
-        let receiver = WorkbenchCategoryDragView(frame: root.bounds)
-        window.contentView = root; root.addSubview(receiver)
-        defer { receiver.cancel(); window.contentView = nil; window.close() }
-        receiver.geometry = geometry; receiver.presentation = geometry.lens(0, engagement: 0)
-        #expect(!receiver.mouseDownCanMoveWindow && receiver.acceptsFirstMouse(for: nil))
-        let owner = NSObject(); receiver.owner = AnyHashable(ObjectIdentifier(owner))
-        var values: [CGFloat?] = [], commits: [Int] = []
-        var hovered: Int?
-        var finishes = 0; receiver.onFinish = { finishes += 1 }
-        receiver.onPreview = { values.append($0) }; receiver.onCommit = { commits.append($0) }
-        receiver.onHover = { hovered = $0 }
-        let start = CGPoint(x: receiver.presentation.midX, y: receiver.presentation.midY)
-        func point(_ i: CGFloat) -> CGPoint {
-            direction == .horizontal ? .init(x: start.x + i * 66, y: start.y) : .init(x: start.x, y: start.y + i * 66)
+    @Test func noAvailableDestinationDoesNotInventASelection() throws {
+        let fixture = NativeTabFixture(content: .init(unavailable: [0, 1, 2, 3]))
+        defer { fixture.close() }
+        let selection = fixture.content.selection
+        let tabs = try fixture.tabs()
+        try #require(tabs.segmentCount == 4)
+        for index in 0..<tabs.segmentCount {
+            #expect(!tabs.isEnabled || !tabs.isEnabled(forSegment: index))
+            try tabs.sendTabAction(index)
         }
-        func send(_ type: NSEvent.EventType, _ p: CGPoint) throws {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: receiver.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            switch type {
-            case .leftMouseDown: receiver.mouseDown(with: event)
-            case .leftMouseDragged: receiver.mouseDragged(with: event)
-            case .mouseMoved: receiver.mouseMoved(with: event)
-            default: receiver.mouseUp(with: event)
-            }
-        }
-        let corner = CGPoint(x: receiver.presentation.minX + 1, y: receiver.presentation.minY + 1)
-        try send(.mouseMoved, corner); #expect(hovered == nil)
-        try send(.leftMouseDown, corner); #expect(values.isEmpty)
-        try send(.mouseMoved, start); #expect(hovered == 0)
-        try send(.mouseMoved, point(1)); #expect(hovered == 1 && commits.isEmpty)
-        try send(.leftMouseDown, start)
-        for i in [CGFloat(1), 2, 3, 0] { try send(.leftMouseDragged, point(i)); #expect(commits.isEmpty) }
-        try send(.leftMouseUp, start); #expect(commits.isEmpty && finishes == 1)
-        try send(.leftMouseDown, start); try send(.leftMouseDragged, point(3)); try send(.leftMouseUp, point(3))
-        try send(.leftMouseUp, point(3)); #expect(commits == [3] && finishes == 2)
-        // The binding may reject the choice; the receiver still uses its actual
-        // authoritative selection on the next gesture, rather than the preview.
-        #expect(receiver.selection == 0 && values.last! == nil)
-        try send(.leftMouseDown, start); try send(.leftMouseDragged, point(2))
-        receiver.geometry.length = 300
-        #expect(values.last! == nil)
-        try send(.leftMouseUp, point(2)); #expect(commits == [3] && finishes == 2)
-        receiver.geometry = geometry
-        try send(.leftMouseDown, start); receiver.options = ["a", "c", "d", "e"]
-        try send(.leftMouseUp, point(3)); #expect(commits == [3] && values.last! == nil)
-        try send(.leftMouseDown, start); receiver.available = [0, 1]
-        try send(.leftMouseUp, point(3)); #expect(commits == [3])
-        try send(.leftMouseDown, start); try send(.leftMouseDragged, point(3)); try send(.leftMouseUp, point(3))
-        #expect(commits == [3, 1], "Nearest enabled destination")
-        try send(.leftMouseDown, start); root.isHidden = true; try send(.leftMouseUp, point(3))
-        #expect(commits == [3, 1] && values.last! == nil); root.isHidden = false
-        try send(.leftMouseDown, start); window.admitted = false; try send(.leftMouseUp, point(3))
-        #expect(commits == [3, 1]); window.admitted = true
-        try send(.leftMouseDown, start); try send(.leftMouseUp, .init(x: 1000, y: 1000))
-        #expect(commits == [3, 1])
-        receiver.available = [0, 1, 2, 3]; receiver.selection = 3
-        receiver.presentationSelection = 1.5; receiver.presentation = geometry.lens(1.5, engagement: 0)
-        let grabbed = CGPoint(x: receiver.presentation.midX, y: receiver.presentation.midY)
-        try send(.leftMouseDown, grabbed); #expect(values.last! == 1.5)
-        receiver.cancel(); #expect(values.last! == nil)
+        fixture.content.choices = []
+        fixture.host.rootView = AnyView(fixture.content.view)
+        fixture.host.layoutSubtreeIfNeeded()
+        #expect(NativeTabFixture.controls(in: fixture.host).allSatisfy { $0.segmentCount == 0 })
+        #expect(selection.value == 0 && selection.requests.isEmpty)
+        fixture.content.choices = [(2, "C"), (0, "A")]
+        fixture.content.unavailable = []
+        let restored = try fixture.update()
+        #expect(restored.selectedSegment == 1 && selection.requests.isEmpty)
+        try restored.sendTabAction(0)
+        #expect(selection.requests == [2])
     }
 
-    @Test func compactTrackingUsesCapsulesWithInactiveGaps() {
-        let geometry = WorkbenchSegmentGeometry(length: 232, thickness: 28, compactNavigation: true)
-        let first = geometry.lens(0, engagement: 0)
-        let second = geometry.lens(1, engagement: 0)
-        let center = CGPoint(x: second.midX, y: second.midY)
-        #expect(geometry.hoveredItem(at: center, available: [0, 1]) == 1)
-        #expect(geometry.hoveredItem(at: center, available: [0]) == nil)
-        #expect(geometry.hoveredItem(at: CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY),
-                                     available: [0, 1]) == nil)
-        #expect(geometry.hoveredItem(at: CGPoint(x: second.minX + 1, y: second.minY + 1),
-                                     available: [0, 1]) == nil)
+    @Test func releaseOnlyAndContextCancellation() throws {
+        let fixture = NativeTabFixture()
+        defer { fixture.close() }
+        let selection = fixture.content.selection
+        let tabs = try fixture.tabs()
+        #expect(!tabs.isContinuous && !tabs.mouseDownCanMoveWindow)
+        // Read and restore the actual AppKit action mask.
+        let mask = NSEvent.EventTypeMask(rawValue: .init(truncatingIfNeeded: tabs.sendAction(on: .leftMouseUp)))
+        _ = tabs.sendAction(on: mask)
+        #expect(mask.contains(.leftMouseUp))
+        #expect(mask.intersection([.leftMouseDown, .leftMouseDragged]).isEmpty)
+        for position: CGFloat in [1, 2, 3, 0, -2, 5, 3] {
+            try tabs.dragSample(at: position)
+            #expect(selection.value == 0 && selection.requests.isEmpty)
+        }
+        selection.accepts = false
+        try tabs.sendCurrentTabAction()
+        #expect(selection.requests == [3] && selection.value == 0)
+        #expect(try fixture.update().selectedSegment == 0)
+        selection.accepts = true
+        try tabs.sendTabAction(2)
+        try fixture.update()
+        try tabs.sendTabAction(2)
+        #expect(selection.value == 2 && selection.requests == [3, 2])
+
+        try tabs.dragSample(at: 0)
+        fixture.window.setContentSize(CGSize(width: 320, height: 64))
+        let resized = try fixture.update()
+        try resized.releaseSample(at: 0)
+        #expect(resized.bounds.width == 320 && resized.selectedSegment == 2)
+        #expect(selection.requests == [3, 2])
+
+        // Replace the owner and option order with a native value still pending.
+        try resized.dragSample(at: 3)
+        fixture.content.owner += 1
+        fixture.content.selection = .init()
+        fixture.content.choices = [(3, "D"), (0, "A"), (2, "C")]
+        let replacement = try fixture.update()
+        let current = fixture.content.selection
+        try #require(replacement.segmentCount == 3 && replacement.selectedSegment == 1)
+        try replacement.releaseSample(at: 2)
+        #expect(current.requests.isEmpty && current.value == 0)
+        try replacement.sendTabAction(0)
+        #expect(current.requests == [3] && current.value == 3)
+        #expect(selection.requests == [3, 2] && selection.value == 2)
+    }
+
+    @Test func outsideHiddenAndResignedReleasesDoNotChangeOwner() throws {
+        let fixture = NativeTabFixture()
+        defer { fixture.close() }
+        let selection = fixture.content.selection
+        for endpoint: CGFloat in [-2, 5] {
+            let tabs = try fixture.update()
+            try tabs.dragSample(at: 2)
+            try tabs.releaseSample(at: endpoint)
+            #expect(selection.value == 0 && selection.requests.isEmpty)
+        }
+        let tabs = try fixture.update()
+        try tabs.dragSample(at: 2)
+        fixture.host.isHidden = true
+        try tabs.releaseSample(at: 2)
+        #expect(selection.requests.isEmpty)
+        fixture.host.isHidden = false
+        try fixture.update()
+        try tabs.dragSample(at: 3)
+        fixture.window.admitted = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: fixture.window)
+        try tabs.releaseSample(at: 3)
+        #expect(selection.requests.isEmpty)
+        fixture.window.admitted = true
+        let restored = try fixture.update()
+        #expect(restored.selectedSegment == 0)
+        try restored.sendTabAction(1)
+        #expect(selection.requests == [1] && selection.value == 1)
+    }
+
+    @Test func compactTrackingExcludesUnavailableDisabledAndHiddenChoices() throws {
+        let fixture = NativeTabFixture(width: WorkbenchDesign.Shell.navContextWidth,
+            content: .init(unavailable: [1], compact: true, thickness: WorkbenchDesign.Height.control))
+        defer { fixture.close() }
+        let selection = fixture.content.selection
+        let tabs = try fixture.tabs()
+        #expect(tabs.isEnabled && !tabs.isEnabled(forSegment: 1))
+        try tabs.sendTabAction(1)
+        #expect(selection.requests.isEmpty)
+        for visible in [true, false] {
+            fixture.content.enabled = !visible
+            fixture.content.visible = visible
+            let inactive = try fixture.update()
+            #expect(!inactive.isEnabled)
+            try inactive.sendTabAction(2)
+            #expect(selection.requests.isEmpty && selection.value == 0)
+        }
+        fixture.content.visible = true
+        let active = try fixture.update()
+        try #require(active.isEnabled && active.selectedSegment == 0)
+        try active.sendTabAction(2)
+        #expect(selection.requests == [2] && selection.value == 2)
+    }
+
+    @Test func keyboardArrowsSkipUnavailableChoicesInBothDirections() throws {
+        let fixture = NativeTabFixture(content: .init(unavailable: [1, 3]))
+        defer { fixture.close() }
+        let tabs = try fixture.tabs()
+        try #require(fixture.window.makeFirstResponder(tabs))
+        for right in [true, false] {
+            let key = right ? "\u{F703}" : "\u{F702}"
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: fixture.window.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: right ? 124 : 123))
+            fixture.window.sendEvent(event)
+            try fixture.update()
+            #expect(fixture.window.firstResponder === tabs)
+            #expect(tabs.selectedSegment == (right ? 2 : 0))
+        }
+        #expect(fixture.content.selection.requests == [2, 0])
     }
 
     @Test func importCommandRejectsChangedTargetAndKeepsCancellationSideEffectFree() async throws {
@@ -191,16 +378,20 @@ import UniformTypeIdentifiers
     }
 
     @Test func removedSelectionKeepsLabelsWithoutInventingAnotherSelection() throws {
-        var preferences = ChatDisplayPreferences(); preferences.appearance = WorkbenchAppearance(lightweight: true)
-        let renderer = ImageRenderer(content: WorkbenchCategoryLensTrack(selection: 0, titles: ["A", "C"],
-            geometry: .init(count: 2, length: 132, thickness: 32), available: [0, 1], showsSelection: false)
-            .environment(\.chatDisplayPreferences, preferences))
-        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-        // Both labels survive while the area around them remains transparent.
-        for xRange in [20..<46, 86..<112] {
-            #expect(xRange.contains { x in (8..<32).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.1 } })
-        }
-        #expect((0..<132).allSatisfy { (bitmap.colorAt(x: $0, y: 4)?.alphaComponent ?? 0) == 0 })
+        let fixture = NativeTabFixture()
+        defer { fixture.close() }
+        fixture.content.selection.value = 1
+        fixture.content.preferences.appearance = WorkbenchAppearance(lightweight: true)
+        #expect(try fixture.update().selectedSegment == 1)
+        fixture.content.choices = [(0, "A"), (2, "C")]
+        let tabs = try fixture.update()
+        try #require(tabs.segmentCount == 2)
+        #expect(tabs.label(forSegment: 0) == "A" && tabs.label(forSegment: 1) == "C")
+        #expect(tabs.selectedSegment == -1)
+        #expect(!tabs.isSelected(forSegment: 0) && !tabs.isSelected(forSegment: 1))
+        #expect(fixture.content.selection.value == 1 && fixture.content.selection.requests.isEmpty)
+        try tabs.sendTabAction(1)
+        #expect(fixture.content.selection.requests == [2])
     }
 
     @Test func migratedCommandsResolveThroughBothLanguageResources() throws {

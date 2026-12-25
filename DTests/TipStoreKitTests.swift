@@ -172,7 +172,7 @@ private final class TipStoreKitBundle: NSObject { }
             store.selectedID = "d.localtest.tip.tier4"; store.presented = true
             try await Task.sleep(for: .seconds(1))
             print("TIP_PANEL_READY language=\(locale) pid=\(ProcessInfo.processInfo.processIdentifier) window=\(window.windowNumber)")
-            fflush(stdout)
+            fflush(nil)
             if additional {
                 // Attended native actions: cancel in Chinese, confirm once in
                 // English, then close the panel. Never enabled in normal runs.
@@ -193,6 +193,228 @@ private final class TipStoreKitBundle: NSObject { }
             #expect(session.allTransactions().isEmpty, "Ordinary visual capture never pays")
         }
     }
+    @Test func catalogDefaultsToSecondAvailableTierAndPreservesExplicitChoiceOnRefresh() async throws {
+        let session = try testSession(); defer { session.clearTransactions() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-subset-" + UUID().uuidString)
+        defer { removeTestRecords(root) }
+        let ids = Set((1...5).map { "d.localtest.tip.tier\($0)" })
+        let store = TipStore(productIDs: ids, bundleID: Bundle.main.bundleIdentifier ?? "",
+                             journalURL: root.appendingPathComponent("tips.json"), localTest: true)
+        await store.loadProducts()
+        let products = store.products
+        try #require(store.localTest && products.count == 5)
+        #expect(store.selectedID == products[1].id)
+        store.selectedID = products[3].id
+        store.finishProductLoad([products[3], products[4]])
+        #expect(store.catalogStatus == .partial && store.selectedID == products[3].id)
+        store.finishProductLoad([products[4], products[0]])
+        #expect(store.products.map(\.id) == [products[0].id, products[4].id])
+        #expect(store.selectedID == products[4].id)
+        store.finishProductLoad([products[0]])
+        #expect(store.selectedID == products[0].id)
+        store.finishProductLoad([])
+        #expect(store.selectedID == nil && !store.canPurchase && session.allTransactions().isEmpty)
+    }
+
+    // Opt-in only. Run this test without a cold stage. The eighth case runs
+    // in coldUnfinishedRecover, after the cross-process identity and finish checks.
+    enum PanelCase: String, CaseIterable, Sendable {
+        // Run the two Ask to Buy outcomes in separate Xcode processes for evidence.
+        // Xcode may reuse transaction 0 across clearTransactions calls in the same process.
+        case declined, success, cancelled, approved, offline, refund, twice
+        static var requested: [Self] {
+            switch ProcessInfo.processInfo.environment["D_STOREKIT_PANEL_CASE"] {
+            case "declined": [.declined]
+            case "others": allCases.filter { $0 != .declined }
+            default: allCases
+            }
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_STOREKIT_CLOSE04_CAPTURE"] == "1"
+                   && ProcessInfo.processInfo.environment["D_STOREKIT_COLD_STAGE"] == nil),
+          arguments: PanelCase.requested)
+    func localTipPanelEvidence(scenario: PanelCase) async throws {
+        let session = try testSession()
+        defer { session.resetToDefaultState(); session.clearTransactions() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-panel-" + UUID().uuidString)
+        defer { removeTestRecords(root) }
+        let journal = root.appendingPathComponent("tips.json")
+        let ids = Set((1...5).map { "d.localtest.tip.tier\($0)" })
+        let store = TipStore(productIDs: ids, bundleID: Bundle.main.bundleIdentifier ?? "",
+                             journalURL: journal, localTest: true)
+        if scenario == .offline {
+            try await session.setSimulatedError(.generic(.networkError(URLError(.notConnectedToInternet))), forAPI: .loadProducts)
+        }
+        store.start()
+        let window = try await openPanel(store)
+        defer { store.presented = false; window.contentView = nil; window.close() }
+        if scenario == .offline {
+            try #require(store.catalogStatus == .unavailable && store.catalogDiagnostic != nil)
+            try #require(store.products.isEmpty && store.selectedID == nil && !store.canPurchase)
+            try await capturePanel(scenario.rawValue, store: store, window: window, session: session, journal: journal)
+            try await session.setSimulatedError(nil, forAPI: .loadProducts)
+            await store.loadProducts()
+            #expect(store.catalogStatus == .available && store.canPurchase && store.catalogDiagnostic == nil)
+            #expect(store.attempts.isEmpty && session.allTransactions().isEmpty)
+            return
+        }
+
+        try #require(store.products.count == 5 && store.selectedID == store.products[1].id)
+        try #require(store.canPurchase && !store.showsThanks)
+        let product = try #require(store.selectedProduct)
+        if scenario == .success {
+            try await capturePanel("tiers", store: store, window: window, session: session, journal: journal)
+        }
+        if scenario == .cancelled {
+            try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
+        }
+        session.askToBuyEnabled = scenario == .approved || scenario == .declined
+        await store.purchase(confirmIn: window)
+
+        switch scenario {
+        case .cancelled:
+            try #require(store.status == .cancelled && !store.showsThanks)
+            #expect(store.attempts.values.first?.phase == .cancelled)
+            #expect(session.allTransactions().allSatisfy { $0.state == .failed })
+            #expect(try receiptRecords(journal).isEmpty)
+        case .approved, .declined:
+            try #require(store.status == .pending && store.needsAdditionalConfirmation)
+            let pending = try #require(session.allTransactions().first)
+            try #require(pending.pendingAskToBuyConfirmation && pending.productIdentifier == product.id)
+            try await capturePanel(scenario.rawValue + "-pending", store: store, window: window, session: session, journal: journal)
+            if scenario == .approved {
+                try session.approveAskToBuyTransaction(identifier: pending.identifier)
+                try await wait("approval listener", store: store) {
+                    store.currentSupportRecords.contains { $0.transactionID == String(pending.identifier) }
+                }
+                try #require(session.allTransactions().contains { $0.identifier == pending.identifier && $0.state == .purchased })
+                let records = try receiptRecords(journal)
+                try #require(records.count == 1 && records.values.first?["transactionID"] as? String == String(pending.identifier))
+            } else {
+                try session.declineAskToBuyTransaction(identifier: pending.identifier)
+                try await wait("declined platform request", store: store) {
+                    !session.allTransactions().contains { $0.identifier == pending.identifier && $0.pendingAskToBuyConfirmation }
+                }
+                #expect(session.allTransactions().allSatisfy { $0.state == .failed })
+                // Test-harness state and StoreKit's signed history are separate sources.
+                // Compare the same local test identity without logging receipt data.
+                var verified = 0, revoked = 0, unfinished = 0
+                for await case .verified(let item) in Transaction.all where item.id == UInt64(pending.identifier) {
+                    verified += 1
+                    if item.revocationDate != nil { revoked += 1 }
+                }
+                for await case .verified(let item) in Transaction.unfinished where item.id == UInt64(pending.identifier) {
+                    unfinished += 1
+                }
+                print("TIP_LOCAL_DECLINE records=\(session.allTransactions().count) failed=\(session.allTransactions().filter { $0.state == .failed }.count) verified=\(verified) revoked=\(revoked) unfinished=\(unfinished) beforeRecovery=\(store.currentSupportRecords.count)")
+                await store.recoverHistory(recheckAccount: true)
+                #expect(store.currentSupportRecords.isEmpty)
+                #expect(try receiptRecords(journal).isEmpty)
+            }
+            // The SDK's test identifier cannot be used by D to settle an anonymous attempt.
+            try #require(store.needsAdditionalConfirmation && !store.showsThanks)
+            await store.purchase(confirmIn: window)
+            #expect(store.attempts.count == 1 && store.attempts.values.first?.phase == .pending)
+            #expect(store.attempts.values.first?.receiptKey == nil)
+        case .success, .twice, .refund:
+            try #require(store.showsThanks && store.hasConfirmedLatestPurchase)
+            if scenario == .twice {
+                try #require(WorkbenchChildPanels.requestClose(on: window))
+                try await wait("first form dismissed", store: store) {
+                    !store.presented && !WorkbenchChildPanels.isPresented(on: window)
+                }
+                try #require(!store.showsThanks && !store.presented)
+                store.presented = true
+                try await wait("second form available", store: store) {
+                    WorkbenchChildPanels.isPresented(on: window) && store.canPurchase
+                }
+                try #require(store.canPurchase && !store.showsThanks && store.selectedID == product.id)
+                await store.purchase(confirmIn: window)
+                try #require(store.showsThanks)
+            }
+            let expected = scenario == .twice ? 2 : 1
+            let paid = session.allTransactions().filter { $0.state == .purchased && $0.productIdentifier == product.id }
+            let records = try receiptRecords(journal)
+            try #require(paid.count == expected && records.count == expected && store.attempts.count == expected)
+            #expect(Set(records.values.compactMap { $0["transactionID"] as? String }) == Set(paid.map { String($0.identifier) }))
+            #expect(store.attempts.values.allSatisfy { $0.phase == .completed })
+            if scenario == .refund {
+                let transaction = try #require(paid.first)
+                try session.refundTransaction(identifier: transaction.identifier)
+                // Explicit history recovery is separate from automatic refund delivery.
+                for _ in 0..<10 {
+                    await store.loadProducts()
+                    if store.currentSupportRecords.first?.revoked == true { break }
+                    try await Task.sleep(for: .milliseconds(200))
+                }
+                let refunded = try receiptRecords(journal)
+                try #require(refunded.count == 1 && refunded.values.first?["revoked"] as? Bool == true)
+                #expect(refunded.values.first?["transactionID"] as? String == String(transaction.identifier))
+                #expect(!store.showsThanks && !store.hasConfirmedLatestPurchase)
+                #expect(session.allTransactions().count == 1)
+            }
+        case .offline:
+            Issue.record("Offline scenario must finish before calling purchase")
+        }
+        try await capturePanel(scenario.rawValue, store: store, window: window, session: session, journal: journal)
+    }
+
+    private func openPanel(_ store: TipStore) async throws -> NSWindow {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 580),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        var ready = false
+        defer { if !ready { store.presented = false; window.close() } }
+        let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
+        store.presented = true
+        let container = NSView(frame: window.contentLayoutRect)
+        let root = NSHostingView(rootView: Color.clear.modifier(TipPresenter(owner: store))
+            .environment(\.dLanguageStore, language))
+        window.contentView = container
+        root.frame = container.bounds
+        root.autoresizingMask = [.width, .height]
+        container.addSubview(root)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        try await wait("mounted TipPanel with local catalog response", store: store) {
+            WorkbenchChildPanels.isPresented(on: window) && ![.idle, .loading].contains(store.catalogStatus)
+        }
+        try #require(store.localTest && store.recoveryStatus == .ready && WorkbenchChildPanels.isPresented(on: window))
+        ready = true
+        return window
+    }
+
+    private func capturePanel(_ name: String, store: TipStore, window: NSWindow,
+                              session: SKTestSession, journal: URL) async throws {
+        window.title = "D-CLOSE-04 · tip-" + name
+        NSApp.activate(ignoringOtherApps: true)
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        print("CLOSE04_CAPTURE \(name) \(window.windowNumber) \(ProcessInfo.processInfo.processIdentifier)")
+        fflush(nil)
+        try await Task.sleep(for: .milliseconds(1850))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let surface = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+        let host = try #require(surface.subviews.compactMap { $0 as? WorkbenchChildHostingView }.first)
+        try #require(!host.bounds.isEmpty && surface.bounds.contains(host.frame) && !host.isHiddenOrHasHiddenAncestor)
+        host.layoutSubtreeIfNeeded()
+        let saved = FileManager.default.fileExists(atPath: journal.path)
+        let receipts = saved ? try receiptRecords(journal) : [:]
+        let attempts = saved ? try attemptRecords(journal) : [:]
+        let summary: [String: Any] = [
+            "case": name, "status": store.status.rawValue, "catalog": store.catalogStatus.rawValue,
+            "thanks": store.showsThanks, "protected": store.needsAdditionalConfirmation,
+            "attempts": attempts.values.compactMap { $0["phase"] as? String }.sorted(),
+            "receipts": receipts.count, "revoked": receipts.values.filter { $0["revoked"] as? Bool == true }.count,
+            "platformStates": session.allTransactions().map { $0.state.rawValue }.sorted(),
+            "width": host.bounds.width, "height": host.bounds.height
+        ]
+        let record = try JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys])
+        Testing.Attachment<[UInt8]>.record(Array(record), named: "tip-\(name).json")
+        print("TIP_PANEL_LOCAL \(name) receipts=\(receipts.count) attempts=\(attempts.count) protected=\(store.needsAdditionalConfirmation)")
+    }
+
     private func journalObject(_ file: URL) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
     }
@@ -564,6 +786,13 @@ private final class TipStoreKitBundle: NSObject { }
         print("TIP_COLD_ACK remainingTotal=\(remainingTotal) remainingUnverified=\(remainingUnverified) exactRemaining=\(remainsUnfinished)")
         #expect(!remainsUnfinished && remainingTotal == 0 && remainingUnverified == 0, "Journal recovery alone does not prove acknowledgement")
         #expect(session.allTransactions().count == 1, "Recovery must not purchase again")
+        if ProcessInfo.processInfo.environment["D_STOREKIT_CLOSE04_CAPTURE"] == "1" {
+            try #require(remainingTotal == 0 && records.count == 1 && records.values.first?["transactionID"] as? String == String(id))
+            let window = try await openPanel(store)
+            defer { store.presented = false; window.close() }
+            try #require(!store.showsThanks && session.allTransactions().count == 1)
+            try await capturePanel("cold-recover", store: store, window: window, session: session, journal: journal)
+        }
     }
     private func removeTestRecords(_ root: URL) {
         let url = root.appendingPathComponent("tips.json")
@@ -649,7 +878,10 @@ private final class TipStoreKitBundle: NSObject { }
         let transaction = try #require(session.allTransactions().first { UInt64($0.identifier) == acceptedID })
         #expect(transaction.state == .purchased && transaction.productIdentifier == store.selectedID)
         try await wait("unresolved request stays protected", store: store) { store.status == .uncertain }
-        #expect(!store.canPurchase)
+        try #require(store.canPurchase && store.needsAdditionalConfirmation)
+        let before = store.attempts
+        await store.purchase(confirmIn: window)
+        #expect(store.attempts == before)
         var exactUnfinished = false, unverifiedUnfinished = 0
         for await result in Transaction.unfinished {
             switch result {
@@ -660,7 +892,8 @@ private final class TipStoreKitBundle: NSObject { }
         let platformRows = session.allTransactions()
         #expect(!exactUnfinished && unverifiedUnfinished == 0)
         #expect(platformRows.filter { $0.state == .purchased }.count == 1)
-        #expect(platformRows.contains { $0.state == .failed }, "The earlier user cancellation remains a platform attempt, not a payment")
+        #expect(store.attempts.values.filter { $0.phase == .cancelled }.count == 1)
+        #expect(platformRows.allSatisfy { UInt64($0.identifier) == acceptedID || $0.state == .failed })
         try session.refundTransaction(identifier:transaction.identifier)
         print("TIP_LOCAL_REFUND requested=\(acceptedID) facts=\(session.allTransactions().map { "\($0.identifier):\($0.state.rawValue):\($0.cancelDate != nil)" })")
         // Local refund notifications have a separately recorded delivery failure.
@@ -675,7 +908,9 @@ private final class TipStoreKitBundle: NSObject { }
         }
         try #require(platformHasRevocation, "Platform history must expose the exact refund; no injected fact substitutes for it")
         await store.recoverHistory(recheckAccount: true)
-        #expect(store.status == .uncertain && !store.canPurchase)
+        #expect(store.status == .uncertain && store.canPurchase && store.needsAdditionalConfirmation)
+        await store.purchase(confirmIn: window)
+        #expect(store.attempts == before && session.allTransactions().count == platformRows.count)
         try await wait("exact approved transaction refund persisted", store: store) {
             guard let records = try? receiptRecords(root.appendingPathComponent("tips.json")) else { return false }
             return records.values.contains { $0["transactionID"] as? String == String(acceptedID) && $0["revoked"] as? Bool == true }

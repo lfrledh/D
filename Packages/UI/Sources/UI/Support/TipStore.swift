@@ -26,7 +26,23 @@ public enum TipProducts {
     public private(set) var diagnostic: String? { didSet { diagnosticFields = [:] } }
     private(set) var diagnosticFields: [String: String] = [:]
     public var selectedID: String? { didSet { if oldValue != selectedID { additionalConfirmation = nil } } }
-    public var presented = false
+    public var presented = false {
+        didSet {
+            if oldValue && !presented {
+                thankYouReceiptKey = nil
+                additionalConfirmation = nil
+                if !purchasing { selectedID = nil }
+            }
+        }
+    }
+    // Only a direct purchase can replace the form. Reopening after Done,
+    // reading history or receiving an unrelated update must not lock out another tip.
+    private var thankYouReceiptKey: String?
+    var showsThanks: Bool {
+        guard status == .thanked, !needsAdditionalConfirmation, recoveryStatus == .ready,
+              let key = thankYouReceiptKey, let receipt = verifiedHistory[key] else { return false }
+        return !receipt.revoked && verifiedScope?.contains(receipt) == true
+    }
     public private(set) var localTest = false
     public enum RecoveryFailure: String { case platform, verification, storage, credentials, capacity }
     public private(set) var recoveryFailure: RecoveryFailure?
@@ -54,8 +70,8 @@ public enum TipProducts {
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
-    @ObservationIgnored private var loading = false
-    @ObservationIgnored private var purchasing = false
+    private var loading = false
+    private(set) var purchasing = false
     @ObservationIgnored private var purchaseID: UUID?
     @ObservationIgnored private var additionalConfirmation: AdditionalConfirmation?
     struct AdditionalConfirmation: Equatable {
@@ -161,7 +177,9 @@ public enum TipProducts {
         additionalConfirmation = nil
         products = loaded.filter { allowedIDs.contains($0.id) && $0.type == .consumable }
             .sorted { $0.id < $1.id }
-        if let selectedID, !products.contains(where: { $0.id == selectedID }) { self.selectedID = nil }
+        if selectedProduct == nil {
+            selectedID = products.dropFirst().first?.id ?? products.first?.id
+        }
         catalogDiagnostic = failure
         catalogStatus = allowedIDs.isEmpty ? .notConfigured : products.isEmpty ? .unavailable :
             products.count == allowedIDs.count ? .available : .partial
@@ -363,6 +381,7 @@ public enum TipProducts {
         next.attempts[id.uuidString] = .init(id: id, productID: productID, scope: scope,
                                            created: Date(), phase: .prepared, receiptKey: nil)
         try writeJournal(next)
+        thankYouReceiptKey = nil
         attempts = next.attempts; purchaseID = id; purchasing = true; status = .purchasing; diagnostic = nil
         return id
     }
@@ -461,6 +480,9 @@ public enum TipProducts {
                 persistProtection()
                 status = sameAccount && !needsRetrySave && !unknownPaymentOutcome && unresolvedReceiptKeys.isEmpty
                     ? (active ? .thanked : .idle) : protectedPaymentStatus ?? .recorded
+                // A recheck can briefly leave this exact receipt unmatched. Only
+                // showsThanks may display it, after verification in the right scope.
+                if active && (status == .thanked || status == .recorded) { thankYouReceiptKey = fact.key }
                 if status == .thanked || protectedPaymentStatus == nil { diagnostic = nil }
                 eventRevision &+= 1
                 return

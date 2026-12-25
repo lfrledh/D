@@ -4,6 +4,41 @@ import Observation
 import DWorkbench
 import SwiftUI
 
+/// Keep the original editor, including its raw numeric binding, field focus
+/// request and model-specific choice restrictions, in the chat settings row.
+extension QuickParameterField {
+    func chatSettingsRow() -> some View {
+        var input = self
+        input.hidesTitle = true
+        return ChatModelParameterRow(input: input)
+    }
+}
+
+private struct ChatModelParameterRow: View {
+    let input: QuickParameterField
+    @Environment(\.dLanguageStore) private var language
+
+    private var numeric: Bool {
+        switch input.field.kind {
+        case .integer, .decimal: true
+        default: false
+        }
+    }
+
+    var body: some View {
+        let title = input.titleOverride ?? WorkflowCanvasPresentation.fieldTitle(
+            operationID: input.operationID, field: input.field, language: language)
+        ChatSettingRow(title: title, numeric: numeric) {
+            let editor = input.toggleStyle(.switch).accessibilityLabel(title)
+            if case .choice = input.field.kind, let value = input.value.string {
+                editor.help(WorkflowCanvasPresentation.choiceTitle(fieldID: input.field.id, value: value, language: language))
+            } else {
+                editor
+            }
+        }
+    }
+}
+
 /// Both summaries use the fields being edited, including an unfinished numeric input.
 struct QwenBudgetDescription: View {
     let node: WorkflowNode
@@ -161,10 +196,7 @@ struct QwenSamplingControls: View {
         if let thinking = WorkflowQwenSampling.recommended(operationID: node.operationID, thinking: true),
            let ordinary = WorkflowQwenSampling.recommended(operationID: node.operationID, thinking: false) {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-                ViewThatFits(in: .horizontal) {
-                    HStack { controls(thinking, ordinary) }
-                    VStack(alignment: .leading) { controls(thinking, ordinary) }
-                }
+                controls(thinking, ordinary)
                 Text(workflowText(language, "chat.sampling.recommendedHelp")).font(.caption).foregroundStyle(.workbenchDetail)
             }
             .background { QwenSamplingMarker { location.view = $0 }.allowsHitTesting(false).accessibilityHidden(true) }
@@ -172,13 +204,14 @@ struct QwenSamplingControls: View {
     }
 
     @ViewBuilder private func controls(_ thinking: [String: WorkflowScalar], _ ordinary: [String: WorkflowScalar]) -> some View {
-        Button(workflowText(language, "chat.sampling.useRecommended")) {
+        WorkbenchActionRow(workflowText(language, "chat.sampling.useRecommended"), icon: "slider.horizontal.3", opens: false) {
             guard let view = location.view else { return }
             focus.registerButton(view, owner: owner)
             focus.perform { undo in
                 apply(WorkflowQwenSampling.usesThinking(node.parameters) ? thinking : ordinary, undo)
             }
         }.accessibilityIdentifier("qwen-use-recommended-sampling")
+        .help(workflowText(language, "chat.sampling.useRecommended"))
         #if DEBUG
         .samplingHitMarker("qwen-use-recommended-sampling")
         #endif

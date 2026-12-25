@@ -55,63 +55,23 @@ struct ChatAssistancePanel: View {
     var body: some View {
         DisclosureGroup(sectionTitle, isExpanded: expanded ?? $localExpanded) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(workflowText(copyLanguage, "chat.assistancePanel.offByDefaultEnabledTasksRunAfterCompleteAnswersWith"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-                if section == .summary {
-                    Toggle(workflowText(copyLanguage, "chat.assistancePanel.createSummariesAutomatically"), isOn: $summary)
-                    Text(workflowText(copyLanguage, "chat.assistancePanel.summaryHelp")).font(.caption).foregroundStyle(.workbenchDetail)
-                }
-                if section == .organization {
-                Toggle(workflowText(copyLanguage, "chat.assistancePanel.automaticTitle"), isOn: $title)
-                Toggle(workflowText(copyLanguage, "chat.assistancePanel.suggestedTags"), isOn: $tags)
-                    .help(workflowText(copyLanguage, "chat.assistancePanel.tagsHelp"))
-                Toggle(workflowText(copyLanguage, "chat.assistancePanel.followUpSuggestions"), isOn: $followUps)
-                }
-                if section == .memory {
-                WorkbenchPicker(workflowText(copyLanguage, "chat.assistancePanel.memoryExtraction"), selection: $memoryMode) {
-                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.off"), value:ChatAssistanceMemoryMode.off)
-                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.reviewSuggestions"), value:ChatAssistanceMemoryMode.suggest)
-                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.recordAutomatically"), value:ChatAssistanceMemoryMode.automatic)
-                }
-                if memoryMode != .off {
-                    WorkbenchPicker(workflowText(copyLanguage, "chat.memoryPanel.saveScope"), selection: $personal) {
-                        WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopeProjectChoice"), value: false)
-                        WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopePersonalChoice"), value: true)
-                    }
-                    Text(workflowText(copyLanguage, "chat.assistancePanel.recordingAndReadingAreSeparateNewEntriesAreNotInjected"))
+                let changed = loaded && hasChanges
+                HStack(alignment: .top) {
+                    Text(workflowText(copyLanguage, "chat.assistancePanel.offByDefaultEnabledTasksRunAfterCompleteAnswersWith"))
                         .font(.caption).foregroundStyle(.workbenchDetail)
-                }
-                }
-                ForEach(section.kinds.filter { enabled($0) }, id: \.self) { kind in
-                    DisclosureGroup(label(kind) + workflowText(copyLanguage, "chat.assistancePanel.advancedOptions")) {
-                        if kind == .summary {
-                            TextField(workflowText(copyLanguage, "chat.assistancePanel.summaryThresholdEstimatedTokens"), text: $threshold)
-                        }
-                        TextField(workflowText(copyLanguage, "chat.knowledgePanel.outputTokenBudget"), text: Binding(
-                            get: { budgets[kind] ?? "" }, set: { budgets[kind] = $0 }))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if changed {
+                        let more = workflowText(copyLanguage, "chat.messageActionsShort")
+                        WorkbenchMenu(more, keyboardFocusable: true) {
+                            WorkbenchMenuAction(workflowText(copyLanguage, "chat.assistancePanel.discardThisGroupSEdits")) { load() }
+                        } label: { Image(systemName: "ellipsis") }
+                            .accessibilityLabel(more).help(more)
                     }
                 }
-                Text(hasChanges ? workflowText(copyLanguage, "chat.outputFormatPanel.changesAreNotApplied") : workflowText(copyLanguage, "chat.assistancePanel.showingSavedSettings"))
+                settings
+                Text(workflowText(copyLanguage, changed ? "chat.outputFormatPanel.changesAreNotApplied" : "chat.assistancePanel.showingSavedSettings"))
                     .font(.caption).foregroundStyle(.workbenchDetail)
-                Button(workflowText(copyLanguage, "chat.assistancePanel.discardThisGroupSEdits")) { load() }.disabled(!hasChanges)
-                Button(workflowText(copyLanguage, "chat.assistancePanel.applyThisGroup")) { apply() }
-                    .accessibilityIdentifier("chat-assistance-apply").disabled(!hasChanges)
-                Text(workflowText(copyLanguage, "chat.assistancePanel.theRunCommandBelowRunsAllSavedEnabledTasksIncluding")).font(.caption).foregroundStyle(.workbenchDetail)
-                HStack {
-                    Button(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation")) {
-                        do { try chat.runAssistance(sessionID: session.id); error = nil }
-                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
-                    }.disabled(chat.isRunning || chat.isAssisting || chat.pendingAssistanceSaveID != nil
-                        || !ChatAssistanceKind.allCases.contains { (session.assistanceOptions ?? .init()).isEnabled($0) })
-                    if chat.isAssisting {
-                        Button(workflowText(copyLanguage, "chat.assistancePanel.stopAssistance")) { Task { await chat.cancelAssistance() } }
-                    }
-                }
-                if chat.pendingAssistanceSaveID != nil {
-                    Button(workflowText(copyLanguage, "chat.assistancePanel.retrySavingAssistance")) {
-                        Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] } }
-                    }
-                }
+                runActions
                 if let phase = phaseText {
                     Text(phase).font(.caption)
                     if [.failed, .savePending, .retained].contains(chat.assistanceDisplayPhase), !chat.assistancePhase.isEmpty {
@@ -129,10 +89,10 @@ struct ChatAssistancePanel: View {
                             case .tags(let texts), .memory(let texts): Text(texts.joined(separator: "\n")).textSelection(.enabled)
                             case .followUps(let texts):
                                 ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
-                                    Button(text) {
+                                    WorkbenchActionRow(text, icon: "text.bubble", opens: false) {
                                         do { try chat.appendAssistanceFollowUp(text, executionID: execution.id, sessionID: session.id) }
                                         catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
-                                    }
+                                    }.help(text)
                                 }
                             }
                         }
@@ -143,9 +103,87 @@ struct ChatAssistancePanel: View {
                         }
                     }
                 }
+                if changed {
+                    Button(workflowText(copyLanguage, "chat.config.apply")) { apply() }
+                        .buttonStyle(WorkbenchPrimaryButtonStyle())
+                        .accessibilityIdentifier("chat-assistance-apply")
+                        .help(workflowText(copyLanguage, "chat.assistancePanel.applyThisGroup"))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }.padding(.vertical, 6)
         }.onAppear { if !loaded { load(); loaded = true } }.accessibilityIdentifier("chat-assistance-panel")
     }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch section {
+            case .summary:
+                ChatSettingSwitch(title: workflowText(copyLanguage, "chat.assistancePanel.createSummariesAutomatically"),
+                    detail: workflowText(copyLanguage, "chat.assistancePanel.summaryHelp"), isOn: $summary)
+            case .organization:
+                ChatSettingSwitch(title: workflowText(copyLanguage, "chat.assistancePanel.automaticTitle"), isOn: $title)
+                WorkbenchDivider()
+                ChatSettingSwitch(title: workflowText(copyLanguage, "chat.assistancePanel.suggestedTags"),
+                    detail: workflowText(copyLanguage, "chat.assistancePanel.tagsHelp"), isOn: $tags)
+                    .help(workflowText(copyLanguage, "chat.assistancePanel.tagsHelp"))
+                WorkbenchDivider()
+                ChatSettingSwitch(title: workflowText(copyLanguage, "chat.assistancePanel.followUpSuggestions"), isOn: $followUps)
+            case .memory:
+                WorkbenchPicker(workflowText(copyLanguage, "chat.assistancePanel.memoryExtraction"), selection: $memoryMode) {
+                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.off"), value: ChatAssistanceMemoryMode.off)
+                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.reviewSuggestions"), value: ChatAssistanceMemoryMode.suggest)
+                    WorkbenchChoice(workflowText(copyLanguage, "chat.assistancePanel.recordAutomatically"), value: ChatAssistanceMemoryMode.automatic)
+                }.frame(minHeight: WorkbenchDesign.Height.row)
+                if memoryMode != .off {
+                    Text(workflowText(copyLanguage, "chat.assistancePanel.recordingAndReadingAreSeparateNewEntriesAreNotInjected"))
+                        .font(.caption).foregroundStyle(.workbenchDetail).padding(.bottom, WorkbenchDesign.Space.block)
+                    WorkbenchDivider()
+                    WorkbenchPicker(workflowText(copyLanguage, "chat.memoryPanel.saveScope"), selection: $personal) {
+                        WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopeProjectChoice"), value: false)
+                        WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopePersonalChoice"), value: true)
+                    }.frame(minHeight: WorkbenchDesign.Height.row)
+                }
+            }
+            ForEach(section.kinds.filter { enabled($0) }, id: \.self) { kind in
+                WorkbenchDivider()
+                DisclosureGroup(label(kind) + " · " + workflowText(copyLanguage, "chat.assistancePanel.advancedOptions")) {
+                    if kind == .summary {
+                        ChatSettingField(title: workflowText(copyLanguage, "chat.assistancePanel.summaryThresholdEstimatedTokens"),
+                            text: $threshold, numeric: true)
+                        WorkbenchDivider()
+                    }
+                    ChatSettingField(title: workflowText(copyLanguage, "chat.knowledgePanel.outputTokenBudget"),
+                        text: Binding(get: { budgets[kind] ?? "" }, set: { budgets[kind] = $0 }), numeric: true)
+                }
+            }
+        }
+    }
+
+    private var runActions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(workflowText(copyLanguage, "chat.assistancePanel.theRunCommandBelowRunsAllSavedEnabledTasksIncluding"))
+                .font(.caption).foregroundStyle(.workbenchDetail)
+            WorkbenchActionRow(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation"),
+                               icon: "play", opens: false) {
+                do { try chat.runAssistance(sessionID: session.id); error = nil }
+                catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
+            }.disabled(chat.isRunning || chat.isAssisting || chat.pendingAssistanceSaveID != nil
+                || !ChatAssistanceKind.allCases.contains { (session.assistanceOptions ?? .init()).isEnabled($0) })
+            if chat.isAssisting {
+                WorkbenchDivider()
+                WorkbenchActionRow(workflowText(copyLanguage, "chat.assistancePanel.stopAssistance"), icon: "stop", opens: false) {
+                    Task { await chat.cancelAssistance() }
+                }
+            }
+            if chat.pendingAssistanceSaveID != nil {
+                WorkbenchDivider()
+                WorkbenchActionRow(workflowText(copyLanguage, "chat.assistancePanel.retrySavingAssistance"), icon: "arrow.clockwise", opens: false) {
+                    Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] } }
+                }
+            }
+        }
+    }
+
     private var phaseText: String? {
         guard chat.assistancePhaseSessionID == session.id else { return nil }
         return switch chat.assistanceDisplayPhase {

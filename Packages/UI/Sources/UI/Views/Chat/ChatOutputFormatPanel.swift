@@ -6,6 +6,7 @@ struct ChatOutputFormatPanel: View {
     let chat: ChatController
     let sessionID: UUID
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
     @State private var kind: ChatOutputFormat.Kind = .automatic
     @State private var schemaText = ""
     @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
@@ -48,9 +49,10 @@ struct ChatOutputFormatPanel: View {
                     Text(workflowText(language, "chat.outputFormatPanel.dWorkflowDataSchemaCodableJSONNotGeneralJSONSchemaExampleA"))
                         .font(.caption).foregroundStyle(.workbenchDetail)
                     NativeTextEditor(value: schemaText, editEpoch: 0, isEditable: true,
-                        accessibilityIdentifier: "chat-output-schema-" + sessionID.uuidString, onEdit: { schemaText = $0 })
-                        .frame(height: 120).workbenchInputSurface()
-                    Button(workflowText(language, "chat.outputFormatPanel.insertRecordExample")) {
+                        accessibilityIdentifier: "chat-output-schema-" + sessionID.uuidString, onEdit: { schemaText = $0 },
+                        pointSize: CGFloat(preferences.textPointSize))
+                        .frame(minHeight: CGFloat(preferences.textPointSize) * 8).workbenchInputSurface()
+                    WorkbenchActionRow(workflowText(language, "chat.outputFormatPanel.insertRecordExample"), icon: "text.badge.plus", opens: false) {
                         let schema = WorkflowDataSchema.record([.init("title", .text), .init("tags", .list(.text), required: false)])
                         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                         schemaText = (try? encoder.encode(schema)).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -60,8 +62,9 @@ struct ChatOutputFormatPanel: View {
                     .font(.caption).foregroundStyle(.workbenchDetail)
                 Text(hasChanges ? workflowText(language, "chat.outputFormatPanel.changesAreNotApplied") : workflowText(language, "chat.outputFormatPanel.showingSavedFormat"))
                     .font(.caption).foregroundStyle(.workbenchDetail)
-                Button(workflowText(language, "chat.outputFormatPanel.discardFormatEdits")) { load() }.disabled(!hasChanges)
-                Button(workflowText(language, "chat.outputFormatPanel.applyToFutureAnswers")) {
+                WorkbenchActionRow(workflowText(language, "chat.outputFormatPanel.discardFormatEdits"), icon: "arrow.uturn.backward", opens: false) { load() }.disabled(!hasChanges)
+                WorkbenchDivider()
+                WorkbenchActionRow(workflowText(language, "chat.outputFormatPanel.applyToFutureAnswers"), icon: "checkmark", opens: false) {
                     do {
                         let schema: WorkflowDataSchema?
                         if kind == .schema {

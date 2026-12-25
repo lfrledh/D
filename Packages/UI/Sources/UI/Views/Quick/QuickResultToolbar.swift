@@ -121,7 +121,7 @@ struct QuickResultToolbar: View {
     private func group<Content: View>(_ id: String, label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: WorkbenchDesign.Space.segmentGap, content: content)
             .padding(WorkbenchDesign.Space.cornerInset)
-            .frame(height: WorkbenchDesign.Height.bar)
+            .frame(minHeight: WorkbenchDesign.Height.bar)
             .fixedSize()
             .workbenchPanel(in: Capsule())
             .accessibilityElement(children: .contain)

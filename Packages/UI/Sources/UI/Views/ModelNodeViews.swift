@@ -326,6 +326,8 @@ struct ModelNodeTagEditorState: Equatable {
 }
 
 private struct ModelNodeListRow: View {
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dLanguageStore) private var legacyLanguage
 
     let node: ModelNodeDescriptor
@@ -334,15 +336,15 @@ private struct ModelNodeListRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(displayNode.title).font(.callout.weight(.semibold)).lineLimit(2)
-            Text(displayNode.summary).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
+            Text(displayNode.title).font(.callout.weight(isSelected ? .semibold : .medium)).lineLimit(2).help(displayNode.title)
+            Text(displayNode.summary).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2).help(displayNode.summary)
             ModelSpecificationFields(descriptor: node, font: .caption)
             Text(ModelNodeUILocalization.availability(node.availability, language: legacyLanguage)).font(.caption2.weight(.medium)).foregroundStyle(.workbenchDetail)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(isSelected ? Color.accentColor.opacity(0.16) : .clear,
+        .background(isSelected ? preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme).ink(WorkbenchDesign.Ink.listSelected) : .clear,
                     in: WorkbenchControlShape.block)
     }
 }

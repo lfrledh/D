@@ -20,84 +20,172 @@ struct WorkflowToolPanel: View {
     @Environment(\.workbenchChildClose) private var closeGate
     @Environment(\.dLanguageStore) private var language
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(selectionOnly ? t("selectionTitle", "将选区组合为自定义节点") : t("title", "项目工具箱")).font(.title2)
-                if selectionOnly { Text(t("selectionHelp", "")).font(.callout) }
-                if !selectionOnly {
-                ForEach(controller.tools, id: \.selfReference) { tool in
-                    HStack {
-                        Text(tool.name + " · v\(tool.version)")
-                        Spacer()
-                        Button(consistencyText(language, "LIB-ENTRY-ADD")) { afterClosing { controller.addTool(tool) } }.help(t("insertHelp", "")).disabled(!controller.canEditCanvas)
-                        Button(t("copy", "展开为编辑副本")) {
-                            guard let digest = try? WorkflowPlanCompiler.digest(tool) else { return }
-                            afterClosing { controller.openToolCopy(.init(id: tool.id, version: tool.version, digest: digest), suffix: t("copySuffix", "· 编辑副本")) }
-                        }.help(t("copyHelp", "")).disabled(!controller.canEditCanvas)
+        VStack(spacing: WorkbenchDesign.Space.block) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    if selectionOnly {
+                        Text(t("selectionHelp")).workbenchSheetFont(WorkbenchDesign.Font.body)
+                    } else {
+                        savedTools
+                        Text(t(controller.graph?.toolSource == nil ? "publishGraph" : "publishVersion"))
+                            .workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
                     }
-                }
-                Divider()
-                TextField(t("name", "新工具名称"), text: $name)
-                TextField(t("purpose", "一句话说明用途（必填）"), text: $purpose)
-                TextField(t("detail", "详细说明（可选）"), text: $detail, axis: .vertical).lineLimit(2...5)
-                if let graph = controller.graph {
-                    Button(t(graph.toolSource == nil ? "publishGraph" : "publishVersion")) {
-                        guard graph.id == formGraphID, graph.revision == formRevision else {
-                            publicationError = .init("Workflow changed before publishing.", code: "workflow.language.tools.stale"); return
-                        }
-                        publishing = true; publicationError = nil
-                        let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
-                            inputLabels: inputLabels.filter { label in graph.interface?.inputs.contains(where: { $0.name == label.key }) == true },
-                            outputLabels: outputLabels.filter { label in graph.interface?.outputs.contains(where: { $0.name == label.key }) == true })
-                        Task {
-                            defer { publishing = false }
-                            do { try await controller.publishGraphTool(name: name, registration: registration, expectedGraphID: graph.id, expectedRevision: graph.revision); $dismiss() }
-                            catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
-                        }
-                    }.help(graph.toolSource == nil ? t("publishGraph", "") : t("versionHelp", "")).disabled(!controller.canEditCanvas || purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    DisclosureGroup(t("dependencies", "内部流程与依赖")) { WorkflowDependencySummary(graph: graph, controller: controller) }
-                    if let interface = graph.interface {
-                        DisclosureGroup(t("publicParameters", "公开参数与默认值")) {
-                            ForEach(interface.inputs, id: \.name) { input in
-                                TextField(input.name + " · " + WorkflowDatumSnapshotText.schema(input.type, language: language), text: Binding(get: { inputLabels[input.name] ?? input.name }, set: { inputLabels[input.name] = $0 })).help(t("nameHelp", ""))
-                            }
-                            ForEach(interface.outputs, id: \.name) { output in
-                                TextField(output.name + " · " + WorkflowDatumSnapshotText.schema(output.schema, language: language), text: Binding(get: { outputLabels[output.name] ?? output.name }, set: { outputLabels[output.name] = $0 })).help(t("nameHelp", ""))
-                            }
-                        }
+                    TextField(t("name"), text: $name)
+                    if !selectionOnly || boundary != nil {
+                        TextField(t("purpose"), text: $purpose)
+                        TextField(t("detail"), text: $detail, axis: .vertical).lineLimit(2...5)
                     }
-                }
-                Text(t("fixed", "工具实例固定版本与摘要。编辑副本、另存工具和选择新版本都不会静默改变既有实例。")).font(.caption).foregroundStyle(.workbenchDetail)
-                Button(t("inspect", "检查选区的跨界输入与输出")) {
-                    if let graph = controller.graph { boundary = ToolBoundaryDraft(graph: graph, selected: controller.selectedNodeIDs, registry: controller.registry, tools: controller.tools, language: language) }
-                }
-                .disabled(controller.selectedNodeIDs.isEmpty)
-                }
-                if let error = controller.errorMessage { WorkbenchIssueText(raw: error, key: controller.errorCode, arguments: controller.errorArguments ?? [:]).foregroundStyle(.red) }
-                if selectionOnly { TextField(t("name", "新工具名称"), text: $name) }
-                if selectionOnly && boundary != nil {
-                    TextField(t("purpose", "一句话说明用途（必填）"), text: $purpose)
-                    TextField(t("detail", "详细说明（可选）"), text: $detail, axis: .vertical).lineLimit(2...5)
-                }
-                if let publicationError { WorkbenchIssueText(raw: publicationError.reason, key: publicationError.code, arguments: publicationError.arguments ?? [:]).foregroundStyle(.red) }
-                if boundary != nil { boundaryEditor }
-                Button(selectionOnly ? t("cancel", "取消") : CommonText.closePanel.text(language)) { dismiss() }.disabled(publishing)
-            }.padding(20).disabled(publishing)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchCloseProtection(isDirty: formIdentity != baseline, isSaving: publishing)
-            .onAppear {
-                formGraphID = controller.graph?.id; formRevision = controller.graph?.revision
-                if name.isEmpty, let graph = controller.graph, let source = graph.toolSource,
-                   let tool = controller.tools.first(where: { $0.id == source.id && $0.version == source.version }) {
-                    name = tool.name; purpose = tool.registration?.purpose ?? ""; detail = tool.registration?.detail ?? ""
-                    inputLabels = tool.registration?.inputLabels ?? [:]; outputLabels = tool.registration?.outputLabels ?? [:]
-                }
-                if selectionOnly, boundary == nil, let graph = controller.graph {
-                    boundary = ToolBoundaryDraft(graph: graph, selected: controller.selectedNodeIDs, registry: controller.registry, tools: controller.tools, language: language)
-                }
-                baseline = formIdentity
+                    if !selectionOnly { graphOptions }
+                    boundaryEditor
+                    if let error = controller.errorMessage {
+                        WorkbenchIssueText(raw: error, key: controller.errorCode, arguments: controller.errorArguments ?? [:]).foregroundStyle(.red)
+                    }
+                    if let publicationError {
+                        WorkbenchIssueText(raw: publicationError.reason, key: publicationError.code, arguments: publicationError.arguments ?? [:]).foregroundStyle(.red)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.scrollBounceBehavior(.basedOnSize)
+            actions.fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(publishing)
+        .workbenchCloseProtection(isDirty: formIdentity != baseline, isSaving: publishing)
+        .onAppear {
+            formGraphID = controller.graph?.id; formRevision = controller.graph?.revision
+            if name.isEmpty, let graph = controller.graph, let source = graph.toolSource,
+               let tool = controller.tools.first(where: { $0.id == source.id && $0.version == source.version }) {
+                name = tool.name; purpose = tool.registration?.purpose ?? ""; detail = tool.registration?.detail ?? ""
+                inputLabels = tool.registration?.inputLabels ?? [:]; outputLabels = tool.registration?.outputLabels ?? [:]
             }
+            if selectionOnly, boundary == nil, let graph = controller.graph {
+                boundary = ToolBoundaryDraft(graph: graph, selected: controller.selectedNodeIDs, registry: controller.registry, tools: controller.tools, language: language)
+            }
+            baseline = formIdentity
+        }
     }
+
+    @ViewBuilder private var savedTools: some View {
+        ForEach(controller.tools, id: \.selfReference) { tool in
+            VStack(alignment: .leading, spacing: 4) {
+                let title = tool.name + " · v\(tool.version)"
+                Text(title).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold).help(title)
+                WorkbenchSheetRows {
+                    WorkbenchActionRow(consistencyText(language, "LIB-ENTRY-ADD"), icon: "plus", opens: false) {
+                        afterClosing { controller.addTool(tool) }
+                    }.help(t("insertHelp"))
+                    WorkbenchActionRow(t("copy"), icon: "doc.on.doc", opens: false) {
+                        guard let digest = try? WorkflowPlanCompiler.digest(tool) else { return }
+                        afterClosing {
+                            controller.openToolCopy(.init(id: tool.id, version: tool.version, digest: digest), suffix: t("copySuffix"))
+                        }
+                    }.help(t("copyHelp"))
+                }.disabled(!controller.canEditCanvas)
+            }
+        }
+    }
+
+    @ViewBuilder private var graphOptions: some View {
+        if let graph = controller.graph {
+            DisclosureGroup(t("dependencies", "内部流程与依赖")) { WorkflowDependencySummary(graph: graph, controller: controller) }
+            if let interface = graph.interface {
+                DisclosureGroup(t("publicParameters", "公开参数与默认值")) {
+                    ForEach(interface.inputs, id: \.name) { input in
+                        TextField(input.name + " · " + WorkflowDatumSnapshotText.schema(input.type, language: language), text: Binding(get: { inputLabels[input.name] ?? input.name }, set: { inputLabels[input.name] = $0 })).help(t("nameHelp", ""))
+                    }
+                    ForEach(interface.outputs, id: \.name) { output in
+                        TextField(output.name + " · " + WorkflowDatumSnapshotText.schema(output.schema, language: language), text: Binding(get: { outputLabels[output.name] ?? output.name }, set: { outputLabels[output.name] = $0 })).help(t("nameHelp", ""))
+                    }
+                }
+            }
+        }
+        Text(t("fixed", "工具实例固定版本与摘要。编辑副本、另存工具和选择新版本都不会静默改变既有实例。")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+        WorkbenchActionRow(t("inspect"), icon: "rectangle.dashed", opens: false) {
+            if let graph = controller.graph { boundary = ToolBoundaryDraft(graph: graph, selected: controller.selectedNodeIDs, registry: controller.registry, tools: controller.tools, language: language) }
+        }
+        .disabled(controller.selectedNodeIDs.isEmpty)
+    }
+
+    private var canPublish: Bool {
+        controller.canEditCanvas && !publishing && !purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @ViewBuilder private var actions: some View {
+        let cancel = Button(role: .cancel) { dismiss() } label: {
+            Text(t("cancel")).frame(maxWidth: .infinity)
+        }.buttonStyle(WorkbenchGlassButtonStyle()).keyboardShortcut(.cancelAction)
+        if !selectionOnly, let boundary, let graph = controller.graph {
+            // Keep publishing the graph distinct from replacing the inspected selection.
+            VStack {
+                Button { publishGraph(graph) } label: {
+                    Text(t(graph.toolSource == nil ? "publishGraph" : "publishVersion")).frame(maxWidth: .infinity)
+                }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(!canPublish)
+                Button { publishSelection() } label: {
+                    Text(t("extract")).frame(maxWidth: .infinity)
+                }.buttonStyle(WorkbenchGlassButtonStyle()).disabled(!canPublish || !boundary.activeUnconfirmed.isEmpty)
+                cancel
+            }
+        } else {
+            HStack {
+                Spacer(minLength: 0)
+                cancel
+                if selectionOnly {
+                    Button { publishSelection() } label: {
+                        Text(workflowText(language, "baseline02.library.create")).frame(maxWidth: .infinity)
+                    }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                        .help(t("extract")).accessibilityLabel(t("extract"))
+                        .disabled(!canPublish || boundary?.activeUnconfirmed.isEmpty != true)
+                } else if let graph = controller.graph {
+                    Button { publishGraph(graph) } label: {
+                        Text(workflowText(language, "workflow.action.save")).frame(maxWidth: .infinity)
+                    }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                        .help(t(graph.toolSource == nil ? "publishGraph" : "versionHelp"))
+                        .accessibilityLabel(t(graph.toolSource == nil ? "publishGraph" : "publishVersion"))
+                        .disabled(!canPublish)
+                }
+            }
+        }
+    }
+
+    private func publishGraph(_ graph: WorkflowGraph) {
+        guard canPublish else { return }
+        guard graph.id == formGraphID, graph.revision == formRevision else {
+            publicationError = .init("Workflow changed before publishing.", code: "workflow.language.tools.stale"); return
+        }
+        publishing = true; publicationError = nil
+        let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
+            inputLabels: inputLabels.filter { label in graph.interface?.inputs.contains(where: { $0.name == label.key }) == true },
+            outputLabels: outputLabels.filter { label in graph.interface?.outputs.contains(where: { $0.name == label.key }) == true })
+        Task {
+            defer { publishing = false }
+            do {
+                try await controller.publishGraphTool(name: name, registration: registration,
+                    expectedGraphID: graph.id, expectedRevision: graph.revision)
+                $dismiss()
+            } catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        }
+    }
+
+    private func publishSelection() {
+        guard canPublish else { return }
+        guard let draft = boundary else {
+            publicationError = .init("The selected nodes or workflow have changed.", code: "workflow.language.tools.selectionChanged")
+            return
+        }
+        guard draft.activeUnconfirmed.isEmpty else { return }
+        let outputs = draft.outputs.filter(\.included).map(\.value)
+        let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
+            inputLabels: inputLabels.filter { key, _ in draft.inputs.contains { $0.name == key } },
+            outputLabels: outputLabels.filter { key, _ in outputs.contains { $0.name == key } })
+        publishing = true; publicationError = nil
+        Task { @MainActor in
+            defer { publishing = false }
+            do {
+                try await controller.publishSelection(name: name, registration: registration,
+                    inputs: draft.inputs, outputs: outputs, expectedSelection: draft.selected, expectedGraphID: draft.graphID, expectedRevision: draft.revision)
+                boundary = nil; $dismiss()
+            } catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        }
+    }
+
     private func afterClosing(_ action: @escaping @MainActor () -> Void) {
         let graph = controller.graph?.id, revision = controller.graph?.revision
         let validated = { @MainActor in
@@ -113,11 +201,11 @@ struct WorkflowToolPanel: View {
     }
     @ViewBuilder private var boundaryEditor: some View {
         if let value = boundary {
-            Text(t("inputs", "跨界输入（请明确选择类型）")).font(.headline)
-            Text(t("inputHelp", "")).font(.caption)
+            Text(t("inputs", "跨界输入（请明确选择类型）")).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+            Text(t("inputHelp", "")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             ForEach(value.inputs.indices, id: \.self) { index in
                 VStack(alignment: .leading) {
-                    Text(value.inputTitles[value.inputs[index].name] ?? value.inputs[index].name).font(.caption)
+                    Text(value.inputTitles[value.inputs[index].name] ?? value.inputs[index].name).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     TextField(t("publicName", "公开名称"), text: Binding(get: { inputLabels[value.inputs[index].name] ?? value.inputs[index].name }, set: { inputLabels[value.inputs[index].name] = $0 })).help(t("nameHelp", ""))
                     WorkflowTechnicalDetails(value: value.inputs[index].sourceNode.uuidString + "." + value.inputs[index].sourcePort + " → " + value.inputs[index].name)
                     if value.editableSchemaNames.contains(value.inputs[index].name) {
@@ -126,15 +214,16 @@ struct WorkflowToolPanel: View {
                             boundary?.unconfirmed.insert(value.inputs[index].name)
                         }))
                     } else {
-                        Text(t("type", "") + " · " + WorkflowDatumSnapshotText.schema(value.inputs[index].schema, language: language)).font(.caption)
+                        Text(t("type", "") + " · " + WorkflowDatumSnapshotText.schema(value.inputs[index].schema, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
                 }
             }
-            Text(t("outputs", "公开输出（未勾选的端口不作为工具结果）")).font(.headline)
-            Text(t("outputHelp", "")).font(.caption)
+            Text(t("outputs", "公开输出（未勾选的端口不作为工具结果）")).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
+            Text(t("outputHelp", "")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             ForEach(value.outputs.indices, id: \.self) { index in
                 VStack(alignment: .leading) {
-                    Toggle(value.outputs[index].label, isOn: Binding(get: { boundary?.outputs[index].included ?? false }, set: { boundary?.outputs[index].included = $0 })).disabled(value.outputs[index].required)
+                    Toggle(value.outputs[index].label, isOn: Binding(get: { boundary?.outputs[index].included ?? false }, set: { boundary?.outputs[index].included = $0 }))
+                        .toggleStyle(WorkbenchCheckboxStyle()).disabled(value.outputs[index].required)
                     WorkflowTechnicalDetails(value: value.outputs[index].value.nodeID.uuidString + "." + value.outputs[index].value.port + " → " + value.outputs[index].value.name)
                     TextField(t("publicName", "公开名称"), text: Binding(get: { outputLabels[value.outputs[index].value.name] ?? value.outputs[index].value.name }, set: { outputLabels[value.outputs[index].value.name] = $0 })).help(t("nameHelp", ""))
                     if value.editableSchemaNames.contains(value.outputs[index].value.name) {
@@ -143,7 +232,7 @@ struct WorkflowToolPanel: View {
                             boundary?.unconfirmed.insert(value.outputs[index].value.name)
                         }))
                     } else {
-                        Text(t("type", "") + " · " + WorkflowDatumSnapshotText.schema(value.outputs[index].value.schema, language: language)).font(.caption)
+                        Text(t("type", "") + " · " + WorkflowDatumSnapshotText.schema(value.outputs[index].value.schema, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
                 }
             }
@@ -152,34 +241,15 @@ struct WorkflowToolPanel: View {
                     WorkflowDependencySummary(graph: dependencyGraph(graph, selected: value.selected), controller: controller)
                 }
                 Text(t("parametersFromInputs", "输入端口用于接收外部数据。内部节点的其他设置沿用保存时的值。如需修改，请先“复制为可编辑工作流”，修改后“保存新版本”。"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
-            Button(t("extract", "按此接口封装选区")) {
-                guard let draft = boundary else {
-                    publicationError = .init("The selected nodes or workflow have changed.", code: "workflow.language.tools.selectionChanged")
-                    return
-                }
-                let outputs = draft.outputs.filter(\.included).map(\.value)
-                let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
-                    inputLabels: inputLabels.filter { key, _ in draft.inputs.contains { $0.name == key } },
-                    outputLabels: outputLabels.filter { key, _ in outputs.contains { $0.name == key } })
-                publishing = true; publicationError = nil
-                Task { @MainActor in
-                    defer { publishing = false }
-                    do {
-                        try await controller.publishSelection(name: name, registration: registration,
-                            inputs: draft.inputs, outputs: outputs, expectedSelection: draft.selected, expectedGraphID: draft.graphID, expectedRevision: draft.revision)
-                        boundary = nil; $dismiss()
-                    } catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
-                }
-            }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                .disabled(!controller.canEditCanvas || purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !value.activeUnconfirmed.isEmpty)
             if !value.activeUnconfirmed.isEmpty {
                 Text(t("unknownType", "部分边界的类型未登记。请明确选择并确认类型，不能把文字当成默认契约。"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 ForEach(value.activeUnconfirmed.sorted(), id: \.self) { id in
                     let port = value.inputTitles[id] ?? value.outputs.first { $0.value.name == id }?.label ?? id
                     Toggle(port + " · " + t("confirmType", "我已确认类型"), isOn: Binding(get: { false }, set: { if $0 { boundary?.unconfirmed.remove(id) } }))
+                        .toggleStyle(WorkbenchCheckboxStyle())
                 }
             }
         }
@@ -247,7 +317,7 @@ private struct WorkflowBoundarySchemaPicker: View {
                     WorkbenchMenuAction(assetTitle(kind)) { schema = .asset(kind); sample = nil }
                 }
             }
-            Text(WorkflowDatumSnapshotText.schema(schema, language: language)).font(.caption)
+            Text(WorkflowDatumSnapshotText.schema(schema, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption)
             if case .asset = schema { EmptyView() } else {
                 WorkflowDatumEditor(value: Binding(get: { sample }, set: { value in
                     sample = value; if let value { schema = value.schema }

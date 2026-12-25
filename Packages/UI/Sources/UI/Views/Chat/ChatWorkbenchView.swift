@@ -97,6 +97,52 @@ struct ChatComposerShape: InsettableShape {
     }
 }
 
+/// Measure the inline proposal even when expanded. A draft that wraps next
+/// to the buttons can fit on one full-width line, so measuring the last
+/// displayed height to choose the next layout would oscillate between them.
+private struct ChatComposerLayout: Layout {
+    let singleLine: CGFloat
+    let hardBreak: Bool
+
+    private func frames(width: CGFloat, views: Subviews) -> [CGRect] {
+        guard views.count == 4 else { return [] }
+        let gap = WorkbenchDesign.Space.compactInset
+        let plus = views[0].sizeThatFits(.unspecified)
+        let submit = views[3].sizeThatFits(.unspecified)
+        let toolsWidth = max(0, width - plus.width - submit.width - 2 * gap)
+        let tools = views[2].sizeThatFits(.init(width: toolsWidth, height: nil))
+        let rowHeight = max(plus.height, tools.height, submit.height)
+        let inlineWidth = max(0, toolsWidth - tools.width - gap)
+        let stacked = hardBreak || inlineWidth < singleLine ||
+            views[1].sizeThatFits(.init(width: inlineWidth, height: nil)).height > max(singleLine, rowHeight) + 1
+        let editorWidth = stacked ? width : inlineWidth
+        let editor = views[1].sizeThatFits(.init(width: editorWidth, height: nil))
+        let height = stacked ? editor.height + gap + rowHeight : max(editor.height, rowHeight)
+        func control(_ size: CGSize, x: CGFloat) -> CGRect {
+            CGRect(origin: .init(x: x, y: height - size.height), size: size)
+        }
+        return [
+            control(plus, x: 0),
+            CGRect(x: stacked ? 0 : plus.width + gap, y: stacked ? 0 : height - editor.height,
+                   width: editorWidth, height: editor.height),
+            control(tools, x: stacked ? plus.width + gap : width - submit.width - gap - tools.width),
+            control(submit, x: width - submit.width)
+        ]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? WorkbenchDesign.Shell.minimumCenterWidth
+        return .init(width: width, height: frames(width: width, views: subviews).last?.maxY ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, rect) in zip(subviews, frames(width: bounds.width, views: subviews)) {
+            view.place(at: .init(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                       anchor: .topLeading, proposal: .init(rect.size))
+        }
+    }
+}
+
 private enum ChatInspectorTab: String, CaseIterable { case conversations, artifacts, sources }
 private enum ChatPreparationTab: String, CaseIterable { case settings, assets, tools }
 
@@ -118,13 +164,19 @@ extension ChatPresentationLayout {
 
 private enum ChatDetail: Identifiable {
     case edit(ChatEdit), preview(WorkflowAssetReference)
-    case projectAttachments(UUID)
+    case projectAttachments(UUID), context(UUID), storage(ObjectIdentifier)
     case request(ChatAttempt)
     case message(ChatSession, ChatMessage, ChatAttempt?), raw(UUID, String), searchHit(ChatSearchHit)
     case comparison(UUID, UUID), presetImport([ChatPromptPreset], Data)
     case conversationImport(Data, String)
     case quote(UUID, ChatQuoteSource), artifact(ChatArtifactContent), fields([ChatAnswerField])
     case knowledgeDirectory(UUID, URL, ChatKnowledgeDirectoryInventory, Bool)
+
+    var isEdit: Bool {
+        if case .edit = self { return true }
+        return false
+    }
+
     var id: String {
         switch self {
         case .edit(let edit): "edit-\(edit.id)"
@@ -132,6 +184,8 @@ private enum ChatDetail: Identifiable {
         case .message(let session, let message, _): "message-detail-\(session.id)-\(message.id)"
         case .raw(let id, _): "raw-output-\(id)"
         case .searchHit(let hit): "search-\(hit.sessionID)-\(hit.messageID?.uuidString ?? "title")-\(hit.revisionID?.uuidString ?? "original")"
+        case .context(let owner): "context-\(owner)"
+        case .storage(let owner): "chat-storage-\(owner)"
         case .projectAttachments(let owner): "project-attachments-\(owner)"
         case .preview(let reference): "preview-\(reference.assetID)"
         case .comparison(let session, let attempt): "compare-\(session)-\(attempt)"
@@ -655,7 +709,18 @@ struct ChatWorkbenchView: View {
     @Environment(\.workbenchContentVisible) private var workspaceVisible
     @State private var enteringMessages: Set<UUID> = []
     @State private var emptyDraftSession = ChatSession()
-    @State private var composerEditorHeight: CGFloat = 0
+    @State private var rejectedDraftOwner: ObjectIdentifier?
+    @State private var fullStorage: StorageSnapshot?
+    private struct StorageSnapshot: Equatable {
+        let owner: ObjectIdentifier
+        let revision: UInt64
+        let limit: Int
+    }
+    private var storageSnapshot: StorageSnapshot? {
+        guard chat.isLoaded, let limit = chat.state.storageLimitBytes else { return nil }
+        return StorageSnapshot(owner: ObjectIdentifier(chat), revision: chat.state.revision, limit: limit)
+    }
+    @State private var composerUsesTwoRows = false
     @State private var composerFileTargeted = false
     @State private var composerAssetTargeted = false
     @State private var composerFocusRequest: UUID?
@@ -678,6 +743,7 @@ struct ChatWorkbenchView: View {
     @State private var sidebarWasPresented = false
     @State private var inspectorTab: ChatInspectorTab = .conversations
     @State private var sheets = ChatSheetQueue<ChatDetail>()
+    @State private var messagePreview: WorkflowAssetReference?
     @State private var followsBottom = true
     @State private var hasNewContent = false
     private let scrollStates: ChatReadingStateStore
@@ -899,7 +965,33 @@ struct ChatWorkbenchView: View {
             }
         }
         .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
+        // Computing usage may encode the transcript. Only check an explicit limit
+        // on load or after a save. Failed admissions report synchronously below.
+        .onChange(of: storageSnapshot, initial: true) { _, snapshot in
+            guard let snapshot else { fullStorage = nil; return }
+            fullStorage = (try? chat.storageUsage().isAtLimit) == true ? snapshot : nil
+        }
+        .onChange(of: chat.storageLimitRequiresDecision) { _, blocked in
+            // Keep failures available to the parameter and import callers.
+            // Retire only the matching notice when admission succeeds again.
+            guard !blocked, chat.saveIssueCode != Self.storageLimitCode else { return }
+            if rejectedDraftOwner == ObjectIdentifier(chat), !emptyDraftSession.draft.isEmpty,
+               chat.state.selectedSessionID == nil {
+                // Saving a larger cap is not a send. Admit the rejected first
+                // paste under the original draft identity, without resubmitting.
+                editComposer(emptyDraftSession.draft, captured: emptyDraftSession.id)
+                if storageBlocked { return }
+            }
+            for id in issueCodes.filter({ $0.value == Self.storageLimitCode }).keys {
+                report(nil, for: id)
+            }
+            if globalIssueCode == Self.storageLimitCode { report(nil, for: nil) }
+        }
         .onChange(of: ObjectIdentifier(chat)) { _, _ in
+            emptyDraftSession = ChatSession()
+            rejectedDraftOwner = nil
+            if case .storage = sheets.detail { sheets.detail = nil }
+            messagePreview = nil
             sourceSelections = [:]; pendingMessageFocus = nil; messageFocusReturn = nil; pendingBottomScroll = nil
         }
         .onChange(of: workspaceVisible) { _, visible in
@@ -928,90 +1020,101 @@ struct ChatWorkbenchView: View {
             }
             if !chat.isLoaded { await chat.load() }
         }
-        .workbenchSheet(item: Binding(get: { sheets.detail }, set: { sheets.detail = $0 }), title: detailTitle, onDismiss: returnMessageFocus) { item in
-            switch item {
-            case .edit(let edit): editSheet(edit)
-            case .message(let owner, let message, let attempt):
-                WorkbenchScrollView { messageDetails(message, session: owner, attempt: attempt).padding(20) }
-            case .raw(_, let text):
-                VStack(alignment: .leading, spacing: 12) {
-                    Button(clarity("copyRaw"), systemImage: "doc.on.doc") { copy(text) }
-                    WorkbenchScrollView { Text(text).font(.body.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                }.padding(20)
+        .workbenchSheet(item: Binding(get: { sheets.detail }, set: { sheets.detail = $0 }), title: detailTitle,
+            size: sheets.detail?.isEdit == true ? .form : .read, onDismiss: returnMessageFocus) { item in
+            detailContent(item)
+        }
+    }
 
-            case .searchHit(let hit):
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(label(hit.textVersion == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption)
-                    Button(CommonText.copy.text(language), systemImage: "doc.on.doc") { copy(hit.sourceText) }
-                    WorkbenchScrollView { Text(hit.sourceText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                }.padding(20)
-            case .request(let attempt):
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text(newLabel("requestDetails")).font(.headline)
-                        Spacer()
-                        Button(newLabel("done")) { sheets.detail = nil }.keyboardShortcut(.cancelAction)
-                    }.padding()
-                    WorkbenchScrollView { requestInspectionPanel(attempt).padding(20) }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    @ViewBuilder private func detailContent(_ item: ChatDetail) -> some View {
+        switch item {
+        case .edit(let edit): editSheet(edit)
+        case .message(let owner, let message, let attempt):
+            WorkbenchScrollView { messageDetails(message, session: owner, attempt: attempt).padding(20) }
+                .workbenchSheet(item: $messagePreview, title: label("preview", "预览"), size: .read) { reference in
+                    assetPreview(reference)
+                }
+        case .context(let owner):
+            if let session, session.id == owner {
+                WorkbenchScrollView { contextPreviewPanel(session).padding(20) }
+            }
+        case .storage(let owner):
+            if owner == ObjectIdentifier(chat) {
+                WorkbenchScrollView { WorkbenchChatStorageSection(chat: chat).padding(20) }
+            }
+        case .raw(_, let text):
+            VStack(alignment: .leading, spacing: 12) {
+                Button(clarity("copyRaw"), systemImage: "doc.on.doc") { copy(text) }
+                WorkbenchScrollView { Text(text).font(.body.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            }.padding(20)
 
-            case .projectAttachments(let owner):
-                ChatProjectAttachmentSheet(chat: chat, sessionID: owner, resolveSession: {
-                        guard let id = try composerOwner(owner, creating: true) else { throw CancellationError() }; return id
-                    },
-                    wording: { en, zh in newLabel(en, english: en, chinese: zh) },
-                    close: { sheets.detail = nil })
-            case .knowledgeDirectory(let owner, let url, let inventory, let scoped):
-                ChatKnowledgeDirectorySheet(inventory: inventory, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
-                    importEntries: { entries in
-                        guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
-                        await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
-                        if let issue = issues[owner] { throw WorkflowIssue(issue, code: issueCodes[owner] ?? "workflow.stepStatus.failed", arguments: issueArguments[owner] ?? [:]) }
-                    }, close: { sheets.detail = nil })
-                    .onDisappear { if scoped { url.stopAccessingSecurityScopedResource() } }
-            case .artifact(let content):
-                ChatArtifactEditor(content: content, mermaidDocument: ChatMermaidDocument.document,
-                    onSave: { value in
-                        let saved = try await chat.saveArtifact(value)
-                        onAssetsChanged(); return saved
-                    }, onClose: { sheets.detail = nil })
+        case .searchHit(let hit):
+            VStack(alignment: .leading, spacing: 12) {
+                Text(label(hit.textVersion == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption)
+                Button(CommonText.copy.text(language), systemImage: "doc.on.doc") { copy(hit.sourceText) }
+                WorkbenchScrollView { Text(hit.sourceText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            }.padding(20)
+        case .request(let attempt):
+            WorkbenchScrollView { requestInspectionPanel(attempt).padding(20) }
 
-            case .fields(let choices):
-                ChatAnswerFieldSheet(choices: choices, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
-                    onSave: { field, publication, useInWorkflow in
-                        let activity = try chat.beginExternalActivity(); defer { chat.endExternalActivity(activity) }
-                        let envelope = try await chat.saveAnswerField(field, assetID: publication, name: workflowText(language, "chat.answerFieldSheet.assetName"), sourceName: workflowText(language, "chat.message.responseAssetName"))
-                        try Task.checkCancellation()
-                        if chat.isTemporary {
-                            guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
-                            if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
-                            else { try await onRetainTemporary(source, false, activity) }
-                        } else {
-                            onAssetsChanged()
-                            if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
-                        }
-                    }, onClose: { sheets.detail = nil })
-            case .quote(let sessionID, let source):
-                ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
-                    onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
-                        if chat.isTemporary {
-                            guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
-                            try await onRetainTemporary(reference, workflow, activity)
-                        } else {
-                            onAssetsChanged()
-                            if workflow, let onSavedValue { try await onSavedValue(.asset(reference), activity) }
-                        }
-                    }, onClose: { sheets.detail = nil })
-            case .comparison(let sessionID, let attemptID):
+        case .projectAttachments(let owner):
+            ChatProjectAttachmentSheet(chat: chat, sessionID: owner, resolveSession: {
+                    guard let id = try composerOwner(owner, creating: true) else { throw CancellationError() }; return id
+                },
+                wording: { en, zh in newLabel(en, english: en, chinese: zh) },
+                close: { sheets.detail = nil })
+        case .knowledgeDirectory(let owner, let url, let inventory, let scoped):
+            ChatKnowledgeDirectorySheet(inventory: inventory, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
+                importEntries: { entries in
+                    guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
+                    await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
+                    if let failure = importFailures[owner]?.first {
+                        throw WorkflowIssue(failure.raw, code: failure.code ?? "workflow.stepStatus.failed", arguments: failure.arguments)
+                    }
+                    if let issue = issues[owner] { throw WorkflowIssue(issue, code: issueCodes[owner] ?? "workflow.stepStatus.failed", arguments: issueArguments[owner] ?? [:]) }
+                }, close: { sheets.detail = nil })
+                .onDisappear { if scoped { url.stopAccessingSecurityScopedResource() } }
+        case .artifact(let content):
+            ChatArtifactEditor(content: content, mermaidDocument: ChatMermaidDocument.document,
+                onSave: { value in
+                    let saved = try await chat.saveArtifact(value)
+                    onAssetsChanged(); return saved
+                }, onClose: { sheets.detail = nil })
+
+        case .fields(let choices):
+            ChatAnswerFieldSheet(choices: choices, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
+                onSave: { field, publication, useInWorkflow in
+                    let activity = try chat.beginExternalActivity(); defer { chat.endExternalActivity(activity) }
+                    let envelope = try await chat.saveAnswerField(field, assetID: publication, name: workflowText(language, "chat.answerFieldSheet.assetName"), sourceName: workflowText(language, "chat.message.responseAssetName"))
+                    try Task.checkCancellation()
+                    if chat.isTemporary {
+                        guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
+                        else { try await onRetainTemporary(source, false, activity) }
+                    } else {
+                        onAssetsChanged()
+                        if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
+                    }
+                }, onClose: { sheets.detail = nil })
+        case .quote(let sessionID, let source):
+            ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
+                onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
+                    if chat.isTemporary {
+                        guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        try await onRetainTemporary(reference, workflow, activity)
+                    } else {
+                        onAssetsChanged()
+                        if workflow, let onSavedValue { try await onSavedValue(.asset(reference), activity) }
+                    }
+                }, onClose: { sheets.detail = nil })
+        case .comparison(let sessionID, let attemptID):
+            ChatComparisonPanel(chat: chat, sessionID: sessionID, sourceAttemptID: attemptID,
+                onClose: { sheets.detail = nil })
+        case .presetImport(let presets, let data):
+            VStack(alignment: .trailing, spacing: WorkbenchDesign.Space.contentInset) {
                 WorkbenchScrollView {
-                    ChatComparisonPanel(chat: chat, sessionID: sessionID, sourceAttemptID: attemptID,
-                        onClose: { sheets.detail = nil })
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .presetImport(let presets, let data):
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(newLabel("importPresetsTitle")).font(.headline)
-                    Text(newLabel("importPresetsNote"))
-                    WorkbenchScrollView {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                        Text(newLabel("importPresetsNote"))
                         ForEach(presets) { item in
                             VStack(alignment: .leading) {
                                 Text(item.name).font(.headline)
@@ -1019,27 +1122,26 @@ struct ChatWorkbenchView: View {
                                 if let configuration = item.configuration { Text(configuration.operationID).font(.caption) }
                             }.padding(.vertical, 6)
                         }
-                    }
-                    HStack {
-                        Button(label("cancel", "取消")) { sheets.detail = nil }
-                        Button(newLabel("importCopies")) {
-                            perform(sessionID: chat.state.selectedSessionID) { try chat.importPresets(data); sheets.detail = nil }
-                        }
-                    }
-                }.padding(20).frame(minWidth: 560, minHeight: 360)
-            case .conversationImport(let data, let title):
-                ChatConversationImportSheet(data: data, title: title, containsImport: { id in chat.state.sessions.contains { $0.id == id } },
-                    onClose: { sheets.detail = nil }, onAccept: { index, chosenTitle, allowingLosses, importID in
-                        _ = try await chat.importConversation(data, title: chosenTitle, allowingLosses: allowingLosses,
-                                                              importID: importID, selectedConversationIndex: index,
-                                                              defaultTitle: workflowText(language, "chat.import.defaultTitle"))
-                    })
-            case .preview(let preview):
-                VStack(alignment: .leading) {
-                    Button(label("close", "关闭")) { sheets.detail = nil }.keyboardShortcut(.cancelAction)
-                    QuickAssetPreview(store: chat.store, reference: preview, compact: false)
-                }.padding(20).frame(minWidth: 560, minHeight: 360)
-            }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button(newLabel("importCopies")) {
+                    perform(sessionID: chat.state.selectedSessionID) { try chat.importPresets(data); sheets.detail = nil }
+                }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+            }.padding(20)
+        case .conversationImport(let data, let title):
+            ChatConversationImportSheet(data: data, title: title, containsImport: { id in chat.state.sessions.contains { $0.id == id } },
+                onClose: { sheets.detail = nil }, onAccept: { index, chosenTitle, allowingLosses, importID in
+                    _ = try await chat.importConversation(data, title: chosenTitle, allowingLosses: allowingLosses,
+                                                          importID: importID, selectedConversationIndex: index,
+                                                          defaultTitle: workflowText(language, "chat.import.defaultTitle"))
+                })
+        case .preview(let preview): assetPreview(preview)
+        }
+    }
+
+    private func assetPreview(_ reference: WorkflowAssetReference) -> some View {
+        WorkbenchScrollView {
+            QuickAssetPreview(store: chat.store, reference: reference, compact: false).padding(20)
         }
     }
 
@@ -1123,30 +1225,40 @@ struct ChatWorkbenchView: View {
     }
 
     private func materialsContent(_ session: ChatSession) -> some View {
-        WorkbenchScrollView {
-            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                    HStack(spacing: WorkbenchDesign.Space.block) {
-                        Button(layoutText(language, "importAsset"), action: onImportAsset).help(importTargetTitle)
-                        Button(layoutText(language, "expandAssets"), action: onOpenLibrary)
+        VStack(spacing: WorkbenchDesign.Space.block) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.historyInset) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                        HStack {
+                            Text(workflowText(language, "close04.chat.attachments")).fontWeight(.semibold)
+                            Spacer(minLength: 0)
+                            attachmentMenu(session, sidebar: true)
+                        }.padding(.leading, WorkbenchDesign.Space.block)
+                        if !session.attachments.isEmpty {
+                            VStack(spacing: 0) {
+                                ForEach(session.attachments) { item in
+                                    if item.id != session.attachments.first?.id { WorkbenchDivider() }
+                                    attachmentRow(item, removable: true, sessionID: session.id)
+                                        .padding(.horizontal, WorkbenchDesign.Space.contentInset)
+                                }
+                            }.modifier(ChatContentBlock())
+                        }
                     }
-                    HStack(spacing: WorkbenchDesign.Space.block) { attachmentButtons(session) }
-                    ForEach(session.attachments) { item in attachmentRow(item, removable: true, sessionID: session.id) }
-                    DisclosureGroup(newLabel("importOptions")) {
-                        Toggle(newLabel("importOCR"), isOn: $ocrImport).font(.caption)
-                    }
-                }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
-                ChatKnowledgePanel(chat: chat, session: session, quote: { id in
-                    perform(sessionID: session.id) { present(.quote(session.id, try chat.quoteSource(kind: .document, id: id, sessionID: session.id))) }
-                },
-                    importDocuments: { Task { await chooseAttachments(for: session.id, knowledge: true) } },
-                    importDirectory: { Task { await chooseKnowledgeDirectory(for: session.id) } },
-                    preview: { present(.preview($0)) },
-                    wording: { english, chinese in
-                        language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english
-                    }).id(session.id.uuidString + ":knowledge")
-                    .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
+                    ChatKnowledgePanel(chat: chat, session: session, quote: { id in
+                        perform(sessionID: session.id) { present(.quote(session.id, try chat.quoteSource(kind: .document, id: id, sessionID: session.id))) }
+                    },
+                        importDocuments: { Task { await chooseAttachments(for: session.id, knowledge: true) } },
+                        importDirectory: { Task { await chooseKnowledgeDirectory(for: session.id) } },
+                        preview: { present(.preview($0)) },
+                        wording: { english, chinese in
+                            language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english
+                        }).id(session.id.uuidString + ":knowledge")
+                }
             }
+            WorkbenchActionRow(workflowText(language, "close04.chat.review"), icon: "eye") {
+                present(.context(session.id))
+            }.modifier(ChatContentBlock())
+                .accessibilityIdentifier("chat-context-preview-toggle")
         }
     }
 
@@ -1184,7 +1296,7 @@ struct ChatWorkbenchView: View {
                         .help(label("searchHelp", "")).disabled(showDeleted)
                 }
                 .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.contentInset)
-                .frame(height: WorkbenchDesign.Height.composerControl)
+                .frame(minHeight: WorkbenchDesign.Height.composerControl)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("glass-chat-search")
@@ -1234,8 +1346,8 @@ struct ChatWorkbenchView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(titles[hit.sessionID] ?? "")
-                                        .font(.caption).bold().lineLimit(1)
-                                    Text(searchExcerpt(hit)).lineLimit(2)
+                                        .font(.caption).bold().lineLimit(1).help(titles[hit.sessionID] ?? "")
+                                    Text(searchExcerpt(hit)).lineLimit(2).help(searchExcerpt(hit))
                                     if let version = hit.textVersion {
                                         Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption2).foregroundStyle(.workbenchDetail)
                                     }
@@ -1278,8 +1390,8 @@ struct ChatWorkbenchView: View {
                         if item.contextChoices?.pinned == true {
                             Image(systemName: "pin.fill").font(.system(size: WorkbenchDesign.Icon.chevron))
                         }
-                        Text(item.title).font(.system(size: WorkbenchDesign.Font.body, weight: selected ? .semibold : .regular))
-                            .lineLimit(1)
+                        Text(item.title).font(.system(size: CGFloat(model.chatDisplaySettings.preferences.textPointSize), weight: selected ? .semibold : .regular))
+                            .lineLimit(1).help(item.title)
                         if ownsGeneration(item.id) {
                             ProgressView().controlSize(.mini)
                                 .accessibilityLabel(workflowText(language, "chat.list.generating"))
@@ -1290,11 +1402,11 @@ struct ChatWorkbenchView: View {
                         .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.workbenchDetail)
                     if let tags = item.contextChoices?.tags, !tags.isEmpty {
                         Text(tags.joined(separator: " · ")).font(.system(size: WorkbenchDesign.Font.caption))
-                            .foregroundStyle(.workbenchDetail).lineLimit(1)
+                            .foregroundStyle(.workbenchDetail).lineLimit(1).help(tags.joined(separator: " · "))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.leading, WorkbenchDesign.Space.contentInset)
-            }.buttonStyle(ChatRowButtonStyle()).help(item.title)
+            }.buttonStyle(ChatRowButtonStyle()).help(([item.title] + (item.contextChoices?.tags ?? [])).joined(separator: " · "))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("chat-session-select-\(item.id.uuidString)")
             WorkbenchMenu(actions) {
@@ -1329,7 +1441,10 @@ struct ChatWorkbenchView: View {
         return ChatTitleCapsule(title: session?.title ?? CommonText.chat.text(language)) {
             if chat.isTemporary {
                 let notice = workflowText(language, "refinement.chat.temporaryNotice")
-                Text(notice).help(notice)
+                let shortNotice = workflowText(language, "close04.chat.cacheNotice")
+                let initialTitle = session?.id == chat.state.sessions.first?.id &&
+                    session?.messages.isEmpty == true && session?.contextChoices?.manuallyNamed != true
+                Text(initialTitle ? shortNotice : notice).help(notice)
             } else if session?.contextChoices?.deletedAt != nil {
                 Text(newLabel("deletedReadOnly")).help(newLabel("deletedReadOnly"))
             } else if session?.archived == true {
@@ -2010,8 +2125,9 @@ struct ChatWorkbenchView: View {
 
     @ViewBuilder private func contextPreviewPanel(_ session: ChatSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(newLabel("contextPreviewTitle"))
-                .font(.subheadline.bold())
+            if showContextPreview {
+                Text(newLabel("contextPreviewTitle")).font(.subheadline.bold())
+            }
             Text(newLabel("contextPreviewNote"))
                 .font(.caption).foregroundStyle(.workbenchDetail)
             if chat.hasPendingAutomaticSearch(for: session) {
@@ -2021,9 +2137,8 @@ struct ChatWorkbenchView: View {
             let summaries = (try? result.get().summaryUses) ?? []
             ForEach(chat.selectedPath) { message in
                 let status = ChatContextRowStatus.forMessage(message, in: session, summaryUses: summaries)
-                Text(newLabel("contextRow.\(status.rawValue)") +
-                     " · " + branchSummary(message))
-                    .font(.caption).lineLimit(2)
+                let summary = newLabel("contextRow.\(status.rawValue)") + " · " + branchSummary(message)
+                Text(summary).font(.caption).lineLimit(2).help(summary)
                     .chatMeasured("context-row-\(message.id.uuidString)", probe: layoutProbe)
                     .accessibilityIdentifier("chat-context-row-\(message.id.uuidString)")
             }
@@ -2128,7 +2243,7 @@ struct ChatWorkbenchView: View {
             .init(id: "tags", title: newLabel("editTags")) {
                 present(.edit(ChatEdit(kind: .tags, sessionID: item.id, messageID: nil, text: (item.contextChoices?.tags ?? []).joined(separator: "\n"))))
             },
-            .init(id: item.archived ? "restore-archive" : "archive", title: item.archived ? newLabel("restoreArchive") : label("archive", "归档"), enabled: chat.activeSessionID != item.id, destructive: !item.archived) {
+            .init(id: item.archived ? "restore-archive" : "archive", title: item.archived ? newLabel("restoreArchive") : label("archive", "归档"), enabled: chat.activeSessionID != item.id) {
                 perform(sessionID: item.id) { try chat.setArchived(!item.archived, sessionID: item.id) }
             },
             .init(id: item.contextChoices?.deletedAt == nil ? "delete" : "restore-deleted", title: item.contextChoices?.deletedAt == nil ? newLabel("softDelete") : newLabel("restoreDeleted"), enabled: chat.activeSessionID != item.id, destructive: item.contextChoices?.deletedAt == nil) {
@@ -2331,12 +2446,23 @@ struct ChatWorkbenchView: View {
 
     private var detailTitle: String {
         switch sheets.detail {
+        case .edit(let edit): edit.title(language)
         case .raw: clarity("raw")
         case .searchHit: label("lexicalResults", "搜索结果")
         case .message: clarity("detailsTitle")
+        case .request: newLabel("requestDetails")
         case .projectAttachments: workflowText(language, "chat.projectAttachmentSheet.projectAssets")
+        case .context: workflowText(language, "close04.chat.review")
+        case .storage: workflowText(language, "close04.chat.raiseLimit")
+        case .knowledgeDirectory: workflowText(language, "chat.knowledgeDirectorySheet.chooseDocumentsToCopy")
+        case .artifact: workflowText(language, "chat.artifactEditor.artifact")
+        case .fields: workflowText(language, "chat.answerFieldSheet.structuredAnswerFields")
+        case .quote: workflowText(language, "chat.quoteSheet.selectTextToQuote")
+        case .comparison: workflowText(language, "chat.config.comparison")
+        case .presetImport: newLabel("importPresetsTitle")
         case .conversationImport: workflowText(language, "chat.conversationImportSheet.importConversation")
-        default: workflowText(language, "childPanel.name.messages")
+        case .preview: label("preview", "预览")
+        case nil: ""
         }
     }
 
@@ -2446,7 +2572,7 @@ struct ChatWorkbenchView: View {
                     Text(workflowText(language, search.noticeKey ?? "chat.automaticSearch.included"))
                     if let issue = search.issue { WorkbenchIssueText(raw: issue, key: search.issueCode, arguments: search.issueArguments ?? [:]) }
                 }
-                Divider()
+                WorkbenchDivider()
                 LabeledContent(clarity("state"), value: status(attempt))
                 LabeledContent(label("finish", "结束原因"), value: workflowText(language, ChatMessageNotices.finishKey(attempt)))
                 LabeledContent(clarity("reasoningTokens"), value: attempt.response?.reasoningTokenCount.map {
@@ -2469,7 +2595,7 @@ struct ChatWorkbenchView: View {
                     ForEach(excerpts) { excerpt in
                         Text(excerpt.name).font(.headline)
                         Text(excerpt.text).textSelection(.enabled)
-                        Button(newLabel("sourceOriginal")) { present(.preview(excerpt.source)) }
+                        Button(newLabel("sourceOriginal")) { messagePreview = excerpt.source }
                     }
                 }
             }
@@ -2481,33 +2607,28 @@ struct ChatWorkbenchView: View {
 
     private func settings(_ session: ChatSession) -> some View {
         let definition = session.configuration.flatMap { WorkflowRegistry.standard.definition(for: $0) }
-        let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
-        let separator = Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: WorkbenchDesign.Stroke.hairline)
-            .accessibilityHidden(true)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             rulesBlock(session)
             VStack(alignment: .leading, spacing: 0) {
                 presetsRow(session)
-                separator
+                WorkbenchDivider()
                 ChatOutputFormatPanel(chat: chat, sessionID: session.id)
                     .id(session.id.uuidString + ":output-format")
-                separator
+                WorkbenchDivider()
                 DisclosureGroup(newLabel("contextMemory"), isExpanded: $contextExpanded) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                        Button(newLabel("contextPreview")) { showContextPreview.toggle() }
-                            .accessibilityIdentifier("chat-context-preview-toggle")
                         if showContextPreview { contextPreviewPanel(session) }
                         Text(newLabel("contextScopeHint")).font(.caption).foregroundStyle(.workbenchDetail)
                         ChatMemoryPanel(chat: chat, session: session, wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                             .id(session.id.uuidString + ":memory")
                     }
                 }.disclosureGroupStyle(WorkbenchDisclosureStyle())
-                separator
+                WorkbenchDivider()
                 ChatAssistancePanel(chat: chat, session: session, section: .organization, expanded: $organizationExpanded,
                     wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                     .disclosureGroupStyle(WorkbenchDisclosureStyle())
                     .id(session.id.uuidString + ":organization").id("conversation-organization")
-                separator
+                WorkbenchDivider()
                 DisclosureGroup(newLabel("advancedModelSettings"), isExpanded: $advancedModelSettingsExpanded) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                         parameterFields(session, definition: definition, advanced: false)
@@ -2544,8 +2665,7 @@ struct ChatWorkbenchView: View {
         let title = label("systemPrompt", "系统提示（默认空）")
         let defaults = newLabel("defaultRulesSettings")
         let pointSize = CGFloat(model.chatDisplaySettings.preferences.textPointSize)
-        let font = NSFont.systemFont(ofSize: pointSize)
-        let range = nativeEditorHeight(lines: WorkbenchDesign.Chat.minimumRulesLines, font: font)...nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumRulesLines, font: font)
+        let range = chatEditorHeightRange(pointSize: pointSize)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             HStack(spacing: WorkbenchDesign.Space.block) {
                 Text(title).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
@@ -2596,10 +2716,13 @@ struct ChatWorkbenchView: View {
             .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
     }
 
-    private func nativeEditorHeight(lines: Int, font: NSFont) -> CGFloat {
-        let sample = String(repeating: "M\n", count: lines - 1) + "M"
-        return NativeTextEditor.fittedHeight(text: sample, font: font, width: 320,
-            range: 0...CGFloat.greatestFiniteMagnitude)
+    private func composerHeightLimit(_ available: CGFloat, font: NSFont, singleLine: CGFloat) -> CGFloat {
+        let maxLines = WorkbenchDesign.Chat.maximumInputLines
+        let full = chatEditorLineHeight(lines: maxLines, font: font)
+        guard full > available else { return full }
+        let step = max(1, (full - singleLine) / CGFloat(max(1, maxLines - 1)))
+        let lines = min(maxLines, max(1, 1 + Int((available - singleLine) / step)))
+        return chatEditorLineHeight(lines: lines, font: font)
     }
 
     @ViewBuilder private func parameterFields(_ session: ChatSession, definition: WorkflowOperationDefinition?, advanced: Bool) -> some View {
@@ -2613,6 +2736,7 @@ struct ChatWorkbenchView: View {
                 key.hasPrefix(prefix) ? (String(key.dropFirst(prefix.count)), value) : nil
             })
             ForEach(fields) { field in
+                if field.id != fields.first?.id { WorkbenchDivider() }
                 if field.id == "toolsJSON" {
                     Text(newLabel("customTools")).font(.subheadline)
                     Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.workbenchDetail)
@@ -2628,6 +2752,7 @@ struct ChatWorkbenchView: View {
                     samplingFocus: samplingFocus,
                     focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
                     focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
+                    .chatSettingsRow()
                     .id(field.id + "-" + session.id.uuidString)
                     .qwenSamplingField(field, operationID: node.operationID, owner: session.id.uuidString, focus: samplingFocus)
                 QwenBudgetDescription(node: node, field: field, raw: raw)
@@ -2685,6 +2810,49 @@ struct ChatWorkbenchView: View {
             })
     }
 
+    private static let storageLimitCode = "project.failure.chatRecordSizeLimit"
+    private var storageBlocked: Bool {
+        chat.state.storageLimitBytes != nil &&
+            (chat.storageLimitRequiresDecision || chat.saveIssueCode == Self.storageLimitCode)
+    }
+    private func isStorageDecision(_ code: String?) -> Bool {
+        code == Self.storageLimitCode && storageBlocked
+    }
+
+    @ViewBuilder private var storageNotice: some View {
+        if let snapshot = storageSnapshot,
+           storageBlocked || fullStorage == snapshot {
+            let limit = ByteCountFormatStyle(style: .file, spellsOutZero: false,
+                locale: Locale(identifier: language?.effectiveLanguageIdentifier ?? "zh-Hans")).format(Int64(snapshot.limit))
+            let notice = workflowText(language, "close04.chat.limitReached", arguments: ["limit": limit])
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: WorkbenchDesign.Space.block) {
+                    Text(notice).fixedSize()
+                    Spacer(minLength: 0)
+                    storageActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                    Text(notice).fixedSize(horizontal: false, vertical: true)
+                    storageActions
+                }
+            }
+            .font(.caption)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("chat-storage-limit")
+        }
+    }
+
+    private var storageActions: some View {
+        HStack(spacing: WorkbenchDesign.Space.block) {
+            Button(workflowText(language, "close04.chat.raiseLimit")) { present(.storage(ObjectIdentifier(chat))) }
+                .accessibilityIdentifier("chat-storage-raise")
+            Button(workflowText(language, "close04.chat.manage")) {
+                inspectorTab = .conversations
+                showInspector = true
+            }.accessibilityIdentifier("chat-storage-manage")
+        }
+    }
+
     private func closedComposer(_ session: ChatSession) -> some View {
         let deleted = session.contextChoices?.deletedAt != nil
         return VStack(alignment: .leading, spacing: 10) {
@@ -2713,10 +2881,11 @@ struct ChatWorkbenchView: View {
                 }
             }
             importFailureText(for: session.id)
-            if let issue = issues[session.id] {
+            if let issue = issues[session.id], !isStorageDecision(issueCodes[session.id]) {
                 WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red)
             }
-            if let issue = chat.saveIssue {
+            storageNotice
+            if let issue = chat.saveIssue, !isStorageDecision(chat.saveIssueCode) {
                 Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(issue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language)).font(.caption).foregroundStyle(.red)
             }
             if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
@@ -2734,10 +2903,13 @@ struct ChatWorkbenchView: View {
     private func composer(_ session: ChatSession, availableHeight: CGFloat) -> some View {
         let font = NSFont.systemFont(ofSize: CGFloat(model.chatDisplaySettings.preferences.textPointSize))
         let heightLimit = speechExpanded ? min(100, max(52, availableHeight * 0.16)) : max(52, availableHeight * 0.3)
-        let editorLimit = min(nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumInputLines, font: font), heightLimit)
+        let singleLineHeight = chatEditorLineHeight(lines: 1, font: font)
+        // Keep complete lines at the viewport boundaries. NativeTextEditor
+        // owns scrolling, including the inset above and below the last line.
+        let editorLimit = composerHeightLimit(heightLimit, font: font, singleLine: singleLineHeight)
         let speechLimit = min(180, max(72, availableHeight * 0.24))
-        let singleLineHeight = NativeTextEditor.fittedHeight(text: "", font: font, width: 320, range: 0...editorLimit)
-        let shape = ChatComposerShape(multiline: !session.attachments.isEmpty || composerEditorHeight > singleLineHeight + 1 || session.draft.contains("\n"))
+        let hardBreak = session.draft.contains("\n")
+        let shape = ChatComposerShape(multiline: !session.attachments.isEmpty || composerUsesTwoRows || hardBreak)
         let extensionShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         return VStack(alignment: .leading, spacing: 8) {
@@ -2792,31 +2964,32 @@ struct ChatWorkbenchView: View {
                 }
             }
             importFailureText(for: session.id)
-            if let issue = issues[session.id] {
+            if let issue = issues[session.id], !isStorageDecision(issueCodes[session.id]) {
                 WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
-            if let saveIssue = chat.saveIssue, saveIssue != issues[session.id] {
+            if let saveIssue = chat.saveIssue, saveIssue != issues[session.id], !isStorageDecision(chat.saveIssueCode) {
                 Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(saveIssue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language))
                     .font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
-            if let globalIssue {
+            if let globalIssue, !isStorageDecision(globalIssueCode) {
                 WorkbenchIssueText(raw: globalIssue, key: globalIssueCode, arguments: globalIssueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if chat.selectedPath.last?.role == .user {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
                     .font(.caption).foregroundStyle(.workbenchDetail)
             }
+            storageNotice
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
                 if !session.attachments.isEmpty {
-                    WorkbenchHorizontalStrip(height: 28) {
+                    WorkbenchHorizontalStrip(height: attachmentHeight) {
                         ForEach(session.attachments) { item in
                             attachmentChip(item, sessionID: session.id)
                         }
                     }
                     .accessibilityIdentifier("chat-attachment-strip")
                 }
-                HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
-                    composerAttachmentMenu(session)
+                ChatComposerLayout(singleLine: singleLineHeight, hardBreak: hardBreak) {
+                    attachmentMenu(session, sidebar: false)
                     NativeTextEditor(value: session.draft, editEpoch: 0,
                         isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.canEditDraft(session.id),
                         accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
@@ -2846,14 +3019,19 @@ struct ChatWorkbenchView: View {
                         }, set: { editComposer($0, captured: session.id) }))
                         .id(session.id.uuidString + ":draft")
                         .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerEditorHeight = $0 }
                         .chatMeasured("composer-editor", probe: layoutProbe)
                         .help(composerShortcutHint)
                         .frame(minHeight: WorkbenchDesign.Height.composerControl)
-                    thinkingMenu(session)
-                    composerSpeechButton
-                    composerSubmitButton(session)
+                    HStack(spacing: WorkbenchDesign.Space.compactInset) {
+                        thinkingMenu(session)
+                        composerSpeechButton
+                    }
+                    HStack(spacing: 0) { composerSubmitButton(session) }
                 }
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: Bool.self) {
+                    $0.size.height > max(singleLineHeight, WorkbenchDesign.Height.composerControl) + 1
+                } action: { composerUsesTwoRows = $0 }
             }
             .padding(WorkbenchDesign.Space.block)
             .background {
@@ -2960,7 +3138,10 @@ struct ChatWorkbenchView: View {
         case .current(let id): return id
         case .empty:
             guard creating else { return nil }
-            return try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"), id: emptyDraftSession.id)
+            let id = try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"),
+                id: emptyDraftSession.id, initialDraft: emptyDraftSession.draft)
+            emptyDraftSession.draft = ""
+            return id
         case .stale: return nil
         }
     }
@@ -2972,8 +3153,28 @@ struct ChatWorkbenchView: View {
         do {
             if ChatComposerIdentity.resolve(captured: captured, empty: emptyDraftSession.id,
                 created: nil, selected: chat.state.selectedSessionID) == .empty {
-                guard !value.isEmpty else { return }
-                try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"), id: emptyDraftSession.id, initialDraft: value)
+                guard !value.isEmpty else { emptyDraftSession.draft = ""; return }
+                do {
+                    try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"),
+                        id: emptyDraftSession.id, initialDraft: value)
+                    emptyDraftSession.draft = ""
+                } catch {
+                    // No session exists yet to own this first rejected paste.
+                    if isStorageDecision(ChatToolIssue.code(error)) {
+                        // Retain this input in the normal unsaved draft path whenever
+                        // the empty session fits. The controller guards close and retry.
+                        if let id = try? chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"),
+                                                         id: emptyDraftSession.id) {
+                            try chat.updateDraft(value, sessionID: id)
+                            emptyDraftSession.draft = ""
+                            rejectedDraftOwner = nil
+                            return
+                        }
+                        rejectedDraftOwner = ObjectIdentifier(chat)
+                        emptyDraftSession.draft = value
+                    }
+                    throw error
+                }
             } else if let id = try composerOwner(captured, creating: false) {
                 try chat.updateDraft(value, sessionID: id)
             }
@@ -3004,12 +3205,12 @@ struct ChatWorkbenchView: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(title).font(.caption).lineLimit(1)
+                    Text(title).font(.caption).lineLimit(1).help(title)
                     Image(systemName: "chevron.down").font(.caption2)
-                }.padding(.horizontal, 8).frame(height: WorkbenchDesign.Height.control).contentShape(Capsule())
+                }.padding(.horizontal, 8).frame(minHeight: WorkbenchDesign.Height.control).contentShape(Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).workbenchPanel(in: Capsule())
                 .disabled(chat.isRunning || chat.saveIssue != nil || chat.pendingSaveAttemptID != nil || session.archived)
-                .help(workflowText(language, "chat.thinking.help"))
+                .help(title + " · " + workflowText(language, "chat.thinking.help"))
                 .accessibilityLabel(title).accessibilityIdentifier("chat-thinking-menu")
         }
     }
@@ -3069,50 +3270,41 @@ struct ChatWorkbenchView: View {
             .accessibilityIdentifier("chat-speech-toggle")
     }
 
-    private func composerAttachmentMenu(_ session: ChatSession) -> some View {
+    private func attachmentMenu(_ session: ChatSession, sidebar: Bool) -> some View {
         let title = newLabel("addMaterials")
-        return WorkbenchMenu(title) {
-            WorkbenchMenuRows(items: attachmentMenuItems(session))
-        } label: {
-            Image(systemName: "plus").font(.system(size: WorkbenchDesign.Icon.action))
-        }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl, fill: WorkbenchDesign.Ink.block))
-            .help(title).accessibilityLabel(title).accessibilityIdentifier("chat-attachments-menu")
-            .disabled(filePanelBusy || session.archived || session.contextChoices?.deletedAt != nil)
-    }
-
-    private func attachmentMenuItems(_ session: ChatSession) -> [WorkbenchPopupItem] {
-        [
-            .init(id: "files", title: newLabel("files"),
-                enabled: !filePanelBusy && !session.archived && session.contextChoices?.deletedAt == nil, action: {
-                    guard composerIsCurrent(session.id), !filePanelBusy else { return }
-                    Task { await chooseAttachments(for: session.id) }
-                }),
-            .init(id: "project-assets", title: newLabel("projectAttachments"),
-                enabled: !filePanelBusy && !session.archived && session.contextChoices?.deletedAt == nil, action: {
-                    guard composerIsCurrent(session.id), !filePanelBusy else { return }
-                    present(.projectAttachments(session.id))
-                }),
-            .init(id: "paste", title: newLabel("pasteAttachments"), accessibilityID: "chat-paste-attachments", action: {
+        let editable = !session.archived && session.contextChoices?.deletedAt == nil
+        return WorkbenchMenu(title, keyboardFocusable: true) {
+            WorkbenchMenuAction(workflowText(language, "close04.chat.chooseFiles"), systemImage: "doc", id: "files") {
+                guard composerIsCurrent(session.id), !filePanelBusy else { return }
+                Task { await chooseAttachments(for: session.id) }
+            }.disabled(filePanelBusy || !editable)
+            if sidebar {
+                WorkbenchMenuAction(workflowText(language, "close04.chat.chooseLibrary"), systemImage: "books.vertical",
+                    id: "library", action: onOpenLibrary)
+                WorkbenchMenuAction(workflowText(language, "close04.chat.importProject"), systemImage: "square.and.arrow.down",
+                    id: "import", action: onImportAsset).help(importTargetTitle)
+                WorkbenchMenuDivider()
+            }
+            WorkbenchMenuAction(newLabel("projectAttachments"), systemImage: "folder", id: "project-assets") {
+                guard composerIsCurrent(session.id), !filePanelBusy else { return }
+                present(.projectAttachments(session.id))
+            }.disabled(filePanelBusy || !editable)
+            WorkbenchMenuAction(newLabel("pasteAttachments"), systemImage: "document.on.clipboard", id: "paste") {
                 Task { await pasteAttachments(sessionID: session.id) }
-            }),
-            .init(id: "separator-ocr", title: "", separator: true),
-            .init(id: "ocr", title: newLabel("importOCR"), checked: ocrImport, action: { ocrImport.toggle() })
-        ]
-    }
-
-    @ViewBuilder private func attachmentButtons(_ session: ChatSession) -> some View {
-        WorkbenchMenu(newLabel("addMaterials")) {
-            WorkbenchMenuRows(items: attachmentMenuItems(session))
-        }.accessibilityIdentifier("chat-attachments-menu").fixedSize()
-            .disabled(filePanelBusy || session.archived || session.contextChoices?.deletedAt != nil)
-        Button {
-            Task { await pasteAttachments(sessionID: session.id) }
-        } label: { Image(systemName: "document.on.clipboard").frame(width: 28, height: 28) }
-            .buttonStyle(WorkbenchIconButtonStyle())
-            .accessibilityIdentifier("chat-paste-attachments")
-            .help(newLabel("pasteAttachments"))
-            .accessibilityLabel(newLabel("pasteAttachments"))
-            .disabled(session.archived || session.contextChoices?.deletedAt != nil)
+            }.disabled(!editable).accessibilityIdentifier(sidebar ? "chat-paste-attachments-sidebar" : "chat-paste-attachments")
+            WorkbenchMenuDivider()
+            if sidebar {
+                WorkbenchSubmenu(newLabel("importOptions")) {
+                    WorkbenchMenuToggle(newLabel("importOCR"), isOn: $ocrImport)
+                }
+            } else {
+                WorkbenchMenuAction(newLabel("importOCR"), checked: ocrImport, id: "ocr") { ocrImport.toggle() }
+            }
+        } label: { Image(systemName: "plus").font(.system(size: WorkbenchDesign.Icon.action)) }
+            .buttonStyle(ChatChromeIconStyle(diameter: sidebar ? WorkbenchDesign.Height.control : WorkbenchDesign.Height.composerControl,
+                fill: WorkbenchDesign.Ink.block))
+            .help(title).accessibilityLabel(title).accessibilityIdentifier(sidebar ? "chat-attachments-sidebar-menu" : "chat-attachments-menu")
+            .disabled(!sidebar && (filePanelBusy || !editable))
     }
 
     private var chatCommands: WorkbenchChatCommands {
@@ -3170,21 +3362,26 @@ struct ChatWorkbenchView: View {
         WorkbenchMenuAction(label("remove", "移除"), role: .destructive) { removeAttachment(item, owner) }
     }
 
+    private var attachmentHeight: CGFloat {
+        max(WorkbenchDesign.Height.control, ceil(CGFloat(model.chatDisplaySettings.preferences.textPointSize) * 1.4))
+    }
+
     private func attachmentChip(_ item: ChatAttachment, sessionID: UUID) -> some View {
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         return HStack(spacing: 4) {
             Button { present(.preview(item.reference)) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: attachmentIcon(item)).font(.system(size: 12))
-                    Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
-                }.frame(height: 28).contentShape(Capsule())
+                    Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle).frame(maxWidth: attachmentHeight * 6)
+                }.frame(minHeight: attachmentHeight).contentShape(Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: 0)).help(item.name)
             Button { removeAttachment(item, sessionID) } label: {
-                Image(systemName: "xmark").font(.caption2).frame(width: 16, height: 16)
-            }.buttonStyle(ChatChromeIconStyle(diameter: 16)).help(label("remove", "移除")).accessibilityLabel(label("remove", "移除"))
+                Image(systemName: "xmark").font(.caption2)
+            }.buttonStyle(ChatChromeIconStyle(diameter: attachmentHeight - WorkbenchDesign.Space.contentInset))
+                .help(label("remove", "移除")).accessibilityLabel(label("remove", "移除"))
                 .accessibilityIdentifier("chat-attachment-remove-" + item.id.uuidString)
         }
-        .padding(.leading, 10).padding(.trailing, 6).frame(height: 28)
+        .padding(.leading, 10).padding(.trailing, 6).frame(minHeight: attachmentHeight)
         .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
         .modifier(WorkbenchGestureFeedback(shape: WorkbenchControlShape.capsule, ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
         .workbenchContextMenu(shape: .capsule) { attachmentActions(item, sessionID) }
@@ -3193,19 +3390,23 @@ struct ChatWorkbenchView: View {
     private func attachmentRow(_ item: ChatAttachment, removable: Bool, sessionID: UUID) -> some View {
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         let more = clarity("more")
-        return HStack(spacing: 0) {
-            Image(systemName: attachmentIcon(item)).font(.system(size: 14)).frame(width: 14).padding(.trailing, 8)
-            Text(item.name).font(.body).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading).help(item.name).padding(.trailing, 6)
-            Text(attachmentKind(item.reference.kind)).font(.caption).foregroundStyle(palette.ink(0.55))
-                .lineLimit(1).fixedSize().padding(.trailing, 8)
-            Button { present(.preview(item.reference)) } label: { Image(systemName: "eye") }
-                .buttonStyle(ChatChromeIconStyle(diameter: 28)).accessibilityLabel(label("preview", "预览")).help(label("preview", "预览"))
+        let kind = attachmentKind(item.reference.kind)
+        return HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+            Button { present(.preview(item.reference)) } label: {
+                HStack(spacing: WorkbenchDesign.Space.block) {
+                    Image(systemName: attachmentIcon(item)).accessibilityHidden(true)
+                    Text(item.name).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !removable { Text(kind).font(.caption).foregroundStyle(.workbenchDetail) }
+                }.frame(minHeight: WorkbenchDesign.Height.row).contentShape(Rectangle())
+            }.buttonStyle(ChatRowButtonStyle()).help(item.name + " · " + kind)
+                .accessibilityLabel(label("preview", "预览") + " · " + item.name + " · " + kind)
             if removable {
                 WorkbenchMenu(more) { attachmentActions(item, sessionID) } label: { Image(systemName: "ellipsis") }
-                    .buttonStyle(ChatChromeIconStyle(diameter: 28)).accessibilityLabel(more).help(more).padding(.leading, 4)
+                    .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                    .accessibilityLabel(more + " · " + item.name).help(more)
             }
-        }.frame(height: 36)
+        }
             .modifier(WorkbenchGestureFeedback(shape: WorkbenchControlShape.block, ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
             .chatMeasured("attachment-\(item.id.uuidString)", probe: layoutProbe)
     }
@@ -3687,7 +3888,9 @@ struct ChatWorkbenchView: View {
     }
 
     private func returnMessageFocus() {
-        guard sheets.detail == nil, let request = pendingMessageFocus else { return }
+        guard sheets.detail == nil else { return }
+        messagePreview = nil
+        guard let request = pendingMessageFocus else { return }
         pendingMessageFocus = nil
         // Run after the shared child panel restores its native responder.
         DispatchQueue.main.async {
@@ -3777,6 +3980,16 @@ private struct ChatEdit: Identifiable {
     let sessionID: UUID
     let messageID: UUID?
     let text: String
+
+    @MainActor func title(_ language: UILanguageStore?) -> String {
+        switch kind {
+        case .rename: workflowText(language, "close04.chat.rename")
+        case .message: workflowText(language, "chat.createBranch")
+        case .answer: workflowText(language, "chat.editAdopt")
+        case .tags: workflowText(language, "canvas.library.editTags")
+        case .defaultSystem: workflowText(language, "chat.editDefaultSystem")
+        }
+    }
 }
 
 @MainActor
@@ -3789,6 +4002,9 @@ private struct ChatEditForm: View {
     let onCommit: (String) throws -> Void
     let onFlush: () async throws -> Void
     let onSaved: () -> Void
+    @Environment(\.workbenchChildClose) private var closeGate
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @FocusState private var renameFocused: Bool
     @State private var applied = false
     @State private var text: String
     @State private var saving = false
@@ -3809,44 +4025,81 @@ private struct ChatEditForm: View {
         self.edit = edit; self.issue = issue; self.issueCode = issueCode; self.issueArguments = issueArguments; self.onCancel = onCancel; self.onCommit = onCommit; self.onFlush = onFlush; self.onSaved = onSaved
         _text = State(initialValue: edit.text)
     }
+    private var cannotSave: Bool {
+        saving || ((edit.kind == .rename || edit.kind == .message || edit.kind == .answer) &&
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var actionTitle: String {
+        if applied { return CommonText.retrySaving.text(language) }
+        switch edit.kind {
+        case .rename: return newLabel("done")
+        case .message: return label("createBranch", "创建分支")
+        case .answer: return label("saveAndUse", "保存并采用")
+        case .tags, .defaultSystem: return label("save", "保存")
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            let title = switch edit.kind {
-                case .rename: label("rename", "重命名对话")
-                case .message: label("editBranch", "编辑消息 · 创建新分支")
-                case .answer: newLabel("editAdopt")
-                case .tags: newLabel("editTags")
-                case .defaultSystem: newLabel("editDefaultSystem")
+        let pointSize = CGFloat(preferences.textPointSize)
+        let title = edit.title(language)
+        VStack(alignment: .trailing, spacing: WorkbenchDesign.Space.groupInset) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .answer { Text(newLabel("originalPreserved")).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .tags { Text(newLabel("tagLines")).font(.caption).foregroundStyle(.workbenchDetail) }
+                    if edit.kind == .rename {
+                        TextField(title, text: $text)
+                            .textFieldStyle(.plain).font(.system(size: pointSize))
+                            .padding(WorkbenchDesign.Space.block).workbenchInputSurface()
+                            .accessibilityIdentifier("chat-edit-\(edit.sessionID.uuidString)")
+                            .disabled(applied).focused($renameFocused)
+                            .onSubmit(submit)
+                            .onAppear { renameFocused = true }
+                    } else {
+                        NativeTextEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
+                            accessibilityIdentifier: "chat-edit-\(edit.sessionID.uuidString)", accessibilityLabel: title,
+                            onEdit: { text = $0 }, pointSize: pointSize,
+                            contentHeight: chatEditorHeightRange(pointSize: pointSize))
+                            .id(edit.id).fixedSize(horizontal: false, vertical: true).workbenchInputSurface()
+                    }
+                    if let issue = saveFailure ?? issue {
+                        WorkbenchIssueText(raw: issue, key: saveFailure == nil ? issueCode : saveFailureCode,
+                            arguments: saveFailure == nil ? issueArguments : saveFailureArguments)
+                            .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(title).font(.headline)
-            if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.workbenchDetail) }
-            if edit.kind == .answer {
-                Text(newLabel("originalPreserved"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-            }
-            if edit.kind == .tags {
-                Text(newLabel("tagLines"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-            }
-            NativeTextEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
-                accessibilityIdentifier: "chat-edit-\(edit.sessionID.uuidString)", accessibilityLabel: title, onEdit: { text = $0 })
-                .id(edit.id).frame(height: edit.kind == .rename ? 70 : 220).workbenchInputSurface()
-            if let issue = saveFailure ?? issue { WorkbenchIssueText(raw: issue, key: saveFailure == nil ? issueCode : saveFailureCode, arguments: saveFailure == nil ? issueArguments : saveFailureArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            HStack {
-                Spacer()
-                WorkbenchRequestCloseButton(title: label("cancel", "取消"), fallback: onCancel)
-                Button(applied ? CommonText.retrySaving.text(language) : edit.kind == .message ? label("createBranch", "创建分支") : edit.kind == .answer ? label("saveAndUse", "保存并采用") : label("save", "保存")) {
-                    saving = true
-                    Task { defer { saving = false }; do { try await saveDraft(); onSaved() } catch { saveFailure = error.localizedDescription; saveFailureCode = ChatToolIssue.code(error); saveFailureArguments = ChatToolIssue.arguments(error) ?? [:] } }
-                }
-                    .disabled((edit.kind == .rename || edit.kind == .message || edit.kind == .answer) &&
-                              text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            HStack(spacing: WorkbenchDesign.Space.block) {
+                Button {
+                    if let closeGate { closeGate.requestClose() } else { onCancel() }
+                } label: { Text(label("cancel", "取消")).frame(maxWidth: .infinity) }
+                    .buttonStyle(WorkbenchGlassButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(action: submit) { Text(actionTitle).frame(maxWidth: .infinity) }
+                    .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                    .disabled(cannotSave)
                     .accessibilityIdentifier("chat-edit-save")
                     .help(applied ? label("clarity.retrySaveHelp", "只重试保存，不重新生成。") : "")
-            }
-        }.padding(20).frame(maxWidth: .infinity).disabled(saving)
+            }.frame(maxWidth: pointSize * (edit.kind == .rename && !applied ? 14 : 28))
+        }.padding(20).disabled(saving)
         .workbenchCloseProtection(isDirty: applied || text != edit.text, isSaving: saving, allowsDiscard: !applied, save: { try await saveDraft() })
     }
+
+    private func submit() {
+        guard !cannotSave else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do { try await saveDraft(); onSaved() }
+            catch {
+                saveFailure = error.localizedDescription
+                saveFailureCode = ChatToolIssue.code(error)
+                saveFailureArguments = ChatToolIssue.arguments(error) ?? [:]
+            }
+        }
+    }
+
     private func saveDraft() async throws {
         if !applied { try onCommit(text); applied = true }
         try await onFlush()

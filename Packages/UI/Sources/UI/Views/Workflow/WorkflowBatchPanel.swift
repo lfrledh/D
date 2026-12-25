@@ -6,6 +6,8 @@ import SwiftUI
     var revealLibrary: ((WorkflowLibraryContext) -> Void)? = nil
     let inspect: (WorkflowRun, WorkflowPlanCallRecord) -> Void
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     @State private var selected: Set<UUID> = []
     @State private var repetitions = 1
     @State private var seedStrategy: WorkflowBatchSeedStrategy = .fixed
@@ -14,14 +16,17 @@ import SwiftUI
     var body: some View {
         let runsByID = Dictionary(uniqueKeysWithValues: controller.runs.map { ($0.id, $0) })
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(text("batchReview")).font(.caption)
-                Spacer()
-                if controller.isRunning, controller.activeBatchID != nil {
+            if controller.isRunning, controller.activeBatchID != nil {
+                HStack {
                     Button(text("batchPauseReview")) { controller.pause() }.disabled(!controller.canPausePresentation).help(text("batchPauseReview.help"))
                     Button(text("batchCancel")) { Task { await controller.cancel() } }.disabled(controller.activePresentationRun?.status == .cancelling).help(text("batchCancel.help"))
                 }
+            }
+            HStack {
+                Text(text("batchReview")).font(.caption)
+                Spacer()
                 Button(text("continueSelected")) { showPlan = true }
+                    .buttonStyle(WorkbenchPrimaryButtonStyle())
                     .disabled(selected.isEmpty || controller.isRunning || controller.hasPendingSaves)
             }
             WorkbenchScrollView {
@@ -32,11 +37,12 @@ import SwiftUI
                                 Text(WorkflowHumanPresentation.stage(stage, language: language)).font(.headline)
                                 Text(workflowText(language, "workflow.batch.state." + stage.state.rawValue)).font(.caption)
                                 Text(stage.createdAt, style: .time).font(.caption)
-                                Spacer()
-                                let waiting = Self.pendingReviewCount(stage, runsByID: runsByID)
-                                let complete = stage.attempts.filter { $0.state == .completed }.count
-                                Text("\(complete)/\(stage.attempts.count) " + text("batchCompleted") +
-                                     " · \(waiting) " + text("batchWaiting")).font(.caption)
+                            }
+                            let waiting = Self.pendingReviewCount(stage, runsByID: runsByID)
+                            let complete = stage.attempts.filter { $0.state == .completed }.count
+                            Text("\(complete)/\(stage.attempts.count) " + text("batchCompleted") +
+                                 " · \(waiting) " + text("batchWaiting")).font(.caption)
+                            HStack {
                                 if stage.state == .savingBlocked || stage.attempts.contains(where: { $0.state == .savingBlocked }) || (stage.state == .cancelled && controller.hasPendingSaves) {
                                     Button(text("saveOnly")) { Task { await controller.retryBatchSaving(stage.id) } }.disabled(controller.isRunning).help(text("saveOnly.help"))
                                 } else if stage.attempts.contains(where: { $0.state == .queued }), stage.state != .cancelled {
@@ -57,20 +63,22 @@ import SwiftUI
                 }.padding(8)
             }
         }.padding(10)
-            .workbenchSheet(isPresented: $showPlan, title: workflowText(language, "childPanel.name.plan")) {
+            .workbenchSheet(isPresented: $showPlan, title: text("nextStage"), size: .read) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(text("nextStage")).font(.headline)
-                    Stepper(workflowText(language, "container.perInput", arguments: ["count": String(repetitions)]), value: $repetitions, in: 1...64)
-                        .help(workflowText(language, "container.perInput.help"))
-                    Text(workflowText(language, "container.runCount", arguments: ["inputs": String(selected.count), "repetitions": String(repetitions), "total": String(selected.count * repetitions)]))
-                    Text(text("fixedPrefix")).font(.callout)
-                    WorkbenchPicker(text("seedStrategy"), selection: $seedStrategy) {
-                        WorkbenchChoice(text("seedFixed"), value: WorkflowBatchSeedStrategy.fixed)
-                        WorkbenchChoice(text("seedAutomatic"), value: WorkflowBatchSeedStrategy.automatic)
+                    WorkbenchScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Stepper(workflowText(language, "container.perInput", arguments: ["count": String(repetitions)]), value: $repetitions, in: 1...64)
+                                .help(workflowText(language, "container.perInput.help"))
+                            Text(workflowText(language, "container.runCount", arguments: ["inputs": String(selected.count), "repetitions": String(repetitions), "total": String(selected.count * repetitions)]))
+                            Text(text("fixedPrefix")).font(.callout)
+                            WorkbenchPicker(text("seedStrategy"), selection: $seedStrategy) {
+                                WorkbenchChoice(text("seedFixed"), value: WorkflowBatchSeedStrategy.fixed)
+                                WorkbenchChoice(text("seedAutomatic"), value: WorkflowBatchSeedStrategy.automatic)
+                            }
+                            Text(text("seedEffect")).font(.caption)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Text(text("seedEffect")).font(.caption)
                     HStack {
-                        Button(text("cancel")) { showPlan = false }
                         Spacer()
                         Button(text("confirmNextStage")) {
                             let ids = controller.runs.filter { selected.contains($0.id) }.map(\.id), count = repetitions
@@ -81,10 +89,10 @@ import SwiftUI
                                     await controller.runBatchStage(stage)
                                 } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                             }
-                        }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                        }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                             .disabled(selected.isEmpty || selected.count > 256 / repetitions || controller.isRunning || controller.hasPendingSaves)
                     }
-                }.padding(24).frame(width: 480)
+                }.padding(WorkbenchDesign.Space.contentInset)
             }
     }
 
@@ -109,39 +117,45 @@ import SwiftUI
     }
 
     private func row(_ attempt: WorkflowBatchAttempt, stageID: UUID, run: WorkflowRun) -> some View {
-        HStack(alignment: .top) {
-            let reason = controller.batchContinuationIssue(run.id)
-            Toggle(isOn: Binding(get: { selected.contains(run.id) }, set: { if $0 { selected.insert(run.id) } else { selected.remove(run.id) } })) {
-                Text(workflowText(language, "workflow.batch.attemptOrdinal", arguments: ["ordinal": String(attempt.ordinal)])).monospacedDigit()
-            }.disabled(reason != nil || controller.isRunning).help(reason.map { workflowText(language, $0.code ?? "workflow.batch.issue.unsettled", fallback: $0.reason) } ?? "")
-            VStack(alignment: .leading) {
-                Text(WorkflowHumanPresentation.runStatus(run, language: language))
-                if let parent = run.batchParent, let parentRun = controller.runs.first(where: { $0.id == parent.runID }) {
-                    Text(text("fixedParent") + " " + WorkflowHumanPresentation.run(parentRun, in: controller.runs, stages: controller.batchStages, language: language)).font(.caption)
-                }
-                if let schedule = run.planCheckpoint?.batchSeeds {
-                    DisclosureGroup(text("actualSeeds")) {
-                        ForEach(Array(schedule.assignments.enumerated()), id: \.offset) { index, item in
-                            Text("\(index + 1) · \(item.value)").font(.caption.monospaced()).textSelection(.enabled)
-                        }
-                        Text(text("seedInherited")).font(.caption)
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let checked = selected.contains(run.id)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            HStack(alignment: .top) {
+                let reason = controller.batchContinuationIssue(run.id)
+                Toggle(isOn: Binding(get: { selected.contains(run.id) }, set: { if $0 { selected.insert(run.id) } else { selected.remove(run.id) } })) {
+                    Text(workflowText(language, "workflow.batch.attemptOrdinal", arguments: ["ordinal": String(attempt.ordinal)])).monospacedDigit()
+                }.toggleStyle(WorkbenchCheckboxStyle()).disabled(reason != nil || controller.isRunning).help(reason.map { workflowText(language, $0.code ?? "workflow.batch.issue.unsettled", fallback: $0.reason) } ?? "")
+                VStack(alignment: .leading) {
+                    Text(WorkflowReviewStatus.title(run, language: language))
+                    if let parent = run.batchParent, let parentRun = controller.runs.first(where: { $0.id == parent.runID }) {
+                        Text(text("fixedParent") + " " + WorkflowHumanPresentation.run(parentRun, in: controller.runs, stages: controller.batchStages, language: language)).font(.caption)
                     }
+                    if let schedule = run.planCheckpoint?.batchSeeds {
+                        DisclosureGroup(text("actualSeeds")) {
+                            ForEach(Array(schedule.assignments.enumerated()), id: \.offset) { index, item in
+                                Text("\(index + 1) · \(item.value)").font(.caption.monospaced()).textSelection(.enabled)
+                            }
+                            Text(text("seedInherited")).font(.caption)
+                        }
+                    }
+                    if let seconds = attempt.activeSeconds {
+                        Text(text("activeTime") + String(format: " %.2f s", seconds)).font(.caption)
+                    } else { Text(text("timeUnrecorded")).font(.caption) }
                 }
-                if let seconds = attempt.activeSeconds {
-                    Text(text("activeTime") + String(format: " %.2f s", seconds)).font(.caption)
-                } else { Text(text("timeUnrecorded")).font(.caption) }
             }
-            Spacer()
             if let revealLibrary {
-                Button(CommonText.showInProjectAssetLibrary.text(language), systemImage: "tray.full") {
+                WorkbenchActionRow(CommonText.showInProjectAssetLibrary.text(language), icon: "tray.full") {
                     revealLibrary(.init(controller: controller, source: .attempt(stage: stageID, attempt: attempt.id, run: run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: language)))
                 }.accessibilityIdentifier("attempt-locate-results")
             }
             ForEach(Self.pendingReviews(in: run, attempt: attempt)) { record in
-                Button(text(Self.reviewActionKey(for: record.step, registry: controller.registry))) { inspect(run, record) }
+                WorkbenchActionRow(text(Self.reviewActionKey(for: record.step, registry: controller.registry)), icon: "checklist") {
+                    inspect(run, record)
+                }
             }
             if let intent = controller.containerSubmission(forParent: run.id), intent.choices.first(where: { !$0.selectedIDs.isEmpty })?.call.address.runID == run.id {
-                Button(workflowText(language, controller.hasPendingSaves ? "metadata.panel.workspace.saveOnly" : "container.continueSaved")) {
+                WorkbenchActionRow(workflowText(language, controller.hasPendingSaves ? "metadata.panel.workspace.saveOnly" : "container.continueSaved"),
+                                   icon: controller.hasPendingSaves ? "tray.and.arrow.down" : "play", opens: false) {
                     Task {
                         do {
                             if controller.hasPendingSaves { _ = try await controller.retryContainerSaving(intent.scope); return }
@@ -152,13 +166,15 @@ import SwiftUI
                     .help(workflowText(language, controller.hasPendingSaves ? "metadata.panel.workspace.saveOnly.help" : "container.continueSaved.help"))
             }
             if [.failed, .interrupted].contains(attempt.state) {
-                Button(text("newAttempt")) {
+                WorkbenchActionRow(text("newAttempt"), icon: "arrow.clockwise", opens: false) {
                     Task {
                         do { let id = try await controller.retryBatchAttempt(run.id); await controller.runBatchStage(id) }
                         catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
                 }.disabled(controller.isRunning || controller.hasPendingSaves).help(text("newAttempt.help"))
             }
-        }.font(.callout).padding(.vertical, 3)
+        }.font(.callout).fontWeight(checked ? .semibold : nil)
+            .padding(WorkbenchDesign.Space.compactInset)
+            .background(checked ? palette.ink(WorkbenchDesign.Ink.listSelected) : Color.clear, in: WorkbenchControlShape.block)
     }
 }

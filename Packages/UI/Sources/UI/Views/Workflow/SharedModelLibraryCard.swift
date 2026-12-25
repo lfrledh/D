@@ -54,9 +54,9 @@ struct PickerModelFacts {
         downloading = progress
     }
 
-    @MainActor func subtitle(_ language: UILanguageStore?) -> String {
+    @MainActor func subtitle(_ language: UILanguageStore?, includeSize: Bool = true) -> String {
         var elements: [String] = []
-        if let bytes, bytes > 0 { elements.append(ModelLibraryModel.formatBytes(bytes)) }
+        if includeSize, let bytes, bytes > 0 { elements.append(ModelLibraryModel.formatBytes(bytes)) }
         if let estimate, estimate > 0 {
             let fits = estimate <= ProcessInfo.processInfo.physicalMemory
             if fits { elements.append(workflowText(language, "start.picker.fits")) }
@@ -162,79 +162,93 @@ struct SharedModelVariantCard: View {
         if canvasSidebar { sidebarCard } else if selectingQuickModel { pickerCard } else { detailedCard }
     }
 
+    private var pickerStatus: String {
+        var parts: [String] = []
+        if currentModel { parts.append(workflowText(language, "library.currentModel")) }
+        if let unavailable {
+            parts.append(unavailable)
+        } else if let percent = facts?.downloading {
+            parts.append(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
+        } else if facts?.installed == true {
+            parts.append(workflowText(language, "start.picker.ready"))
+        } else if facts?.notDownloaded == true {
+            parts.append(workflowText(language, "start.picker.notDownloaded"))
+        } else {
+            parts.append(readiness)
+        }
+        if let hint = facts?.subtitle(language, includeSize: false), !hint.isEmpty { parts.append(hint) }
+        return parts.joined(separator: " · ")
+    }
+
     private var pickerCard: some View {
         let viewOnly = (currentModel && functions.isEmpty) || unavailable != nil || facts?.viewOnly == true
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            HStack(spacing: WorkbenchDesign.Space.gap) {
+                if currentModel {
+                    Image(systemName: "checkmark").foregroundStyle(.workbenchPrimary).accessibilityHidden(true)
+                }
                 Button {
                     if !viewOnly, let first = functions.first, insertionIssue(first.id) == nil { add(first.id) }
                     else { info() }
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(entry.item.title).font(.headline)
-                        if currentModel {
-                            Label(workflowText(language, "library.currentModel"), systemImage: "checkmark")
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        if let facts {
-                            let subtitle = facts.subtitle(language)
-                            if !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.workbenchDetail) }
-                        }
-                        if let unavailable {
-                            Text(unavailable).font(.callout).foregroundStyle(.workbenchDetail)
-                        } else if let percent = facts?.downloading {
-                            Text(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
-                        } else if facts?.installed == true {
-                            Text(workflowText(language, "start.picker.ready"))
-                        } else if facts?.notDownloaded == true {
-                            Text(workflowText(language, "start.picker.notDownloaded")).font(.caption).foregroundStyle(.workbenchDetail)
-                        } else if entry.item.readiness != .unknown {
-                            Text(readiness).font(.caption).foregroundStyle(.workbenchDetail)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    ModelSummaryRow(name: entry.item.title, descriptor: SharedModelLibraryCard.descriptor(entry),
+                                    fallbackPurpose: entry.item.detail, bytes: facts?.bytes, status: pickerStatus,
+                                    selected: selected)
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: 0))
+                if !viewOnly, !currentModel, functions.count == 1, let function = functions.first {
+                    Button(pickerTitle) { add(function.id) }
+                        .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                        .disabled(insertionIssue(function.id) != nil)
+                        .accessibilityIdentifier("use-model-" + entry.id + "-" + function.id)
+                }
+                if viewOnly && !currentModel && unavailable == nil {
+                    Button(action: info) { Image(systemName: "eye") }
+                        .buttonStyle(WorkbenchIconButtonStyle())
+                        .help(workflowText(language, "canvas.assets.preview"))
+                        .accessibilityLabel(workflowText(language, "canvas.assets.preview"))
+                }
                 Button(action: info) { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
+                if !viewOnly { preparationMenu }
             }
-            if viewOnly {
-                if !currentModel && unavailable == nil { Button(workflowText(language, "canvas.assets.preview"), action: info) }
-            } else {
-            ForEach(functions, id: \.id) { function in
-                HStack {
-                    if currentModel || functions.count > 1 { Text(WorkflowCanvasPresentation.operationTitle(function, language: language)).font(.callout) }
-                    Spacer(minLength: 0)
-                    Button(pickerTitle) { add(function.id) }
-                        .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(insertionIssue(function.id) != nil)
+            if !viewOnly && (currentModel || functions.count > 1) {
+                ForEach(functions, id: \.id) { function in
+                    WorkbenchActionRow(WorkflowCanvasPresentation.operationTitle(function, language: language),
+                                       icon: "arrow.right", value: pickerTitle, opens: false) { add(function.id) }
+                        .disabled(insertionIssue(function.id) != nil)
                         .accessibilityIdentifier("use-model-" + entry.id + "-" + function.id)
                 }
             }
-            if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
-            }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(unavailable != nil || facts?.rank == 3 ? 0.6 : 1)
-            .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
+        }.padding(WorkbenchDesign.Space.inset).frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .block))
             .accessibilityElement(children: .contain).accessibilityIdentifier("model-variant-card-" + entry.id)
     }
+
+    @ViewBuilder private var preparationMenu: some View {
+        if let prepareTitle {
+            WorkbenchMenu(prepareTitle, keyboardFocusable: true) {
+                WorkbenchMenuAction(prepareTitle, action: prepare)
+            } label: { Image(systemName: "ellipsis") }
+                .buttonStyle(WorkbenchIconButtonStyle()).help(prepareTitle).accessibilityLabel(prepareTitle)
+        }
+    }
+
     private var detailedCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 4) {
-                Text(entry.item.title).font(.headline).lineLimit(2).help(entry.item.title)
-                Spacer(minLength: 0)
+            HStack(spacing: WorkbenchDesign.Space.gap) {
+                ModelSummaryRow(name: entry.item.title, descriptor: SharedModelLibraryCard.descriptor(entry),
+                                fallbackPurpose: entry.item.detail, bytes: facts?.bytes, status: readiness, selected: selected)
                 Button(action: info) { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
+                preparationMenu
             }
             ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: .caption)
-            if let descriptor = SharedModelLibraryCard.descriptor(entry) {
-                Text(ModelNodeUILocalization.summary(descriptor, language: language)).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(3)
-            }
-            Text(readiness).font(.caption).foregroundStyle(.workbenchDetail)
             ForEach(shown, id: \.id) { function in
                 functionRow(function)
             }
             if functions.count > 3 {
-                Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                WorkbenchActionRow(t(expanded ? "fewer" : "more"), icon: expanded ? "chevron.up" : "chevron.down", opens: false) { expanded.toggle() }
             }
-            if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
             if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
@@ -242,7 +256,6 @@ struct SharedModelVariantCard: View {
             .accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     @Environment(\.chatDisplayPreferences) private var displayPreferences
-    @Environment(\.colorScheme) private var scheme
     private func sidebarFont(_ size: CGFloat) -> Font {
         .system(size: size * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body)
     }
@@ -255,8 +268,8 @@ struct SharedModelVariantCard: View {
             if functions.isEmpty {
                 Button(action: info) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                        Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
-                        Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
+                        Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body)).fontWeight(selected ? .semibold : .regular)
+                        if prepareTitle == nil { Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle())
@@ -268,7 +281,7 @@ struct SharedModelVariantCard: View {
                 HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     Button { choose(); add(definition.id) } label: {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                            Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
+                            Text(title).font(sidebarFont(WorkbenchDesign.Font.body)).fontWeight(selected ? .semibold : .regular)
                             Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
@@ -279,17 +292,14 @@ struct SharedModelVariantCard: View {
                     .workflowLocalDrag { drag(definition.id) }
             }
             if functions.count > 3 {
-                Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }
-                    .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                WorkbenchActionRow(t(expanded ? "fewer" : "more"), icon: expanded ? "chevron.up" : "chevron.down", opens: false) { expanded.toggle() }
             }
-            if let prepareTitle {
-                let palette = displayPreferences.resolvedAppearance.palette(for: displayPreferences.preferredColorScheme ?? scheme)
-                Button(action: prepare) {
-                    Text(prepareTitle)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: WorkbenchDesign.Height.control)
-                        .background(palette.ink(WorkbenchDesign.Ink.subtleButton), in: Capsule())
-                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+            if prepareTitle != nil {
+                HStack(spacing: WorkbenchDesign.Space.gap) {
+                    Text(readiness).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                    Spacer(minLength: 0)
+                    preparationMenu
+                }.padding(.horizontal, WorkbenchDesign.Space.contentInset)
             }
             if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.workbenchDetail) }
         }.accessibilityIdentifier("model-variant-card-" + entry.id)

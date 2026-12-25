@@ -25,6 +25,7 @@ struct ChatDisplayPreferencesPanel: View {
     @State private var thumbnailURL: URL?
     @State private var wallpaperPanel: NSOpenPanel?
     @State private var selectionTicket = UUID()
+    @State private var paletteExpanded = false
     @State private var editingScheme: ColorScheme = .light
     @State private var hexDrafts: [String: String] = [:]
 
@@ -127,73 +128,82 @@ struct ChatDisplayPreferencesPanel: View {
         let key = draftKey(field)
         let draft = hexDrafts[key]
         let title = label("palette." + field.rawValue)
-        return VStack(alignment: .leading, spacing: 3) {
-            ColorPicker(title, selection: Binding(get: { paletteColor(field.value(in: selectedPalette)) }, set: { value in
-                guard let rgb = NSColor(value).usingColorSpace(.sRGB) else { return }
-                editHex(field, value: String(format: "#%02X%02X%02X", Int((rgb.redComponent * 255).rounded()), Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded())))
-            }), supportsOpacity: false)
-            TextField(title, text: Binding(
-                get: { hexDrafts[key] ?? field.value(in: selectedPalette) },
-                set: { editHex(field, value: $0) }))
-                .textFieldStyle(WorkbenchGlassTextFieldStyle())
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("workbench-\(key)")
+        return VStack(alignment: .leading) {
+            WorkbenchSettingRow(title) {
+                HStack {
+                    ColorPicker(title, selection: Binding(get: { paletteColor(field.value(in: selectedPalette)) }, set: { value in
+                        guard let rgb = NSColor(value).usingColorSpace(.sRGB) else { return }
+                        editHex(field, value: String(format: "#%02X%02X%02X", Int((rgb.redComponent * 255).rounded()),
+                            Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded())))
+                    }), supportsOpacity: false).labelsHidden()
+                    TextField(title, text: Binding(
+                        get: { hexDrafts[key] ?? field.value(in: selectedPalette) },
+                        set: { editHex(field, value: $0) }))
+                        .textFieldStyle(WorkbenchGlassTextFieldStyle())
+                        .frame(maxWidth: CGFloat(state.preferences.textPointSize) * 8)
+                        .accessibilityLabel(title)
+                        .accessibilityIdentifier("workbench-\(key)")
+                }
+            }
             if let draft, !WorkbenchPalette.isValidHex(draft) {
-                Text(label("palette.invalid"))
-                    .font(.caption).foregroundStyle(.red)
+                Text(label("palette.invalid")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
             }
         }
     }
 
     private func appearancePreview(for scheme: ColorScheme) -> some View {
         let palette = state.preferences.resolvedAppearance.palette(for: scheme)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(label("preview.title")).font(.caption.weight(.semibold))
-            VStack(alignment: .leading, spacing: 5) {
+        let radius = WorkbenchDesign.Radius.sheetBlock
+        let points = CGFloat(state.preferences.textPointSize)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            Text(label("preview.title")).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.dividerGap) {
                 Text(label("preview.heading"))
-                    .font(.headline).foregroundStyle(palette.foregroundColor)
-                Text(label("preview.body"))
-                    .font(.subheadline).foregroundStyle(palette.secondaryColor)
-                Text(label("preview.link"))
-                    .font(.subheadline).foregroundStyle(palette.accentColor)
+                    .workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold).foregroundStyle(palette.foregroundColor)
+                Text(label("preview.body")).foregroundStyle(palette.secondaryColor)
+                Text(label("preview.link")).foregroundStyle(palette.accentColor)
             }
-            .padding(12)
+            .padding(WorkbenchDesign.Space.contentInset)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .workbenchPanel(cornerRadius: 12)
-            HStack(alignment: .top, spacing: 12) {
-                ZStack(alignment: .topLeading) {
-                    Text(label("preview.node")).padding(12)
-                        .frame(width: 140, height: 76).workbenchPanel(cornerRadius: 12)
-                        .workbenchSurface(.node, group: previewGroup + ":back")
-                    Text(label("preview.result")).padding(12)
-                        .frame(width: 140, height: 76).workbenchPanel(cornerRadius: 12)
-                        .workbenchSurface(.node, group: previewGroup + ":front").offset(x: 26, y: 26)
-                }.frame(width: 170, height: 110)
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(label("preview.tools"))
-                        Spacer()
-                        WorkbenchMenu(label("preview.menu")) {
+            .workbenchPanel(cornerRadius: radius)
+            // Keep text out of other samples' glass edges and backdrop sampling.
+            HStack(spacing: WorkbenchDesign.Space.contentInset) {
+                ForEach(["node", "result"], id: \.self) { sample in
+                    Text(label("preview." + sample))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, WorkbenchDesign.Space.block)
+                        .padding(.vertical, points * 2.5)
+                        .frame(maxWidth: points * 12)
+                        .workbenchPanel(cornerRadius: radius)
+                        .workbenchSurface(.node, group: previewGroup + ":" + sample)
+                }
+            }.frame(maxWidth: .infinity)
+            VStack(spacing: WorkbenchDesign.Space.compactInset) {
+                HStack {
+                    Text(label("preview.tools"))
+                    Spacer()
+                    WorkbenchMenu(label("preview.menu")) {
+                        WorkbenchMenuAction(label("preview.fake")) { }
+                        WorkbenchSubmenu(label("preview.submenu")) {
                             WorkbenchMenuAction(label("preview.fake")) { }
-                            WorkbenchSubmenu(label("preview.submenu")) {
-                                WorkbenchMenuAction(label("preview.fake")) { }
-                            }
                         }
-                    }.padding(8).workbenchPanel(cornerRadius: 0).workbenchSurface(.scrollEdge)
-                    WorkbenchScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(1...12, id: \.self) { index in
-                                Text(label("preview.row") + " " + String(index)).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }.padding(8)
-                    }.frame(height: 70)
-                }.environment(\.workbenchSurfaceGroup, previewGroup + ":scroll")
-            }
+                    }
+                }.padding(WorkbenchDesign.Space.block).workbenchPanel(cornerRadius: radius).workbenchSurface(.scrollEdge)
+                WorkbenchScrollView {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                        ForEach(1...12, id: \.self) { index in
+                            Text(label("preview.row") + " " + String(index)).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.padding(WorkbenchDesign.Space.block)
+                }.frame(height: points * 6)
+            }.environment(\.workbenchSurfaceGroup, previewGroup + ":scroll")
         }
+        .foregroundStyle(palette.foregroundColor)
         .environment(\.chatDisplayPreferences, previewPreferences(for: scheme))
         .environment(\.colorScheme, scheme)
-        .padding(12)
-        .background(palette.canvasColor, in: RoundedRectangle(cornerRadius: 12))
+        .padding(WorkbenchDesign.Space.contentInset)
+        .background(palette.canvasColor, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workbench-appearance-preview")
     }
@@ -240,7 +250,7 @@ struct ChatDisplayPreferencesPanel: View {
         let url = state.wallpaperURL()
         let cached = state.backgroundTextures.entry
         let image = cached?.url == url ? cached?.image : (thumbnailURL == url ? wallpaperThumbnail : nil)
-        return RoundedRectangle(cornerRadius: WorkbenchDesign.Sheet.swatchRadius).fill(palette.canvasColor)
+        return RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock).fill(palette.canvasColor)
             .overlay {
                 if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
             }
@@ -258,63 +268,69 @@ struct ChatDisplayPreferencesPanel: View {
                 thumbnailURL = url
                 wallpaperThumbnail = thumbnail
             }
-            .frame(width: WorkbenchDesign.Sheet.swatchWidth, height: WorkbenchDesign.Sheet.swatchHeight)
-            .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Sheet.swatchRadius, style: .continuous))
+            .aspectRatio(WorkbenchDesign.Sheet.swatchWidth / WorkbenchDesign.Sheet.swatchHeight, contentMode: .fit)
+            .frame(maxWidth: WorkbenchDesign.Sheet.swatchWidth)
+            .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock, style: .continuous))
             .accessibilityHidden(true)
     }
 
     private func glassSlider(_ title: String, value: Double, draft: ReferenceWritableKeyPath<WorkbenchGlassPreview, Double?>,
-                             setting: WritableKeyPath<WorkbenchLocalAppearance, Double?>, help: String) -> some View {
+                             setting: WritableKeyPath<WorkbenchLocalAppearance, Double?>, help: String,
+                             note: String? = nil) -> some View {
         let preview = glassPreview
         let percent = WorkbenchDisplayFormat.percent(Int(((preview[keyPath: draft] ?? value) * 100).rounded()), language: language)
-        return VStack(alignment: .leading) {
-            Text(WorkbenchDisplayFormat.labelValue(title, percent, language: language))
-            WorkbenchValueSlider(value: value, label: title, preview: { preview[keyPath: draft] = $0 },
-                commit: { next in
-                    guard supportsNativeGlass else { return }
-                    changeLocal { $0[keyPath: setting] = next }
-                })
-                .frame(height: 24)
-                .workbenchHelp(help)
-        }.disabled(!supportsNativeGlass)
+        return WorkbenchSettingRow(WorkbenchDisplayFormat.labelValue(title, percent, language: language), note: note) {
+            WorkbenchSettingSlider(title: title, value: value, preview: { preview[keyPath: draft] = $0 }) { next in
+                guard supportsNativeGlass else { return }
+                changeLocal { $0[keyPath: setting] = next }
+            }
+            .accessibilityValue(percent).workbenchHelp(help)
+            .disabled(!supportsNativeGlass)
+        }
+    }
+
+    private func panelText(_ key: String) -> String {
+        workflowText(language, "chat.displayPreferencesPanel." + key)
     }
 
     private var canvasSettings: some View {
-        Section(workflowText(language, "chat.displayPreferencesPanel.canvasAndPanels")) {
-            LabeledContent(workflowText(language, "refinement.appearance.palette.canvas"),
-                value: state.preferences.appearance?.local?.wallpaper == nil
-                    ? workflowText(language, "chat.displayPreferencesPanel.solidColor") : workflowText(language, "chat.displayPreferencesPanel.localImage"))
-            Text(workflowText(language, "chat.displayPreferencesPanel.theCanvasDefaultsToASolidColorYouCanChoose"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
-            HStack {
-                wallpaperPreview
-                Button(workflowText(language, "chat.displayPreferencesPanel.chooseBackgroundImage"), action: chooseWallpaper).workbenchHelp("SETTINGS-WALLPAPER")
-                    .disabled(choosingWallpaper || state.wallpaperPreparing || state.appearanceDirectory == nil)
-                Button(workflowText(language, "chat.displayPreferencesPanel.restoreSolidColor")) { state.restoreSolidCanvas() }.workbenchHelp("SETTINGS-SOLID")
+        let local = state.preferences.resolvedAppearance.local ?? .init()
+        let canvas = workflowText(language, "refinement.appearance.palette.canvas")
+        let material = panelText("panelMaterial")
+        return Section(panelText("canvasAndPanels")) {
+            VStack(alignment: .leading) {
+                WorkbenchSettingRow(canvas, note: panelText("theCanvasDefaultsToASolidColorYouCanChoose")) {
+                    HStack {
+                        Text(panelText(state.preferences.appearance?.local?.wallpaper == nil ? "solidColor" : "localImage"))
+                        wallpaperPreview
+                    }
+                }
+                if state.wallpaperPreparing { ProgressView().controlSize(.small) }
+                if state.wallpaperIssue {
+                    Text(panelText("theCanvasImageCouldNotBePreparedOrReadYour")).workbenchSettingNote()
+                }
             }
-            if state.wallpaperPreparing { ProgressView().controlSize(.small) }
-            if state.wallpaperIssue {
-                Text(workflowText(language, "chat.displayPreferencesPanel.theCanvasImageCouldNotBePreparedOrReadYour"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+            WorkbenchActionRow(panelText("chooseBackgroundImage"), icon: "photo", action: chooseWallpaper)
+                .workbenchHelp("SETTINGS-WALLPAPER")
+                .disabled(choosingWallpaper || state.wallpaperPreparing || state.appearanceDirectory == nil)
+            WorkbenchActionRow(panelText("restoreSolidColor"), icon: "arrow.counterclockwise", opens: false) {
+                state.restoreSolidCanvas()
+            }.workbenchHelp("SETTINGS-SOLID")
+            WorkbenchSettingRow(material, note: state.preferences.appearance?.local == nil
+                ? panelText("yourPreviousCanvasColorBlendIsPreservedUntilYouChoose") : nil) {
+                WorkbenchSettingPicker(material, selection: Binding(
+                    get: { state.preferences.appearance?.local?.material ?? .solid },
+                    set: { value in changeLocal { $0.material = value } })) {
+                        WorkbenchChoice(panelText("appLocalGlass"), value: WorkbenchLocalAppearance.Material.glass)
+                        WorkbenchChoice(panelText("solid"), value: WorkbenchLocalAppearance.Material.solid)
+                    }.workbenchHelp("SETTINGS-MATERIAL")
             }
-            WorkbenchPicker(workflowText(language, "chat.displayPreferencesPanel.panelMaterial"), selection: Binding(
-                get: { state.preferences.appearance?.local?.material ?? .solid },
-                set: { value in changeLocal { $0.material = value } })) {
-                    WorkbenchChoice(workflowText(language, "chat.displayPreferencesPanel.appLocalGlass"), value:WorkbenchLocalAppearance.Material.glass)
-                    WorkbenchChoice(workflowText(language, "chat.displayPreferencesPanel.solid"), value:WorkbenchLocalAppearance.Material.solid)
-                }.workbenchHelp("SETTINGS-MATERIAL")
-            if state.preferences.appearance?.local == nil {
-                Text(workflowText(language, "chat.displayPreferencesPanel.yourPreviousCanvasColorBlendIsPreservedUntilYouChoose"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-            }
-            let local = state.preferences.resolvedAppearance.local ?? .init()
-            glassSlider(workflowText(language, "chat.displayPreferencesPanel.baseTint"), value: local.resolvedTint,
+            glassSlider(panelText("baseTint"), value: local.resolvedTint,
                         draft: \.tint, setting: \.tint, help: "SETTINGS-AMOUNT")
             glassSlider(consistencyText(language, "SETTINGS-TRANSPARENCY"), value: local.resolvedTransparency,
-                        draft: \.transparency, setting: \.transparency, help: "SETTINGS-TRANSPARENCY")
-            Text(workflowText(language, "chat.displayPreferencesPanel.glassHelp"))
-                .font(.caption).foregroundStyle(.workbenchDetail)
-            Button(workflowText(language, "chat.displayPreferencesPanel.restoreGlassDefaults")) {
+                        draft: \.transparency, setting: \.transparency, help: "SETTINGS-TRANSPARENCY",
+                        note: panelText("glassHelp"))
+            WorkbenchActionRow(panelText("restoreGlassDefaults"), icon: "arrow.counterclockwise", opens: false) {
                 glassPreview.tint = nil
                 glassPreview.transparency = nil
                 changeLocal { $0.tint = nil; $0.transparency = nil }
@@ -323,57 +339,39 @@ struct ChatDisplayPreferencesPanel: View {
         }.disabled(state.hasInvalidStoredRecord)
     }
 
-    var body: some View {
-        WorkbenchSheetForm {
-            if state.hasInvalidStoredRecord {
-                Text(label("invalidRecord"))
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("chat-display-invalid-record")
-                Button(label("resetSettings")) { state.reset() }
-                    .accessibilityIdentifier("chat-display-reset")
-            }
-
-            Section {
-            WorkbenchPicker(label("theme"), selection: Binding(
-                get: { state.preferences.theme }, set: { value in change { $0.theme = value } })) {
-                    WorkbenchChoice(label("system"), value:ChatDisplayPreferences.Theme.system)
-                    WorkbenchChoice(label("light"), value:ChatDisplayPreferences.Theme.light)
-                    WorkbenchChoice(label("dark"), value:ChatDisplayPreferences.Theme.dark)
-                }
-                .accessibilityIdentifier("chat-display-theme").workbenchHelp("SETTINGS-THEME")
-
-            }.disabled(state.hasInvalidStoredRecord)
-
-            canvasSettings
-
-            Section(label("effects")) {
-                if state.preferences.appearance?.local == nil {
-                VStack(alignment: .leading) {
-                    let value = WorkbenchDisplayFormat.percent(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100), language: language)
-                    Text(WorkbenchDisplayFormat.labelValue(label("backgroundTransparency"), value, language: language))
-                    WorkbenchValueSlider(value: state.preferences.resolvedAppearance.backgroundTransparency,
-                        label: label("backgroundTransparency"), preview: { blendDraft = $0 },
-                        commit: { value in change { preferences in
-                            var appearance = preferences.resolvedAppearance; appearance.backgroundTransparency = value; preferences.appearance = appearance
-                        } }).frame(height: 24)
-                        .accessibilityLabel(label("backgroundTransparency"))
-                        .accessibilityValue(value)
+    private var effectSettings: some View {
+        let appearance = state.preferences.resolvedAppearance
+        return Section(label("effects")) {
+            if state.preferences.appearance?.local == nil {
+                let value = WorkbenchDisplayFormat.percent(Int(((blendDraft ?? appearance.backgroundTransparency) * 100).rounded()), language: language)
+                WorkbenchSettingRow(WorkbenchDisplayFormat.labelValue(label("backgroundTransparency"), value, language: language),
+                                    note: label("backgroundBlendHint")) {
+                    WorkbenchSettingSlider(title: label("backgroundTransparency"), value: appearance.backgroundTransparency,
+                        preview: { blendDraft = $0 }) { value in
+                            change { preferences in
+                                var appearance = preferences.resolvedAppearance
+                                appearance.backgroundTransparency = value
+                                preferences.appearance = appearance
+                            }
+                        }
+                        .accessibilityLabel(label("backgroundTransparency")).accessibilityValue(value)
                         .accessibilityIdentifier("workbench-background-transparency")
                         .help(label("backgroundBlendHint"))
                 }
+            }
+            let value = WorkbenchDisplayFormat.percent(Int(((motionDraft ?? appearance.motion) * 100).rounded()), language: language)
+            WorkbenchSettingRow(WorkbenchDisplayFormat.labelValue(label("motion"), value, language: language)) {
+                WorkbenchSettingSlider(title: label("motion"), value: appearance.motion, preview: { motionDraft = $0 }) { value in
+                    change { preferences in
+                        var appearance = preferences.resolvedAppearance
+                        appearance.motion = value
+                        preferences.appearance = appearance
+                    }
                 }
-                VStack(alignment: .leading) {
-                    let value = WorkbenchDisplayFormat.percent(Int(state.preferences.resolvedAppearance.motion * 100), language: language)
-                    Text(WorkbenchDisplayFormat.labelValue(label("motion"), value, language: language))
-                    WorkbenchValueSlider(value: state.preferences.resolvedAppearance.motion,
-                        label: label("motion"), preview: { motionDraft = $0 },
-                        commit: { value in change { preferences in
-                            var appearance = preferences.resolvedAppearance; appearance.motion = value; preferences.appearance = appearance
-                        } }).frame(height: 24)
-                        .accessibilityLabel(label("motion"))
-                        .accessibilityValue(value)
-                        .accessibilityIdentifier("workbench-motion").workbenchHelp("SETTINGS-MOTION")
-                }
+                .accessibilityLabel(label("motion")).accessibilityValue(value)
+                .accessibilityIdentifier("workbench-motion").workbenchHelp("SETTINGS-MOTION")
+            }
+            WorkbenchSettingRow(label("lightweight"), note: label("performanceNote")) {
                 Toggle(label("lightweight"), isOn: Binding(
                     get: { state.preferences.resolvedAppearance.lightweight },
                     set: { value in change { preferences in
@@ -381,39 +379,49 @@ struct ChatDisplayPreferencesPanel: View {
                         appearance.lightweight = value
                         preferences.appearance = appearance
                     } }))
-                    .accessibilityIdentifier("workbench-lightweight")
-                Text(label("performanceNote"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
+                    .labelsHidden().accessibilityIdentifier("workbench-lightweight")
             }
-            .disabled(state.hasInvalidStoredRecord)
-            Section(consistencyText(language, "copy.textDisplay")) {
-            Stepper(value: Binding(get: { state.preferences.textPointSize },
-                                   set: { value in change { $0.textPointSize = value } }), in: 12...28) {
-                Text(WorkbenchDisplayFormat.labelValue(label("textSize"),
-                    WorkbenchDisplayFormat.points(state.preferences.textPointSize, language: language), language: language))
-            }
-            .accessibilityIdentifier("chat-display-text-size")
+        }.disabled(state.hasInvalidStoredRecord)
+    }
 
-            Stepper(value: Binding(get: { state.preferences.transcriptWidth },
-                                   set: { value in change { $0.transcriptWidth = value } }), in: 480...1100, step: 20) {
-                Text(WorkbenchDisplayFormat.labelValue(label("transcriptWidth"),
-                    WorkbenchDisplayFormat.points(state.preferences.transcriptWidth, language: language), language: language))
-            }
-            .accessibilityIdentifier("chat-display-transcript-width")
-
-            Toggle(label("wrapCode"), isOn: Binding(
-                get: { state.preferences.wrapsCode }, set: { value in change { $0.wrapsCode = value } }))
-                .accessibilityIdentifier("chat-display-code-wrap")
-
-            }.disabled(state.hasInvalidStoredRecord)
-            DisclosureGroup(consistencyText(language, "copy.advancedColors")) {
-            Section(label("colors")) {
-                WorkbenchPicker(label("editingPalette"), selection: $editingScheme) {
-                    WorkbenchChoice(label("light"), value:ColorScheme.light)
-                    WorkbenchChoice(label("dark"), value:ColorScheme.dark)
+    private var textSettings: some View {
+        Section(consistencyText(language, "copy.textDisplay")) {
+            WorkbenchSettingRow(label("textSize")) {
+                HStack {
+                    Text(WorkbenchDisplayFormat.points(state.preferences.textPointSize, language: language)).monospacedDigit()
+                    Stepper(label("textSize"), value: Binding(get: { state.preferences.textPointSize },
+                        set: { value in change { $0.textPointSize = value } }), in: 12...28)
+                        .labelsHidden().accessibilityIdentifier("chat-display-text-size")
                 }
-                .accessibilityIdentifier("workbench-palette-selection")
+            }
+            WorkbenchSettingRow(label("transcriptWidth")) {
+                HStack {
+                    Text(WorkbenchDisplayFormat.points(state.preferences.transcriptWidth, language: language)).monospacedDigit()
+                    Stepper(label("transcriptWidth"), value: Binding(get: { state.preferences.transcriptWidth },
+                        set: { value in change { $0.transcriptWidth = value } }), in: 480...1100, step: 20)
+                        .labelsHidden().accessibilityIdentifier("chat-display-transcript-width")
+                }
+            }
+            WorkbenchSettingRow(label("wrapCode")) {
+                Toggle(label("wrapCode"), isOn: Binding(
+                    get: { state.preferences.wrapsCode }, set: { value in change { $0.wrapsCode = value } }))
+                    .labelsHidden().accessibilityIdentifier("chat-display-code-wrap")
+            }
+        }.disabled(state.hasInvalidStoredRecord)
+    }
+
+    private var paletteSettings: some View {
+        DisclosureGroup(consistencyText(language, "copy.advancedColors"), isExpanded: $paletteExpanded) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                Text(label("colors")).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+                WorkbenchSettingRow(label("editingPalette")) {
+                    WorkbenchSettingPicker(label("editingPalette"), selection: $editingScheme) {
+                        WorkbenchChoice(label("light"), value: ColorScheme.light)
+                        WorkbenchChoice(label("dark"), value: ColorScheme.dark)
+                    }.accessibilityIdentifier("workbench-palette-selection")
+                }
                 ForEach(PaletteField.allCases, id: \.self) { field in
+                    WorkbenchDivider()
                     paletteField(field)
                 }
                 let issues = selectedPalette.contrastIssues(
@@ -421,11 +429,11 @@ struct ChatDisplayPreferencesPanel: View {
                 if !issues.isEmpty {
                     Text(label("contrast.low") +
                          issues.map(issueLabel).joined(separator: label("contrast.separator")))
-                        .font(.caption).foregroundStyle(.red)
+                        .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red)
                         .accessibilityIdentifier("workbench-low-contrast")
                 }
-                appearancePreview(for: editingScheme)
-                Button(label("resetPalette")) {
+                if paletteExpanded { appearancePreview(for: editingScheme) }
+                WorkbenchActionRow(label("resetPalette"), icon: "arrow.counterclockwise", opens: false) {
                     let scheme = editingScheme
                     if change({ preferences in
                         var appearance = preferences.resolvedAppearance
@@ -438,8 +446,36 @@ struct ChatDisplayPreferencesPanel: View {
                 .accessibilityIdentifier("workbench-palette-reset")
             }
             .disabled(state.hasInvalidStoredRecord)
+        }
+    }
 
+    var body: some View {
+        WorkbenchSheetForm {
+            if state.hasInvalidStoredRecord {
+                VStack(alignment: .leading) {
+                    Text(label("invalidRecord"))
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("chat-display-invalid-record")
+                    WorkbenchActionRow(label("resetSettings"), icon: "arrow.counterclockwise", opens: false) {
+                        state.reset()
+                    }.accessibilityIdentifier("chat-display-reset")
+                }
             }
+            Section {
+                WorkbenchSettingRow(label("theme")) {
+                    WorkbenchSettingPicker(label("theme"), selection: Binding(
+                        get: { state.preferences.theme }, set: { value in change { $0.theme = value } })) {
+                            WorkbenchChoice(label("system"), value: ChatDisplayPreferences.Theme.system)
+                            WorkbenchChoice(label("light"), value: ChatDisplayPreferences.Theme.light)
+                            WorkbenchChoice(label("dark"), value: ChatDisplayPreferences.Theme.dark)
+                        }
+                        .accessibilityIdentifier("chat-display-theme").workbenchHelp("SETTINGS-THEME")
+                }
+            }.disabled(state.hasInvalidStoredRecord)
+            canvasSettings
+            effectSettings
+            textSettings
+            paletteSettings
         }
         .onAppear { if state.preferences.theme == .dark { editingScheme = .dark } }
         .onDisappear {

@@ -193,10 +193,10 @@ struct WorkflowHostView: View {
                         Task { await model.projectSession.finishWorkflowRecording() }
                     } label: {
                         Text(languageStore?.text("workflow.recording.finish", fallback: "结束录音／取消许可等待") ?? "结束录音")
-                            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
+                            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(minHeight: WorkbenchDesign.Height.control)
                     }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .accessibilityIdentifier("workflow-record-finish")
-                }.padding(WorkbenchDesign.Space.compactInset).frame(height: WorkbenchDesign.Height.bar).workbenchPanel(in: Capsule())
+                }.padding(WorkbenchDesign.Space.compactInset).frame(minHeight: WorkbenchDesign.Height.bar).workbenchPanel(in: Capsule())
             }
         }
     }
@@ -389,7 +389,7 @@ struct WorkflowCaptureRecoveryView: View {
                 Text(languageStore?.text("workflow.recording.recovery", fallback: "待恢复录音：重试保存，或保留原文件后继续。") ?? "待恢复录音")
                 ForEach(audio.pendingCaptures) { capture in
                     HStack {
-                        Text(capture.name).lineLimit(1)
+                        Text(capture.name).lineLimit(1).help(capture.name)
                         Button(languageStore?.text("workflow.recording.retry", fallback: "重试保存") ?? "重试保存") {
                             Task { await model.retryPendingAudioCapture(id: capture.id,
                                 contextID: contextID, renderDocumentID: documentID) }
@@ -413,27 +413,22 @@ private struct WorkflowMediaPreviewPanel: View {
     let reference: WorkflowAssetReference
     @State private var ready = false
     @State private var requestID = UUID()
-    @WorkbenchDismiss private var dismiss
     @Environment(\.dLanguageStore) private var languageStore
     var body: some View {
         VStack(spacing: 14) {
-            HStack {
-                Button(languageStore?.text("baseline02.ui.label.back", fallback: "返回") ?? "返回", systemImage: "chevron.left") { dismiss() }
-                Spacer()
-            }
             if ready {
                 if reference.kind == .video {
-                    VideoPreview(url: session.videoPreviewURL, identity: session.videoPreviewIdentity).frame(minWidth: 520, minHeight: 300)
+                    VideoPreview(url: session.videoPreviewURL, identity: session.videoPreviewIdentity)
                 } else {
                     HStack {
                         Button(languageStore?.text("workflow.preview.play", fallback: "播放") ?? "播放") { session.playWorkflowAudio(reference, requestID: requestID) }
                         Button(languageStore?.text("workflow.preview.pause", fallback: "暂停") ?? "暂停") { session.pauseWorkflowAudio(reference, requestID: requestID) }
                     }
-                    Text(reference.assetID.uuidString).font(.caption.monospaced()).textSelection(.enabled)
+                    WorkflowTechnicalDetails(value: reference.assetID.uuidString)
                 }
             } else { Text(controller.errorMessage != nil ? workflowText(languageStore, controller.errorCode ?? "workflow.stepStatus.failed", arguments: controller.errorArguments ?? [:]) : workflowText(languageStore, "workflow.preview.preparing")) }
         }
-        .padding(20).frame(minWidth: 420, minHeight: 140)
+        .padding(20)
         .task(id: reference) { ready = await session.prepareWorkflowPreview(reference, controller: controller, requestID: requestID) != nil }
         .onDisappear { session.endWorkflowPreview(reference, requestID: requestID) }
     }

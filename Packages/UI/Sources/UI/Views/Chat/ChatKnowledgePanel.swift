@@ -4,6 +4,8 @@ import SwiftUI
 /// A view onto the existing project chat owner. It has no independent asset store.
 struct ChatKnowledgePanel: View {
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     let chat: ChatController
     let session: ChatSession
     let quote: (UUID) -> Void
@@ -12,6 +14,8 @@ struct ChatKnowledgePanel: View {
     let preview: (WorkflowAssetReference) -> Void
     @Environment(\.dLanguageStore) private var copyLanguage
     let wording: (String, String) -> String
+    @State private var showingHelp = false
+    @State private var showingPersonal = false
     @State private var query = ""
     @State private var result: ChatKnowledgeSearchResult?
     @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
@@ -23,72 +27,32 @@ struct ChatKnowledgePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(CommonText.references.text(copyLanguage)).font(.headline)
-            VStack(alignment: .leading, spacing: 8) {
-                DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.howMatchingWorks")) {
-                    Text(workflowText(copyLanguage, "chat.knowledgePanel.matchesKeywordsLexicallyItIsNotVectorSearchSelectingA")).font(.caption).foregroundStyle(.workbenchDetail)
-                }
-                HStack {
-                    Button(workflowText(copyLanguage, "chat.knowledgePanel.addDocuments"), action: importDocuments)
-                    Button(workflowText(copyLanguage, "chat.knowledgePanel.chooseFolder"), action: importDirectory)
-                }
-                if !chat.ownsPersonalMemory && !chat.isTemporary {
-                    DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.personalCollectionExplicitCopies")) {
-                        Text(workflowText(copyLanguage, "chat.knowledgePanel.chooseSourcesToCopyIntoThisProjectExistingProjectCopies"))
-                            .font(.caption).foregroundStyle(.workbenchDetail)
-                        ForEach(chat.personalKnowledgeDocuments) { item in
-                            Button(item.material.name) { copy(item.id, toPersonal: false) }
-                        }
+            header
+            let documents = chat.state.knowledgeDocuments ?? []
+            if !documents.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(documents) { document in
+                        if document.id != documents.first?.id { WorkbenchDivider() }
+                        documentRow(document)
                     }
-                }
-                Text(workflowText(copyLanguage, "chat.knowledgePanel.chooseTheScopeOnlyExcerptsYouAdoptAreSentThis"))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-                ForEach(chat.state.knowledgeDocuments ?? []) { document in
-                    HStack {
-                        Toggle(document.material.name, isOn: Binding(get: {
-                            session.knowledgeScope?.contains(document.id) == true
-                        }, set: { enabled in
-                            change {
-                                var scope = session.knowledgeScope ?? []
-                                scope.removeAll { $0 == document.id }
-                                if enabled { scope.append(document.id) }
-                                try chat.setKnowledgeScope(scope, sessionID: session.id)
-                            }
-                        }))
-                        WorkbenchMenu {
-                            WorkbenchMenuAction(workflowText(copyLanguage, "chat.sourceOriginal")) { preview(document.material.reference) }
-                            WorkbenchMenuAction(workflowText(copyLanguage, "chat.quoteSelection")) { quote(document.id) }
-                            if !chat.ownsPersonalMemory && !chat.isTemporary {
-                                WorkbenchMenuDivider()
-                                WorkbenchMenuAction(workflowText(copyLanguage, "chat.knowledgePanel.copyToPersonalCollection")) { copy(document.id, toPersonal: true) }
-                            }
-                            WorkbenchMenuDivider()
-                            WorkbenchMenuAction(workflowText(copyLanguage, chat.ownsPersonalMemory ? "chat.knowledgePanel.removePersonal" : "chat.knowledgePanel.removeFromSearchCollection"), role: .destructive) {
-                                change { try chat.removeKnowledgeDocument(document.id) }
-                            }.help(workflowText(copyLanguage, "chat.knowledgePanel.removeHelp"))
-                        } label: { Image(systemName: "ellipsis") }
-                            .accessibilityLabel(workflowText(copyLanguage, "chat.knowledgePanel.sourceActions") + " · " + document.material.name)
-                    }
-                }
-                TextField(workflowText(copyLanguage, "chat.knowledgePanel.searchSelectedSources"), text: $query)
-                    .accessibilityIdentifier("chat-knowledge-query")
-                HStack {
-                    Button(workflowText(copyLanguage, "chat.knowledgePanel.search")) { search() }
-                        .disabled(task != nil || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if task != nil {
-                        Button(workflowText(copyLanguage, "chat.knowledgePanel.stopSearch")) { stop() }
-                        ProgressView().controlSize(.small)
-                    }
-                }
+                }.modifier(ChatContentBlock())
+            }
+            searchField
+            Text(workflowText(language, "close04.chat.citeHint"))
+                .font(.caption).foregroundStyle(.workbenchDetail)
+                .padding(.horizontal, WorkbenchDesign.Space.block)
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
                 if let result {
                     if result.excerpts.count > 1 {
                         VStack(alignment: .leading) {
-                            HStack {
-                                TextField(workflowText(copyLanguage, "chat.knowledgePanel.rankingOutputLimit"), text: $rerankBudget).frame(maxWidth: 130)
-                                Button(workflowText(copyLanguage, "chat.knowledgePanel.reorderWithSelectedModel")) { reorder(result) }
-                                    .disabled(task != nil || chat.isRerankingKnowledge || Int(rerankBudget) == nil || session.configuration == nil)
+                            let budget = workflowText(copyLanguage, "chat.knowledgePanel.rankingOutputLimit")
+                            LabeledContent(budget) {
+                                TextField(budget, text: $rerankBudget).labelsHidden().multilineTextAlignment(.trailing)
                             }
+                            WorkbenchActionRow(workflowText(copyLanguage, "chat.knowledgePanel.reorderWithSelectedModel"),
+                                icon: "arrow.up.arrow.down", opens: false) { reorder(result) }
+                                .disabled(task != nil || chat.isRerankingKnowledge || Int(rerankBudget) == nil || session.configuration == nil)
                             Text(workflowText(copyLanguage, "chat.knowledgePanel.explicitLocalInferenceOnlyOrderingChangesSourcesAreNotAdopted"))
                                 .font(.caption).foregroundStyle(.workbenchDetail)
                         }
@@ -104,16 +68,19 @@ struct ChatKnowledgePanel: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(excerpt.name + position(excerpt)).font(.caption.bold())
                             Text(excerpt.text).font(.caption).textSelection(.enabled)
-                            HStack {
-                                Button(workflowText(copyLanguage, "chat.knowledgePanel.useExcerpt")) {
+                            VStack(spacing: 0) {
+                                WorkbenchActionRow(workflowText(language, "close04.chat.cite"), icon: "quote.bubble", opens: false) {
                                     change {
                                         var chosen = chat.state.sessions.first { $0.id == session.id }?.knowledgeExcerpts ?? []
                                         if !chosen.contains(where: { $0.id == excerpt.id }) { chosen.append(excerpt) }
                                         try chat.useKnowledgeExcerpts(chosen, sessionID: session.id)
                                     }
                                 }
-                                Button(workflowText(copyLanguage, "chat.knowledgePanel.original")) { preview(excerpt.source) }
-                            }
+                                WorkbenchDivider()
+                                WorkbenchActionRow(workflowText(language, "chat.knowledgePanel.original"), icon: "doc.text") {
+                                    preview(excerpt.source)
+                                }
+                            }.modifier(ChatContentBlock())
                         }.padding(.vertical, 6)
                     }
                 }
@@ -135,15 +102,134 @@ struct ChatKnowledgePanel: View {
                 ForEach(session.knowledgeExcerpts ?? []) { excerpt in
                     HStack {
                         Text(workflowText(copyLanguage, "chat.knowledgePanel.nextRequest") + excerpt.name + position(excerpt)).font(.caption)
-                        Button(workflowText(copyLanguage, "baseline02.ui.label.remove")) {
-                            change { try chat.useKnowledgeExcerpts((session.knowledgeExcerpts ?? []).filter { $0.id != excerpt.id }, sessionID: session.id) }
-                        }
+                        Spacer(minLength: 0)
+                        let actions = workflowText(language, "chat.knowledgePanel.sourceActions")
+                        WorkbenchMenu(actions) {
+                            WorkbenchMenuAction(workflowText(copyLanguage, "baseline02.ui.label.remove")) {
+                                change { try chat.useKnowledgeExcerpts((session.knowledgeExcerpts ?? []).filter { $0.id != excerpt.id }, sessionID: session.id) }
+                            }
+                        } label: { Image(systemName: "ellipsis") }
+                            .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                            .help(actions).accessibilityLabel(actions + " · " + excerpt.name)
                     }
                 }
             }.padding(.top, 6)
         }.accessibilityIdentifier("chat-knowledge-panel")
             .onDisappear { stop() }
     }
+    private var canCopyPersonal: Bool { !chat.ownsPersonalMemory && !chat.isTemporary }
+
+    private var header: some View {
+        let help = workflowText(language, "chat.knowledgePanel.howMatchingWorks")
+        let add = workflowText(language, "chat.knowledgePanel.addDocuments")
+        return HStack(spacing: WorkbenchDesign.Space.compactInset) {
+            Text(CommonText.references.text(language)).fontWeight(.semibold)
+            Spacer(minLength: 0)
+            Button { showingHelp.toggle() } label: { Image(systemName: "info.circle") }
+                .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                .help(help).accessibilityLabel(help)
+                .workbenchPopover(isPresented: $showingHelp, title: help) {
+                    Text(workflowText(language, "chat.knowledgePanel.matchesKeywordsLexicallyItIsNotVectorSearchSelectingA"))
+                        .fixedSize(horizontal: false, vertical: true).padding(WorkbenchDesign.Space.contentInset)
+                }
+            WorkbenchMenu(add, keyboardFocusable: true) {
+                WorkbenchMenuAction(workflowText(language, "close04.chat.addFiles"), systemImage: "doc", action: importDocuments)
+                WorkbenchMenuAction(workflowText(language, "close04.chat.addFolder"), systemImage: "folder", action: importDirectory)
+                if canCopyPersonal {
+                    WorkbenchMenuAction(workflowText(language, "chat.knowledgePanel.personalCollectionExplicitCopies") + "…", systemImage: "books.vertical") {
+                        showingPersonal = true
+                    }.disabled(task != nil)
+                }
+            } label: { Image(systemName: "plus") }
+                .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                .help(add).accessibilityLabel(add).accessibilityIdentifier("chat-knowledge-add")
+        }
+        .padding(.leading, WorkbenchDesign.Space.block)
+        .workbenchSheet(isPresented: $showingPersonal,
+            title: workflowText(language, "chat.knowledgePanel.personalCollectionExplicitCopies"), size: .read) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    Text(workflowText(language, "chat.knowledgePanel.chooseSourcesToCopyIntoThisProjectExistingProjectCopies"))
+                        .font(.caption).foregroundStyle(.workbenchDetail)
+                    if canCopyPersonal {
+                        ForEach(chat.personalKnowledgeDocuments) { item in
+                            WorkbenchActionRow(item.material.name, icon: "doc", opens: false) {
+                                guard canCopyPersonal, task == nil, chat.state.selectedSessionID == session.id else { return }
+                                showingPersonal = false
+                                copy(item.id, toPersonal: false)
+                            }.help(item.material.name).disabled(task != nil)
+                        }
+                    }
+                }.padding(WorkbenchDesign.Space.groupInset)
+            }
+        }
+    }
+
+    private func documentRow(_ document: ChatKnowledgeDocument) -> some View {
+        let name = document.material.name
+        let checked = session.knowledgeScope?.contains(document.id) == true
+        let actions = workflowText(language, "chat.knowledgePanel.sourceActions")
+        return HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+            Image(systemName: "doc").accessibilityHidden(true)
+            Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                .fontWeight(checked ? .semibold : .regular)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            WorkbenchMenu(actions) {
+                WorkbenchMenuAction(workflowText(copyLanguage, "chat.sourceOriginal")) { preview(document.material.reference) }
+                WorkbenchMenuAction(workflowText(copyLanguage, "chat.quoteSelection")) { quote(document.id) }
+                if canCopyPersonal {
+                    WorkbenchMenuDivider()
+                    WorkbenchMenuAction(workflowText(copyLanguage, "chat.knowledgePanel.copyToPersonalCollection")) { copy(document.id, toPersonal: true) }
+                        .disabled(task != nil)
+                }
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(workflowText(copyLanguage, chat.ownsPersonalMemory ? "chat.knowledgePanel.removePersonal" : "chat.knowledgePanel.removeFromSearchCollection"), role: .destructive) {
+                    change { try chat.removeKnowledgeDocument(document.id) }
+                }.help(workflowText(copyLanguage, "chat.knowledgePanel.removeHelp"))
+            } label: { Image(systemName: "ellipsis") }
+                .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                .help(actions).accessibilityLabel(actions + " · " + name)
+            Toggle(isOn: Binding(get: { checked }, set: { enabled in
+                change {
+                    var scope = session.knowledgeScope ?? []
+                    scope.removeAll { $0 == document.id }
+                    if enabled { scope.append(document.id) }
+                    try chat.setKnowledgeScope(scope, sessionID: session.id)
+                }
+            })) { EmptyView() }
+                .toggleStyle(WorkbenchCheckboxStyle()).accessibilityLabel(name).help(name)
+        }
+        .padding(.horizontal, WorkbenchDesign.Space.contentInset)
+        .frame(minHeight: WorkbenchDesign.Height.row)
+        .background(preferences.resolvedAppearance.palette(for: scheme).ink(checked ? WorkbenchDesign.Ink.listSelected : 0),
+            in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
+    }
+
+    private var searchField: some View {
+        let prompt = workflowText(language, "close04.chat.search")
+        return HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+            Image(systemName: "magnifyingglass").accessibilityHidden(true)
+            TextField(prompt, text: $query)
+                .textFieldStyle(.plain)
+                .help(prompt).accessibilityIdentifier("chat-knowledge-query")
+                .onSubmit {
+                    guard task == nil, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    search()
+                }
+            if task != nil {
+                let stopTitle = workflowText(language, "chat.knowledgePanel.stopSearch")
+                ProgressView().controlSize(.mini)
+                Button(action: stop) { Image(systemName: "stop.fill") }
+                    .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
+                    .help(stopTitle).accessibilityLabel(stopTitle)
+            }
+        }
+        .padding(.horizontal, WorkbenchDesign.Space.contentInset)
+        .padding(.vertical, WorkbenchDesign.Space.compactInset)
+        .frame(minHeight: WorkbenchDesign.Height.composerControl)
+        .workbenchInputSurface()
+    }
+
     private func position(_ excerpt: ChatKnowledgeExcerpt) -> String {
         if let page = excerpt.page { return workflowText(copyLanguage, "chat.knowledgePanel.page") + String(page) }
         if let line = excerpt.line { return workflowText(copyLanguage, "chat.knowledgePanel.line") + String(line) }

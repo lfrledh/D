@@ -12,25 +12,34 @@ struct ModelAccessTokenEditor: View {
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(t("tokenReadScope")).fixedSize(horizontal: false, vertical: true)
-            SecureField(t("accessToken"), text: $token).textFieldStyle(WorkbenchGlassTextFieldStyle())
-                .accessibilityIdentifier("model-access-token")
-            Toggle(t("saveKeychain"), isOn: $persistent)
-            Text(t("tokenLifetime")).font(.caption).foregroundStyle(.workbenchDetail)
-            if let failure { ModelFailureText(failure: failure).foregroundStyle(.red).textSelection(.enabled) }
-            Spacer(minLength: 0)
-            HStack {
-                Button(t("cancel")) { dismiss() }
-                Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(t("tokenReadScope")).fixedSize(horizontal: false, vertical: true)
+                    SecureField(t("accessToken"), text: $token).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                        .accessibilityIdentifier("model-access-token")
+                    Toggle(t("saveKeychain"), isOn: $persistent).toggleStyle(WorkbenchCheckboxStyle())
+                    Text(t("tokenLifetime")).font(.caption).foregroundStyle(.workbenchDetail)
+                    if let failure { ModelFailureText(failure: failure).foregroundStyle(.red).textSelection(.enabled) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: WorkbenchDesign.Space.gap) {
+                Spacer(minLength: 0)
                 if saving { ProgressView().controlSize(.small) }
-                Button(t("validateConnect")) {
+                Button(role: .cancel) { dismiss() } label: {
+                    Text(t("cancel")).frame(maxWidth: .infinity)
+                }.buttonStyle(WorkbenchGlassButtonStyle()).keyboardShortcut(.cancelAction)
+                Button {
                     saving = true; failure = nil
                     Task { @MainActor in
                         defer { saving = false }
                         do { try await model.connectDownloadToken(token, saveToKeychain: persistent); token = ""; $dismiss() }
                         catch { failure = ModelLibraryModel.failure(error) }
                     }
-                }.disabled(token.isEmpty || !model.canChangeDownloadCredential)
+                } label: {
+                    Text(t("validateConnect")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                .disabled(token.isEmpty || !model.canChangeDownloadCredential)
             }
         }.padding(20).disabled(saving)
         .workbenchCloseProtection(isDirty: !token.isEmpty || persistent, isSaving: saving)

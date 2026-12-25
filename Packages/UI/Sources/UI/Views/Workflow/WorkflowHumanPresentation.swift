@@ -30,6 +30,7 @@ enum WorkflowHumanPresentation {
             return workflowText(language, "workflow.dock.paused")
         }
         if run.status == .waiting {
+            if WorkflowReviewStatus.allReviewed(run) { return workflowText(language, "close04.run.allReviewed") }
             let records = WorkflowWorkspacePanels.records(in: run)
             if records.contains(where: { $0.step.status == .waiting }) {
                 return workflowText(language, "workflow.dock.waiting")

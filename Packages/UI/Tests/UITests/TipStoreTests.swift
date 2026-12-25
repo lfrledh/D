@@ -4,6 +4,52 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct TipStoreTests {
+    @Test func closingDuringPaymentKeepsDispatchAndDoneDoesNotReplaySuccess() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-panel-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("tips.json"), store = owner(url)
+        let generation = store.beginRecovery()
+        try store.acceptScope(scope("A"), generation: generation)
+        store.endRecovery(generation: generation, succeeded: true)
+        store.presented = true
+        let request = try begin(store)
+        store.presented = false
+        #expect(store.purchasing && !store.canCreateRequest && !store.showsThanks)
+        #expect(store.attempts[request.uuidString]?.phase == .dispatching)
+        var finishes = 0
+        let fact = detailed("closed-panel")
+        await store.acceptVerified(fact, purchase: request) { finishes += 1 }
+        #expect(finishes == 1 && !store.presented && store.hasConfirmedLatestPurchase)
+        store.presented = true
+        #expect(store.showsThanks)
+        store.presented = false
+        store.presented = true
+        #expect(!store.showsThanks && store.hasConfirmedLatestPurchase)
+        let saved = try JSONDecoder().decode(TipJournal.self, from: Data(contentsOf: url))
+        #expect(saved.attempts.count == 1 && saved.attempts[request.uuidString]?.receiptKey == fact.key)
+        #expect(saved.receipts.count == 1)
+    }
+
+    @Test func historyRefundCannotLeavePurchaseConfirmationVisible() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-panel-refund-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = owner(root.appendingPathComponent("tips.json"))
+        let generation = store.beginRecovery()
+        try store.acceptScope(scope("A"), generation: generation)
+        store.endRecovery(generation: generation, succeeded: true)
+        store.presented = true
+        let request = try begin(store)
+        await store.acceptVerified(detailed("refunded"), purchase: request) {}
+        #expect(store.showsThanks)
+        let refresh = store.beginRecovery()
+        #expect(!store.showsThanks)
+        try store.acceptScope(scope("A"), generation: refresh)
+        try await store.mergeHistory(detailed("refunded", revoked: true), credential: nil, generation: refresh)
+        store.endRecovery(generation: refresh, succeeded: true)
+        #expect(!store.showsThanks && !store.hasConfirmedLatestPurchase)
+        #expect(store.currentSupportRecords.first?.revoked == true)
+    }
+
     @Test func diagnosticFieldsKeepSaveFailureAheadOfPurchaseFailure() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-display-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -44,6 +90,7 @@ import Testing
         var finishes = 0
         await value.acceptVerified(paid, purchase: next) { finishes += 1 }
         #expect(value.status == .thanked && value.hasConfirmedLatestPurchase && value.hasUnresolvedPayment)
+        #expect(!value.showsThanks, "The new receipt must not hide the older unresolved payment")
         // A global same-SKU update is real history, not a guessed association with the old request.
         await value.acceptVerified(detailed("old-global", account: "A")) { finishes += 1 }
         await value.acceptVerified(paid) { finishes += 1 }
@@ -111,6 +158,7 @@ import Testing
         let purchase = try begin(value)
         await value.acceptVerified(detailed("one", account: "A"), purchase: purchase) {}
         #expect(value.status == .recorded && value.hasUnresolvedPayment)
+        #expect(!value.showsThanks)
         await value.acceptVerified(detailed("other-refund", account: "B", revoked: true)) {}
         await value.acceptVerified(detailed("other-fresh", account: "B")) {}
         #expect(value.status == .recorded && value.hasUnresolvedPayment)
@@ -123,6 +171,7 @@ import Testing
         try await value.mergeHistory(detailed("one", account: "A"), credential: nil, generation: recheck)
         value.endRecovery(generation: recheck, succeeded: true)
         #expect(value.status == .thanked && value.currentSupportRecords.count == 1 && !value.hasUnresolvedPayment)
+        #expect(value.showsThanks)
         value.markUnverified("exact verification failure")
         value.finishProductLoad([], failure: "independent catalog failure")
         #expect(value.status == .uncertain && value.diagnostic == "exact verification failure")

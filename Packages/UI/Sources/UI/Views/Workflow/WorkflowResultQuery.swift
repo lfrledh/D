@@ -112,12 +112,16 @@ struct WorkflowResultQueryControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             DisclosureGroup(t("resultFilters"), isExpanded: $expanded) {
-                Text(scopeTitle).font(.caption)
-                Text(t("localResults")).font(.caption2)
+                Text(scopeTitle).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                Text(t("localResults")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 TextField(t("searchResults"), text: $state.query.text).textFieldStyle(WorkbenchGlassTextFieldStyle())
-                HStack {
-                    Button(t("filters")) { filters = true }
-                    Button(t("saveQuery")) {
+                VStack(spacing: 0) {
+                    WorkbenchActionRow(t("filters"), icon: "line.3.horizontal.decrease") { filters = true }
+                        .workbenchPopover(isPresented: $filters, title: workflowText(language, "childPanel.name.filters")) {
+                            SharedLibraryFilterEditor(query: state.query, token: token, store: store, items: Array(state.items.values), context: .init(), allowsScopeEditing: false, scopeTitle: scopeTitle,
+                                current: { (state.query, token) }, apply: { query.wrappedValue = $0 }, close: { filters = false })
+                        }
+                    WorkbenchActionRow(workflowText(language, "layoutInteraction.saveFilter"), icon: "bookmark") {
                         guard let scope else { return }
                         var captured = state.query; captured.scope = scope
                         saveRequest = .init(query: captured, scopeTitle: scopeTitle, tagTitles: Dictionary(uniqueKeysWithValues: captured.allTagIDs.union(captured.anyTagIDs).map { ($0, state.tagPresentation.title($0, tags: store.metadata.tags, missing: t("deletedTagCondition"))) }))
@@ -125,7 +129,7 @@ struct WorkflowResultQueryControls: View {
                 }
             }
             if !state.query.text.isEmpty {
-                Button { state.query.text = "" } label: { Label(state.query.text, systemImage: "xmark.circle") }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                Button { state.query.text = "" } label: { Label(state.query.text, systemImage: "xmark.circle") }.buttonStyle(WorkbenchGlassButtonStyle(compact: true)).help(state.query.text)
             }
             tagConditions(state.query.allTagIDs, path: \.allTagIDs, title: t("allTags"))
             tagConditions(state.query.anyTagIDs, path: \.anyTagIDs, title: t("anyTags"))
@@ -143,21 +147,22 @@ struct WorkflowResultQueryControls: View {
             if state.query != SharedLibraryQuery() {
                 Button(t("clearQuery")) { state.query = .init() }
             }
-        }.font(.caption)
+        }.workbenchSheetFont(WorkbenchDesign.Font.caption)
         .onAppear { rememberTags() }
         .onChange(of: store.metadata) { _, _ in rememberTags() }
         .onChange(of: state.query) { _, _ in rememberTags() }
-        .workbenchPopover(isPresented: $filters, title: workflowText(language, "childPanel.name.filters")) {
-            SharedLibraryFilterEditor(query: state.query, token: token, store: store, items: Array(state.items.values), context: .init(), allowsScopeEditing: false, scopeTitle: scopeTitle,
-                current: { (state.query, token) }, apply: { query.wrappedValue = $0 }, close: { filters = false })
+        .workbenchSheet(item: $saveRequest, title: workflowText(language, "childPanel.name.query"), size: .form) { request in
+            SharedLibrarySaveQuerySheet(request: request, store: store) { saveRequest = nil }
         }
-        .workbenchSheet(item: $saveRequest, title: workflowText(language, "childPanel.name.query")) { request in SharedLibrarySaveQuerySheet(request: request, store: store) { saveRequest = nil } }
     }
     private func rememberTags() { state.tagPresentation.observe(tags: store.metadata.tags, requested: state.query.allTagIDs.union(state.query.anyTagIDs)) }
     private func tagConditions(_ ids: Set<UUID>, path: WritableKeyPath<SharedLibraryQuery, Set<UUID>>, title: String) -> some View {
         ForEach(WorkflowResultQueryState.tagConditions(ids, store: store, missingLabel: t("deletedTagCondition")), id: \.id) { condition in
             HStack {
-                Button { state.query[keyPath: path].remove(condition.id) } label: { Label(title + ": " + state.tagPresentation.title(condition.id, tags: store.metadata.tags, missing: t("deletedTagCondition")), systemImage: "xmark.circle") }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                let label = title + ": " + state.tagPresentation.title(condition.id, tags: store.metadata.tags, missing: t("deletedTagCondition"))
+                Button { state.query[keyPath: path].remove(condition.id) } label: {
+                    Label(label, systemImage: "xmark.circle")
+                }.buttonStyle(WorkbenchGlassButtonStyle(compact: true)).help(label)
                 if store.metadata.tags[condition.id] == nil { WorkflowTechnicalDetails(value: condition.id.uuidString) }
             }
         }

@@ -34,14 +34,16 @@ struct ChatQuoteSelectionView: View {
             }
             .frame(minHeight: 120).workbenchInputSurface()
 
-            ScrollView(.horizontal) { actionRow }
+            ViewThatFits(in: .horizontal) {
+                HStack { actionRow }.fixedSize()
+                LazyVGrid(columns: Array(repeating: .init(.flexible()), count: 2)) { actionRow }
+            }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
 
         }
         .coordinateSpace(name: "chat-quote-selection")
         .onChange(of: source) { _, _ in selection = nil }
     }
-    private var actionRow: some View {
-            HStack {
+    @ViewBuilder private var actionRow: some View {
                 ForEach(ChatQuoteSelectionAction.allCases, id: \.self) { action in
                     Button(title(for: action)) {
                         guard let selection = usableSelection else { return }
@@ -53,7 +55,6 @@ struct ChatQuoteSelectionView: View {
                         actionFrameProbe?(action, frame)
                     }
                 }
-            }
     }
 
     private func title(for action: ChatQuoteSelectionAction) -> String {

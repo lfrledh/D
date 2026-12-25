@@ -8,6 +8,20 @@ enum WorkflowDockLayout {
     }
 }
 
+enum WorkflowReviewStatus {
+    static func allReviewed(_ run: WorkflowRun) -> Bool {
+        guard run.status == .waiting, run.planCheckpoint?.state == .waiting || run.planCheckpoint == nil else { return false }
+        let records = WorkflowWorkspacePanels.records(in: run)
+        return !records.contains { $0.step.status == .waiting } && records.contains {
+            $0.step.status == .completed && ($0.step.humanTask?.decision != nil || $0.step.decision?.accepted == true)
+        }
+    }
+
+    @MainActor static func title(_ run: WorkflowRun, language: UILanguageStore?) -> String {
+        allReviewed(run) ? workflowText(language, "close04.run.allReviewed") : WorkflowHumanPresentation.runStatus(run, language: language)
+    }
+}
+
 /// A batch can pause between attempts without leaving any paused run. Keep the
 /// stage owner explicit; multiple paused queues require selection in Records.
 @MainActor enum WorkflowDockRecovery {
@@ -75,8 +89,8 @@ struct WorkflowDockButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         let shape = WorkbenchControlShape.capsule
-        configuration.label.font(.system(size: WorkbenchDesign.Font.body))
-            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl)
+        configuration.label.workbenchSheetFont(WorkbenchDesign.Font.body)
+            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(minHeight: WorkbenchDesign.Control.rowControl)
             .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
                                              ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
@@ -98,7 +112,7 @@ struct WorkflowCanvasCornerZoom: View {
         WorkbenchMenu(text("fineZoom"), keyboardFocusable: true) { actions } label: {
             Text(currentZoom)
                 .font(.system(size: WorkbenchDesign.Font.caption).monospacedDigit())
-                .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Height.bar)
+                .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(minHeight: WorkbenchDesign.Height.bar)
         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).workbenchPanel(in: WorkbenchControlShape.capsule).disabled(locked)
             .accessibilityIdentifier("workflow-canvas-reset-zoom")
             .accessibilityLabel(text("fineZoom")).accessibilityValue(currentZoom)
@@ -109,7 +123,7 @@ struct WorkflowCanvasCornerZoom: View {
                     Text(text("fineZoom") + " · " + currentZoom)
                     Slider(value: $zoom, in: WorkflowCanvasLayoutPolicy.sliderZoomRange(current: zoom))
                         .accessibilityLabel(text("fineZoom")).disabled(locked)
-                }.padding(14).frame(width: 240)
+                }.padding(14).frame(idealWidth: 240)
             }
     }
     @WorkbenchMenuBuilder private var actions: WorkbenchMenuRows {

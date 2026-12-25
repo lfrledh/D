@@ -10,6 +10,7 @@ struct SharedLibraryPropertyControls: View {
     var onApply: () -> Void = {}
     var onCancel: () -> Void = {}
     var showsActions = true
+    var showsFields = true
     var applyRequest = 0
     var onValidationFailure: (String) -> Void = { _ in }
     @State private var widthMin = ""
@@ -29,27 +30,30 @@ struct SharedLibraryPropertyControls: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(t("typed")).font(.subheadline.weight(.semibold))
-            if allowsScopeEditing { SharedLibraryScopeControls(query: $query, items: items, context: context) }
-            WorkbenchMenu(t("favorite")) {
-                WorkbenchMenuAction(t("unrestricted")) { properties.favorite = nil }
-                WorkbenchMenuAction(t("onlyFavorite")) { properties.favorite = true }
-                WorkbenchMenuAction(t("notFavorite")) { properties.favorite = false }
+            // Keep draft values and the apply listener alive while advanced fields are collapsed.
+            if showsFields {
+                Text(t("typed")).font(.subheadline.weight(.semibold))
+                if allowsScopeEditing { SharedLibraryScopeControls(query: $query, items: items, context: context) }
+                WorkbenchMenu(t("favorite")) {
+                    WorkbenchMenuAction(t("unrestricted")) { properties.favorite = nil }
+                    WorkbenchMenuAction(t("onlyFavorite")) { properties.favorite = true }
+                    WorkbenchMenuAction(t("notFavorite")) { properties.favorite = false }
+                }
+                Text(t("pixelRange"))
+                HStack { Text(t("width")); TextField(workflowText(language, "workbench.field.minimum"), text: $widthMin); Text("–"); TextField(workflowText(language, "workbench.field.maximum"), text: $widthMax) }
+                HStack { Text(t("height")); TextField(workflowText(language, "workbench.field.minimum"), text: $heightMin); Text("–"); TextField(workflowText(language, "workbench.field.maximum"), text: $heightMax) }
+                Text(t("registered"))
+                Toggle(t("dateAfter"), isOn: $hasStart)
+                if hasStart { DatePicker(t("dateAfter"), selection: $dateStart).labelsHidden() }
+                Toggle(t("dateBefore"), isOn: $hasEnd)
+                if hasEnd { DatePicker(t("dateBefore"), selection: $dateEnd).labelsHidden() }
+                if showsActions {
+                    Button(t("applyAllFilters"), action: applyChanges)
+                    Button(t("cancel"), action: onCancel).keyboardShortcut(.cancelAction)
+                }
+                if showsActions, let failure { Text(failure).foregroundStyle(.red) }
+                Text(t("sourceFilterHint")).foregroundStyle(.workbenchDetail)
             }
-            Text(t("pixelRange"))
-            HStack { Text(t("width")); TextField(workflowText(language, "workbench.field.minimum"), text: $widthMin); Text("–"); TextField(workflowText(language, "workbench.field.maximum"), text: $widthMax) }
-            HStack { Text(t("height")); TextField(workflowText(language, "workbench.field.minimum"), text: $heightMin); Text("–"); TextField(workflowText(language, "workbench.field.maximum"), text: $heightMax) }
-            Text(t("registered"))
-            Toggle(t("dateAfter"), isOn: $hasStart)
-            if hasStart { DatePicker(t("dateAfter"), selection: $dateStart).labelsHidden() }
-            Toggle(t("dateBefore"), isOn: $hasEnd)
-            if hasEnd { DatePicker(t("dateBefore"), selection: $dateEnd).labelsHidden() }
-            if showsActions {
-                Button(t("applyAllFilters"), action: applyChanges)
-                Button(t("cancel"), action: onCancel).keyboardShortcut(.cancelAction)
-            }
-            if let failure { Text(failure).foregroundStyle(.red) }
-            Text(t("sourceFilterHint")).foregroundStyle(.workbenchDetail)
         }.font(.caption).textFieldStyle(WorkbenchGlassTextFieldStyle())
         .onChange(of: applyRequest) { _, _ in applyChanges() }
         .onAppear {

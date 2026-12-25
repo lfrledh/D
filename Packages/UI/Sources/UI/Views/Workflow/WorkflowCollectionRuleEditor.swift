@@ -102,60 +102,63 @@ struct WorkflowCollectionRuleEditor: View {
     private func t(_ key: String) -> String { workflowText(language, "container." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Toggle(t(review ? "collectConfirmed" : "collectNew"), isOn: $draft.enabled)
-                .disabled(draft.applied || draft.saving)
-            Text(t("ruleFutureOnly")).font(.caption).foregroundStyle(.workbenchDetail)
-            Text(t("ruleSaveFailure")).font(.caption).foregroundStyle(.workbenchDetail)
-            Text(t("ruleOffKeepsSaved")).font(.caption).foregroundStyle(.workbenchDetail)
-            if let old = draft.baseline?.folderID, !draft.editsTags {
-                Text(t("legacyFolder").replacingOccurrences(of: "{name}", with: library?.metadata.folders[old]?.name ?? old.uuidString))
-                    .font(.caption).foregroundStyle(.workbenchDetail)
-            }
-            DisclosureGroup(t("editTags")) {
-                HStack {
-                    TextField(t("newTag"), text: $draft.tagName)
-                    Button(t("addTag")) {
-                        let value = draft.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !value.isEmpty, value.count <= 32 else { draft.invalidTagName = true; return }
-                        draft.invalidTagName = false
-                        if let existing = library?.metadata.tags.values.first(where: { $0.name.utf8.elementsEqual(value.utf8) }) {
-                            draft.tagIDs.insert(existing.id); draft.editsTags = true
-                        } else if !draft.newTagNames.contains(value) { draft.newTagNames.append(value) }
-                        draft.tagName = ""
-                    }.disabled(draft.tagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                if draft.invalidTagName { Text(workflowText(language, "metadata.tags.invalidName")).foregroundStyle(.red) }
-                ForEach(draft.newTagNames, id: \.self) { name in
-                    HStack { Text(name); Button { draft.newTagNames.removeAll { $0 == name } } label: { Image(systemName: "minus.circle") }
-                        .accessibilityLabel(workflowText(language, "metadata.tags.removePending")) }
-                }
-                Toggle(t("collectionDefaultDestination"), isOn: Binding(get: {
-                    draft.tagIDs.isEmpty && draft.newTagNames.isEmpty && (draft.baseline?.folderID == nil || draft.editsTags)
-                }, set: { empty in
-                    if empty { draft.tagIDs.removeAll(); draft.newTagNames.removeAll(); draft.tagName = ""; draft.editsTags = true }
-                })).help(t("collectionDefaultDestination.help"))
-                if let library {
-                    ForEach(library.metadata.tags.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
-                        Toggle(tag.name, isOn: Binding(get: { draft.tagIDs.contains(tag.id) }, set: { selected in
-                            draft.editsTags = true
-                            if selected { draft.tagIDs.insert(tag.id) } else { draft.tagIDs.remove(tag.id) }
-                        }))
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle(t(review ? "collectConfirmed" : "collectNew"), isOn: $draft.enabled)
+                        .disabled(draft.applied || draft.saving)
+                    Text(t("ruleFutureOnly")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("ruleSaveFailure")).font(.caption).foregroundStyle(.workbenchDetail)
+                    Text(t("ruleOffKeepsSaved")).font(.caption).foregroundStyle(.workbenchDetail)
+                    if let old = draft.baseline?.folderID, !draft.editsTags {
+                        Text(t("legacyFolder").replacingOccurrences(of: "{name}", with: library?.metadata.folders[old]?.name ?? old.uuidString))
+                            .font(.caption).foregroundStyle(.workbenchDetail)
                     }
-                }
-            }.disabled(!draft.enabled || draft.applied || draft.saving || library == nil)
-            if let failure = draft.failure {
-                WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red)
+                    DisclosureGroup(t("editTags")) {
+                        HStack {
+                            TextField(t("newTag"), text: $draft.tagName)
+                            Button(t("addTag")) {
+                                let value = draft.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !value.isEmpty, value.count <= 32 else { draft.invalidTagName = true; return }
+                                draft.invalidTagName = false
+                                if let existing = library?.metadata.tags.values.first(where: { $0.name.utf8.elementsEqual(value.utf8) }) {
+                                    draft.tagIDs.insert(existing.id); draft.editsTags = true
+                                } else if !draft.newTagNames.contains(value) { draft.newTagNames.append(value) }
+                                draft.tagName = ""
+                            }.disabled(draft.tagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if draft.invalidTagName { Text(workflowText(language, "metadata.tags.invalidName")).foregroundStyle(.red) }
+                        ForEach(draft.newTagNames, id: \.self) { name in
+                            HStack { Text(name); Button { draft.newTagNames.removeAll { $0 == name } } label: { Image(systemName: "minus.circle") }
+                                .accessibilityLabel(workflowText(language, "metadata.tags.removePending")) }
+                        }
+                        Toggle(t("collectionDefaultDestination"), isOn: Binding(get: {
+                            draft.tagIDs.isEmpty && draft.newTagNames.isEmpty && (draft.baseline?.folderID == nil || draft.editsTags)
+                        }, set: { empty in
+                            if empty { draft.tagIDs.removeAll(); draft.newTagNames.removeAll(); draft.tagName = ""; draft.editsTags = true }
+                        })).toggleStyle(WorkbenchCheckboxStyle()).help(t("collectionDefaultDestination.help"))
+                        if let library {
+                            ForEach(library.metadata.tags.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
+                                Toggle(tag.name, isOn: Binding(get: { draft.tagIDs.contains(tag.id) }, set: { selected in
+                                    draft.editsTags = true
+                                    if selected { draft.tagIDs.insert(tag.id) } else { draft.tagIDs.remove(tag.id) }
+                                })).toggleStyle(WorkbenchCheckboxStyle())
+                            }
+                        }
+                    }.disabled(!draft.enabled || draft.applied || draft.saving || library == nil)
+                    if let failure = draft.failure {
+                        WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                Button(workspaceText(language, "cancel")) { dismiss() }
-                    .buttonStyle(WorkbenchGlassButtonStyle())
                 Spacer()
                 Button(draft.retriesSaving ? workspaceText(language, "saveOnly") : t("saveSettings")) {
                     Task { do { try await draft.save(); $dismiss() } catch { /* Draft owns visible, recoverable failure. */ } }
-                }.buttonStyle(WorkbenchPrimaryButtonStyle()).accessibilityIdentifier("container-rule-save")
+                }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("container-rule-save")
                     .help(draft.retriesSaving ? workspaceText(language, "saveOnly.help") : t("saveSettings"))
             }.disabled(draft.saving)
-        }.padding(24).frame(width: 460)
+        }.padding(WorkbenchDesign.Space.contentInset)
             .workbenchCloseProtection(isDirty: draft.dirty, isSaving: draft.saving,
                 allowsDiscard: draft.allowsDiscard, save: { try await draft.save() })
     }

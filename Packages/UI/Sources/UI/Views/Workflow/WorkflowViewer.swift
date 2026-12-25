@@ -290,7 +290,7 @@ struct WorkflowViewerCallIdentity:Hashable {
         weak var ownerWindow: NSWindow?
         var didClose: (() -> Void)?
         init?(session: WorkflowViewerSession, owner: NSWindow, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?) {
-            guard let panel = WorkbenchChildPanelHandle(owner: owner, title: session.target.title, content: content, preferences: preferences, language: language) else { return nil }
+            guard let panel = WorkbenchChildPanelHandle(owner: owner, title: session.target.title, content: content, preferences: preferences, language: language, size: .media) else { return nil }
             self.session = session; self.panel = panel; ownerWindow = owner
             panel.didClose = { [weak self] in self?.session.stop(); self?.didClose?() }
         }
@@ -364,11 +364,17 @@ extension EnvironmentValues {
         VStack(spacing:10) {
             HStack {
                 if session.displaySubtitle(language) != session.displayTitle(language) {
-                    Text(session.displaySubtitle(language)).font(.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
+                    Text(session.displaySubtitle(language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).lineLimit(2)
+                        .help(session.displaySubtitle(language))
                 }
                 Spacer()
-                Button(text("newViewer"),systemImage:"rectangle.on.rectangle") { session.performViewerCommand(reopen) }.workbenchHelp("WORKSPACE-VIEWER-NEW").disabled(!session.canRead || session.suspended)
-                Button(text("info"),systemImage:"info.circle") { showInfo.toggle() }.workbenchHelp("WORKSPACE-VIEWER-INFO").disabled(session.editingAnnotations)
+                Button(workflowText(language, "close04.panel.opens", arguments: ["name": text("newViewer")]),
+                       systemImage: "rectangle.on.rectangle") { session.performViewerCommand(reopen) }
+                    .workbenchHelp("WORKSPACE-VIEWER-NEW").disabled(!session.canRead || session.suspended)
+                    .layoutPriority(1)
+                Button(text("info"), systemImage: "info.circle") { showInfo.toggle() }
+                    .workbenchHelp("WORKSPACE-VIEWER-INFO").disabled(session.editingAnnotations)
+                    .layoutPriority(1)
             }
             if let issue = session.commandIssue {
                 WorkbenchIssueText(raw: issue.reason, key: issue.code).foregroundStyle(.orange)
@@ -380,12 +386,11 @@ extension EnvironmentValues {
             else if session.loading { ProgressView(text("loading")) }
             else { content.frame(maxWidth:.infinity,maxHeight:.infinity) }
             if session.exactRecord?.step.status == .waiting {
-                Text(text("readonlyGate")).font(.caption).foregroundStyle(.workbenchDetail)
+                Text(text("readonlyGate")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             }
             if showInfo {
                 WorkbenchScrollView {
                     VStack(alignment:.leading,spacing:8) {
-                        Text(session.displaySubtitle(language)).font(.callout)
                         if let metadata=session.metadata {
                             SharedAssetMetadataPanel(snapshot: metadata, library: session.library, validate: {
                                 guard session.canRead else { throw SharedLibraryError.staleAnnotation }
@@ -399,30 +404,30 @@ extension EnvironmentValues {
                             })
                         }
                         Text((session.target.value?.asset != nil || session.target.resource != nil) ? text("saved") : text("runValue"))
-                        if let concept = session.concept { Text(WorkflowValueCompatibility.conceptTitle(concept, language: language)).font(.headline) }
+                        if let concept = session.concept { Text(WorkflowValueCompatibility.conceptTitle(concept, language: language)).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold) }
                         if let record = session.exactRecord {
                             let label = workflowText(language, "workflow.compatibility." + (session.target.side == .input ? "consumer" : session.target.side == .materials ? "materials" : "producer"))
-                            Text(label + " · " + (session.controller?.registry.operation(record.step.node.operationID).map { WorkflowCanvasPresentation.operationTitle($0.definition, language: language) } ?? record.step.node.title)).font(.callout)
+                            Text(label + " · " + (session.controller?.registry.operation(record.step.node.operationID).map { WorkflowCanvasPresentation.operationTitle($0.definition, language: language) } ?? record.step.node.title)).workbenchSheetFont(WorkbenchDesign.Font.body)
                         } else if let operation = session.metadata?.record?.operationID {
-                            Text(workflowText(language, "workflow.compatibility.registeredProducer") + " · " + (WorkflowRegistry.standard.operation(operation).map { WorkflowCanvasPresentation.operationTitle($0.definition, language: language) } ?? operation)).font(.callout)
+                            Text(workflowText(language, "workflow.compatibility.registeredProducer") + " · " + (WorkflowRegistry.standard.operation(operation).map { WorkflowCanvasPresentation.operationTitle($0.definition, language: language) } ?? operation)).workbenchSheetFont(WorkbenchDesign.Font.body)
                         }
                         DisclosureGroup(text("receivers")) {
                             ForEach(session.consumers) { match in
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(match.displayTitle(language) + " · " + match.displayPort(language)).font(.callout)
-                                    Text(workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).font(.caption.weight(.semibold))
-                                    if match.result.reasonCode != "diagnostic" { Text(workflowText(language, "workflow.compatibility.reason." + match.result.reasonCode)).font(.caption) }
-                                    else { WorkbenchIssueText(raw: match.result.reason, key: match.result.diagnosticCode ?? "workflow.compatibility.status.incompatible", arguments: match.result.diagnosticArguments).font(.caption) }
+                                    Text(match.displayTitle(language) + " · " + match.displayPort(language)).workbenchSheetFont(WorkbenchDesign.Font.body)
+                                    Text(workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
+                                    if match.result.reasonCode != "diagnostic" { Text(workflowText(language, "workflow.compatibility.reason." + match.result.reasonCode)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+                                    else { WorkbenchIssueText(raw: match.result.reason, key: match.result.diagnosticCode ?? "workflow.compatibility.status.incompatible", arguments: match.result.diagnosticArguments).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                                     if let kind = match.modelKind {
                                         let choices = session.controller?.modelChoices.filter { $0.kind == kind && (WorkflowModelRoutes.operation(for: $0) ?? (kind == .music ? "d.music.generate" : kind == .image ? "d.image.generate" : kind == .text ? "d.model.language" : "")) == match.operationID } ?? []
-                                        Text(choices.isEmpty ? workflowText(language, "workflow.compatibility.notInstalled") : workflowText(language, "workflow.compatibility.registeredModels", arguments: ["models": choices.map(\.displayName).joined(separator: " · ")])).font(.caption)
+                                        Text(choices.isEmpty ? workflowText(language, "workflow.compatibility.notInstalled") : workflowText(language, "workflow.compatibility.registeredModels", arguments: ["models": choices.map(\.displayName).joined(separator: " · ")])).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                     }
                                 }
                             }
-                            if session.consumers.isEmpty { Text(workflowText(language, "workflow.compatibility." + (session.target.resource?.registeredReference == nil && session.target.resource != nil ? "unregisteredAsset" : "noReceivers"))).font(.caption) }
+                            if session.consumers.isEmpty { Text(workflowText(language, "workflow.compatibility." + (session.target.resource?.registeredReference == nil && session.target.resource != nil ? "unregisteredAsset" : "noReceivers"))).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                         }
                         if let record=session.exactRecord {
-                            Text(text("frozenConfig")).font(.headline)
+                            Text(text("frozenConfig")).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .semibold)
                             ForEach(record.step.node.parameters.keys.sorted(),id:\.self) { key in
                                 HStack(alignment:.top) {
                                     Text(session.controller?.registry.definition(for:record.step.node,tools:session.controller?.tools ?? [])?.fields.first { $0.id == key }.map { WorkflowCanvasPresentation.fieldTitle(operationID:record.step.node.operationID,field:$0,language:language) } ?? key)
@@ -432,18 +437,18 @@ extension EnvironmentValues {
                                             .map { ModelNodeUILocalization.choiceName($0, language: language) } ?? text("modelNameUnrecorded"))
                                             .textSelection(.enabled)
                                     } else { Text(scalarText(record.step.node.parameters[key]!)).textSelection(.enabled) }
-                                }.font(.caption)
+                                }.workbenchSheetFont(WorkbenchDesign.Font.caption)
                             }
-                            Text(text("frozenInputs")).font(.caption)
+                            Text(text("frozenInputs")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                             WorkflowTechnicalDetails(value:String(describing:record.step.node.parameters)+"\n"+String(describing:record.step.inputs))
                         }
                         if let provenance=session.provenance { WorkflowTechnicalDetails(value:provenance) }
                         WorkflowTechnicalDetails(value:String(describing:session.target.value) + "\n" + String(describing:session.target.call))
                     }.frame(maxWidth:.infinity,alignment:.leading)
                         .disabled((!session.canRead || session.suspended) && !session.editingAnnotations)
-                }.frame(maxHeight:210)
+                }.scrollBounceBehavior(.basedOnSize)
             }
-        }.padding(16).frame(minWidth:480,maxWidth:.infinity,minHeight:360,maxHeight:.infinity)
+        }.padding(WorkbenchDesign.Space.inset)
             .background(Color(nsColor: .windowBackgroundColor))
             .onChange(of: session.displayTitle(language), initial: true) { _, title in titleChanged(title) }
             .onChange(of:session.generation) { _,_ in search="";zoom = .fit }
@@ -457,6 +462,7 @@ extension EnvironmentValues {
                 if zoom == .fit {
                     GeometryReader { area in
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            .workbenchMediaAspectRatio(CGFloat(image.width) / CGFloat(max(1, image.height)))
                             .frame(width: area.size.width, height: area.size.height)
                     }
                 } else { PixelCanvas(image: image, zoom: zoom) }
@@ -524,6 +530,8 @@ struct WorkflowViewerText:NSViewRepresentable {
     func updateNSView(_ scroll:NSScrollView,context:Context) {
         guard let view=scroll.documentView as? NSTextView else { return }
         WorkbenchNativeTextAppearance.apply(scroll,editor:view,color:NSColor(preferences.resolvedAppearance.palette(for:scheme).foregroundColor))
+        let size = CGFloat(preferences.textPointSize)
+        if view.font?.pointSize != size { view.font = .systemFont(ofSize: size) }
         if !view.string.utf8.elementsEqual(text.utf8) {
             let preserve = readingIdentity != nil && context.coordinator.readingIdentity == readingIdentity
             let selection = view.selectedRange(), origin = scroll.contentView.bounds.origin
@@ -567,7 +575,10 @@ struct WorkflowViewerText:NSViewRepresentable {
         if found.location == NSNotFound { found=native.range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) }
         if found.location != NSNotFound { context.coordinator.last=found;view.setSelectedRange(found);view.scrollRangeToVisible(found) }
     }
-    func sizeThatFits(_ proposal:ProposedViewSize,nsView:NSScrollView,context:Context)->CGSize? { .init(width:proposal.width ?? 400,height:proposal.height ?? 300) }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
 }
 
 private actor WorkflowReadOnlyImageDecoder {

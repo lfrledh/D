@@ -1,6 +1,69 @@
 import DWorkbench
 import SwiftUI
 
+/// Only fields scroll. The action pair uses the wider label and stays outside the scroll view.
+struct SharedLibraryForm<Fields: View>: View {
+    let primary: String
+    var disabled = false
+    var cancelTitle: String? = nil
+    var cancelHelp: String? = nil
+    var primaryHelp: String? = nil
+    var primaryAccessibilityLabel: String? = nil
+    let cancel: () -> Void
+    let submit: () -> Void
+    @ViewBuilder var fields: () -> Fields
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        VStack(spacing: WorkbenchDesign.Space.composerSide) {
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.composerSide) {
+                    fields()
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            LibraryFormActionsLayout {
+                Button(action: cancel) { label(cancelTitle ?? metadataText(language, "cancel")) }
+                    .buttonStyle(WorkbenchGlassButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .workbenchHelp(cancelHelp)
+                Button(action: submit) { label(primary) }
+                    .buttonStyle(WorkbenchPrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction).disabled(disabled)
+                    .accessibilityLabel(primaryAccessibilityLabel ?? primary)
+                    .workbenchHelp(primaryHelp)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .layoutPriority(1)
+        }.padding(WorkbenchDesign.Space.composerSide)
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, WorkbenchDesign.Space.block).padding(.vertical, WorkbenchDesign.Space.compactInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct LibraryFormActionsLayout: Layout {
+    private let spacing = WorkbenchDesign.Space.block
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let naturalWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let available = max(0, (proposal.width ?? .infinity) - spacing)
+        let width = min(naturalWidth, available / 2)
+        let height = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }.max() ?? 0
+        return CGSize(width: width * 2 + spacing, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = max(0, bounds.width - spacing) / 2
+        for (index, view) in subviews.enumerated() {
+            view.place(at: .init(x: bounds.minX + CGFloat(index) * (width + spacing), y: bounds.minY),
+                       anchor: .topLeading, proposal: .init(width: width, height: bounds.height))
+        }
+    }
+}
+
 struct SharedLibraryQueryDraft {
     let original: SharedLibraryQuery
     let context: String
@@ -36,50 +99,47 @@ struct SharedLibraryFilterEditor: View {
     }
     private func t(_ key: String, _ zh: String = "", _ en: String = "") -> String { metadataText(language, key, zh, en) }
     var body: some View {
-        VStack(spacing: 0) {
-        WorkbenchScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(t("filters")).font(.headline)
-                Text(t("draftFilters")).font(.caption)
-                if !scopeTitle.isEmpty { Text(scopeTitle).font(.subheadline) }
-                if allowsScopeEditing { SharedLibraryScopeControls(query: $draft.query, items: items, context: context) }
-                TextField(t("searchResults"), text: $draft.query.text)
+        SharedLibraryForm(primary: workflowText(language, "workflow.language.control.apply"),
+                          cancelHelp: "QUERY-CANCEL", primaryHelp: "QUERY-APPLY",
+                          cancel: close, submit: { applyRequest += 1 }) {
+            Text(t("draftFilters")).font(.caption)
+            if !scopeTitle.isEmpty { Text(scopeTitle).font(.subheadline) }
+            if allowsScopeEditing { SharedLibraryScopeControls(query: $draft.query, items: items, context: context) }
+            TextField(t("searchResults"), text: $draft.query.text)
+            if !store.metadata.tags.isEmpty || !draft.query.allTagIDs.isEmpty || !draft.query.anyTagIDs.isEmpty {
                 TextField(t("tagSearch"), text: $tagSearch)
                 tagsGroup(t("allTags"), \.allTagIDs)
                 tagsGroup(t("anyTags"), \.anyTagIDs)
-                group(t("kind"), SharedLibraryItemKind.allCases, \.kinds) { t("kind." + $0.rawValue) }
-                group(t("roles"), Array(Set(items.map(\.role).filter { !$0.isEmpty })).sorted(), \.roles) { SharedLibraryRolePresentation.label($0, language: language) }
-                group(t("inputs"), WorkflowDataKind.allCases, \.inputs) { WorkflowCanvasPresentation.kind($0, language: language) }
-                group(t("outputs"), WorkflowDataKind.allCases, \.outputs) { WorkflowCanvasPresentation.kind($0, language: language) }
-                group(t("content"), WorkflowDataKind.allCases, \.contentKinds) { WorkflowCanvasPresentation.kind($0, language: language) }
-                group(t("readiness"), SharedLibraryReadiness.allCases, \.readiness) { workflowText(language, "baseline02.library.ready." + $0.rawValue, fallback: $0.rawValue) }
-                group(t("compatibility"), SharedLibraryCompatibility.allCases, \.compatibility) { workflowText(language, "baseline02.library.compat." + $0.rawValue, fallback: $0.rawValue) }
-                Button { advanced.toggle() } label: { Label(t("advancedPropertiesOnly"), systemImage: advanced ? "chevron.down" : "chevron.right") }
-                SharedLibraryPropertyControls(query: $draft.query, items: items, context: context, allowsScopeEditing: false, onApply: {
-                    do { let live = current(); let value = try draft.validated(current: live.0, context: live.1); apply(value); close() }
-                    catch { failure = t("filterContextChanged") }
-                }, onCancel: close, showsActions: false, applyRequest: applyRequest, onValidationFailure: { failure = $0; advanced = true })
-                .frame(height: advanced ? nil : 0).clipped().allowsHitTesting(advanced).accessibilityHidden(!advanced)
-                if let failure { Text(failure).foregroundStyle(.red) }
-            }.padding(16)
+            }
+            group(t("kind"), SharedLibraryItemKind.allCases, \.kinds) { t("kind." + $0.rawValue) }
+            group(t("roles"), Array(Set(items.map(\.role).filter { !$0.isEmpty })).sorted(), \.roles) { SharedLibraryRolePresentation.label($0, language: language) }
+            group(t("inputs"), WorkflowDataKind.allCases, \.inputs) { WorkflowCanvasPresentation.kind($0, language: language) }
+            group(t("outputs"), WorkflowDataKind.allCases, \.outputs) { WorkflowCanvasPresentation.kind($0, language: language) }
+            group(t("content"), WorkflowDataKind.allCases, \.contentKinds) { WorkflowCanvasPresentation.kind($0, language: language) }
+            group(t("readiness"), SharedLibraryReadiness.allCases, \.readiness) { workflowText(language, "baseline02.library.ready." + $0.rawValue, fallback: $0.rawValue) }
+            group(t("compatibility"), SharedLibraryCompatibility.allCases, \.compatibility) { workflowText(language, "baseline02.library.compat." + $0.rawValue, fallback: $0.rawValue) }
+            Button { advanced.toggle() } label: { Label(t("advancedPropertiesOnly"), systemImage: advanced ? "chevron.down" : "chevron.right") }
+            SharedLibraryPropertyControls(query: $draft.query, items: items, context: context, allowsScopeEditing: false, onApply: {
+                do { let live = current(); let value = try draft.validated(current: live.0, context: live.1); apply(value); close() }
+                catch { failure = t("filterContextChanged") }
+            }, onCancel: close, showsActions: false, showsFields: advanced, applyRequest: applyRequest, onValidationFailure: { failure = $0; advanced = true })
+            if let failure { Text(failure).foregroundStyle(.red) }
         }
-        HStack {
-            Button(t("cancel"), action: close).workbenchHelp("QUERY-CANCEL").keyboardShortcut(.cancelAction)
-            Spacer()
-            Button(t("applyAllFilters")) { applyRequest += 1 }.buttonStyle(WorkbenchPrimaryButtonStyle()).workbenchHelp("QUERY-APPLY").keyboardShortcut(.defaultAction)
-        }.environment(\.workbenchActionHeight, 36).padding(16)
-        }.frame(width: 400, height: 580)
+        .toggleStyle(WorkbenchCheckboxStyle())
         .environment(\.workbenchMenuContext, "filter:\(ObjectIdentifier(store)):\(draft.context)")
     }
     private func tagsGroup(_ title: String, _ path: WritableKeyPath<SharedLibraryQuery, Set<UUID>>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold))
+        DisclosureGroup(title + " (\(draft.query[keyPath: path].count))") {
             ForEach(draft.query[keyPath: path].sorted { $0.uuidString < $1.uuidString }, id: \.self) { id in
                 Button { draft.query[keyPath: path].remove(id) } label: {
                     Label(store.metadata.tags[id]?.name ?? t("deletedTagCondition"), systemImage: "xmark.circle")
                 }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
             }
-            ForEach(store.metadata.tags.values.filter { tagSearch.isEmpty || $0.name.localizedStandardContains(tagSearch) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
+            let matches = store.metadata.tags.values.filter { tagSearch.isEmpty || $0.name.localizedStandardContains(tagSearch) }
+            if matches.isEmpty && draft.query[keyPath: path].isEmpty {
+                Text(workflowText(language, "baseline02.library.empty")).font(.caption).foregroundStyle(.workbenchDetail)
+            }
+            ForEach(matches.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
                 Toggle(tag.name, isOn: Binding(get: { draft.query[keyPath: path].contains(tag.id) }, set: { included in
                     if included { draft.query[keyPath: path].insert(tag.id) } else { draft.query[keyPath: path].remove(tag.id) }
                 }))
@@ -88,6 +148,7 @@ struct SharedLibraryFilterEditor: View {
     }
     private func group<T: Hashable>(_ title: String, _ values: [T], _ path: WritableKeyPath<SharedLibraryQuery, Set<T>>, label: @escaping (T) -> String) -> some View {
         DisclosureGroup(title + " (\(draft.query[keyPath: path].count))") {
+            if values.isEmpty { Text(workflowText(language, "baseline02.library.empty")).font(.caption).foregroundStyle(.workbenchDetail) }
             ForEach(values, id: \.self) { value in
                 Toggle(label(value), isOn: Binding(get: { draft.query[keyPath: path].contains(value) }, set: { included in
                     if included { draft.query[keyPath: path].insert(value) } else { draft.query[keyPath: path].remove(value) }
@@ -113,32 +174,26 @@ struct SharedLibrarySaveQuerySheet: View {
     @Environment(\.dLanguageStore) private var language
     private func t(_ key: String, _ zh: String = "", _ en: String = "") -> String { metadataText(language, key, zh, en) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(t("saveQuery")).font(.headline)
+        SharedLibraryForm(primary: t("save"), disabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          cancel: { if let closeGate { closeGate.requestClose() } else { close() } },
+                          submit: {
+            do { _ = try store.createSavedQuery(name: name, query: request.query); close() }
+            catch { failure = error }
+        }) {
             Text(request.scopeTitle).font(.callout)
             if let scope = request.query.scope { Text(SharedLibraryScopeSummary.readable(scope, text: t)).font(.callout) }
             Text(t("queryName"))
             TextField("", text: $name).textFieldStyle(WorkbenchGlassTextFieldStyle())
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !request.query.text.isEmpty { Text(t("searchText") + request.query.text) }
-                    conditions(request.query.allTagIDs, title: t("allTags"))
-                    conditions(request.query.anyTagIDs, title: t("anyTags"))
-                    SharedLibraryQuerySummary(query: request.query)
-                    WorkflowTechnicalDetails(value: (try? String(data: JSONEncoder().encode(request.query), encoding: .utf8)) ?? "—")
-                }
-            }.frame(maxHeight: 220)
+            VStack(alignment: .leading, spacing: 6) {
+                if !request.query.text.isEmpty { Text(t("searchText") + request.query.text) }
+                conditions(request.query.allTagIDs, title: t("allTags"))
+                conditions(request.query.anyTagIDs, title: t("anyTags"))
+                SharedLibraryQuerySummary(query: request.query)
+                WorkflowTechnicalDetails(value: (try? String(data: JSONEncoder().encode(request.query), encoding: .utf8)) ?? "—")
+            }
             Text(t("saveQueryImpact")).font(.caption)
             if let failure { Text(sharedLibraryErrorText(failure, language: language)).foregroundStyle(.red) }
-            HStack {
-                Button(t("cancel")) { if let closeGate { closeGate.requestClose() } else { close() } }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(t("saveQuery")) {
-                    do { _ = try store.createSavedQuery(name: name, query: request.query); close() }
-                    catch { failure = error }
-                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).keyboardShortcut(.defaultAction)
-            }
-        }.padding(20).frame(maxWidth: 460)
+        }
         .workbenchCloseProtection(isDirty: !name.isEmpty, save: { _ = try store.createSavedQuery(name: name, query: request.query) })
     }
     private func conditions(_ ids: Set<UUID>, title: String) -> some View {

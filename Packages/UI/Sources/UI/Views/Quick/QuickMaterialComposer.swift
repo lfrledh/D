@@ -77,8 +77,9 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                             .lineLimit(1)
                             .padding(.horizontal, WorkbenchDesign.Space.block)
                             .frame(maxWidth: .infinity)
-                            .frame(height: WorkbenchDesign.Height.composerControl)
-                            .background(palette.ink(targeted ? WorkbenchDesign.Ink.selected : WorkbenchDesign.Ink.block), in: Capsule())
+                            .frame(minHeight: WorkbenchDesign.Height.composerControl)
+                            .fontWeight(targeted ? .semibold : .regular)
+                            .background(palette.ink(targeted ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block), in: Capsule())
                             .overlay {
                                 Capsule().strokeBorder(targeted ? palette.accentColor : palette.ink(WorkbenchDesign.Ink.dropGuide),
                                                        style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
@@ -106,9 +107,14 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                         }
                     }
                 }
-                prompt
+                // Keep the native editors in the same hierarchy as text wraps.
+                // Materials and the action row never reserve space beside a prompt.
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                    prompt
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 controls(addControl(ports, draft: draft))
-                    .frame(minHeight: WorkbenchDesign.Height.composerControl)
+                    .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.composerControl, alignment: .trailing)
             }
             .padding(WorkbenchDesign.Space.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -162,7 +168,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     }
                 }
                 WorkbenchMenuDivider()
-                WorkbenchMenuAction(CommonText.openLibrary.text(language), systemImage: "books.vertical") {
+                WorkbenchMenuAction(CommonText.openLibrary.text(language) + "…", systemImage: "books.vertical") {
                     guard isCurrent(draft) else { return }
                     openLibrary()
                 }
@@ -247,7 +253,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     chipName(title)
                 }
                 .padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                .frame(height: WorkbenchDesign.Height.composerControl)
+                .frame(height: quickMaterialHeight(preferences))
                 .overlay {
                     WorkbenchControlShape.capsule.strokeBorder(palette.ink(WorkbenchDesign.Ink.dropGuide), style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
                 }
@@ -266,10 +272,10 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, WorkbenchDesign.Space.labelInset)
-            .frame(height: WorkbenchDesign.Height.composerControl)
+            .frame(height: quickMaterialHeight(preferences))
             .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
             .overlay { Capsule().strokeBorder(.red, lineWidth: WorkbenchDesign.Stroke.hairline).allowsHitTesting(false) }
-            .help(message)
+            .help(title + "\n" + message)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityValue(message)
@@ -303,7 +309,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
 
     private func chipName(_ title: String) -> some View {
         Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences))
-            .lineLimit(1).frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
+            .lineLimit(1).help(title).frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
     }
 
     private func issueText(_ issue: WorkflowIssue, portTitle: String) -> String {
@@ -381,6 +387,12 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
     }
 }
 
+@MainActor private func quickMaterialHeight(_ preferences: ChatDisplayPreferences) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: CGFloat(preferences.textPointSize))
+    let line = ceil(NSLayoutManager().defaultLineHeight(for: font))
+    return max(WorkbenchDesign.Height.composerControl, line + WorkbenchDesign.Space.inset)
+}
+
 private func materialFont(_ size: CGFloat, _ preferences: ChatDisplayPreferences) -> Font {
     .system(size: size * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body)
 }
@@ -422,9 +434,10 @@ struct WorkbenchHorizontalStrip<Content: View>: View {
 
 private struct QuickMaterialStrip<Content: View>: View {
     let drop: QuickMaterialDropState
+    @Environment(\.chatDisplayPreferences) private var preferences
     @ViewBuilder let content: () -> Content
     var body: some View {
-        WorkbenchHorizontalStrip(height: WorkbenchDesign.Height.composerControl, content: content)
+        WorkbenchHorizontalStrip(height: quickMaterialHeight(preferences), content: content)
         .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
             drop.stripFrame = $0
         }
@@ -472,7 +485,7 @@ private struct QuickMaterialAssetChip: View {
     @State private var referenceFit: ImageReferenceFit?
 
     private var title: String {
-        let filename = name ?? reference.assetID.uuidString
+        guard let filename = name, !filename.isEmpty else { return portTitle }
         switch portID {
         case "firstFrame": return workflowText(language, "quick.input.firstFrame") + " " + filename
         case "lastFrame": return workflowText(language, "quick.input.lastFrame") + " " + filename
@@ -535,7 +548,7 @@ private struct QuickMaterialAssetChip: View {
             .accessibilityLabel(removeTitle)
         }
         .padding(.horizontal, WorkbenchDesign.Space.compactInset)
-        .frame(height: WorkbenchDesign.Height.composerControl)
+        .frame(height: quickMaterialHeight(preferences))
         .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
         .overlay {
             if issue != nil { Capsule().strokeBorder(.red, lineWidth: WorkbenchDesign.Stroke.hairline).allowsHitTesting(false) }
@@ -620,7 +633,7 @@ private struct QuickMaterialAssetChip: View {
                             .monospacedDigit()
                             .foregroundStyle(.workbenchDetail)
                     }
-                    Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1)
+                    Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1).help(title)
                         .frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
                 }
                 if let notice = referenceNotice {
@@ -634,7 +647,7 @@ private struct QuickMaterialAssetChip: View {
             }
         }
         .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
-        .help(help)
+        .help(help == title ? title : title + "\n" + help)
         .accessibilityLabel(title)
         .accessibilityHint(portTitle)
         .accessibilityValue(referenceNotice?.text ?? (issue == nil ? index.map { String($0 + 1) } ?? "" : help))
@@ -917,7 +930,7 @@ private struct QuickMaterialAssetChip: View {
     private static func fileKind(_ url: URL) -> WorkflowDataKind? {
         let ext = url.pathExtension.lowercased()
         switch ext {
-        case "png", "jpg", "jpeg": return .image
+        case "png", "jpg", "jpeg", "heic": return .image
         case "mp4": return .video
         case "wav", "caf": return .audio
         case "pdf", "docx": return .document

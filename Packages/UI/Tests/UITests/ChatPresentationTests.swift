@@ -1031,7 +1031,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         defer { WorkbenchCategoryUpdateProbe.phaseObserver = nil }
         let host = NSHostingView(rootView: DualWorkbenchView(model: model, quickModel: model,
             quick: quick, library: library, nodeTags: ModelNodeTagStore(), metadata: nil))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
+        let window = NativeTabFixture.Window(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer {
@@ -1046,42 +1046,45 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try #require(libraryReady)
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
-        func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-        let receiver = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first {
-            $0.options == QuickCategory.allCases.map { AnyHashable($0) }
-        })
-        #expect(receiver.geometry.length == 232 && receiver.geometry.thickness == 28)
+        let receiver = try NativeTabFixture.categories(in: host)
+        let initial = receiver.convert(receiver.bounds, to: host)
+        #expect(initial.width == WorkbenchDesign.Shell.navContextWidth)
+        #expect(receiver.trackingMode == .selectOne && !receiver.isContinuous)
+        try #require(receiver.isEnabled && receiver.selectedSegment == 0 && quick.category == .text)
         var rootUpdates = 0, retainedUpdates = 0
         WorkbenchCategoryUpdateProbe.workbenchBody = { rootUpdates += 1 }
         WorkbenchCategoryUpdateProbe.retainedUpdate = { retainedUpdates += 1 }
         let background = WorkbenchBackgroundCounters.snapshot
         let before = chat.state
         let selection = quick.category
-        // Deliberate hosting measurement of the real receiver callback path.
-        // This does not claim native mouse routing or desktop frame rate.
-        receiver.onPreview(0)
-        var presentations: [CGFloat] = []
+        // Exercise native transient selection and local drag events without
+        // entering AppKit tracking or manufacturing a business callback.
+        var visited = Set<Int>()
         for tick in 1...36 {
             let position = tick <= 24 ? CGFloat(tick) / 8 : 3 - CGFloat(tick - 24) / 6
-            receiver.onPreview(position)
+            try receiver.dragSample(at: position)
             try await Task.sleep(for: .milliseconds(16))
-            presentations.append(receiver.presentationSelection)
+            visited.insert(receiver.selectedSegment)
+            #expect(quick.category == selection && chat.state == before)
         }
-        #expect(Set(presentations.map { Int($0 * 100) }).count >= 20)
+        #expect(visited == Set(QuickCategory.allCases.indices))
+        #expect(receiver.convert(receiver.bounds, to: host) == initial)
         #expect(rootUpdates == 0 && retainedUpdates == 0)
         #expect(WorkbenchBackgroundCounters.snapshot.decodes == background.decodes)
         #expect(WorkbenchBackgroundCounters.snapshot.blurs == background.blurs)
-        #expect(quick.category == selection && chat.state == before)
-        print("CATEGORY_PREVIEW localGlass=\(localGlass) decodes=0 blurs=0 injections=36 root=\(rootUpdates) retained=\(retainedUpdates) intermediate=\(Set(presentations.map { Int($0 * 100) }).count)")
+        print("CATEGORY_PREVIEW localGlass=\(localGlass) decodes=0 blurs=0 injections=36 root=\(rootUpdates) retained=\(retainedUpdates) visited=\(visited.count)")
         let releaseStart = ProcessInfo.processInfo.systemUptime
         var phases: [String] = []
         WorkbenchCategoryUpdateProbe.phaseObserver = { phases.append($0) }
         defer { WorkbenchCategoryUpdateProbe.phaseObserver = nil }
-        receiver.onPreview(nil); WorkbenchCategoryUpdateProbe.beginCommit(); receiver.onCommit(1)
+        try #require(receiver.selectedSegment == 1)
+        try receiver.sendCurrentTabAction()
         try await Task.sleep(for: .milliseconds(250))
         #expect(quick.category == QuickCategory.allCases[1])
         #expect(rootUpdates > 0)
-        #expect(phases.filter { $0 == "commit" }.count == 1 && phases.contains("category-changed"))
+        #expect(phases.filter { $0 == "category-changed" }.count == 1)
+        #expect(try NativeTabFixture.categories(in: host) === receiver)
+        #expect(receiver.selectedSegment == 1 && receiver.convert(receiver.bounds, to: host) == initial)
         print("CATEGORY_RELEASE localGlass=\(localGlass) commit=1 root=\(rootUpdates) retained=\(retainedUpdates) observedAfterMs=\((ProcessInfo.processInfo.systemUptime-releaseStart)*1000) phases=\(phases) visibleFrame=NOT_MEASURED")
         #expect(chat.state == before)
         } catch { await project.closeProject(); throw error }
@@ -2497,9 +2500,8 @@ extension ChatPresentationTests {
             }
             try await settle()
             let original = try editor(), undo = try #require(original.undoManager)
-            let categories = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first {
-                $0.options == QuickCategory.allCases.map { AnyHashable($0) }
-            })
+            let categories = try NativeTabFixture.categories(in: host)
+            #expect(categories.isEnabled && categories.selectedSegment == 0)
             // The geometry test drives the visible buttons. Here the same mounted navigation
             // action is used so AppKit's process-wide mouse queue cannot end the package runner.
             let selectMode = try #require(navigate)
@@ -2521,18 +2523,26 @@ extension ChatPresentationTests {
             let quickPane = try pane("chat-sessions-host")
             let modeFrame = categories.convert(categories.bounds, to: host)
             let paneTop = host.isFlipped ? quickPane.minY : host.bounds.maxY - quickPane.maxY
-            let modeTop = host.isFlipped ? modeFrame.minY : host.bounds.maxY - modeFrame.maxY
-            // Navigation button top is 12pt. The sidebar's first content starts at 92pt.
-            #expect(abs(paneTop - modeTop - 80) <= 1)
+            // Native bezel insets may change the frame height. The navigation
+            // slot stays centered at 26 pt, with the first pane content at 92 pt.
+            let modeCenter = host.isFlipped ? modeFrame.midY : host.bounds.maxY - modeFrame.midY
+            #expect(abs(modeCenter - WorkbenchDesign.Shell.trafficLightCenterY) <= 1)
+            #expect(abs(paneTop - modeCenter - 66) <= 1)
             for _ in 0..<3 {
                 selectMode(.workflow); try await settle()
                 #expect(original.window === window && original.isHiddenOrHasHiddenAncestor)
                 let workflowPane = try pane("canvas-inspector-host")
                 #expect(abs(workflowPane.minX - quickPane.minX) <= 1 && abs(workflowPane.minY - quickPane.minY) <= 1)
                 #expect(abs(workflowPane.width - quickPane.width) <= 1 && abs(workflowPane.height - quickPane.height) <= 1)
+                #expect(try NativeTabFixture.categories(in: host) === categories)
                 #expect(categories.convert(categories.bounds, to: host) == modeFrame)
+                #expect(!categories.isEnabled)
+                try categories.sendTabAction(1)
+                #expect(quick.category == .text && chat.selectedSession?.draft == "Draft A")
                 #expect(window.firstResponder !== original)
                 selectMode(.quick); try await settle()
+                #expect(try NativeTabFixture.categories(in: host) === categories)
+                #expect(categories.isEnabled && categories.selectedSegment == 0)
                 #expect(try editor() === original && original.undoManager === undo)
                 #expect(original.selectedRange() == .init(location: 2, length: 3))
             }
