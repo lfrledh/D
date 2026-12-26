@@ -53,9 +53,16 @@ import SwiftUI
                     guard let self, self.revision == revision else { return }
                     self.indicate()
                 }
-            } else if event.keyCode == 53 { self.clear() }
+            } else if event.keyCode == 53 || (123...126).contains(event.keyCode) {
+                // A menu or a roving list now owns the keyboard indication.
+                self.clear()
+            }
             return event
         }
+    }
+
+    static func presentationChanged(on window: NSWindow) {
+        owners.object(forKey: window)?.clear()
     }
 
     func detach() {
@@ -73,7 +80,7 @@ import SwiftUI
     }
 
     private func indicate() {
-        guard let window, window.isKeyWindow, let root = window.contentView,
+        guard let window, window.isKeyWindow, let root = WorkbenchChildPanels.panelContainer(on: window),
               let view = window.firstResponder as? NSView, view.window === window else { return }
         var element = view
         if let text = view as? NSTextView {
@@ -86,7 +93,7 @@ import SwiftUI
         // Virtual SwiftUI controls share a hosting responder; AppKit exposes
         // their own screen bounds in this process without cross-app AX access.
         if !(element is NSControl || element is NSScrollView),
-           let focused = NSApplication.accessibilityFocusedUIElement() as? NSAccessibilityProtocol {
+           let focused = view.accessibilityFocusedUIElement as? NSAccessibilityProtocol {
             let rect = window.convertFromScreen(focused.accessibilityFrame())
             frame = root.convert(rect, from: nil)
         }

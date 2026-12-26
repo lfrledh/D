@@ -301,6 +301,31 @@ import Testing
         }
     }
 
+    @Test func tabFromSwiftUIHostKeepsKeyboardRouting() async throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 140),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: HStack {
+            Button("A") {}.focusable()
+            Button("B") {}.focusable()
+        }.frame(width: 360, height: 140).workbenchTheme().workbenchPanelLayer())
+        window.contentView = host
+        WorkbenchChildPanels.registerOwner(window)
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        let tab = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        let anchor = try #require(WorkbenchChildPanels.panelContainer(on: window))
+        for _ in 0..<2 {
+            NSApp.sendEvent(tab)
+            try await Task.sleep(for: .milliseconds(90))
+            #expect(window.firstResponder is NSView)
+            #expect(anchor !== host)
+        }
+    }
+
     @Test func tabFocusCueFollowsTheFieldEditorAndClearsOnClick() async throws {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 140),
                               styleMask: [.titled], backing: .buffered, defer: false)

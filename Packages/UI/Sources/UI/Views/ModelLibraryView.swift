@@ -54,6 +54,7 @@ public struct ModelLibraryView: View {
     @State private var narrowDetail = false
     @State private var expandedTask: UUID?
     @FocusState private var focusedTask: UUID?
+    @State private var keyboardNavigation = false
     @State private var rate = ModelDownloadRate()
     @State private var preparableResource: ModelID?
     @State private var confirmation: Confirmation?
@@ -201,6 +202,8 @@ public struct ModelLibraryView: View {
         .environment(\.workbenchHelpStore, featureHelp)
         .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help"), size: .read) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
         .environment(\.workbenchMenuContext, "models:\(ObjectIdentifier(model)):\(ObjectIdentifier(model.library)):\(model.rootURL?.standardizedFileURL.path ?? "none"):\(model.workspace)")
+        .environment(\.workbenchKeyboardFocusVisible, keyboardNavigation)
+        .background(LibraryNavigationObserver { keyboardNavigation = $0 })
         .task { model.loadInventory(); await model.refresh(checkFiles: true) }
         .onDisappear { importVisible = false; importPresentationID = UUID(); model.clearSelectionContext(); rate = .init() }
         .onChange(of: model.snapshot?.revision, initial: true) { _, _ in sampleTransfer() }
@@ -386,7 +389,7 @@ public struct ModelLibraryView: View {
                 let next = index + (direction == .up ? -1 : 1)
                 guard downloads.indices.contains(next) else { return }
                 let id = downloads[next].id
-                focusedTask = id; model.selectedTask = id
+                keyboardNavigation = true; focusedTask = id; model.selectedTask = id
                 model.taskListScroll.scrollTo(id: id)
             }
             .id(task.id)

@@ -208,6 +208,7 @@ public extension View {
             if page.size != .popover { visible = false }
         }
         ScrollOverlayRegistration.presentationChanged(on: window)
+        WorkbenchKeyboardFocus.presentationChanged(on: window)
     }
     /// A removed/folded editor can leave the window/root as responder. Only that
     /// orphaned path needs a fallback; live child controls, menus and composition

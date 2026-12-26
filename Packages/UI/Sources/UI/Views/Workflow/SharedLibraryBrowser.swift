@@ -77,7 +77,7 @@ public struct SharedLibraryBrowserEntry: Identifiable, Equatable {
 
 /// Observe input modality in the owning window. Never consume the event or
 /// move logical focus when changing only the keyboard indication.
-private struct LibraryNavigationObserver: NSViewRepresentable {
+struct LibraryNavigationObserver: NSViewRepresentable {
     var update: (Bool) -> Void
     final class Marker: NSView {
         var monitor: Any?
