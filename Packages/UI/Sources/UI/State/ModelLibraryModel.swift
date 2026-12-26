@@ -194,6 +194,10 @@ public final class ModelLibraryModel {
         let grouped = Dictionary(grouping: localFileChoices, by: \.catalogID)
         return localFileChoices.map { choice in
             let title = catalog.first { $0.id == choice.catalogID }?.title ?? choice.catalogID
+            if let path = choice.discoveredPath {
+                return LocalCandidateOption(id: choice.catalogID + "/" + path,
+                    title: grouped[choice.catalogID]?.count == 1 ? title : title + " · " + path, selection: choice)
+            }
             guard choice.isForeignInstallation, let matches = grouped[choice.catalogID], matches.count > 1 else {
                 return LocalCandidateOption(id: choice.catalogID, title: title, selection: choice)
             }
@@ -212,10 +216,33 @@ public final class ModelLibraryModel {
         guard globalOperation == nil else { return }
         localFileSelection = localCandidateOptions.first { $0.id == id }?.selection
     }
+    private struct FolderItem: Hashable {
+        let url: URL
+        let catalogID: String
+        let revision: String
+        init(_ item: ModelLocalFileSelection) {
+            url = item.directory
+            catalogID = item.catalogID
+            revision = item.revision
+        }
+    }
+    private var addedLocalPaths: Set<FolderItem> = []
+    var folderInspectionID: UUID? { browsingFolder ? localInspectionID : nil }
+    func endFolderInspection(_ id: UUID?) {
+        guard let id, folderInspectionID == id else { return }
+        localInspectionID = UUID()
+        localFileChoices = []; localFileSelection = nil; addedLocalPaths = []
+    }
+    var browsingFolder: Bool { localFileChoices.first?.discoveredPath != nil }
+    func addedFromFolder(_ choice: ModelLocalFileSelection) -> Bool {
+        choice.previouslyAdded || addedLocalPaths.contains(FolderItem(choice))
+    }
+
     public func clearLocalDraft() {
         cancelLocalInspection()
         guard globalOperation == nil else { return }
         localInspectionID = UUID(); localFileChoices = []; localFileSelection = nil
+        addedLocalPaths = []
     }
     // Claim the intent when an input is accepted, before asynchronous provider loading.
     func beginLocalInspection() -> UUID? {
@@ -1150,7 +1177,7 @@ public final class ModelLibraryModel {
             let choices = try await inspectCandidates(at: url, catalogID: catalogID, revision: revision, validatePrepared: preparedValidator)
             guard localInspectionID == intent, !Task.isCancelled, acceptsResult() else { return }
             localFileChoices = choices
-            localFileSelection = choices.count == 1 ? choices[0] : nil
+            localFileSelection = choices.count == 1 && !browsingFolder ? choices[0] : nil
         } catch { if localInspectionID == intent, !Task.isCancelled, acceptsResult() { report(error, context: managementText("importFailed")) } }
     }
     public func chooseLocalTextEncoder(acceptsResult: @MainActor () -> Bool = { true }) async {
@@ -1220,7 +1247,14 @@ public final class ModelLibraryModel {
                 selectedResource = resource
                 preparationNoticeKey = storage == .managed ? "modelManagement.local.copied" :
                     (selection.isForeignInstallation ? "modelManagement.local.foreignRegistered" : "modelManagement.local.registered")
-                workspace = "resources"; localFileSelection = nil; localFileChoices = []; committed = resource
+                if selection.discoveredPath != nil {
+                    addedLocalPaths.insert(FolderItem(selection))
+                } else {
+                    workspace = "resources"
+                    localFileChoices = []
+                }
+                localFileSelection = nil
+                committed = resource
             } catch is CancellationError { preparationNoticeKey = "modelManagement.local.cancelled" }
             catch { report(error, context: managementText("importFailed")) }
         }

@@ -271,6 +271,36 @@ final class ModelDirectory: Sendable {
         return (try? validateLocation()) != nil ? total : 0
     }
 
+    /// Enumerate only real child directories on this volume. An unreadable
+    /// sibling or an alias cannot grant access to a new tree.
+    func discoveryChildren() throws -> [String] {
+        try validateLocation()
+        let cursor = Darwin.openat(descriptor, ".", Self.readFlags)
+        guard cursor >= 0, let stream = fdopendir(cursor) else {
+            if cursor >= 0 { Darwin.close(cursor) }
+            throw Self.failure("枚举模型目录", presentationCode: "model.fileFailure.enumerateModelDirectory")
+        }
+        defer { closedir(stream) }
+        var names = [String]()
+        while true {
+            try Task.checkCancellation()
+            errno = 0
+            guard let item = readdir(stream) else {
+                if errno != 0 { throw Self.failure("枚举模型目录", presentationCode: "model.fileFailure.enumerateModelDirectory") }
+                break
+            }
+            let name = withUnsafePointer(to: &item.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+            }
+            guard !name.hasPrefix(".") else { continue }
+            var info = stat()
+            guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFDIR, Int64(info.st_dev) == identity.device else { continue }
+            names.append(name)
+        }
+        return names.sorted()
+    }
+
     func entries(expectedPaths: Set<String>? = nil) throws -> [String: ModelFileIdentity] {
         try validateLocation()
         let allowedDirectories = expectedPaths.map { paths in Set(paths.flatMap { path -> [String] in

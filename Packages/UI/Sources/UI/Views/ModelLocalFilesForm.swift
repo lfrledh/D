@@ -14,6 +14,8 @@ struct ModelLocalFilesForm: View {
     // A retained child can be visible after a project switch without a new
     // onAppear. The library owns the presentation lifetime, not the file panel.
     private let isCurrentPresentation: (@MainActor () -> Bool)?
+    @State private var folderInspection: UUID?
+    @State private var lastAddition: (ModelLibraryModel.LocalSubmission, ModelResourceID)?
     @State private var appeared = false
     private var surfaceActive: Bool { isCurrentPresentation?() ?? appeared }
     @State private var initialInspectionID: UUID?
@@ -88,7 +90,15 @@ struct ModelLocalFilesForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView { localContent }
-            if model.globalOperation != nil {
+            if model.isInspectingLocalFiles {
+                Button(t("cancel")) {
+                    cancelManualInspection()
+                    model.clearLocalDraft()
+                }
+                .accessibilityIdentifier("model-inspection-cancel")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding([.horizontal, .bottom], 20)
+            } else if model.globalOperation != nil {
                 Button(t("cancel")) { model.cancelImport() }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding([.horizontal, .bottom], 20)
@@ -101,12 +111,24 @@ struct ModelLocalFilesForm: View {
                     Task {
                         guard surfaceActive else { return }
                         if let result = await model.submitLocalFiles(submission, storage: selectedStorage),
-                           surfaceActive, model.isCurrentLocalSubmission(submission) { onComplete(result) }
+                           surfaceActive, model.isCurrentLocalSubmission(submission) {
+                            if model.browsingFolder { lastAddition = (submission, result) }
+                            else { onComplete(result) }
+                        }
                     }
                 }
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                 .disabled(preparationBlock != nil || selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
                 .accessibilityIdentifier("model-local-submit")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding([.horizontal, .bottom], 20)
+            } else if let (submission, resource) = lastAddition, model.isCurrentLocalSubmission(submission) {
+                Button(workflowText(language, "common.done")) {
+                    guard surfaceActive, model.isCurrentLocalSubmission(submission) else { return }
+                    model.clearLocalDraft()
+                    onComplete(resource)
+                }
+                .accessibilityIdentifier("model-folder-done")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding([.horizontal, .bottom], 20)
             }
@@ -141,7 +163,13 @@ struct ModelLocalFilesForm: View {
             if choosing && dropGeneration != nil { cancelManualInspection() }
         }
         .onChange(of: surfaceActive) { _, active in if !active { cancelManualInspection() } }
-        .onDisappear { appeared = false; initialInspectionID = nil; cancelManualInspection() }
+        .onChange(of: model.folderInspectionID, initial: true) { _, id in
+            if surfaceActive { folderInspection = id }
+        }
+        .onDisappear {
+            appeared = false; initialInspectionID = nil; cancelManualInspection()
+            model.endFolderInspection(folderInspection)
+        }
         .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
     }
     private var localContent: some View {
@@ -154,7 +182,29 @@ struct ModelLocalFilesForm: View {
                 WorkbenchActionRow(t("chooseFolder"), icon: "folder") { startManualInspection() }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }
-            if model.localFileChoices.count > 1 {
+            if model.browsingFolder, model.localFileSelection == nil {
+                ForEach(model.localCandidateOptions) { option in
+                    let item = option.selection
+                    let added = model.addedFromFolder(item)
+                    Button {
+                        storage = .external
+                        model.selectLocalCandidate(option.id)
+                    } label: {
+                        HStack {
+                            Text(option.title)
+                            Spacer()
+                            if let size = item.estimatedBytes { Text(ModelLibraryModel.formatBytes(size)) }
+                            Text(t(added ? "registered" : "unregistered")).foregroundStyle(.workbenchDetail)
+                        }.contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("model-folder-item-" + option.id)
+                    .disabled(model.globalOperation != nil || model.isChoosingLocation)
+                }
+            } else if model.browsingFolder {
+                WorkbenchActionRow(t("local.chooseModel"), icon: "chevron.left") {
+                    model.selectLocalCandidate("")
+                }.disabled(model.globalOperation != nil)
+            } else if model.localFileChoices.count > 1 {
                 WorkbenchPicker(t("local.chooseModel"), selection: Binding(get: { model.selectedLocalCandidateID }, set: model.selectLocalCandidate)) {
                     WorkbenchChoice(t("local.chooseModel"), value: "")
                     WorkbenchChoiceForEach(model.localCandidateOptions) { WorkbenchChoice($0.title, value: $0.id) }
@@ -299,7 +349,9 @@ struct ModelFileUseChoices: View {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSStackView {
         let original = NSButton(radioButtonWithTitle: originalTitle, target: context.coordinator, action: #selector(Coordinator.select(_:)))
+        original.focusRingType = .none
         let copy = NSButton(radioButtonWithTitle: copyTitle, target: context.coordinator, action: #selector(Coordinator.select(_:)))
+        copy.focusRingType = .none
         original.setAccessibilityIdentifier("model-file-use-original")
         copy.setAccessibilityIdentifier("model-file-use-copy")
         let group = NSStackView(views: [original, copy])

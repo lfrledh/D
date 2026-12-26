@@ -4092,6 +4092,7 @@ extension ModelLibrary {
         try Task.checkCancellation()
         if let catalogID { try requireOffered(catalogID) }
         let scope = try ModelScopedLocation(url, readOnly: true), directory = try ModelDirectory(scope.url)
+        defer { withExtendedLifetime(scope) {} }
         try requireStandaloneSource(directory)
         let entries = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && (catalogID == nil || $0.id == catalogID) && (revision == nil || $0.revision == revision) }
         if try Self.exists(".d-model-library", in: directory) {
@@ -4125,6 +4126,9 @@ extension ModelLibrary {
                     preparationBytes: try ModelACEPreparation.supports(entry) ? ModelACEPreparation.estimatedDerivedBytes(in: directory) : nil,
                     originalTree: tree))
             }
+        }
+        if matches.isEmpty, !prepared, catalogID == nil, revision == nil {
+            matches = try await discoverChildren(of: directory, bookmark: scope.bookmark, entries: entries)
         }
         if matches.isEmpty, !prepared {
             // Offer a repair hint only. Never register, select or bypass a digest on a near match.
@@ -4160,6 +4164,94 @@ extension ModelLibrary {
         }
         guard !matches.isEmpty else { throw ModelLibraryError.unsupportedLocalFiles }
         return matches
+    }
+
+    // Never invoke the recursive inspection/registration path here. Probe only
+    // fixed filenames, sizes and identities. Markers are validated on explicit add.
+    private func discoverChildren(of root: ModelDirectory, bookmark: Data,
+                                  entries: [ModelCatalogEntry]) async throws -> [ModelLocalFileSelection] {
+        var choices = [ModelLocalFileSelection]()
+        var parents = [""]
+        for depth in 1...2 {
+            var next = [String]()
+            for prefix in parents {
+                try Task.checkCancellation()
+                guard let parent = prefix.isEmpty ? root : try? root.child(String(prefix.dropLast())),
+                      parent.identity.device == root.identity.device else { continue }
+                let names: [String]
+                do { names = try parent.discoveryChildren() }
+                catch { try Task.checkCancellation(); if depth == 1 { throw error }; continue }
+                for name in names {
+                    try Task.checkCancellation()
+                    await Task.yield()
+                    let path = prefix + name
+                    guard let child = try? parent.child(name), child.identity.device == root.identity.device,
+                          (try? Self.exists(".d-model-library", in: child)) == false,
+                          let pack = try? Self.exists("D-VIDEO-PACK.json", in: child),
+                          let converted = try? Self.exists("D-VIDEO-PREPARED.json", in: child),
+                          !converted else { continue }
+                    for entry in entries where !entry.files.isEmpty {
+                        try Task.checkCancellation()
+                        var paths = entry.files.map { ($0.path, $0.size) }
+                        var split = false
+                        if pack {
+                            if ModelVideoPreparation.profile(for: entry) != nil {
+                                paths = paths.map { ("model/" + $0.0, $0.1) }
+                            } else if !entry.localPreparedOnly { continue }
+                            guard let marker = try? child.fileIdentity("D-VIDEO-PACK.json"),
+                                  (1...65536).contains(marker.size) else { continue }
+                            paths.append(("D-VIDEO-PACK.json", UInt64(marker.size)))
+                        } else if entry.localPreparedOnly {
+                            guard Self.localVideoProfile(entry) != nil,
+                                  let raw = try? Self.inspectRawVideo(child, entry: entry) else { continue }
+                            split = raw.splitVideoSource
+                            if split { paths = Self.videoSourceFiles(entry, prefix: "model/").map { ($0.path, $0.size) } }
+                        }
+                        guard let first = paths.first,
+                              (try? child.fileIdentity(first.0).size) == Int64(exactly: first.1),
+                              let tree = try? child.requiredTree(paths: Set(paths.map { $0.0 })),
+                              paths.allSatisfy({ tree.files[$0.0]?.size == Int64(exactly: $0.1) }) else { continue }
+                        let added = disk.records.contains { stored in
+                            guard stored.record.catalogID == entry.id, stored.record.revision == entry.revision,
+                                  stored.deletion == nil, stored.verifiedRoot?.sameNode(child.identity) == true,
+                                  stored.verifiedFiles == tree.files else { return false }
+                            if stored.record.registrationState == .registered { return true }
+                            return disk.records.contains {
+                                $0.control?.parentResourceID?.modelID == stored.record.id &&
+                                $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
+                                $0.record.registrationState == .registered && $0.deletion == nil
+                            }
+                        }
+                        choices.append(.init(directory: child.url, catalogID: entry.id, revision: entry.revision,
+                            prepared: pack, supportsOriginal: pack || entry.preparation == .none,
+                            estimatedBytes: paths.reduce(UInt64(0)) { $0 + $1.1 }, rootIdentity: child.identity,
+                            splitVideoSource: split, originalTree: tree,
+                            discovery: .init(bookmark: bookmark, parent: root.identity, relativePath: path, added: added)))
+                    }
+                    if depth == 1, !pack { next.append(path + "/") }
+                }
+            }
+            parents = next
+        }
+        try Task.checkCancellation()
+        try root.validateLocation()
+        return choices
+    }
+
+    private func openSelection(_ selection: ModelLocalFileSelection) throws -> (ModelScopedLocation, ModelDirectory) {
+        guard let scan = selection.discovery else {
+            let scope = try ModelScopedLocation(selection.directory, readOnly: true)
+            return (scope, try ModelDirectory(scope.url))
+        }
+        let scope = try ModelScopedLocation.restore(scan.bookmark, readOnly: true)
+        let parent = try ModelDirectory(scope.url)
+        guard parent.identity.sameNode(scan.parent),
+              let child = try? parent.child(scan.relativePath),
+              child.url.standardizedFileURL == selection.directory.standardizedFileURL else {
+            throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged")
+        }
+        try selection.validateOriginal(in: child)
+        return (scope, child)
     }
 
     /// Explicit chooser inspection only; never called from a view's body or idle refresh.
@@ -4220,7 +4312,7 @@ extension ModelLibrary {
             return try await reuseForeignInstallation(selection, foreign: foreign, storage: storage)
         }
         guard storage != .foreignLibrary else { throw ModelLibraryError.unsupportedLocalFiles }
-        let scope = try ModelScopedLocation(selection.directory, readOnly: true), directory = try ModelDirectory(scope.url)
+        let (scope, directory) = try openSelection(selection)
         defer { withExtendedLifetime(scope) {} }
         try requireStandaloneSource(directory)
         try selection.validateOriginal(in: directory)
@@ -6396,8 +6488,7 @@ public extension ModelLibrary {
             (scope, foreignLibrary, source) = try openForeignSource(at: selection.directory, installation: selection.rootIdentity,
                 revision: selection.revision, foreign: foreign, entry: entry)
         } else {
-            scope = try ModelScopedLocation(selection.directory, readOnly: true)
-            source = try ModelDirectory(scope.url)
+            (scope, source) = try openSelection(selection)
             foreignLibrary = nil
         }
         defer { withExtendedLifetime((scope, foreignLibrary)) {} }

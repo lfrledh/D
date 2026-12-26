@@ -650,6 +650,17 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
     var textEncoderRootIdentity: ModelFileIdentity? = nil
     // Captured by an explicit folder selection, never written to either library.
     var originalTree: ModelRequiredTree?
+    // Parent permission belongs only to the live chooser. An explicit addition
+    // creates the normal independent, read-only bookmark for the selected child.
+    struct Discovery: Sendable, Equatable {
+        let bookmark: Data
+        let parent: ModelFileIdentity
+        let relativePath: String
+        let added: Bool
+    }
+    var discovery: Discovery?
+    public var discoveredPath: String? { discovery?.relativePath }
+    public var previouslyAdded: Bool { discovery?.added == true }
     var foreignSource: ForeignSource?
     struct ForeignSource: Equatable, Sendable {
         let grant: ForeignGrant

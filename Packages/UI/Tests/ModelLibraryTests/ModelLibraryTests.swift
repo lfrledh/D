@@ -85,6 +85,61 @@ struct ModelLibraryTests {
 
     // Replacing a nested leaf with identical bytes changes neither the selected
     // root nor the digest. Confirmation still belongs to the original node.
+    @Test func folderProbeIsShallowReadOnlyAndRechecksEachSelection() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let fm = FileManager.default
+        let root = f.root.appendingPathComponent("Probe", isDirectory: true)
+        let nested = root.appendingPathComponent("Families", isDirectory: true)
+        let deep = nested.appendingPathComponent("TooDeep", isDirectory: true)
+        try fm.createDirectory(at: deep, withIntermediateDirectories: true)
+        let first = root.appendingPathComponent("A")
+        let second = nested.appendingPathComponent("A")
+        let damaged = root.appendingPathComponent("Bad")
+        let link = root.appendingPathComponent("Link")
+        for url in [first, second, damaged, link, deep.appendingPathComponent("A")] {
+            try fm.copyItem(at: f.source, to: url)
+        }
+        let file = "weights/payload.bin"
+        let symlink = link.appendingPathComponent(file)
+        try fm.removeItem(at: symlink)
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: f.source.appendingPathComponent(file))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Alias"), withDestinationURL: first)
+        let bad = damaged.appendingPathComponent(file)
+        var data = try Data(contentsOf: bad)
+        data[0] ^= 1
+        try data.write(to: bad)
+        var ids: [ModelID] = []
+        do {
+            let library = try await f.library(availableBytes: 1)
+            let choices = try await library.inspectLocalCandidates(at: root, validatePrepared: nil)
+            #expect(choices.compactMap(\.discoveredPath) == ["A", "Bad", "Families/A"])
+            #expect(choices.allSatisfy { !$0.previouslyAdded && $0.supportsOriginal && $0.estimatedBytes == f.entry.totalBytes })
+            #expect(await library.snapshot().records.isEmpty)
+            let corrupt = try #require(choices.first { $0.discoveredPath == "Bad" })
+            await #expect(throws: ModelLibraryError.self) {
+                _ = try await library.registerLocalFiles(corrupt, storage: .external, validatePrepared: nil)
+            }
+            for selection in choices where selection.discoveredPath != "Bad" {
+                ids.append(try await library.registerLocalFiles(selection, storage: .external, validatePrepared: nil))
+            }
+            #expect(Set(ids).count == 2)
+            try await library.shutdown()
+        }
+        let reopened = try await f.library(availableBytes: 1)
+        let scanned = try await reopened.inspectLocalCandidates(at: root, validatePrepared: nil)
+        #expect(scanned.filter(\.previouslyAdded).compactMap(\.discoveredPath) == ["A", "Families/A"])
+        for (id, path) in zip(ids, [first, second]) {
+            #expect(try await reopened.resolve(id).directory.path == path.path)
+        }
+        let stale = try #require(scanned.first { $0.discoveredPath == "Families/A" })
+        try fm.moveItem(at: second, to: deep.appendingPathComponent("moved"))
+        try fm.createSymbolicLink(at: second, withDestinationURL: first)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await reopened.registerLocalFiles(stale, storage: .external, validatePrepared: nil)
+        }
+        try await reopened.shutdown()
+    }
+
     @Test func r5OriginalSelectionPinsNestedFilesUntilConfirmation() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let id: ModelID
