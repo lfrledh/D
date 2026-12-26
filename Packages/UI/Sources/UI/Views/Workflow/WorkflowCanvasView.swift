@@ -151,6 +151,8 @@ public struct WorkflowCanvasView: View {
     private let metadata: SharedLibraryStore?
     private let onTextModel: () -> Void
     private let onImageModel: () -> Void
+    private let onManageModels: () -> Void
+    private let onNestedModel: (WorkflowController.ScopedSelection) -> Void
     private let onAdditionalModel: (WorkflowModelKind) -> Void
     private let onImport: (UUID) -> Void
     private let onRecord: (UUID) -> Void
@@ -274,6 +276,8 @@ public struct WorkflowCanvasView: View {
         onPublishText: @escaping () -> Void,
         onReturnText: @escaping (WorkflowAssetReference) -> Void,
         onAdditionalModel: @escaping (WorkflowModelKind) -> Void = { _ in },
+        onManageModels: @escaping () -> Void = {},
+        onNestedModel: @escaping (WorkflowController.ScopedSelection) -> Void = { _ in },
         onRecord: @escaping (UUID) -> Void = { _ in },
         nodeTags: ModelNodeTagStore? = nil,
         metadata: SharedLibraryStore? = nil,
@@ -297,6 +301,8 @@ public struct WorkflowCanvasView: View {
         self.onTextModel = onTextModel
         self.onImageModel = onImageModel
         self.onAdditionalModel = onAdditionalModel
+        self.onManageModels = onManageModels
+        self.onNestedModel = onNestedModel
         self.onImport = onImport
         self.onRecord = onRecord
         self.onImportAsset = onImportAsset
@@ -832,7 +838,18 @@ public struct WorkflowCanvasView: View {
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true },
                     recheck: { refreshPlan(draft) }, chooseModel: chooseMissingModel,
+                    addModel: {
+                        guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller) else { return }
+                        onManageModels()
+                    }, chooseNested: { item in
+                        guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller),
+                              draft.selections.contains(item) else { return }
+                        onNestedModel(item)
+                    },
                     chooseFolder: destinationEnabled ? guarded(onDestination) : nil)
+                    .onChange(of: controller.modelSelections(in: draft.slice.plan)) { _, _ in
+                        if controller.rootGraph == draft.graph { refreshPlan(draft) }
+                    }
                     .onChange(of: controller.destinationVersion) { _, _ in refreshPlan(draft) }
                     .onChange(of: controller.graph?.nodes.map { $0.parameters["modelID"]?.string }) { _, _ in
                         if controller.graph?.nodes.map({ $0.id }) == draft.graph.nodes.map({ $0.id }) { refreshPlan(draft) }
@@ -1309,6 +1326,17 @@ public struct WorkflowCanvasView: View {
             }
         }
     }
+    private func runOutputButton(_ output: WorkflowHumanPresentation.Output, in run: WorkflowRun) -> some View {
+        let node = output.call.step.node
+        let definition = controller.registry.definition(for: node, tools: controller.tools)
+        let title = WorkflowCanvasPresentation.resultTitle(node: node, definition: definition,
+            port: output.port, status: output.call.step.status, language: languageStore)
+        return Button(WorkflowHumanPresentation.name(node, in: WorkflowHumanPresentation.nodes(in: run),
+            language: languageStore) + " · " + title, systemImage: "arrow.up.right.square") {
+            openValue(output.value,.init(address:output.call.address,stepID:output.call.id),output.call.step.node.title, port: output.port)
+        }
+    }
+
     private var runOverview: some View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -1328,41 +1356,44 @@ public struct WorkflowCanvasView: View {
                         }
                     }
                     if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
-                    let terminalStep = controller.presentedLanguageRunID == run.id ? controller.presentedLanguageStepID : nil
-                    let languageRecord = WorkflowWorkspacePanels.records(in: run).last { record in
-                        terminalStep.map { $0 == record.id } ?? WorkflowModelRoutes.isLanguage(record.step.node.operationID)
-                    }
-                    if let languageRecord {
-                        WorkflowCallLanguageResultView(controller: controller, record: languageRecord)
-                    }
-                    DisclosureGroup(text("workspace.runAssets", "此运行的已保存结果")) {
-                        ForEach(WorkflowHumanPresentation.outputs(run)) { output in
-                            let node = output.call.step.node
-                            let definition = controller.registry.definition(for: node, tools: controller.tools)
-                            let title = WorkflowCanvasPresentation.resultTitle(node: node, definition: definition,
-                                port: output.port, status: output.call.step.status, language: languageStore)
-                            Button(WorkflowHumanPresentation.name(node, in: WorkflowHumanPresentation.nodes(in: run),
-                                language: languageStore) + " · " + title, systemImage: "arrow.up.right.square") {
-                                openValue(output.value,.init(address:output.call.address,stepID:output.call.id),output.call.step.node.title, port: output.port)
+                    let all = WorkflowHumanPresentation.outputs(run)
+                    let finals = WorkflowHumanPresentation.finalOutputs(run, among: all)
+                    let finalIDs = Set(finals.map(\.id))
+                    let others = all.filter { !finalIDs.contains($0.id) }
+                    if !finals.isEmpty {
+                        Text(text("workspace.finalOutputs", "最终结果")).font(.headline)
+                        ForEach(finals) { output in
+                            runOutputButton(output, in: run)
+                            if WorkflowModelRoutes.isLanguage(output.call.step.node.operationID) {
+                                WorkflowCallLanguageResultView(controller: controller, record: output.call)
+                            } else if let reference = output.value.asset ?? output.value.candidates.compactMap(\.asset).first {
+                                WorkflowAssetPreview(controller: controller, reference: reference)
                             }
                         }
                     }
-                    ForEach(WorkflowWorkspacePanels.records(in: run)) { record in
-                        Button {
-                            if record.step.status == .waiting, run.status != .saving, run.planCheckpoint?.state != .paused {
-                                inspectPending(run, call: record)
-                                return
-                            }
-                            panelsState.selectResult(node: record.step.node.id, call: .init(address: record.address, stepID: record.id))
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) { Text(WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)); Text(WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
-                                Spacer()
-                                WorkflowStatusBadge(status: record.step.status, comparison: .matching)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                                .background(.primary.opacity(0.035), in: WorkbenchControlShape.rounded(8))
-                        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover))
+                    if !others.isEmpty {
+                        DisclosureGroup(text("workspace.otherOutputs", "中间结果与原始数据")) {
+                            ForEach(others) { output in runOutputButton(output, in: run) }
+                        }.id("outputs-" + run.id.uuidString)
                     }
+                    DisclosureGroup(text("workspace.recordSteps", "运行步骤")) {
+                        ForEach(WorkflowWorkspacePanels.records(in: run)) { record in
+                            Button {
+                                if record.step.status == .waiting, run.status != .saving, run.planCheckpoint?.state != .paused {
+                                    inspectPending(run, call: record)
+                                    return
+                                }
+                                panelsState.selectResult(node: record.step.node.id, call: .init(address: record.address, stepID: record.id))
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading) { Text(WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)); Text(WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+                                    Spacer()
+                                    WorkflowStatusBadge(status: record.step.status, comparison: .matching)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                    .background(.primary.opacity(0.035), in: WorkbenchControlShape.rounded(8))
+                            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover))
+                        }
+                    }.id(run.id)
                 } else {
                     Text(text("workspace.chooseRun", "选择运行记录")).foregroundStyle(.workbenchDetail)
                 }

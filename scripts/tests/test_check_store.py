@@ -199,6 +199,18 @@ class StoreTests(unittest.TestCase):
         self.assertIn("p/q/asset", check.evidence["modified"])
         self.assertIn("alias", check.evidence["removed"])
 
+    def test_preference_review_uses_fixed_source_and_rejects_missing_files(self):
+        revision = "a" * 40
+        with mock.patch.object(store.subprocess, "check_output", side_effect=[
+                "settings.persistentDomain(forName: UserDefaults.globalDomain)",
+                'defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick")']) as read:
+            self.assertEqual(len(store.preference_review(revision)), 2)
+            for call in read.call_args_list:
+                self.assertTrue(call.args[0][-1].startswith(revision + ":"))
+        with mock.patch.object(store.subprocess, "check_output", return_value=""):
+            with self.assertRaises(ValueError):
+                store.preference_review(revision)
+
     def test_output_protection_and_external_link(self):
         self.assertEqual(self.invoke(output=self.app / "inside"), 2)
         self.assertFalse((self.app / "inside").exists())

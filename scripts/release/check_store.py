@@ -746,6 +746,27 @@ def scan_native(sign, archs, api, privacy, app, info, native, core, config):
                     and len(archs.evidence) == len(native) and hits, "缺少完整的导入扫描证据")
 
 
+def preference_review(revision):
+    # Never let a later checkout attest to the behavior of an older binary.
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("产品版本无效")
+    ui = "Packages/UI/Sources/UI/"
+    result = {}
+    for name in ("Localization/UILanguageStore.swift", "Views/Quick/WorkbenchWindowTitlebar.swift"):
+        source = subprocess.check_output(["git", "-C", str(ROOT), "show", revision + ":" + ui + name],
+                                         text=True, timeout=10, stderr=subprocess.DEVNULL)
+        if not source.strip():
+            raise ValueError("缺少偏好调用源码")
+        # A guard rejecting the global domain is not a read. Either
+        # titlebar preference independently requires review.
+        source = source.replace("appLanguageDomain != UserDefaults.globalDomain else { return }", "")
+        markers = [key for key in (".globalDomain", "NSGlobalDomain",
+                   "AppleActionOnDoubleClick", "AppleMiniaturizeOnDoubleClick") if key in source]
+        if markers:
+            result[name] = markers
+    return result
+
+
 def check_privacy(check, app, entries, receipt):
     main = RESOURCES + "PrivacyInfo.xcprivacy"
     required = {main, *(RESOURCES + bundle + ".bundle/Contents/Resources/PrivacyInfo.xcprivacy"
@@ -770,13 +791,17 @@ def check_privacy(check, app, entries, receipt):
             check.require(declared and set(declared) == expected, f"{category} 未覆盖或理由变化，需复核")
     check.notes.append("按文件列出导入符号、选择器和清单理由。命中不能证明用途，逐 SDK 用途与动态调用待复核。")
     system = check.evidence["systemPreferences"] = {}
-    ui = ROOT / "Packages/UI/Sources/UI"
-    for rel, markers in (("Localization/UILanguageStore.swift", ("UserDefaults.globalDomain", "AppleLanguages")),
-                         ("Views/Quick/WorkbenchWindowTitlebar.swift",
-                          ("AppleActionOnDoubleClick", "AppleMiniaturizeOnDoubleClick"))):
-        source = (ui / rel).read_text()
-        if all(m in source for m in markers):
-            system[rel] = list(markers)
+    try:
+        archive = app.parents[2]
+        report = read_json(archive.parent / "build/build-report.json")
+        binary = "Contents/MacOS/" + plist(app / "Contents/Info.plist")["CFBundleExecutable"]
+        if archive.suffix != ".xcarchive" or report["executableSHA256"] != entries[binary]["sha256"]:
+            raise ValueError("签名主程序与构建回执不符")
+        revision = report["production"]
+        system.update(preference_review(revision))
+        check.evidence["preferencesSource"] = revision
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
+        system["source"] = ["未取得与此程序对应的偏好调用源码"]
     if system:
         check.evidence["systemPreferencesReview"] = receipt.get("systemPreferencesReview")
         check.require(confirmed(receipt.get("systemPreferencesReview")),

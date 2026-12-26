@@ -52,6 +52,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private let creationText: @MainActor (String, String) -> String
     public let store: ProjectStore
     private let session: WorkbenchSession
+    var nodeBudgetBytes: UInt64 { session.defaultMemoryBudgetBytes }
     private let resolveModel: @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding
     private let lookup: (@MainActor (String, String?) -> WorkflowModelResolution)?
     private let defaultIdentity: @MainActor (WorkflowModelKind) -> String
@@ -624,7 +625,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if CompiledTextRegistration.operation(node.operationID) != nil || binding.textCapability?.module != nil {
             throw WorkflowIssue("Unregistered model", code: "workflow.issue.modelCapabilityMismatch")
         }
-        if node.operationID == "d.text.rewrite" {
+        if node.operationID == "d.text.rewrite" || node.operationID == "d.model.language" {
             let spec = binding.identity.hasPrefix("text:")
                 ? TextModelProfiles.byRevision[String(binding.identity.dropFirst(5))] : nil
             if spec?.factory == .qwenVLM ||
@@ -634,7 +635,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                       binding.reference.revision == spec.profile.revision,
                       binding.operationID == spec.profile.operationID,
                       binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile,
-                      spec.additionalOperations.contains(node.operationID) else {
+                      WorkflowModelRoutes.additionalOperations(identity: binding.identity).contains(node.operationID) else {
                     throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
                 }
                 return

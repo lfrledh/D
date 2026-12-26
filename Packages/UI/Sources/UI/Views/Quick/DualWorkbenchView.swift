@@ -452,6 +452,9 @@ public struct DualWorkbenchView: View {
     private func pickerReason(_ entry: SharedLibraryBrowserEntry) -> String? {
         guard let category = modelPickerCategory, case .operation(_, let identity?) = entry.selection else { return nil }
         let owner = selectionModel.projectSession
+        if owner.explicitModelChecking.contains(identity) {
+            return workflowText(language, "state.model.checkingFiles")
+        }
         var reason: ProjectSession.QuickUnavailableReason = .incompatibleOperation
         for operation in SharedModelLibraryCard.functions(entry)
             where pendingSettingsOperation == nil || pendingSettingsOperation == operation.id {
@@ -487,18 +490,23 @@ public struct DualWorkbenchView: View {
         pickerState.modelPathMigrated = true
         pickerState.modelModality = CreatorMode(rawValue: category.rawValue)
         modelPickerCategory = category; libraryVisible = true
+    }
+
+    private func pickerDemand(in snapshot: ModelLibrarySnapshot) -> Set<String> {
+        guard libraryVisible, let category = modelPickerCategory, !expandedLibraryForCanvas else { return [] }
         let owner = selectionModel.projectSession
         let conversation = category == .text && quick.textPresentation == .chat
         let pending = libraryEntries(forCanvas: false).compactMap { entry -> String? in
             guard case .operation(_, let id?) = entry.selection,
-                  owner.explicitModelReadiness[id] != .available,
-                  library.snapshot?.uniqueRunnableResource(identity: id) != nil,
+                  (owner.explicitModelReadiness[id] ?? .unknown) == .unknown,
+                  !owner.explicitModelChecking.contains(id),
+                  snapshot.uniqueRunnableResource(identity: id) != nil,
                   SharedModelLibraryCard.functions(entry).contains(where: {
                       owner.supportsQuick(operationID: $0.id, identity: id, category: category, conversation: conversation)
                   }) else { return nil }
             return id
         }
-        if !pending.isEmpty { Task { await owner.checkExplicitModelReadiness(for: Set(pending)) } }
+        return Set(pending)
     }
     @State private var projectsVisible = false
     @State private var languageVisible = false
@@ -1799,7 +1807,13 @@ public struct DualWorkbenchView: View {
         if model.projectSession !== quickModel.projectSession {
             model.projectSession.observeModelAvailability(installationSnapshot, demanded: model.projectSession.openGraphModelIdentities)
         }
-        if checkModels { await checkDemandReadiness() }
+        guard !Task.isCancelled else { return }
+        if checkModels {
+            await checkDemandReadiness(picker: pickerDemand(in: installationSnapshot))
+        } else if modelPickerCategory != nil, libraryVisible {
+            let pending = pickerDemand(in: installationSnapshot)
+            if !pending.isEmpty { await selectionModel.projectSession.checkExplicitModelReadiness(for: pending) }
+        }
 
         let otherStore = model.projectSession.currentStore
         var snapshots = [await automaticQuick.store.snapshot()]
@@ -1874,8 +1888,8 @@ public struct DualWorkbenchView: View {
                     .disabled(quickOwnerIsChanging)
     }
 
-    private func checkDemandReadiness() async {
-        let quickIDs = Set([quickModelIdentity].compactMap { $0 }.filter { !$0.isEmpty })
+    private func checkDemandReadiness(picker: Set<String>) async {
+        let quickIDs = Set([quickModelIdentity].compactMap { $0 }.filter { !$0.isEmpty }).union(picker)
         let quickOwner = selectionModel.projectSession
         let canvasOwner = canvasModel.projectSession
         if quickOwner === canvasOwner {
@@ -1980,7 +1994,15 @@ public struct DualWorkbenchView: View {
            !selectionModel.projectSession.supportsQuick(operationID: operation, identity: id, category: family,
                 conversation: family == .text && quick.textPresentation == .chat) { issueValue = WorkflowIssue("Incompatible task", code: "quick.incompatibleTask"); return }
         let owner = selectionModel.projectSession
-        if owner.explicitModelReadiness[id] != .available || (library.snapshot?.runnableResources(identity: id).count ?? 0) > 1 {
+        let readiness = owner.explicitModelReadiness[id] ?? .unknown
+        let files = library.snapshot?.runnableResources(identity: id) ?? []
+        // A click can precede the picker's first validation. If one exact video
+        // installation is already bound, verify that one in place like a preset.
+        let checkFirstSelection = category == .video && quick.category == .video && libraryVisible &&
+            readiness == .unknown && files.count == 1 &&
+            owner.workflowSelection(operation: operation, manual: id).installation == files.first?.record.id &&
+            owner.workflowSelection(operation: operation, manual: id).blocker == nil
+        if (readiness != .available && !checkFirstSelection) || files.count > 1 {
             // The catalog is an intent, not a committed selection. Keep the old
             // configuration/input intact until the exact installation is accepted.
             let store = owner.currentStore, controller = quick, draft = quick.draft
@@ -1998,7 +2020,7 @@ public struct DualWorkbenchView: View {
                 presentQuickModelSelection(expectedIdentity: id, operation: operation)
             })
             returnToLibrary = false
-        } else if pendingSettingsOperation != nil {
+        } else if pendingSettingsOperation != nil || checkFirstSelection {
             // A cached card can outlive its file or bookmark while the picker is open.
             let target = quick, draft = quick.draft, generation = quick.modelSelectionGeneration
             let intent = navigationIntent, token = UUID(), wasVisible = libraryVisible

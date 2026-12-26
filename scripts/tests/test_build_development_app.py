@@ -472,6 +472,31 @@ class ReleaseResourceTests(unittest.TestCase):
         with self.assertRaises(mod.BuildError):
             mod._nul_paths(b"one\0\0", "stage")
 
+    def test_reviewed_consumers_are_rewritten_only_in_staging_and_reject_drift(self):
+        mod = _load_coordinator(TARGET, "release_consumers")
+        for name, drops in mod._REVIEWED_DROPS.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve() / "engines" / name
+                rows = {rel: {} for rel in drops}
+                edits = mod._TORCH_EDITS if name == "VideoEngine.dengine" else mod._ACE_EDITS
+                for key, changes in edits.items():
+                    rel = mod._SITE + "/" + key
+                    path = root / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    data = b"".join(old for old, _ in changes)
+                    path.write_bytes(data)
+                    rows[rel] = {"sha256": hashlib.sha256(data).hexdigest()}
+                with self.assertRaises(mod.BuildError):
+                    mod._edit_test_imports(root, name, rows, set())
+                mod._edit_test_imports(root, name, rows, drops)
+                for key, changes in edits.items():
+                    rel = mod._SITE + "/" + key
+                    data = (root / rel).read_bytes()
+                    self.assertEqual(data, b"".join(new for _, new in changes))
+                    self.assertEqual(rows[rel]["sha256"], hashlib.sha256(data).hexdigest())
+                with self.assertRaisesRegex(mod.BuildError, "drift"):
+                    mod._edit_test_imports(root, name, rows, drops)
+
     def test_private_release_filter_rejects_drift_and_retains_runtime_imports(self):
         mod = _load_coordinator(TARGET, "release_filter")
         prefix = "python/lib/python3.12/site-packages/"

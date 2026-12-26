@@ -165,7 +165,7 @@ public enum WorkflowLanguageExamples {
             connect(result, export),
         ]
         let graph = WorkflowGraph(
-            name: text("workflow.example.language.e01DataAndControl", "E01 数据整理与控制"),
+            name: text("workflow.example.language.e01DataAndControl", "整理数据并控制流程"),
             nodes: nodes,
             connections: connections,
             layout: gridLayout(nodes)
@@ -196,7 +196,7 @@ public enum WorkflowLanguageExamples {
 
         let nodes = [subject, planner, map, result]
         let graph = WorkflowGraph(
-            name: text("workflow.example.language.e02TwoThemesThreeImagesEach", "E02 两主题三图"),
+            name: text("workflow.example.language.e02TwoThemesThreeImagesEach", "为两个主题各生成三张图"),
             nodes: nodes,
             connections: [
                 connect(subject, planner, targetPort: "content"),
@@ -407,7 +407,7 @@ public enum WorkflowLanguageExamples {
             shared, map, delivery, result,
         ]
         let graph = WorkflowGraph(
-            name: text("workflow.example.language.e03HummingHarmonyAndThreeCandidates", "E03 哼唱和声与三候选"),
+            name: text("workflow.example.language.e03HummingHarmonyAndThreeCandidates", "为哼唱生成三段和声候选"),
             nodes: nodes,
             connections: [
                 connect(source, convert),
@@ -619,7 +619,7 @@ public enum WorkflowLanguageExamples {
 
         let nodes = [published, themeID, language, image, candidateList, notes, music, video, record, result]
         let graph = WorkflowGraph(
-            name: text("workflow.example.language.e04OneThemeFourMediaTypes", "E04 同主题四模态"),
+            name: text("workflow.example.language.e04OneThemeFourMediaTypes", "用同一主题生成文字、图像、视频和音频"),
             nodes: nodes,
             connections: [
                 connect(published, language, targetPort: "content"),

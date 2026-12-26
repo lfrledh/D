@@ -937,6 +937,23 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         var node = makeNewNode(op.definition)
         if WorkflowModelRoutes.isLanguage(operationID) { node.dataConfiguration = .init(schema: .text) }
         if let modelID { registry.setInitialModel(modelID, on: &node) }
+        if operationID == WorkflowModelRoutes.qwen35 || operationID == "d.model.language",
+           let entries = try? ModelCatalog.entries() {
+            let manual = node.parameters["modelID"]?.string ?? ""
+            let identity = manual.isEmpty ? services.selection(for: node)?.identity : manual
+            // An unbound draft uses Q4 only as a size estimate, never as a binding.
+            if let entry = entries.first(where: {
+                $0.workflowProfileID == WorkflowModelRoutes.qwen35 &&
+                (identity?.isEmpty != false ? (operationID == WorkflowModelRoutes.qwen35 && $0.id == "qwen35-9b-q4") :
+                    $0.workflowIdentity == identity)
+            }) {
+                let weights = entry.files.filter { $0.path.hasSuffix(".safetensors") }.reduce(UInt64(0)) { $0 + $1.size }
+                let limits = WorkflowLanguageOperations.new9BLimits(weights: weights, budget: services.nodeBudgetBytes,
+                    calibratedText: entry.revision == "8b2b98c00a6b4d291155e4890773ca8f769aee53" && weights == 5_950_221_072)
+                node.parameters["maximumPromptTokens"] = .integer(limits.input)
+                node.parameters["maximumOutputTokens"] = .integer(limits.output)
+            }
+        }
         edit { graph in
             graph.nodes.append(node)
             graph.layout.append(.init(nodeID: node.id,

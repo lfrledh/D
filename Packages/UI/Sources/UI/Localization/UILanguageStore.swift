@@ -81,7 +81,7 @@ public final class UILanguageStore {
     @ObservationIgnored private let settings: UserDefaults?
     @ObservationIgnored private let appLanguageDomain: String?
     @ObservationIgnored private let directory: URL?
-    @ObservationIgnored private let preferredLanguages: [String]
+    @ObservationIgnored private var preferredLanguages: [String]
     @ObservationIgnored private var builtIns: [String: LanguagePack] = [:]
     @ObservationIgnored private var externalPacks: [String: LanguagePack] = [:]
     // One resolution per selection/pack revision, owned by this store. Do not
@@ -184,14 +184,11 @@ public final class UILanguageStore {
     }
 
     private static func systemLanguages(settings: UserDefaults?, domain: String?) -> [String] {
-        // After relaunch Locale can include our override. Bypass only that value,
-        // keeping any independently configured macOS app language in effect.
+        // Only the app's own domain can contain our migration marker.
+        // Re-read Foundation's language preference after releasing our override.
         if let settings, let domain, domain == Bundle.main.bundleIdentifier,
            let local = settings.persistentDomain(forName: domain), ownsAppLanguages(in: local) {
             if let prior = local[priorLanguagesKey] as? [String] { return prior }
-            if let global = settings.persistentDomain(forName: UserDefaults.globalDomain)?[appLanguagesKey] as? [String] {
-                return global
-            }
         }
         return Locale.preferredLanguages
     }
@@ -214,6 +211,10 @@ public final class UILanguageStore {
                     settings.set(prior, forKey: Self.appLanguagesKey)
                 } else {
                     settings.removeObject(forKey: Self.appLanguagesKey)
+                    if appLanguageDomain == Bundle.main.bundleIdentifier {
+                        preferredLanguages = Locale.preferredLanguages
+                        languageResolution = nil
+                    }
                 }
             }
             if marker != nil { settings.removeObject(forKey: Self.ownedLanguagesKey) }

@@ -5,6 +5,21 @@ import Testing
 
 @Suite("VLM shared form and response closeout")
 struct WorkflowLanguageCloseoutTests {
+    @Test func new9BNodeUsesBudgetWithoutChangingUnavoidableLoadOrSavedLimits() throws {
+        let gib: UInt64 = 1 << 30
+        let entries = try ModelCatalog.entries()
+        let entry = try #require(entries.first { $0.id == "qwen35-9b-q4" })
+        let weights = entry.files.filter { $0.path.hasSuffix(".safetensors") }.reduce(UInt64(0)) { $0 + $1.size }
+        let small = WorkflowLanguageOperations.new9BLimits(weights: weights, budget: 12 * gib)
+        #expect(small.input == 4096 && small.output == 4096)
+        let limited = WorkflowLanguageOperations.new9BLimits(weights: weights, budget: 9 * gib, calibratedText: true)
+        #expect(limited.input == 2048 && limited.output == 2048)
+        let large = WorkflowLanguageOperations.new9BLimits(weights: weights, budget: 18 * gib)
+        #expect(large.input == 8192 && large.output == 4096)
+        let full = WorkflowLanguageOperations.new9BLimits(weights: 18 * gib, budget: 12 * gib)
+        #expect(full.input == 8192 && full.output == 4096)
+    }
+
     @Test func newLanguageLimitsRespectOutputAndContextWithoutMigratingSavedParameters() throws {
         for limit in [2048, 4096, 8192] {
             let defaults = WorkflowLanguageOperations.tokenDefaults(inputLimit: 32768, outputLimit: limit, context: 32768)

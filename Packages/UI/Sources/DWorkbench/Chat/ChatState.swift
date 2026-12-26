@@ -123,7 +123,21 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
         return response.finalText ?? ""
     }
 
+    /// Only an acknowledged stop with separated channels may continue a turn.
+    /// Legacy raw bytes, tool calls and failures do not establish such a boundary.
+    var stoppedBody: String? {
+        guard status == .partial || status == .cancelled, languageEnd?.cause == .stopped,
+              let response, response.toolCalls.isEmpty,
+              response.finishReason == .incomplete || response.finishReason == .stop else { return nil }
+        return response.finalText ?? ""
+    }
+
     public var permitsAnswerUse: Bool {
+        if let stoppedBody { return !stoppedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return permitsSettledAnswerUse
+    }
+
+    private var permitsSettledAnswerUse: Bool {
         status != .running && status != .saving && languageEnd?.inspectionOnly != true &&
         languageEnd?.cause != .unknown && response?.toolCalls.isEmpty != false &&
         response?.finishReason != .toolCalls && response?.finishReason != .incomplete

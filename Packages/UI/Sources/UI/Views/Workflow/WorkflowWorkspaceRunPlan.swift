@@ -16,7 +16,55 @@ import SwiftUI
     private var current:Bool { draft.isCurrent(in:controller) }
     let recheck: () -> Void
     var chooseModel: (UUID) -> Void = { _ in }
+    var addModel: () -> Void
+    var chooseNested: (WorkflowController.ScopedSelection) -> Void
+    @ViewBuilder private func chooseNestedButton(_ item: WorkflowController.ScopedSelection) -> some View {
+        Button(workflowText(language, item.resolution.source == .manual ?
+            "quick.action.chooseModel" : "workflow.start.choosePreferred")) { chooseNested(item) }
+            .disabled(!current || !controller.canEditCanvas)
+    }
+    private func requiresSelection(_ item: WorkflowController.ScopedSelection) -> Bool {
+        guard !item.path.isEmpty, let reason = item.resolution.blocker else { return false }
+        switch reason {
+        case .ambiguous, .multipleInstallations: return true
+        case .withdrawn, .unsupported, .unavailable, .notInstalled:
+            // A stale preference can be replaced explicitly. Never replace the
+            // model pinned in a saved node with a different model.
+            return item.resolution.source == .project || item.resolution.source == .quick
+        }
+    }
     var chooseFolder: (() -> Void)?
+    private func requirement(_ kind: WorkflowModelKind) -> String {
+        let key = switch kind {
+        case .text: "workflow.start.needsText"
+        case .image: "workflow.start.needsImage"
+        case .video: "workflow.start.needsVideo"
+        case .music: "workflow.start.needsAudio"
+        case .pitch: "workflow.start.needsPitch"
+        }
+        return workflowText(language, key)
+    }
+    private func missingKind(_ resolution: WorkflowModelResolution?) -> Bool {
+        resolution?.blocker == .notInstalled || (resolution?.blocker == .unavailable &&
+            resolution?.source != .manual)
+    }
+
+    @ViewBuilder private func addButton(_ kind: WorkflowModelKind) -> some View {
+        Button(workflowText(language, "modelManagement.register"), action: addModel)
+            .disabled(!current || !controller.canEditCanvas)
+            .accessibilityIdentifier("workflow-add-model-" + kind.rawValue)
+    }
+    private var blockedKinds: [WorkflowModelKind] {
+        guard let blocker = draft.blocker else { return [] }
+        // Include only missing dependencies of the actual blocked step.
+        // In particular a conditional branch that may never run is not a gate.
+        let kinds = draft.selections.compactMap { item -> WorkflowModelKind? in
+            guard let owner = blocker.nodeID, (item.path.first?.nodeID ?? item.nodeID) == owner,
+                  missingKind(item.resolution), item.resolution.blockerCode == blocker.code else { return nil }
+            return controller.registry.operation(item.operationID)?.definition.modelKind
+        }
+        return WorkflowModelKind.allCases.filter { kinds.contains($0) }
+    }
     private func nestedTitle(_ row: WorkflowWorkspaceRunDraft.NestedStep,
                              definition: WorkflowOperationDefinition, kind: WorkflowModelKind) -> String {
         let choice = row.resolution(in: draft.selections)
@@ -29,7 +77,7 @@ import SwiftUI
         switch choice?.blocker {
         case .multipleInstallations: status = workflowText(language, "modelManagement.multipleFiles")
         case .ambiguous: status = workflowText(language, "workflow.validation.nodeModelSelectionRequired")
-        case .notInstalled: status = workflowText(language, "state.failure.installedModelRequiredForNode")
+        case .notInstalled: status = requirement(kind)
         case .withdrawn: status = workflowText(language, "model.availability.notInThisVersion")
         case .unavailable, .unsupported: status = workflowText(language, "model.failure.unavailable")
         case nil: status = choice?.isAutomatic == true ? consistencyText(language, "copy.usingDefault") : nil
@@ -83,10 +131,18 @@ import SwiftUI
                         Text(workflowText(language, count == 1 ? "workflow.start.remainingOne" : "workflow.start.remaining", arguments: ["count": String(count)])).font(.headline)
                         ForEach(models, id: \.self) { id in
                             HStack {
-                                Text(workflowText(language, "workflow.start.model", arguments: ["node": name(id)]))
-                                Spacer()
-                                Button(workflowText(language, "quick.action.chooseModel")) { chooseModel(id) }
-                                    .disabled(!current || !controller.canEditCanvas)
+                                if let item = draft.selections.first(where: { $0.path.isEmpty && $0.nodeID == id }),
+                                   missingKind(item.resolution),
+                                   let kind = controller.registry.operation(item.operationID)?.definition.modelKind {
+                                    Text(name(id) + " · " + requirement(kind))
+                                    Spacer()
+                                    addButton(kind)
+                                } else {
+                                    Text(workflowText(language, "workflow.start.model", arguments: ["node": name(id)]))
+                                    Spacer()
+                                    Button(workflowText(language, "quick.action.chooseModel")) { chooseModel(id) }
+                                        .disabled(!current || !controller.canEditCanvas)
+                                }
                             }
                         }
                         ForEach(folders, id: \.self) { id in
@@ -104,12 +160,21 @@ import SwiftUI
                         if let id = blocker.nodeID {
                             Label(name(id), systemImage: "exclamationmark.triangle")
                         }
-                        if let id = blocker.nodeID, let port = blocker.port, blocker.code == "workflow.plan.connectInput" {
+                        if !blockedKinds.isEmpty {
+                            ForEach(blockedKinds, id: \.rawValue) { kind in
+                                HStack { Text(requirement(kind)); Spacer(); addButton(kind) }
+                            }
+                        } else if let id = blocker.nodeID, let port = blocker.port, blocker.code == "workflow.plan.connectInput" {
                             let label = WorkflowHumanPresentation.port(port, nodeID: id, graph: draft.graph,
                                 controller: controller, input: true, language: language)
                             Text(workflowText(language, "workflow.plan.connectInput", arguments: ["port": label]))
                         } else {
                             Text(workbenchIssueSummary(blocker, language: language))
+                        }
+                        if let owner = blocker.nodeID,
+                           let item = draft.selections.first(where: { $0.path.first?.nodeID == owner &&
+                               requiresSelection($0) && $0.resolution.blockerCode == blocker.code }) {
+                            chooseNestedButton(item)
                         }
                         Button(workflowText(language, "workflow.host.retry"), action: recheck)
                         if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
@@ -160,6 +225,9 @@ import SwiftUI
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
                                             Text(nestedTitle(row, definition: operation, kind: kind)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                            if missingKind(row.resolution(in: draft.selections)) { addButton(kind) }
+                                            if let item = draft.selections.first(where: { $0.path == row.path && $0.nodeID == row.node.id }),
+                                                    requiresSelection(item) { chooseNestedButton(item) }
                                         }
                                     }.padding(.leading, CGFloat(min(row.depth, 4)) * 12)
                                 }

@@ -1506,9 +1506,8 @@ _TEST_PATH = re.compile(
     r"(?:python/lib/python3[.]12/site-packages|vendor/acestep)/"
     r"(?:.*/)?(?:tests?/.*|test_[^/]*|[^/]+_test|test)[.](?:pyc?|swift|m|mm|c|cpp|sh)$"
 )
-# torch._dynamo and lowering import the operator registration; the installed
-# accelerate CLI imports commands.test and test_utils imports three scripts. These remain
-# visible to the store gate, including the residual test code.
+# Never prune these imports by name. Only reviewed, whole-inventory matches
+# with patched consumers can drop the corresponding modules.
 _RUNTIME_IMPORTS = (
     "/torch/_inductor/test_operators.py",
     "/accelerate/commands/test.py",
@@ -1516,6 +1515,57 @@ _RUNTIME_IMPORTS = (
     "/accelerate/test_utils/scripts/test_ops.py",
     "/accelerate/test_utils/scripts/test_sync.py",
 )
+
+
+_SITE = "python/lib/python3.12/site-packages"
+_REVIEWED_DROPS = {
+    "ACEMusicEngine.dengine": {_SITE + path for path in _RUNTIME_IMPORTS},
+    "VideoEngine.dengine": {_SITE + _RUNTIME_IMPORTS[0]},
+}
+_TORCH_EDITS = {
+    "torch/_dynamo/trace_rules.py": [
+        (b"import torch._inductor.test_operators\n", b""),
+        (b'    "torch._inductor.test_operators",\n', b"")],
+    "torch/_inductor/lowering.py": [
+        (b"from . import config, inductor_prims, ir, test_operators  # NOQA: F401\n",
+         b"from . import config, inductor_prims, ir  # NOQA: F401\n"),
+        (b"@register_lowering(torch.ops._inductor_test.realize)\ndef _realize(x):\n    x.realize()\n    return clone(x)\n\n\n", b"")],
+}
+_ACE_EDITS = {
+    **_TORCH_EDITS,
+    "accelerate/commands/accelerate_cli.py": [
+        (b"from accelerate.commands.test import test_command_parser\n", b""),
+        (b"    test_command_parser(subparsers=subparsers)\n", b"")],
+    "accelerate/test_utils/__init__.py": [
+        (b"from .scripts import test_script, test_sync, test_ops  # isort: skip\n", b"")],
+}
+
+
+def _edit_test_imports(root, name, rows, drop):
+    """Patch only the reviewed Release copy, before regenerating both inventories."""
+    if not _REVIEWED_DROPS[name] <= (drop & rows.keys()):
+        raise BuildError("Release test exclusions mismatch")
+    edits = _ACE_EDITS if name == "ACEMusicEngine.dengine" else _TORCH_EDITS
+    for key, changes in edits.items():
+        rel = _SITE + "/" + key
+        path = root / rel
+        if (rel in drop or rel not in rows or path.resolve() != path or
+                not path.is_file() or path.stat().st_nlink != 1):
+            raise BuildError("Unsafe release patch path: " + rel)
+        row = rows[rel]
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != row["sha256"]:
+            raise BuildError("Release patch digest mismatch: " + rel)
+        for old, new in changes:
+            if data.count(old) != 1:
+                raise BuildError("Release patch drift: " + rel)
+            data = data.replace(old, new, 1)
+        ast.parse(data, filename=rel)
+        with tempfile.NamedTemporaryFile(dir=root.parent.parent, delete=False) as fp:
+            fp.write(data)
+            os.fchmod(fp.fileno(), stat.S_IMODE(path.stat().st_mode))
+        os.replace(fp.name, path)
+        row.update(sizeBytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
 def _test_resources(inventory):
@@ -1546,7 +1596,7 @@ def _release_exclusions(manifest):
         if name in manifest["engines"]:
             items = _test_resources(manifest["engines"][name])
             if items and _test_digest(manifest["engines"][name]) == review:
-                excluded[name] = {path for path, _ in items}
+                excluded[name] = {path for path, _ in items} | _REVIEWED_DROPS.get(name, set())
     return excluded
 
 
@@ -1577,6 +1627,8 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
             os.replace(thin, path)
             rows[relative].update(sizeBytes=path.stat().st_size, sha256=_sha256(path))
         drop = exclusions.get(name, set())
+        if drop and name in _REVIEWED_DROPS:
+            _edit_test_imports(root, name, rows, drop)
         for relative in sorted(drop):
             path = root / relative
             if (not path.is_file() or path.resolve() != path or not path.is_relative_to(root)

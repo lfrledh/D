@@ -40,6 +40,11 @@ struct WorkflowHostView: View {
                     },
                     onReturnText: { ref in Task { await model.projectSession.returnWorkflowText(ref) } },
                     onAdditionalModel: { chooseModel(controller: controller, kind: $0) },
+                    onManageModels: { [weak controller] in
+                        guard let controller, owner.workflow === controller, model.projectSession === owner else { return }
+                        library?.presentManagement()
+                    },
+                    onNestedModel: { chooseNestedModel(controller: controller, item: $0) },
                     onRecord: { nodeID in Task { await model.projectSession.startWorkflowRecording(nodeID: nodeID, controller: controller) } },
                     nodeTags: nodeTags, metadata: metadata,
                     onImportAsset: onImportLibraryAsset ?? { Task { await importAsset(controller) } },
@@ -234,6 +239,49 @@ struct WorkflowHostView: View {
             }
             library.isPresented = true
         }
+    }
+    /// Nested tool definitions are immutable. Resolve a named installation for
+    /// a pin, or an explicit project preference for this operation, never edit
+    /// the parent node or launch a run on return.
+    private func chooseNestedModel(controller: WorkflowController, item: WorkflowController.ScopedSelection) {
+        let owner = model.projectSession
+        let tools = controller.tools
+        guard let library, let store = owner.currentStore, let root = controller.rootGraph,
+              !item.path.isEmpty, owner.workflow === controller, root.id == item.rootID,
+              controller.projectInstanceID == item.instanceID,
+              let kind = controller.registry.operation(item.operationID)?.definition.modelKind else { return }
+        let token = UUID()
+        let pinned = item.resolution.source == .manual ? item.resolution.identity : nil
+        let previous = owner.workflowModelPreference(operation: item.operationID)
+        let current: @MainActor () -> Bool = {
+            library.ownsSelection(token) && model.projectSession === owner && owner.currentStore === store &&
+            owner.workflow === controller && !owner.isChangingProject && controller.canEditCanvas &&
+            controller.rootGraph == root && controller.tools == tools && controller.bodyPath.isEmpty &&
+            owner.workflowModelPreference(operation: item.operationID) == previous
+        }
+        library.presentSelection(generation: token, identity: pinned, allowsReselectingCurrent: true) { id in
+            do {
+                guard current() else { throw CancellationError() }
+                let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
+                    guard current() else { throw CancellationError() }
+                    guard choice.kind == kind, pinned == nil || choice.id == pinned,
+                          WorkflowModelRoutes.permitsSelection(operationID: item.operationID, modelID: choice.id) else {
+                        throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                    }
+                }
+                guard current() else { return }
+                if pinned == nil, choice.id != previous {
+                    guard await owner.preferWorkflowModel(choice.id, operation: item.operationID, isCurrent: current) else {
+                        throw WorkflowIssue("Model selection changed", code: "modelManagement.targetChanged")
+                    }
+                }
+                if library.ownsSelection(token) { library.isPresented = false }
+            } catch is CancellationError { } catch {
+                if library.ownsSelection(token) { library.report(error, context: "Model selection") }
+            }
+        }
+        library.captureSelectionPresentation(workflowText(languageStore,
+            pinned == nil ? "workflow.start.choosePreferred" : "quick.action.chooseModel"), isCurrent: current)
     }
     private func chooseModel(controller: WorkflowController, kind: WorkflowModelKind) {
         // Capture synchronously, before either the task or the native panel suspends.

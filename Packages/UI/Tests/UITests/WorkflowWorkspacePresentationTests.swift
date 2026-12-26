@@ -544,6 +544,24 @@ extension WorkflowWorkspacePresentationTests {
         #expect(state.lastResource == .models && state.runID == run)
     }
 
+    @Test func runOverviewKeepsFinalPortsAndFoldsRawAndIntermediateValues() {
+        let first = WorkflowNode(operationID: "d.model.language", title: "Plan")
+        let last = WorkflowNode(operationID: "d.model.language", title: "Deliver")
+        let graph = WorkflowGraph(nodes: [first, last], connections: [.init(sourceNode: first.id, targetNode: last.id)])
+        let step = WorkflowStepRun(node: first, signature: "1", outputs: ["output": .collection([])], status: .completed)
+        let end = WorkflowStepRun(node: last, signature: "2", outputs: ["output": .collection([]), "raw": .collection([])], status: .completed)
+        let run = WorkflowRun(graph: graph, targetNodeID: last.id, steps: [end, step], status: .completed)
+        let all = WorkflowHumanPresentation.outputs(run)
+        let finals = WorkflowHumanPresentation.finalOutputs(run, among: all)
+        #expect(all.count == 3 && finals.count == 1)
+        #expect(finals.first?.call.id == end.id && finals.first?.port == "output")
+        var failed = end
+        failed.status = .failed
+        failed.outputs = ["raw": .collection([])]
+        let interrupted = WorkflowRun(graph: graph, targetNodeID: last.id, steps: [step, failed], status: .failed)
+        #expect(WorkflowHumanPresentation.finalOutputs(interrupted, among: WorkflowHumanPresentation.outputs(interrupted)).isEmpty)
+    }
+
     @Test func selectedRunAndExactCallNeverFallBackToLatestOrOtherNode() {
         let graph = WorkflowExamples.text(), node = graph.nodes[0]
         let first = WorkflowStepRun(node: node, signature: "first", status: .completed)
@@ -1401,7 +1419,10 @@ extension WorkflowWorkspacePresentationTests {
             #expect(SharedLibraryBrowserLogic.insertionIssue(for: entry, controller: f.controller, language: nil) == nil)
             #expect(WorkflowModelRoutes.draftChoice(operationID: "d.text.input", modelID: identity) == nil)
             if choice.kind == .text {
-                let wrongRoute = operation == WorkflowModelRoutes.qwen35 ? "d.model.language" : WorkflowModelRoutes.qwen35
+                if operation == WorkflowModelRoutes.qwen35 {
+                    #expect(WorkflowModelRoutes.draftChoice(operationID: "d.model.language", modelID: identity)?.id == identity)
+                }
+                let wrongRoute = operation == WorkflowModelRoutes.qwen35 ? WorkflowModelRoutes.qwen38 : WorkflowModelRoutes.qwen35
                 #expect(WorkflowModelRoutes.draftChoice(operationID: wrongRoute, modelID: identity) == nil)
             }
             #expect(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity + "unknown") == nil)

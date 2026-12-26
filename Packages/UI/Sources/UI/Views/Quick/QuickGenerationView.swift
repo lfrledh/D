@@ -726,6 +726,11 @@ struct QuickGenerationView: View {
         } else {
             VStack(spacing: WorkbenchDesign.Space.block) {
                 Image(systemName: quick.category == .audio ? "waveform" : quick.category == .image ? "photo" : "video").font(.system(size: WorkbenchDesign.Icon.emptyPreview))
+                if definition == nil || (quick.draft?.node.parameters["modelID"]?.string ?? "").isEmpty {
+                    Button(workflowText(language, "chat.start.choose"), action: onChooseModel)
+                        .buttonStyle(WorkbenchPrimaryButtonStyle())
+                        .accessibilityIdentifier("quick-empty-choose")
+                }
                 if quick.category == .audio { Text(audioText("empty")); audioOutputWarning }
                 else { Text(refinementText("preview")); Text(refinementText("previewHelp")) }
             }.foregroundStyle(.workbenchDetail)
@@ -1718,7 +1723,10 @@ struct QuickGenerationView: View {
         return workflowText(language, "baseline02.quick.status." + run.status.rawValue)
     }
     private func readinessTitle(_ id: String) -> String {
-        switch model.projectSession.explicitModelReadiness[id] ?? .unknown {
+        if model.projectSession.explicitModelChecking.contains(id) {
+            return workflowText(language, "state.model.checkingFiles")
+        }
+        return switch model.projectSession.explicitModelReadiness[id] ?? .unknown {
         case .available: workflowText(language, "workflow.preparation.ready")
         case .unprepared: baselineText(language, "readiness.unprepared")
         case .unavailable: baselineText(language, "readiness.unavailable")

@@ -1950,7 +1950,7 @@ public struct SharedLibraryBrowser: View {
             detailLine(word("kind", "类别"), kindName(entry.item.kind))
             let asset = entry.item.kind == .asset
             if !asset || entry.item.readiness != .unknown {
-                detailLine(word("readiness", "就绪状态"), readinessName(entry.item.readiness))
+                detailLine(word("readiness", "就绪状态"), pickerReason(entry) ?? readinessName(entry.item.readiness))
             }
             if !asset || entry.item.compatible != nil {
                 detailLine(word("compatibility", "兼容性"), compatibilityName(entry.item.compatible))

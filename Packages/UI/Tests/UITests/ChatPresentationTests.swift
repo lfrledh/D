@@ -2144,7 +2144,11 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             hiddenWorkflow: true, sharedLibrary: true)
     }
 
-    private func exerciseCompletedStream(replay: Bool, nativeHistory: Bool = false,
+    func testFirstResponseWithoutInspector() async throws {
+        try await exerciseCompletedStream(replay: false, firstTurn: true)
+    }
+
+    private func exerciseCompletedStream(replay: Bool, firstTurn: Bool = false, nativeHistory: Bool = false,
                                          hiddenWorkflow: Bool = false, sharedLibrary: Bool = false) async throws {
         let app = NSApplication.shared, previousPolicy = NSApplication.shared.activationPolicy()
         app.setActivationPolicy(.regular)
@@ -2173,6 +2177,12 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         session.contextChoices = .init()
         session.contextChoices?.revisions = [adopted]; session.contextChoices?.adoptedRevisionIDs = [adopted.id]
         session.selectedLeafID = cancelled.id; session.draft = "Reply only OK."
+        if firstTurn {
+            session.messages = []; session.attempts = []
+            session.selectedLeafID = nil; session.contextChoices = nil
+            session.configuration?.parameters["thinking"] = .text("off")
+            session.draft = "Suggest three different openings for a film about a lighthouse after the rain."
+        }
         var replaySource: ChatAttempt?
         if replay {
             let prompt = ChatMessage(parentID: cancelled.id, role: .user, text: "Reply only OK.")
@@ -2208,8 +2218,8 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         var frames: [String: CGRect] = [:]
         let content = ChatWorkbenchView(chat: chat, model: model, onChooseModel: {},
-            onSavedAsset: { _ in }, onAssetsChanged: {}, initialInspectorVisible: true,
-            initialSettingsVisible: true, initiallyFollowsBottom: replay, initiallyHasNewContent: !replay)
+            onSavedAsset: { _ in }, onAssetsChanged: {}, initialInspectorVisible: !firstTurn,
+            initialSettingsVisible: true, initiallyFollowsBottom: firstTurn || replay, initiallyHasNewContent: !firstTurn && !replay)
             .observingLayout { frames[$0] = $1 }
         // This test supplies a fixed viewport, as in the stream/resize tests.
         // Negotiating a second ideal height for the lazy document can leave
@@ -2253,13 +2263,38 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             "Controlled stream did not expose its in-flight state")
         host.layoutSubtreeIfNeeded()
         print("D_DYNAMIC_BOTTOM", "in-flight O observed, host layout updated")
-        await engine.emit("K")
-        await engine.drain(response: .init(rawText: "OK", finalText: "OK", finishReason: .stop))
+        let final = firstTurn ? """
+        Opening options for the film:
+
+        **Option one** — A lighthouse emerges from a bank of fog. The camera follows the last drops of rain down the glass.
+
+        **Option two** — A gull glides between the light and a small boat. The sea is almost still.
+
+        **Option three** — The beam of light sweeps across a face. A hand opens the window to the harbor.
+        """ : "OK"
+        if firstTurn {
+            await engine.body(final)
+            try await Task.sleep(for: .milliseconds(200))
+        } else { await engine.emit("K") }
+        await engine.drain(response: .init(rawText: final, finalText: final, finishReason: .stop))
         await chat.waitForCompletion()
         XCTAssertTrue(chat.selectedSession?.attempts.last?.status == .completed)
-        XCTAssertTrue(chat.selectedSession?.attempts.last?.rawText == "OK")
+        XCTAssertTrue(chat.selectedSession?.attempts.last?.rawText == final)
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
+        if firstTurn {
+            let leaf = try XCTUnwrap(chat.selectedSession?.selectedLeafID)
+            for _ in 0..<2 {
+                let viewport = try XCTUnwrap(frames["transcript"])
+                let row = try XCTUnwrap(frames["glass-chat-message-\(leaf.uuidString)"])
+                let body = try XCTUnwrap(frames["original-version-\(leaf.uuidString)"])
+                XCTAssertGreaterThan(row.intersection(viewport).height, 12)
+                XCTAssertGreaterThan(body.intersection(viewport).height, 50)
+                try await Task.sleep(for: .milliseconds(400))
+            }
+            try await closeFixture()
+            return
+        }
         let viewportBefore = try XCTUnwrap(frames["transcript"])
         let scrollCandidates = Self.descendants(host).compactMap { $0 as? NSScrollView }.filter {
             let frame = host.convert($0.bounds, from: $0)

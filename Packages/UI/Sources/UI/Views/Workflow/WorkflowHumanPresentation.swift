@@ -102,6 +102,24 @@ enum WorkflowHumanPresentation {
             return ((try? encoder.encode(WorkflowCallReference(address: id.address, stepID: id.step)).base64EncodedString()) ?? "") + ":" + port
         }
     }
+    /// Select the last produced ports in the executed graph, not the last
+    /// scheduled language call (which can be a planner or a parallel sibling).
+    static func finalOutputs(_ run: WorkflowRun, among all: [Output]) -> [Output] {
+        let plan = run.planCheckpoint?.plan
+        let declared = plan?.interface.outputs ?? []
+        let nodes = Set(plan?.steps.map(\.id) ?? run.steps.map { $0.node.id })
+        let upstream = Set(run.graph.connections.compactMap { link in
+            nodes.contains(link.targetNode) ? link.sourceNode : nil
+        })
+        return all.filter { output in
+            let id = output.call.step.node.id
+            guard nodes.contains(id), output.call.address.path.count <= 1,
+                  output.call.step.status == .completed,
+                  output.port != "raw", output.port != "preview" else { return false }
+            if !declared.isEmpty { return declared.contains { $0.nodeID == id && $0.port == output.port } }
+            return !upstream.contains(id)
+        }
+    }
     static func outputs(_ run: WorkflowRun) -> [Output] {
         WorkflowWorkspacePanels.records(in: run).flatMap { call in
             call.step.outputs.keys.sorted().compactMap { port in

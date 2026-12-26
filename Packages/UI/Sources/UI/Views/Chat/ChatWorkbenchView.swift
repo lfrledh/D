@@ -1566,6 +1566,10 @@ struct ChatWorkbenchView: View {
                             Color.clear.frame(height: 1).id("chat-transcript-bottom")
                         }
                     }.scrollTargetLayout()
+                        // A viewport-height launch guide is not an estimate for
+                        // message rows. Retire only that empty layout on first send.
+                        // Keep the scroll host, reader, and all message IDs stable.
+                        .id(centerGuide)
                         .background(WorkbenchScrollGeometry().allowsHitTesting(false))
                         .frame(maxWidth: CGFloat(model.chatDisplaySettings.preferences.transcriptWidth))
                         .frame(maxWidth: .infinity)
@@ -1861,9 +1865,19 @@ struct ChatWorkbenchView: View {
             guard pendingBottomScroll == request else { return }
             guard attempts > 0, workspaceVisible, followsBottom, !userScrollingTranscript,
                   searchJump == nil, scrollRestoration == nil, chat.state.selectedSessionID == sessionID,
-                  chat.selectedSession?.selectedLeafID == leaf,
-                  !readingMarkers.isOnScreen(messageID: leaf, sessionID: sessionID) else {
+                  chat.selectedSession?.selectedLeafID == leaf else {
                 pendingBottomScroll = nil
+                return
+            }
+            if readingMarkers.isOnScreen(messageID: leaf, sessionID: sessionID) {
+                // On the first answer the waiting row can still be visible before
+                // the final Markdown layout replaces it. Observe again without
+                // moving a visible row. A new reading intent cancels this ticket.
+                if let current = chat.selectedSession, current.attempts.count == 1,
+                   let only = current.attempts.first, only.assistantMessageID == leaf,
+                   only.status == .completed, attempts > 1 {
+                    confirmLastMessage(leaf, in: sessionID, request: request, using: proxy, attempts: attempts - 1)
+                } else { pendingBottomScroll = nil }
                 return
             }
             if attempts.isMultiple(of: 2) {

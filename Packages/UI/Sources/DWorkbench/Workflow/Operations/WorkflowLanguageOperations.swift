@@ -16,6 +16,30 @@ enum WorkflowLanguageOperations {
         return tokenDefaults(inputLimit: context, outputLimit: visual ? 262_144 : 8192, context: context)
     }
 
+    /// Creation hint only. Mirrors the 9B resident geometry in
+    /// QwenLayeredResourceEstimate, before media or a prompt exists.
+    /// Admission still uses the exact files, tokenizer, media and runtime budget.
+    static func new9BLimits(weights: UInt64, budget: UInt64, calibratedText: Bool = false) -> (input: Int, output: Int) {
+        let overhead: UInt64 = (64 + 512) * 1_048_576
+        let recurrent: UInt64 = 24 * 32 * 128 * 192 * 4
+        let convolution: UInt64 = 24 * 3 * 4 * (2 * 16 * 192 + 32 * 128)
+        let fixed = overhead + 2 * (recurrent + convolution)
+        // If loading alone exceeds the budget, shrinking a prompt cannot help.
+        let transient = calibratedText ? 256 * 1_048_576 : weights
+        guard weights > 0, budget > overhead, weights < budget - overhead,
+              transient <= budget - overhead - weights else {
+            return tokenDefaults(visual: true)
+        }
+        for (input, output) in [(8192, 4096), (6144, 4096), (4096, 4096), (3072, 3072), (2048, 2048)] {
+            let prompt = UInt64(input), tokens = prompt + UInt64(output)
+            let kv = ((tokens + 255) / 256 * 256) * 131_072
+            let workspace = tokens * 16_384 + prompt * 131_072
+            let projection = prompt * 248_320 * 4
+            if weights + fixed + kv + workspace + projection <= budget { return (input, output) }
+        }
+        return (2048, 2048)
+    }
+
     static let operations: [WorkflowOperation] = [language,
         makeLanguage(id: WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B", visual: true, skipsPriorReasoningForNewQuery: true),
         makeLanguage(id: WorkflowModelRoutes.qwen38, title: "Qwen3.8-27B", visual: true), video]

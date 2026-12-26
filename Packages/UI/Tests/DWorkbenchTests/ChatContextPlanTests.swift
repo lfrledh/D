@@ -274,6 +274,32 @@ struct ChatContextPlanTests {
         }
     }
 
+    @Test func explicitlyStoppedRoundUsesOnlySeparatedBody() throws {
+        let user = ChatMessage(parentID: nil, role: .user, text: "first")
+        let answer = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())
+        for body in ["retained", ""] {
+            var item = attempt(for: answer, user: user, status: .partial, response:
+                TextResponse(rawText: "private" + body, reasoningText: "private", finalText: body, finishReason: .incomplete))
+            item.languageEnd = .init(.stopped)
+            func plan(_ attempt: ChatAttempt, adopted: [UUID: String] = [:]) throws -> String {
+                try ChatContextPlan.build(path: [user, answer], attempts: [attempt], prompt: "next",
+                                          attachments: [], system: "", adopted: adopted).messagesJSON
+            }
+            let context = try plan(item)
+            #expect(context.contains("next") && !context.contains("private") && !context.contains("raw original"))
+            #expect(context.contains("assistant") == !body.isEmpty)
+            #expect(answer.textForUse(attempt: item, selectedAnswer: nil) == body)
+            if !body.isEmpty {
+                #expect(context.contains(body))
+                #expect(try plan(item, adopted: [answer.id: "edited"]).contains("edited"))
+            }
+            for cause in [WorkflowLanguageEnd.Cause.executionError, .length, .cleanupUnconfirmed] {
+                item.languageEnd = .init(cause)
+                #expect(throws: (any Error).self) { try plan(item) }
+            }
+        }
+    }
+
     @Test func emptyTerminalExceptionDoesNotDiscardContentOrNonterminalState() throws {
         let user = ChatMessage(parentID: nil, role: .user, text: "question")
         let answer = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())

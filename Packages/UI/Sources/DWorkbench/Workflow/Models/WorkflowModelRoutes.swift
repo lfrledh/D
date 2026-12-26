@@ -107,6 +107,11 @@ public enum WorkflowModelRoutes {
         }
         guard identity.hasPrefix("text:"),
               let spec = TextModelProfiles.byRevision[String(identity.dropFirst(5))] else { return [] }
+        // This text-only consumer uses the already registered prompt capability.
+        // The installation, provider operation and published recipe stay unchanged.
+        if spec.factory == .qwenVLM, spec.profile.operationID == qwen35 {
+            return spec.additionalOperations.union(["d.model.language"])
+        }
         return spec.factory == .qwen2 ? legacyTextOperations(identity: identity) : spec.additionalOperations
     }
     private static let legacyTextIdentities = Set(((try? TextModelProfiles.registered()) ?? []).map { "text:" + $0.revision })
@@ -152,7 +157,10 @@ public enum WorkflowModelRoutes {
         }
         let operation = id
         guard isLanguage(operation) else { return true }
-        return TextModelProfiles.definitions.contains { $0.profile.operationID == operation && $0.offered }
+        return TextModelProfiles.definitions.contains {
+            $0.offered && ($0.profile.operationID == operation ||
+                (operation == "d.model.language" && $0.factory == .qwenVLM && $0.profile.operationID == qwen35))
+        }
     }
 
     private static let textProfiles = ((try? TextModelProfiles.registered()) ?? [])

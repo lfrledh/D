@@ -188,32 +188,16 @@ import SwiftUI
     func drag(with event: NSEvent) {
         guard let window, !isFullScreen, !transitioning, event.window === window, window.attachedSheet == nil, !WorkbenchChildPanels.isPresented(on: window) else { return }
         if event.clickCount == 2 {
-            // Replaying mouseDown on the native button parent can re-enter this
-            // drag region. Ask the window to perform the configured action once.
-            let defaults = UserDefaults.standard
-            switch defaults.string(forKey: "AppleActionOnDoubleClick")?.lowercased() {
-            case "none": break
-            case "minimize", "miniaturize": window.performMiniaturize(nil)
-            case "fill": fillOrRestore(window)
-            case .none where defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"): window.performMiniaturize(nil)
-            default: window.performZoom(nil)
-            }
+            // The titlebar, not our control host, owns the system's double-click
+            // behavior. The native responder chain may revisit the drag region.
+            guard !forwardingDoubleClick, let titlebar = placements.first?.parent,
+                  titlebar.window === window else { return }
+            forwardingDoubleClick = true
+            defer { forwardingDoubleClick = false }
+            titlebar.mouseDown(with: event)
         } else if wasMovable { window.performDrag(with: event) }
     }
-    private var frameBeforeFill: NSRect?
-
-    private func fillOrRestore(_ window: NSWindow) {
-        guard let screen = window.screen else { return }
-        let visible = screen.visibleFrame
-        let proposed = NSRect(origin: visible.origin, size: NSSize(width: min(visible.width, window.maxSize.width), height: min(visible.height, window.maxSize.height)))
-        if window.frame.equalTo(proposed), let original = frameBeforeFill {
-            frameBeforeFill = nil
-            window.setFrame(window.constrainFrameRect(original, to: screen), display: true, animate: true)
-        } else {
-            frameBeforeFill = window.frame
-            window.setFrame(proposed, display: true, animate: true)
-        }
-    }
+    private var forwardingDoubleClick = false
 
     func detach(_ host: WorkbenchWindowControlHost) {
         guard controls === host else { return }

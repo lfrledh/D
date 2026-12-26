@@ -2300,6 +2300,7 @@ public final class ProjectSession {
                 if explicitModelReadiness[identity] != state { explicitModelReadiness[identity] = state }
                 modelIssue(ready.count > 1 ? WorkflowIssue("Multiple file records exist for this model.", code: "state.model.multipleFiles") : nil, identity: identity)
                 modelReadinessRequests[identity] = nil
+                explicitModelChecking.remove(identity)
                 if supported, ready.count == 1, !deferringChecks.contains(identity), previous != nil || demands.contains(identity) {
                     // One coordinated demand after a durable installation change,
                     // not a node/view task and never a progress/asset refresh timer.
@@ -2532,6 +2533,11 @@ public final class ProjectSession {
             }
             let request = UUID()
             modelReadinessRequests[choice.id] = request
+            // The library and bookmark checks below can suspend before the file stamps
+            // are available. Only mark genuinely unresolved entries on this path.
+            if (explicitModelReadiness[choice.id] ?? .unknown) == .unknown {
+                explicitModelChecking.insert(choice.id)
+            }
             defer {
                 if modelReadinessRequests[choice.id] == request {
                     modelReadinessRequests[choice.id] = nil

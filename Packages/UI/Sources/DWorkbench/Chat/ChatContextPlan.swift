@@ -59,12 +59,18 @@ public struct ChatContextPlan: Sendable, Equatable {
             } else {
                 guard let attemptID = entry.attemptID, let attempt = byAttempt[attemptID],
                       attempt.assistantMessageID == entry.id,
-                      attempt.permitsAnswerUse else {
+                      attempt.permitsAnswerUse || attempt.stoppedBody != nil else {
                     throw WorkflowIssue("所选路径含未完成或待处理工具调用。", code: "chat.error.unfinishedPath")
                 }
                 let selectedText: String
                 if let replacement = adopted[entry.id] {
+                    guard attempt.permitsAnswerUse else {
+                        throw WorkflowIssue("所选路径含未完成或待处理工具调用。", code: "chat.error.unfinishedPath")
+                    }
                     selectedText = replacement
+                } else if let body = attempt.stoppedBody {
+                    if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                    selectedText = body
                 } else {
                     // Keep the failed/cancelled attempt in history, but an attempt that
                     // produced nothing has no answer for the user to adopt into context.
