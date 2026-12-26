@@ -10,6 +10,7 @@ struct ModelSummaryRow: View {
     let bytes: UInt64?
     let status: String
     var selected = false
+    var showsUnknownSize = true
     @Environment(\.dLanguageStore) private var language
 
     // Download IDs, workflow identities and descriptor IDs differ. Use the same
@@ -52,17 +53,17 @@ struct ModelSummaryRow: View {
         let purpose = descriptor.flatMap { Self.purpose(for: $0, language: language) }
         let summary = purpose ?? originalPurpose
         let size = bytes.flatMap { $0 > 0 ? ModelLibraryModel.formatBytes($0) : nil }
-            ?? workflowText(language, "files.unknown")
+            ?? (showsUnknownSize ? workflowText(language, "files.unknown") : nil)
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: WorkbenchDesign.Space.gap) {
                     title
                     Spacer(minLength: 0)
-                    byteCount(size)
+                    if let size { byteCount(size) }
                 }
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     title
-                    byteCount(size)
+                    if let size { byteCount(size) }
                 }
             }
             Text(summary).workbenchSheetFont(WorkbenchDesign.Font.caption)

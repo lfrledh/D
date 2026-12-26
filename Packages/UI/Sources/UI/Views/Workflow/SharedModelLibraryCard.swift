@@ -32,10 +32,15 @@ struct PickerModelFacts {
     @MainActor init(entry: SharedLibraryBrowserEntry, inventory: ModelLibrarySnapshot?) {
         var catalog: ModelCatalogEntry?
         var files = false
+        var installedBytes: UInt64?
         var progress: Int?
         if let inventory, case .operation(let operation, let id?) = entry.selection {
             catalog = ModelLibraryModel.nodeDownloadEntry(operationID: operation, identity: id, catalog: inventory.catalog)
-            files = !inventory.runnableResources(identity: id).isEmpty
+            let matches = inventory.runnableResources(identity: id)
+            files = !matches.isEmpty
+            // Local-only prepared models have no download size. Never choose an
+            // arbitrary installation or substitute another precision's size.
+            if matches.count == 1 { installedBytes = matches[0].record.totalBytes }
             if let catalog {
                 let matched = ModelLibraryModel.acquisitionResources(catalog, snapshot: inventory)
                 if let row = matched.first(where: { resource in
@@ -45,7 +50,7 @@ struct PickerModelFacts {
                 }
             }
         }
-        bytes = catalog?.totalBytes
+        bytes = installedBytes.flatMap { $0 > 0 ? $0 : nil } ?? catalog?.totalBytes
         estimate = catalog?.imageProfile?.estimatedPeakBytes ?? (catalog?.workflowProfileID == WorkflowModelRoutes.fluxDev
             ? try? ImageExecutionCapability.flux2Dev.estimatedPeakBytes(width: 512, height: 512) : nil)
         installed = entry.item.readiness == .available
@@ -193,7 +198,7 @@ struct SharedModelVariantCard: View {
                 } label: {
                     ModelSummaryRow(name: entry.item.title, descriptor: SharedModelLibraryCard.descriptor(entry),
                                     fallbackPurpose: entry.item.detail, bytes: facts?.bytes, status: pickerStatus,
-                                    selected: selected)
+                                    selected: selected, showsUnknownSize: false)
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: 0))
                 if !viewOnly, !currentModel, functions.count == 1, let function = functions.first {
                     Button(pickerTitle) { add(function.id) }
