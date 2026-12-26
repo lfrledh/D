@@ -230,7 +230,7 @@ struct WorkbenchSidebar<Content: View>: View {
                 .frame(width: width, height: geometry.size.height)
                 .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
                 .opacity(visible ? 1 : 0)
-                .animation(revealDuration == nil ? nil : expanded ? WorkbenchDesign.Motion.fade : .easeInOut(duration: WorkbenchDesign.Motion.contentFadeOut), value: visible)
+                .animation(revealDuration == nil ? nil : expanded ? WorkbenchDesign.Motion.sidebarFadeIn : .easeInOut(duration: WorkbenchDesign.Motion.sidebarFadeOut), value: visible)
                 .allowsHitTesting(expanded && visible && isEnabled)
                 .accessibilityHidden(!expanded || !visible || !isEnabled)
                 let label = systemMenuText(language, leading ? (expanded ? "hideLeft" : "showLeft") : (expanded ? "hideRight" : "showRight"))
@@ -262,7 +262,7 @@ struct WorkbenchSidebar<Content: View>: View {
             guard expanded && isEnabled else {
                 if revealPhase != .hidden && isEnabled && revealDuration != nil {
                     revealPhase = .fadingOut
-                    do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.contentFadeOut)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.sidebarFadeOut)) } catch { return }
                 }
                 guard !Task.isCancelled else { return }
                 revealPhase = .hidden
@@ -275,7 +275,7 @@ struct WorkbenchSidebar<Content: View>: View {
                 revealPhase = .layingOut
                 // Same clock as the finite plate transition; no second fade or
                 // settling delay. Task identity cancels stale reveal completions.
-                do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.dropletDuration + WorkbenchDesign.Motion.dropletWidthDelayOnOpen)) }
+                do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.sidebarRevealDelay)) }
                 catch { return }
             }
             guard !Task.isCancelled else { return }
@@ -319,14 +319,14 @@ private struct WorkbenchSidebarMaterial: View {
     let motion: Bool
 
     var body: some View {
-        let widthDelay = expanded ? WorkbenchDesign.Motion.dropletWidthDelayOnOpen : 0
-        let heightDelay = expanded ? 0 : WorkbenchDesign.Motion.dropletHeightDelayOnClose
+        let width = expanded ? WorkbenchDesign.Motion.sidebarOpenWidth : WorkbenchDesign.Motion.sidebarClose
+        let height = expanded ? WorkbenchDesign.Motion.sidebarOpenHeight : WorkbenchDesign.Motion.sidebarClose.delay(0.04)
         Color.clear
             .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
             .modifier(WorkbenchPlateDimension(progress: expanded ? 1 : 0, end: expandedWidth, horizontal: true)
-                .animation(motion ? WorkbenchDesign.Motion.droplet.delay(widthDelay) : nil))
+                .animation(motion ? width : nil))
             .modifier(WorkbenchPlateDimension(progress: expanded ? 1 : 0, end: expandedHeight, horizontal: false)
-                .animation(motion ? WorkbenchDesign.Motion.droplet.delay(heightDelay) : nil))
+                .animation(motion ? height : nil))
     }
 }
 
@@ -339,15 +339,16 @@ private struct WorkbenchPlateDimension: AnimatableModifier {
         set { progress = newValue }
     }
     func body(content: Content) -> some View {
-        let extent = WorkbenchSidebarPlate.extent(progress, end: end)
+        let extent = WorkbenchSidebarPlate.extent(progress, end: end, horizontal: horizontal)
         content.frame(width: horizontal ? extent : nil, height: horizontal ? nil : extent)
     }
 }
 
 enum WorkbenchSidebarPlate {
-    static func extent(_ progress: CGFloat, end: CGFloat) -> CGFloat {
+    static func extent(_ progress: CGFloat, end: CGFloat, horizontal: Bool) -> CGFloat {
         let start = WorkbenchDesign.Shell.dropletSize
-        return min(max(start, end + WorkbenchDesign.Shell.maximumDropletOvershoot), max(start, start + (end - start) * progress))
+        let overshoot = horizontal ? WorkbenchDesign.Shell.maximumDropletOvershoot(width: end) : 0
+        return min(max(start, end + overshoot), max(start, start + (end - start) * progress))
     }
 }
 

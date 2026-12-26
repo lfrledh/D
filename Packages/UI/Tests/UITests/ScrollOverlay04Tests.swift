@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import ScreenCaptureKit
 import SwiftUI
 import Testing
 @testable import UI
@@ -35,6 +36,80 @@ import Testing
 
     private func bars(_ overlay: WorkbenchScrollOverlay) -> [NSScroller] {
         overlay.subviews.compactMap { $0 as? NSScroller }.filter { !$0.isHidden }
+    }
+
+    @Test func visibleDocumentEdgesInAWindow() async throws {
+        for kind in ["scroll", "editor", "prebuilt"] {
+            let frame = CGRect(x: 0, y: 0, width: 260, height: 120)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .white
+            window.hasShadow = false
+            defer { window.close() }
+            let scroll: NSScrollView
+            var early: WorkbenchScrollOverlay?
+            if kind == "editor" {
+                let host = NSHostingView(rootView:
+                    TextEditor(text: .constant(String(repeating: "X\n", count: 70)))
+                        .scrollContentBackground(.hidden).frame(width: frame.width, height: frame.height))
+                host.frame = frame
+                window.contentView = host
+                window.orderFront(nil)
+                try await Task.sleep(for: .milliseconds(100))
+                func find(_ view: NSView) -> NSScrollView? {
+                    if let target = view as? NSScrollView, target.documentView is NSTextView { return target }
+                    for child in view.subviews { if let result = find(child) { return result } }
+                    return nil
+                }
+                scroll = try #require(find(host))
+            } else {
+                scroll = fixture(CGSize(width: 260, height: 900), native: false)
+                if kind == "prebuilt" { early = WorkbenchScrollOverlay(scroll, style: always) }
+                window.contentView?.addSubview(scroll)
+                window.orderFront(nil)
+            }
+            scroll.drawsBackground = false
+            let clip = scroll.contentView
+            let document = try #require(scroll.documentView)
+            if let text = document as? NSTextView {
+                text.drawsBackground = true
+                text.backgroundColor = .black
+            } else {
+                document.wantsLayer = true
+                document.layer?.backgroundColor = NSColor.black.cgColor
+            }
+            let overlay = early ?? WorkbenchScrollOverlay(scroll, style: always)
+            defer { overlay.detach() }
+            let content = try await SCShareableContent.current
+            let id = CGWindowID(window.windowNumber)
+            let target = try #require(content.windows.first { $0.windowID == id })
+            let filter = SCContentFilter(desktopIndependentWindow: target)
+            let config = SCStreamConfiguration()
+            config.width = 260
+            config.height = 120
+            config.ignoreShadowsSingleWindow = true
+            config.showsCursor = false
+            for fraction in [CGFloat(0), 0.5, 1] {
+                let end = document.frame.height - clip.bounds.height
+                #expect(end > 0)
+                clip.scroll(to: CGPoint(x: 0, y: end * fraction))
+                scroll.reflectScrolledClipView(clip)
+                overlay.refresh(always)
+                window.displayIfNeeded()
+                try await Task.sleep(for: .milliseconds(90))
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                let pixels = NSBitmapImageRep(cgImage: image)
+                func white(_ y: Int) throws -> CGFloat {
+                    let color = try #require(pixels.colorAt(x: 140, y: y)?.usingColorSpace(.deviceRGB))
+                    return color.redComponent
+                }
+                let top = try white(2), mid = try white(60), bottom = try white(117)
+                let info = "\(kind) \(fraction) rgb \(top) \(mid) \(bottom) flip \(clip.isFlipped) layer \(String(describing: clip.layer?.isGeometryFlipped)) start \(String(describing: (clip.layer?.mask as? CAGradientLayer)?.startPoint.y))"
+                #expect(mid < 0.15, "\(info)")
+                #expect(fraction == 0 ? top < 0.15 : top > 0.55, "\(info)")
+                #expect(fraction == 1 ? bottom < 0.15 : bottom > 0.55, "\(info)")
+            }
+        }
     }
 
     @Test func settingsUseExplicitChoiceRegardlessOfDevice() {

@@ -508,6 +508,7 @@ struct QuickGenerationView: View {
                 alert.messageText = workflowText(language, "quick.draftArchive.more")
                 alert.informativeText = workflowText(language, "quick.draftArchive.moreDetail")
                 let choices = NSPopUpButton(frame: .zero, pullsDown: false)
+                choices.focusRingType = .none
                 for item in remaining {
                     guard let index = controller.state.drafts.firstIndex(where: { $0.id == item.id }) else { return nil }
                     choices.addItem(withTitle: draftArchiveLabel(item, number: index + 1))

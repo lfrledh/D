@@ -459,6 +459,8 @@ private struct WorkbenchThemeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? systemScheme)
         content.workbenchScrollOverlays()
+            .focusEffectDisabled()
+            .background(WorkbenchFocusAnchor().allowsHitTesting(false).accessibilityHidden(true))
             .foregroundStyle(palette.foregroundColor, palette.secondaryColor)
             .tint(palette.accentColor)
             .buttonStyle(WorkbenchGlassButtonStyle())
@@ -682,7 +684,7 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     // A hosting ancestor can be focused while none of its children is.
-    // Prefer the native button focus effect; only custom owners supply a ring.
+    // The window marks Tab focus. Custom owners can supply a local cue.
     @State private var hovering = false
 
     func body(content: Content) -> some View {

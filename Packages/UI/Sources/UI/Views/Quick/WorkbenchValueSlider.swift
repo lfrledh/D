@@ -13,6 +13,7 @@ struct WorkbenchValueSlider: NSViewRepresentable {
     @Environment(\.colorScheme) private var scheme
     func makeNSView(context: Context) -> WorkbenchValueSliderView {
         let slider = WorkbenchValueSliderView()
+        slider.focusRingType = .none
         slider.minValue = 0; slider.maxValue = 1; slider.target = slider; slider.action = #selector(WorkbenchValueSliderView.changed)
         return slider
     }

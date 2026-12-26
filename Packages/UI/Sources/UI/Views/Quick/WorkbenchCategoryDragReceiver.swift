@@ -28,7 +28,7 @@ private final class WorkbenchTabCell: NSSegmentedCell {
     }
 }
 
-/// AppKit owns the lens, hit testing, focus ring and accessible tab children.
+/// AppKit owns the lens, hit testing and accessible tab children. D draws the Tab cue.
 /// Tracking runs a nested event loop. A binding update during tracking invalidates
 /// the press if the owner, choices, availability or authoritative value changed.
 @MainActor final class WorkbenchNativeTabs: NSSegmentedControl {
@@ -169,6 +169,7 @@ private struct NativeTabHost: NSViewRepresentable {
     func makeNSView(context: Context) -> WorkbenchNativeTabs {
         let ns = WorkbenchNativeTabs(frame: .zero)
         ns.cell = WorkbenchTabCell()
+        ns.focusRingType = .none
         if #available(macOS 27.0, *) { ns.role = .tabs }
         ns.borderShape = .capsule
         ns.trackingMode = .selectOne

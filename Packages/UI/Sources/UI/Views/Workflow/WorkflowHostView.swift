@@ -359,6 +359,7 @@ struct WorkflowHostView: View {
             guard response == .alertFirstButtonReturn else { return }
         }
         let remember = NSButton(checkboxWithTitle: workflowText(languageStore, "workflow.export.remember"), target: nil, action: nil)
+        remember.focusRingType = .none
         remember.sizeToFit()
         let panel = NSOpenPanel(); panel.title = (languageStore?.text("workflow.host.destination", fallback: "选择导出目录（新建包含媒体、配方和回执的导出包）") ?? "选择导出目录（新建包含媒体、配方和回执的导出包）")
         if saved == nil, session.exportAccess.activeIsTemporary {

@@ -44,6 +44,7 @@ struct NativeTextEditor: NSViewRepresentable {
         // Only submit/attachment composers opt in. Other question/system editors
         // keep NSTextView's normal text/paste/drag behavior.
         let editor: NSTextView = onFileDrop == nil && onCanvasDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
+        editor.focusRingType = .none
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
         (editor as? FileDropTextView)?.onImagePromise = onImagePromise
         (editor as? FileDropTextView)?.onFileHover = onFileHover

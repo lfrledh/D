@@ -60,7 +60,9 @@ enum WorkbenchDesign {
         static let stripTop: CGFloat = 8
         static let panelTop: CGFloat = 52                 // 8 + 36 + 8
         static let minimumWindowWidth: CGFloat = 1080
-        static let maximumDropletOvershoot: CGFloat = 6
+        static func maximumDropletOvershoot(width: CGFloat) -> CGFloat {
+            max(0, width - dropletSize) * 0.12
+        }
         static let panelWidth: CGFloat = 288              // both sides
         static let compactPanelWidth: CGFloat = 256       // available width < 1180
         static let compactThreshold: CGFloat = 1180
@@ -105,10 +107,12 @@ enum WorkbenchDesign {
 
     // MARK: Motion
     enum Motion {
-        static let dropletDuration: Double = 0.55
-        static let droplet = Animation.timingCurve(0.34, 1.32, 0.64, 1, duration: dropletDuration)
-        static let dropletWidthDelayOnOpen: Double = 0.08
-        static let dropletHeightDelayOnClose: Double = 0.12
+        static let sidebarOpenWidth = Animation.spring(duration: 0.30, bounce: 0.40).delay(0.03)
+        static let sidebarOpenHeight = Animation.spring(duration: 0.24, bounce: 0)
+        static let sidebarClose = Animation.spring(duration: 0.26, bounce: 0.15)
+        static let sidebarRevealDelay: Double = 0.16
+        static let sidebarFadeIn = Animation.easeInOut(duration: 0.12)
+        static let sidebarFadeOut: Double = 0.08
         static let contentFadeOut: Double = 0.15
         static let fade = Animation.easeInOut(duration: 0.2)
         static let select = Animation.spring(response: 0.3, dampingFraction: 0.85)
@@ -408,8 +412,9 @@ struct WorkbenchSidebarMotion: ViewModifier {
     func body(content: Content) -> some View {
         let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
             reduceTransparency: false, increasedContrast: false)
-        let delay = expanded ? WorkbenchDesign.Motion.dropletWidthDelayOnOpen : 0
-        content.animation(policy.morphDuration == nil ? nil : WorkbenchDesign.Motion.droplet.delay(delay), value: expanded)
+        // The canvas and results track the layout change without the plate's rebound.
+        let layout = Animation.easeInOut(duration: expanded ? 0.30 : 0.26).delay(expanded ? 0.03 : 0)
+        content.animation(policy.morphDuration == nil ? nil : layout, value: expanded)
     }
 }
 

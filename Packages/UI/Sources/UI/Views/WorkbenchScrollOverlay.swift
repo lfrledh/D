@@ -296,7 +296,14 @@ struct WorkbenchScrollRange: Equatable {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window !== attachedWindow {
+        // A scroll view may be prepared offscreen before joining its first window.
+        if attachedWindow == nil, let window {
+            attachedWindow = window
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.window === self.attachedWindow else { return }
+                self.refresh(self.style)
+            }
+        } else if window !== attachedWindow {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window !== self.attachedWindow else { return }
                 self.detach()
@@ -458,11 +465,14 @@ struct WorkbenchScrollRange: Equatable {
             let solid = NSColor.black.cgColor, clear = NSColor.clear.cgColor
             edge.colors = [state.top ? clear : solid, solid, solid, state.bottom ? clear : solid]
         }
-        if layer.mask !== edge {
-            edge.startPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 0 : 1)
-            edge.endPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 1 : 0)
-            layer.mask = edge
+        // AppKit can move the flip to an ancestor when the clip joins a window.
+        // Read the effective orientation even when the colors haven't changed.
+        let topY: CGFloat = layer.contentsAreFlipped() ? 0 : 1
+        if edge.startPoint.y != topY || edge.endPoint.y != 1 - topY {
+            edge.startPoint = CGPoint(x: 0.5, y: topY)
+            edge.endPoint = CGPoint(x: 0.5, y: 1 - topY)
         }
+        if layer.mask !== edge { layer.mask = edge }
     }
 }
 

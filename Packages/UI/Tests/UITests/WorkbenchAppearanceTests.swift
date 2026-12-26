@@ -283,16 +283,51 @@ import Testing
 
     @Test func sidebarReboundKeepsTallPlateFiniteAndDropletCentered() {
         let motion = WorkbenchRebound(duration: 0.22, strength: 1)
+        for width: CGFloat in [256, 288, 460] {
+            let travel = width - 36
+            #expect(abs(WorkbenchSidebarPlate.extent(1.095, end: width, horizontal: true) - width - travel * 0.095) < 0.001)
+            #expect(abs(WorkbenchSidebarPlate.extent(1.5, end: width, horizontal: true) - width - travel * 0.12) < 0.001)
+            #expect(WorkbenchSidebarPlate.extent(1.5, end: width, horizontal: false) == width)
+        }
         for height: CGFloat in [500, 1000, 1600] {
             for tick in 0...1000 {
                 let phase = motion.progress(at: Double(tick) / 1000)
                 for progress in [phase, 1 - phase] {
-                    let size = CGSize(width: WorkbenchSidebarPlate.extent(progress, end: 288), height: WorkbenchSidebarPlate.extent(progress, end: height))
-                    #expect(size.height.isFinite && size.height >= 36 && size.height <= height + 6)
-                    #expect(size.width >= 36 && size.width <= 294)
+                    let size = CGSize(width: WorkbenchSidebarPlate.extent(progress, end: 288, horizontal: true), height: WorkbenchSidebarPlate.extent(progress, end: height, horizontal: false))
+                    #expect(size.height.isFinite && size.height >= 36 && size.height <= height)
+                    #expect(size.width >= 36 && size.width <= 318.24)
                 }
             }
         }
+    }
+
+    @Test func tabFocusCueFollowsTheFieldEditorAndClearsOnClick() async throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 140),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let first = NSTextField(frame: .init(x: 20, y: 80, width: 170, height: 24))
+        let second = NSTextField(frame: .init(x: 20, y: 30, width: 170, height: 24))
+        let root = try #require(window.contentView)
+        root.addSubview(first); root.addSubview(second)
+        first.nextKeyView = second
+        let owner = WorkbenchKeyboardFocus.attach(to: window)
+        defer { owner.detach(); window.close() }
+        window.makeKeyAndOrderFront(nil)
+        #expect(window.makeFirstResponder(first))
+        try await Task.sleep(for: .milliseconds(80))
+        let tab = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        NSApp.sendEvent(tab)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(second.currentEditor() === window.firstResponder)
+        #expect(owner.indicatorFrame == second.frame)
+        #expect(second.focusRingType == .none)
+        let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 240, y: 30),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        NSApp.sendEvent(click)
+        #expect(owner.indicatorFrame == nil)
     }
 
     @Test func categoryActionUsesLatestTargetAfterRapidChanges() throws {
@@ -300,6 +335,7 @@ import Testing
             content: .init(compact: true, thickness: WorkbenchDesign.Height.control))
         defer { fixture.close() }
         let tabs = try fixture.tabs()
+        #expect(tabs.focusRingType == .none)
         let selection = fixture.content.selection
         for index in [1, 3, 2, 0] {
             try tabs.sendTabAction(index)
@@ -362,8 +398,8 @@ import Testing
                 requested: .init(), leading: true, trailing: true)
             let panel = layout.panel(leading: side)
             for progress: CGFloat in [0, 1] {
-                let width = WorkbenchSidebarPlate.extent(progress, end: panel.width)
-                let height = WorkbenchSidebarPlate.extent(progress, end: panel.height)
+                let width = WorkbenchSidebarPlate.extent(progress, end: panel.width, horizontal: true)
+                let height = WorkbenchSidebarPlate.extent(progress, end: panel.height, horizontal: false)
                 #expect(width == (progress == 0 ? 36 : 288) && height == (progress == 0 ? 36 : 740))
                 let diameter: CGFloat = progress == 0 ? 36 : 28
                 let inset: CGFloat = progress == 0 ? 0 : 4

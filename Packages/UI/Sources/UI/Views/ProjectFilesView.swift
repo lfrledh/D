@@ -164,6 +164,7 @@ enum NativeAssetImportPanel {
         self.panel = panel; self.language = language
         super.init()
         picker.target = self; picker.action = #selector(selectionChanged)
+        picker.focusRingType = .none
         note.lineBreakMode = .byWordWrapping
         let accessory = NSStackView(views: [picker, note])
         accessory.orientation = .vertical; accessory.alignment = .leading; accessory.spacing = 6
