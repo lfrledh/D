@@ -261,7 +261,10 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
             try requireModel(required.isSubset(of: Set(result.keys).union(counts.keys)), "missing field")
         }
         for (name, count) in counts {
-            try requireModel(count > 0 && count <= (inputs[name]?.maximum ?? 1), name)
+            // A text template may distinguish an explicit empty tool list from
+            // an omitted list. This cannot satisfy a required port.
+            let emptyTools = count == 0 && task == .text && name == "tools" && !required.contains(name)
+            try requireModel((count > 0 || emptyTools) && count <= (inputs[name]?.maximum ?? 1), name)
         }
         for p in parameters {
             if let value = result[p.id] { try p.check(value) }

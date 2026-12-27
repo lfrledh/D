@@ -20,6 +20,26 @@ struct VisionMigrationProbe {
         let inputTokens, outputTokens: String
     }
 
+    @Test func emptyToolsRemainDistinctFromOmitted() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        let host = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: root))
+        for spec in host.declarations where spec.offered {
+            let model = ModelReference(directory: root, revision: spec.revision, installationID: UUID())
+            for tools: [TextToolDefinition]? in [nil, []] {
+                let input = TextRequest(prompt: "", messages: [.init(role: .user, parts: [.text("hello")])],
+                                        tools: tools, loadingStrategy: .resident)
+                let request = InferenceRequest(model: model, input: .text(input))
+                let projected = try host.projected(request)
+                let job = try EngineJob(request: projected, declaration: spec, seal: "projection")
+                let bound = try await host.implementation.arguments(for: job, mode: .full)
+                #expect(bound.input == request.input)
+                #expect(throws: InferenceFailure.self) {
+                    _ = try spec.invocation(for: .text, inputs: ["messages": []], parameters: [:], outputDirectory: root)
+                }
+            }
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_IMAGE_RECORD"] != nil))
     func capture() async throws {
         final class Anchor {}
