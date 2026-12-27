@@ -4442,7 +4442,13 @@ extension ModelLibrary {
         try await registerPreparedResource(.init(rawValue: result.rawValue), additionOwner: additionOwner, validate: validate)
         return result
     }
-    static func localVideoProfile(_ entry: ModelCatalogEntry) -> ExternalVideoExecutionProfile? {
+    static func preparedPackBytes(for entry: ModelCatalogEntry) -> UInt64? {
+        guard let profile = localVideoProfile(entry),
+              let marker = try? JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)) else { return nil }
+        let (size, overflow) = entry.totalBytes.addingReportingOverflow(UInt64(marker.count))
+        return overflow ? nil : size
+    }
+    private static func localVideoProfile(_ entry: ModelCatalogEntry) -> ExternalVideoExecutionProfile? {
         guard entry.localPreparedOnly else { return nil }
         return [ExternalVideoExecutionProfile.ltx23BF16Full, .ltx23Q8GemmaQ4].first {
             entry.workflowIdentity == "video:" + $0.modelIdentity && entry.revision == $0.modelRevision
@@ -6531,8 +6537,8 @@ public extension ModelLibrary {
                 retained = try size(Self.preparedFiles(in: directory, entry: entry), in: directory)
             }
             additional = existing == nil ? retained : 0
-        } else if let profile = Self.localVideoProfile(entry) {
-            guard !selection.needsTextEncoder else { return nil }
+        } else if Self.localVideoProfile(entry) != nil {
+            guard !selection.needsTextEncoder, let packBytes = Self.preparedPackBytes(for: entry) else { return nil }
             let companionScope = try selection.textEncoderDirectory.map(ModelScopedLocation.init)
             let companion = try companionScope.map { try ModelDirectory($0.url) }
             defer { withExtendedLifetime(companionScope) {} }
@@ -6548,8 +6554,7 @@ public extension ModelLibrary {
                 $0.control?.role == .execution && $0.control?.fileState == .verified &&
                 $0.control?.automaticRegistrationRevoked != true && $0.deletion == nil
             }
-            let marker = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
-            retained = try add(size(entry.files), UInt64(marker.count))
+            retained = packBytes
             if let existing {
                 let directory = try resolved(existing)
                 retained = try size(Self.preparedFiles(in: directory, entry: entry), in: directory)

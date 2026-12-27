@@ -743,22 +743,38 @@ public struct ModelFilePreparationProposal: Identifiable, Sendable {
     let sourceTree: ModelRequiredTree
 }
 
+/// Logical file roles for a newly created copy. Actual acquisition still checks
+/// file identities, reuse and free space on the destination volume.
+public struct ModelFolderUsage: Equatable, Sendable {
+    let retainedOriginalBytes: UInt64?
+    let preparedBytes: UInt64?
+
+    init(preparation: ModelPreparation, sourceBytes: UInt64, preparedBytes: UInt64?) {
+        retainedOriginalBytes = preparation == .none ? sourceBytes : nil
+        self.preparedBytes = preparedBytes
+    }
+
+    public var mayNeedPreparedCopy: Bool {
+        retainedOriginalBytes != nil && (preparedBytes ?? 0) > 0
+    }
+
+    public var copyBytes: UInt64? {
+        guard let retainedOriginalBytes else { return preparedBytes }
+        let (sum, overflow) = retainedOriginalBytes.addingReportingOverflow(preparedBytes ?? 0)
+        return overflow ? nil : sum
+    }
+}
+
 extension ModelCatalogEntry {
-    /// Logical size of a new prepared installation, before reuse and volume
-    /// accounting. For a split video input this includes the companion encoder.
-    public var folderCopyBytes: UInt64? {
+    public var folderUsage: ModelFolderUsage {
+        let output: UInt64?
         if localPreparedOnly {
-            guard let profile = ModelLibrary.localVideoProfile(self),
-                  let marker = try? JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)) else { return nil }
-            let (bytes, overflow) = totalBytes.addingReportingOverflow(UInt64(marker.count))
-            return overflow ? nil : bytes
+            // A complete pack includes all source components and its manifest.
+            output = ModelLibrary.preparedPackBytes(for: self)
+        } else {
+            output = additionalPreparationBytes
         }
-        if ModelACEPreparation.supports(self) {
-            guard let extra = additionalPreparationBytes else { return nil }
-            let (size, overflow) = totalBytes.addingReportingOverflow(extra)
-            return overflow ? nil : size
-        }
-        return preparation == .required ? additionalPreparationBytes : totalBytes
+        return ModelFolderUsage(preparation: preparation, sourceBytes: totalBytes, preparedBytes: output)
     }
 
     /// Additional managed output retained beside downloaded source files.

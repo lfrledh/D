@@ -8022,7 +8022,7 @@
     "modelManagement.local.additionalBytes": "Estimated additional space",
     "modelManagement.local.requiredSpace": "Free space needed during preparation",
     "modelManagement.local.availableSpace": "Available space on destination volume",
-    "modelManagement.local.aceOriginal": "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, you’ll first be asked to confirm “Copy to Model Library”.",
+    "modelManagement.local.originalPreparationNotice": "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, you’ll first be asked to confirm “Copy to Model Library”.",
     "modelManagement.clearPrepared": "Clean Rebuildable Low-Memory Files…",
     "modelManagement.clearPreparedHelp": "This removes only the low-memory files that can be prepared again for this model. The complete model files and your results are kept. The app will prepare the low-memory files again when needed.",
     "model.failure.preparationRecoveryPending": "This model’s preparation results have not been saved. Retry preparation first. Existing files are kept.",

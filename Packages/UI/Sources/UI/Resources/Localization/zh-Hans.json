@@ -8022,7 +8022,7 @@
     "modelManagement.local.additionalBytes": "预计新增占用",
     "modelManagement.local.requiredSpace": "处理所需空闲空间",
     "modelManagement.local.availableSpace": "目标卷可用空间",
-    "modelManagement.local.aceOriginal": "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，会先请你确认“复制到模型库”。",
+    "modelManagement.local.originalPreparationNotice": "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，会先请你确认“复制到模型库”。",
     "modelManagement.clearPrepared": "清理可重建的低内存文件…",
     "modelManagement.clearPreparedHelp": "仅删除此模型可重新准备的低内存文件，保留完整模型文件及结果。下次需要时会重新准备。",
     "model.failure.preparationRecoveryPending": "这份模型的准备结果尚未保存，请先重试准备。已有文件会保留。",

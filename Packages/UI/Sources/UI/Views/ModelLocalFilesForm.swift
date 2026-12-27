@@ -82,10 +82,10 @@ struct ModelLocalFilesForm: View {
                 }
                 if item.supportsOriginal {
                     Text(t("local.directUse"))
-                    if catalogItem?.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
-                        Text(t("local.aceOriginal")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    if !item.prepared, catalogItem?.folderUsage.mayNeedPreparedCopy == true {
+                        Text(t("local.originalPreparationNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                     }
-                } else if let copySize = catalogItem?.folderCopyBytes {
+                } else if let copySize = catalogItem?.folderUsage.copyBytes {
                     Text(workflowText(language, "modelManagement.local.needsCopySize",
                         arguments: ["size": ModelLibraryModel.formatBytes(copySize)]))
                 } else {
@@ -299,7 +299,7 @@ struct ModelLocalFilesForm: View {
                     }
                 }
                 if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
-                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    Text(t(storage == .managed ? "local.aceDerived" : "local.originalPreparationNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }
                 let preparationBlock = model.preparationBlock(for: selection)
                 if let preparationBlock, let failure = ModelLibraryModel.failure(preparationBlock) {

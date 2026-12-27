@@ -68,6 +68,17 @@ struct ModelLibraryPresentationTests {
         #expect(try Data(contentsOf: index) == bytes)
     }
 
+    @Test func rc03FolderUsageOnlyDependsOnFileRoles() {
+        let direct = ModelFolderUsage(preparation: .none, sourceBytes: 150, preparedBytes: nil)
+        let converted = ModelFolderUsage(preparation: .required, sourceBytes: 150, preparedBytes: 90)
+        let mixed = ModelFolderUsage(preparation: .none, sourceBytes: 150, preparedBytes: 90)
+        #expect(direct.copyBytes == 150 && !direct.mayNeedPreparedCopy)
+        #expect(converted.copyBytes == 90 && !converted.mayNeedPreparedCopy)
+        #expect(mixed.copyBytes == 240 && mixed.mayNeedPreparedCopy)
+        #expect(ModelFolderUsage(preparation: .none, sourceBytes: .max, preparedBytes: 1).copyBytes == nil)
+        #expect(ModelFolderUsage(preparation: .required, sourceBytes: 10, preparedBytes: nil).copyBytes == nil)
+    }
+
     @Test func rc03FolderRowsPreferDirectFilesWithoutHidingOtherRevisions() throws {
         typealias Row = ModelLibraryModel.LocalCandidateOption
         let entries = try ModelCatalog.entries()
@@ -85,17 +96,19 @@ struct ModelLibraryPresentationTests {
         #expect(rows.others.map(\.id) == [raw.id])
         for id in ["minimax-h3-fl2va-bf16", "wan21-t2v-1.3b-bf16", "ltx-2.5-bf16"] {
             let entry = try #require(entries.first { $0.id == id })
-            let bytes = try #require(entry.folderCopyBytes)
+            let bytes = try #require(entry.folderUsage.copyBytes)
             #expect(bytes > 0)
-            #expect(entry.folderCopyBytes == entry.additionalPreparationBytes)
+            #expect(entry.folderUsage.copyBytes == entry.additionalPreparationBytes)
         }
         let split = try #require(entries.first { $0.id == "local-ltx-2.3-dev-q8-gemma3-q4-test-v1" })
         let marker = try JSONEncoder().encode(ExternalVideoModelManifest(profile: .ltx23Q8GemmaQ4))
-        #expect(split.folderCopyBytes == split.totalBytes + UInt64(marker.count))
+        #expect(split.folderUsage.copyBytes == split.totalBytes + UInt64(marker.count))
         #expect(split.totalBytes > split.files.filter { $0.path.hasPrefix("model/") }.reduce(UInt64(0)) { $0 + $1.size })
         let music = try #require(entries.first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
         #expect(music.preparation == .none)
-        #expect(music.folderCopyBytes == music.totalBytes + 16_679_782_656)
+        #expect(music.folderUsage.mayNeedPreparedCopy)
+        #expect(!split.folderUsage.mayNeedPreparedCopy)
+        #expect(music.folderUsage.copyBytes == music.totalBytes + 16_679_782_656)
     }
 
     @Test func start03PickerRequiresAbsentFilesAndDownloadRoute() {
