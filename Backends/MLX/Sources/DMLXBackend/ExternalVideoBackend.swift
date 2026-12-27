@@ -13,7 +13,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
     private var executing = false
     private var drained = true
     private var retainedModelScope: URL?
-    private var quarantinedProcess: ExternalVideoProcessResult?
+    private var quarantinedProcess: OwnedEngineProcessResult?
     private var retainedAccess: AudioProviderAccess?
 
     public init(configuration: ExternalVideoBackendConfiguration) throws {
@@ -245,7 +245,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HOME": run.appendingPathComponent("cache/hf").path,
             "XDG_CACHE_HOME": run.appendingPathComponent("cache").path, "TMPDIR": run.appendingPathComponent("tmp").path,
             "LTX2_GEMMA_MAX_LENGTH": "1024"]
-        let process = ExternalVideoProcess(executable: configuration.pythonExecutable, arguments: arguments,
+        let process = OwnedEngineProcess(executable: configuration.pythonExecutable, arguments: arguments,
             environment: environment, currentDirectory: retainedAccess?.directory ?? run,
             timeoutSeconds: configuration.timeoutSeconds, cancellationGraceSeconds: configuration.cancellationGraceSeconds)
         let (terminal, emissionFailure) = try await process.reporting(directory: directory, steps: video.steps, emit: emit)

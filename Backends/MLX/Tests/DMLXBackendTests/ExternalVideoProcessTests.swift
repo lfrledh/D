@@ -120,14 +120,14 @@ struct ExternalVideoProcessTests {
         let root = try fixtureRoot()
         let before = try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
         for _ in 0..<5 {
-            let missing = ExternalVideoProcess(executable: root.appendingPathComponent("missing-tool"),
+            let missing = OwnedEngineProcess(executable: root.appendingPathComponent("missing-tool"),
                 arguments: [], environment: [:], currentDirectory: root,
                 timeoutSeconds: 1, cancellationGraceSeconds: 0.1)
             await #expect(throws: (any Error).self) { try await missing.run() }
         }
         let invalid = process(root: root, script: "pass", arguments: ["bad\0argument"])
         await #expect(throws: (any Error).self) { try await invalid.run() }
-        let invalidTime = ExternalVideoProcess(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+        let invalidTime = OwnedEngineProcess(executable: URL(fileURLWithPath: "/usr/bin/python3"),
             arguments: [], environment: [:], currentDirectory: root,
             timeoutSeconds: .infinity, cancellationGraceSeconds: 0.1)
         await #expect(throws: (any Error).self) { try await invalidTime.run() }
@@ -148,8 +148,8 @@ struct ExternalVideoProcessTests {
 
     private func process(root: URL, script: String, arguments: [String] = [],
                          extraEnvironment: [String: String] = [:],
-                         timeout: Double = 5, grace: Double = 0.1) -> ExternalVideoProcess {
-        ExternalVideoProcess(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                         timeout: Double = 5, grace: Double = 0.1) -> OwnedEngineProcess {
+        OwnedEngineProcess(executable: URL(fileURLWithPath: "/usr/bin/python3"),
             arguments: ["-B", "-c", script] + arguments,
             environment: ["PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1",
                           "TMPDIR": root.path].merging(extraEnvironment) { _, new in new },
@@ -184,7 +184,7 @@ struct ExternalVideoProcessTests {
                       userInfo: [NSLocalizedDescriptionKey: "Fixture did not publish \(marker.lastPathComponent)"])
     }
 
-    private func assertOwnedGroupGone(_ result: ExternalVideoProcessResult) throws {
+    private func assertOwnedGroupGone(_ result: OwnedEngineProcessResult) throws {
         let pid = try #require(result.processID)
         let probe = Darwin.kill(-pid, 0)
         let code = errno

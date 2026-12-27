@@ -1,3 +1,4 @@
+import DCore
 import Darwin
 import Dispatch
 import DInference
@@ -5,7 +6,12 @@ import Foundation
 
 /// An owned, trusted bundled tool and the processes it starts in its inherited process group.
 /// The caller must keep its execution lease when `fullyDrained` is false.
-struct ExternalVideoProcess: Sendable {
+struct OwnedEngineProcess: Sendable {
+    struct Channel: Sendable {
+        let input: Data
+        let accept: @Sendable (Data) -> Bool
+    }
+    let channel: Channel?
     let executable: URL
     let arguments: [String]
     let environment: [String: String]
@@ -14,7 +20,8 @@ struct ExternalVideoProcess: Sendable {
     let cancellationGraceSeconds: Double
 
     init(executable: URL, arguments: [String], environment: [String: String],
-         currentDirectory: URL, timeoutSeconds: Double, cancellationGraceSeconds: Double) {
+         currentDirectory: URL, timeoutSeconds: Double, cancellationGraceSeconds: Double, channel: Channel? = nil) {
+        self.channel = channel
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
@@ -27,7 +34,7 @@ struct ExternalVideoProcess: Sendable {
     /// pipe draining, waitpid or cancellation of the process group.
     func reporting(directory: Int32, steps: Int,
                    emit: @escaping @Sendable (InferenceOutput) async throws -> Void
-    ) async throws -> (ExternalVideoProcessResult, (any Error)?) {
+    ) async throws -> (OwnedEngineProcessResult, (any Error)?) {
         let (events, sink) = AsyncStream<InferenceOutput>.makeStream(bufferingPolicy: .bufferingNewest(1024))
         let transport = Task {
             defer { sink.finish() }
@@ -50,13 +57,13 @@ struct ExternalVideoProcess: Sendable {
         } onCancel: { transport.cancel() }
     }
 
-    func run(progress: ExternalVideoProgress? = nil) async throws -> ExternalVideoProcessResult {
+    func run(progress: ExternalVideoProgress? = nil) async throws -> OwnedEngineProcessResult {
         if Task.isCancelled { return Self.preCancelled }
         let cancellation = ExternalVideoCancellation()
         // This queue owns spawn, both pipe reads, waitpid, signals and the final group probe.
         // No blocking operation runs on a Swift cooperative executor; no detached timer can
         // signal a PID after this invocation has finished.
-        let queue = DispatchQueue(label: "com.d.video.external-process.\(UUID().uuidString)", qos: .userInitiated)
+        let queue = DispatchQueue(label: "com.d.engine.owned-process.\(UUID().uuidString)", qos: .userInitiated)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
@@ -69,12 +76,12 @@ struct ExternalVideoProcess: Sendable {
         }
     }
 
-    private static var preCancelled: ExternalVideoProcessResult {
+    private static var preCancelled: OwnedEngineProcessResult {
         .init(reason: .cancelled, exitCode: nil, processID: nil, fullyDrained: true,
               stdoutTail: "", stderrTail: "")
     }
 
-    private func execute(cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?) throws -> ExternalVideoProcessResult {
+    private func execute(cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?) throws -> OwnedEngineProcessResult {
         if cancellation.isCancelled { return Self.preCancelled }
         try validate()
         if cancellation.isCancelled { return Self.preCancelled }
@@ -96,9 +103,28 @@ struct ExternalVideoProcess: Sendable {
         try currentDirectory.path.withCString { path in
             try Self.check(posix_spawn_file_actions_addchdir_np(&actions, path), "set child directory")
         }
-        try "/dev/null".withCString { path in
-            try Self.check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, path, O_RDONLY, 0),
-                           "open child null stdin")
+        // A regular, unlinked request file avoids argv exposure and stdin pipe deadlocks.
+        let requestFile = channel == nil ? nil : tmpfile()
+        defer { if let requestFile { fclose(requestFile) } }
+        if let channel {
+            guard let requestFile else { throw Self.error(errno, "create request") }
+            let descriptor = fileno(requestFile)
+            guard descriptor > STDERR_FILENO, fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else {
+                throw Self.error(errno, "prepare descriptor")
+            }
+            try channel.input.withUnsafeBytes { buffer in
+                try DFileIO.writeAll(buffer, to: descriptor, chunkSize: 65536, checkpoint: {
+                    if cancellation.isCancelled { throw CancellationError() }
+                }, failure: { _ in Self.error(errno, "write request") })
+            }
+            guard lseek(descriptor, 0, SEEK_SET) == 0 else { throw Self.error(errno, "rewind request") }
+            try Self.check(posix_spawn_file_actions_adddup2(&actions, descriptor, STDIN_FILENO), "connect request")
+            try Self.check(posix_spawn_file_actions_addclose(&actions, descriptor), "close child request")
+        } else {
+            try "/dev/null".withCString { path in
+                try Self.check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, path, O_RDONLY, 0),
+                               "open child null stdin")
+            }
         }
         try Self.check(posix_spawn_file_actions_adddup2(&actions, stdout.writeFD, STDOUT_FILENO),
                        "connect child stdout")
@@ -145,7 +171,7 @@ struct ExternalVideoProcess: Sendable {
         stderr.closeWriter()
         return Self.monitor(pid: pid, stdout: stdout.readFD, stderr: stderr.readFD,
                             timeout: timeoutSeconds, grace: cancellationGraceSeconds,
-                            cancellation: cancellation, progress: progress)
+                            cancellation: cancellation, progress: progress, channel: channel)
     }
 
     private func validate() throws {
@@ -221,7 +247,7 @@ struct ExternalVideoProcess: Sendable {
 
     private static func monitor(pid: pid_t, stdout: Int32, stderr: Int32,
                                 timeout: Double, grace: Double,
-                                cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?) -> ExternalVideoProcessResult {
+                                cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?, channel wire: Channel?) -> OwnedEngineProcessResult {
         var channel = progress
         defer { channel?.close() }
         let started = ProcessInfo.processInfo.systemUptime
@@ -230,7 +256,7 @@ struct ExternalVideoProcess: Sendable {
         var readFailure = false
         var parentStatus: Int32?
         var waitUnknown = false
-        var originalReason: ExternalVideoProcessResult.StopReason?
+        var originalReason: OwnedEngineProcessResult.StopReason?
         var termAt: Double?
         var killAt: Double?
         var diagnostics: [String] = []
@@ -238,7 +264,7 @@ struct ExternalVideoProcess: Sendable {
 
         while true {
             let now = ProcessInfo.processInfo.systemUptime
-            drain(stdout, into: &out, eof: &outEOF, failed: &readFailure, diagnostics: &diagnostics)
+            drain(stdout, into: &out, eof: &outEOF, failed: &readFailure, diagnostics: &diagnostics, channel: wire, cancellation: cancellation)
             drain(stderr, into: &err, eof: &errEOF, failed: &readFailure, diagnostics: &diagnostics)
 
             if parentStatus == nil && !waitUnknown {
@@ -323,14 +349,21 @@ struct ExternalVideoProcess: Sendable {
 
     private static func drain(_ descriptor: Int32, into tail: inout ExternalVideoTail,
                               eof: inout Bool, failed: inout Bool,
-                              diagnostics: inout [String]) {
+                              diagnostics: inout [String], channel: Channel? = nil, cancellation: ExternalVideoCancellation? = nil) {
         if eof { return }
         var bytes = [UInt8](repeating: 0, count: 8192)
         // Bound work on each pipe per pass so a chatty writer cannot starve the
         // other pipe, cancellation, timeout, waitpid or escalation.
         for _ in 0..<4 {
             let count = bytes.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, $0.count) }
-            if count > 0 { tail.append(bytes.prefix(count)); continue }
+            if count > 0 {
+                if let channel {
+                    // A closed consumer cancels the job. The pipe read succeeded:
+                    // keep draining until both EOFs and process-group exit are proven.
+                    if !channel.accept(Data(bytes.prefix(count))) { cancellation?.cancel() }
+                } else { tail.append(bytes.prefix(count)) }
+                continue
+            }
             if count == 0 { eof = true; return }
             if errno == EINTR { continue }
             if errno == EAGAIN || errno == EWOULDBLOCK { return }
@@ -341,9 +374,9 @@ struct ExternalVideoProcess: Sendable {
         }
     }
 
-    private static func result(reason: ExternalVideoProcessResult.StopReason, status: Int32?,
+    private static func result(reason: OwnedEngineProcessResult.StopReason, status: Int32?,
                                pid: pid_t, drained: Bool, out: ExternalVideoTail,
-                               err: ExternalVideoTail, diagnostics: [String]) -> ExternalVideoProcessResult {
+                               err: ExternalVideoTail, diagnostics: [String]) -> OwnedEngineProcessResult {
         let code: Int32? = status.map { raw in
             // Darwin wait status: 0...255 for normal exit, negative signal number
             // for signal termination. An unknown/unstopped parent stays nil.
@@ -371,7 +404,7 @@ struct ExternalVideoProcess: Sendable {
     }
 }
 
-struct ExternalVideoProcessResult: Sendable {
+struct OwnedEngineProcessResult: Sendable {
     /// `cleanupUnconfirmed` also marks a root/descendant contract failure; in that
     /// case `fullyDrained` can be true after the owned group is terminated.
     enum StopReason: String, Sendable, Equatable { case exited, cancelled, timedOut, cleanupUnconfirmed }

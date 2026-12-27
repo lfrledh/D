@@ -1,0 +1,135 @@
+import DInference
+import Foundation
+
+/// One signed host and one bounded event channel for every out-of-process implementation.
+/// The executable, host and implementation URLs come from the verified engine package.
+/// Only the host's anonymous request descriptor is sent to the child as standard input.
+public struct SubprocessModelEngine: ModelEngine {
+    private let interpreter, host, implementation, workspace: URL
+    private let environment: [String: String]
+    private let timeout: TimeInterval
+
+    public init(interpreter: URL, host: URL, implementation: URL, workspace: URL,
+                environment: [String: String], timeout: TimeInterval) throws {
+        guard [interpreter, host, implementation, workspace].allSatisfy({ $0.isFileURL && $0.path.hasPrefix("/") }),
+              timeout.isFinite, timeout > 0 else { throw InferenceFailure.invalidRequest("Invalid engine launch") }
+        self.interpreter = interpreter
+        self.host = host
+        self.implementation = implementation
+        self.workspace = workspace
+        self.environment = environment
+        self.timeout = timeout
+    }
+
+    private struct Input<Value: Encodable>: Encodable {
+        let id: UUID
+        let action: String
+        let declaration: EngineDeclaration
+        let payload: Value
+        let `protocol` = "d-engine/1"
+    }
+    private struct Probe: Encodable {
+        let model: ModelReference
+        let residency: EngineResidency
+    }
+    private struct Message<Value: Decodable>: Decodable {
+        let `protocol`: String
+        let id: UUID
+        let sequence: Int
+        let event: InferenceOutput?
+        let result: Value?
+        let error: String?
+    }
+
+    public func inspect(_ model: ModelReference, residency: EngineResidency,
+                        declaration: EngineDeclaration) async throws -> EngineInspection {
+        try await call("inspect", declaration, Probe(model: model, residency: residency))
+    }
+
+    public func estimate(_ job: EngineJob, declaration: EngineDeclaration) async throws -> [EngineEstimate] {
+        try await call("estimate", declaration, job)
+    }
+
+    public func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
+                        emit: @escaping EngineEmitter) async throws -> EngineInspection {
+        try await call("prepare", declaration, request, emit)
+    }
+
+    public func run(_ job: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        try await call("run", declaration, job, emit)
+    }
+
+    // Each worker calls release before publishing its result. An interrupted worker
+    // cannot outlive call(): failure to prove this closes runtime admission.
+    public func release() async {}
+
+    private func call<Payload: Encodable, Result: Decodable & Sendable>(
+        _ action: String, _ spec: EngineDeclaration, _ value: Payload,
+        _ emit: EngineEmitter? = nil
+    ) async throws -> Result {
+        try Task.checkCancellation()
+        let id = UUID()
+        let data = try JSONEncoder().encode(Input(id: id, action: action, declaration: spec, payload: value))
+        let (bytes, continuation) = AsyncThrowingStream<Data, any Error>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        let channel = OwnedEngineProcess.Channel(input: data) { block in
+            if case .enqueued = continuation.yield(block) { return true }
+            continuation.finish(throwing: InferenceFailure.consumerTooSlow)
+            return false
+        }
+        let process = OwnedEngineProcess(executable: interpreter,
+            arguments: ["-I", "-B", host.path, implementation.path], environment: environment,
+            currentDirectory: workspace, timeoutSeconds: timeout, cancellationGraceSeconds: 2, channel: channel)
+        let transport = Task {
+            defer { continuation.finish() }
+            return try await process.run()
+        }
+        return try await withTaskCancellationHandler {
+            var received: Result?
+            var failure: (any Error)?
+            var sequence = 0
+            var pending = Data()
+            do {
+                for try await block in bytes {
+                    try Task.checkCancellation()
+                    var remainder = block[...]
+                    while !remainder.isEmpty {
+                        let end = remainder.firstIndex(of: 10) ?? remainder.endIndex
+                        pending.append(remainder[..<end])
+                        guard pending.count <= 32 * 1024 * 1024 else {
+                            throw InferenceFailure.backendFailed("Oversize d-engine/1 message")
+                        }
+                        if end == remainder.endIndex { break }
+                        remainder = remainder[(end + 1)...]
+                        let item = try JSONDecoder().decode(Message<Result>.self, from: pending)
+                        pending.removeAll(keepingCapacity: true)
+                        guard item.protocol == "d-engine/1", item.id == id, item.sequence == sequence,
+                              received == nil else { throw InferenceFailure.backendFailed("Unexpected d-engine/1 event") }
+                        sequence += 1
+                        switch (item.event, item.result, item.error) {
+                        case (.some(let event), nil, nil):
+                            guard let emit else { throw InferenceFailure.backendFailed("Unexpected engine output") }
+                            try await emit(event)
+                        case (nil, .some(let terminal), nil): received = terminal
+                        case (nil, nil, .some(let reason)): throw InferenceFailure.backendFailed(reason)
+                        default: throw InferenceFailure.backendFailed("Ambiguous d-engine/1 event")
+                        }
+                    }
+                }
+            } catch {
+                failure = error
+                transport.cancel()
+            }
+            let status = try await transport.value
+            guard status.fullyDrained else {
+                throw InferenceFailure.resourceCleanupUnconfirmed("Engine process group did not drain")
+            }
+            try Task.checkCancellation()
+            if let failure { throw failure }
+            guard status.reason == .exited, status.exitCode == 0, pending.isEmpty, let received else {
+                throw InferenceFailure.backendFailed("Incomplete d-engine/1 reply (\(status.reason.rawValue))")
+            }
+            return received
+        } onCancel: { transport.cancel() }
+    }
+}

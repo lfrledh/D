@@ -154,7 +154,7 @@ public actor ACEModelPreparation {
                            "XDG_CACHE_HOME": run.appendingPathComponent("cache").path,
                            "TMPDIR": temporary.path, "D_TEST_TEMP_DIR": temporary.path,
                            "PYTHONPYCACHEPREFIX": run.appendingPathComponent("pycache").path]
-        let terminal = try await ExternalVideoProcess(executable: configuration.pythonExecutable,
+        let terminal = try await OwnedEngineProcess(executable: configuration.pythonExecutable,
             arguments: arguments, environment: environment, currentDirectory: access?.directory ?? run,
             timeoutSeconds: configuration.timeoutSeconds,
             cancellationGraceSeconds: configuration.cancellationGraceSeconds).run()

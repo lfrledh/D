@@ -18,6 +18,12 @@
 - `EngineCatalog.validate` 同时校验两种语言的键、身份、来源、可调用任务、准备版本、默认值和约束。检查脚本先拒绝重复键和符号链接，使用产品源码编译校验器，反向编码检查未识别字段。命令在 Xcode 工程及工作台测试前置检查中执行。仅运行已有命令行测试不代表签名 App 已加载声明。
 - 参数定义必填 id、type、default、helpKey、group；单位按需给出。条件按 when 中所有字段相等触发，require、hide 和 forbid 分开声明。maxProduct 每项给 factors 和 limit。调用 `EngineDeclaration.invocation` 校验有序端口与参数。传给 `InferenceRuntime.submit` 的模型引用仍须有安装身份和准确修订。运行时只在执行副本解析默认预算，获准低内存条件不包括复制授权。引擎从当前授权取得输出位置，每次重新核对。
 
+### 子进程传输
+
+`SubprocessModelEngine` 复用原视频与准备任务使用的受控进程组启动代码 `OwnedEngineProcess`。解释器、宿主、实现和工作目录由装配方从已核验的资源取得。协议 `d-engine/1` 用匿名请求文件作标准输入，含 id、protocol、action、declaration、payload。标准输出逐行 JSON，携带相同协议与 ID、从 0 递增的 sequence，且只有 event、result、error 之一。event 与 Swift InferenceOutput 同形。普通打印单独走诊断流。
+
+Python 实现导出 inspect、estimate、prepare、run（参数依次为声明、数据、事件回调）和无参数 release。每个动作使用独立进程，退出前必经释放，成功终态在释放后发送。取消或超时先向所拥有的进程组发终止信号，必要时强制结束，等待两个管道和进程组完全退出。迟缓消费者会显式中止，不能以缺失事件的流作为成功。
+
 ## S0 静态对照
 
 源固定在 `4f0d429dd98bece9d6e4fe19ca4a70186adec96b`，下表行号均指此提交，区间包含两端。可用 `git show 4f0d429d:<路径>` 对照。外部原扫描在此树为 76 文件 1,348 行。正式扫描把标点分隔的完整 ID、缩写相连的类型、后缀数字及生成的登记表也纳入，共 81 文件 1,461 行。原集合没有漏行，新增覆盖 113 行。DInference 151、DWorkbench 1,121、UI 101、App 88、DRuntime 0。两处三级标题仅与型号同名，保留在扫描结果中。数字代表匹配行数，不等于独立缺陷数。
