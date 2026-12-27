@@ -57,6 +57,11 @@ struct TextSourcesStoreTests {
                 modelID: "fixture-qwen", modelRevision: "fixture-revision")
             let previous = note.revision
             note.records.append(.init(submission: submission, answer: "资料中的代号是蓝桉。[S1]"))
+            for decision in [TextSourceAnswerDisposition.undone, .rejected] {
+                let next = try TextSourcesContext.makeSubmission(notebook: note, target: draft,
+                    modelID: "fixture", modelRevision: "fixture-revision")
+                note.records.append(.init(submission: next, answer: "Existing answer", disposition: decision))
+            }
             note.revision = UUID()
             _ = try await store.saveTextSources(note, documentID: draft.id,
                 expectedRevision: previous, expectedDocumentRevision: draft.revision)
@@ -90,6 +95,15 @@ struct TextSourcesStoreTests {
                 try await store.saveTextSources(note, documentID: draft.id,
                     expectedRevision: original.revision, expectedDocumentRevision: UUID())
             }
+            let replacement = try TextDraftDocument(id: draft.id, text: "must not replace")
+            await #expect(throws: ProjectStoreError.externalModification) {
+                try await store.saveTextSources(note, documentID: draft.id, expectedRevision: original.revision,
+                    expectedDocumentRevision: UUID(), replacingText: replacement)
+            }
+            let after = await store.snapshot()
+            #expect(after.activeDocument?.textDraft == draft)
+            #expect(after.activeDocument?.textSources == original)
+            #expect(try Data(contentsOf: url.appendingPathComponent("project.json")) == before)
             var wrong = note; wrong.excerpts = [try TextSourceExcerpt(source: source("another"), range: NSRange(location: 0, length: 1))]
             await #expect(throws: (any Error).self) {
                 try await store.saveTextSources(wrong, documentID: draft.id,

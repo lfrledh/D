@@ -1,5 +1,4 @@
 import AppKit
-import DInference
 import DWorkbench
 import SwiftUI
 import Testing
@@ -10,9 +9,8 @@ import Testing
 @Suite("Sources question composition", .serialized) @MainActor
 struct TextSourcesCompositionTests {
     @Test func nativeUndoRedoAndDetachedDocumentKeepValidIndependentQuestions() async throws {
-        func controller(_ question: String) throws -> ProjectTextSourcesController {
-            try .init(notebook: TextSourcesNotebook(question: question), document: TextDraftDocument(text: "正文"),
-                      engine: CompositionEngine(), backendID: "fixture", persist: { _, _, _, _ in })
+        func controller(_ question: String) throws -> QuestionFixture {
+            try .init(notebook: TextSourcesNotebook(question: question), document: TextDraftDocument(text: "正文"))
         }
         let first = try controller("初稿 👩‍💻"), second = try controller("另一份 e\u{301}")
         let host = NSHostingView(rootView: CompositionHost(controller: first))
@@ -96,10 +94,9 @@ struct TextSourcesCompositionTests {
     }
 
     @Test func repeatedRejectedEditsRestoreAuthorityAndUnicodeEditsRemainExact() async throws {
-        let controller = try ProjectTextSourcesController(
+        let controller = try QuestionFixture(
             notebook: TextSourcesNotebook(question: "中文 e\u{301} 👩‍💻"),
-            document: TextDraftDocument(text: "原稿"), engine: CompositionEngine(),
-            backendID: "fixture", persist: { _, _, _, _ in })
+            document: TextDraftDocument(text: "原稿"))
         let host = NSHostingView(rootView: CompositionHost(controller: controller))
         host.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
         func settle() async throws {
@@ -127,10 +124,9 @@ struct TextSourcesCompositionTests {
     }
 
     @Test func liveControllerKeepsMarkedTextAcrossLayoutUpdates() async throws {
-        let controller = try ProjectTextSourcesController(
+        let controller = try QuestionFixture(
             notebook: TextSourcesNotebook(question: "中文 e\u{301} 👩‍💻 "),
-            document: TextDraftDocument(text: "原文"), engine: CompositionEngine(),
-            backendID: "fixture", persist: { _, _, _, _ in })
+            document: TextDraftDocument(text: "原文"))
         let host = NSHostingView(rootView: CompositionHost(controller: controller))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 540),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -180,11 +176,11 @@ struct TextSourcesCompositionTests {
 private final class UndoSentinel { var value = true }
 
 private struct CompositionHost: View {
-    @Bindable var controller: ProjectTextSourcesController
+    @Bindable var controller: QuestionFixture
     @State private var editEpoch: UInt64 = 0
     var body: some View {
         NativeTextEditor(value: controller.notebook.question, editEpoch: editEpoch,
-                         isEditable: !controller.isSaving) { value in
+                         isEditable: true) { value in
             controller.changeQuestion(value)
             editEpoch &+= 1
         }
@@ -192,8 +188,24 @@ private struct CompositionHost: View {
     }
 }
 
-private actor CompositionEngine: InferenceEngine {
-    func submit(_ request: InferenceRequest, backendID: String) -> InferenceRun {
-        .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {}, outcome: { .cancelled })
+/// The native editor still needs a rejecting owner and independent document IDs.
+@MainActor @Observable private final class QuestionFixture {
+    let document: TextDraftDocument
+    var notebook: TextSourcesNotebook
+    var errorMessage: String?
+
+    init(notebook: TextSourcesNotebook, document: TextDraftDocument) {
+        self.notebook = notebook
+        self.document = document
+    }
+
+    func changeQuestion(_ value: String) {
+        var next = notebook
+        next.question = value
+        do {
+            try TextSourcesArchive.validate(next)
+            notebook = next
+            errorMessage = nil
+        } catch { errorMessage = error.localizedDescription }
     }
 }

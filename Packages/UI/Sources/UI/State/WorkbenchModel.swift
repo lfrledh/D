@@ -182,7 +182,6 @@ public final class WorkbenchModel {
                 displaySettingsOwner: WorkbenchModel? = nil, appearanceDirectory: URL? = nil,
                 audioEnabled: Bool = false, audioRecordingEnabled: Bool = false,
                 audioTransport: AudioTransport? = nil,
-                textSourcesEnabled: Bool = true,
                 audioPanels: (any AudioWorkbenchPanelProviding)? = nil, language: UILanguageStore? = nil) {
         self.audioRecordingEnabled = audioRecordingEnabled
         self.language = language
@@ -193,7 +192,6 @@ public final class WorkbenchModel {
                                         modelLibrary: modelLibrary, audioEnabled: audioEnabled,
                                         audioRecordingEnabled: audioRecordingEnabled,
                                         audioTransport: audioTransport,
-                                        textSourcesEnabled: textSourcesEnabled,
                                         closeDecision: { await Self.chooseCloseDecision(language: language) })
         projectSession.creationText = { [weak language] key, fallback in language?.text(key, fallback: fallback) ?? fallback }
     }
