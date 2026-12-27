@@ -107,7 +107,12 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
             throw InferenceFailure.inputIntegrityChanged("No matching ready installation and budget")
         }
         try Task.checkCancellation()
-        return try await engine.run(job, declaration: spec, emit: emit)
+        let result = try await engine.run(job, declaration: spec) { event in
+            try EngineJob.validate(event, running: job)
+            try await emit(event)
+        }
+        try job.validate(result)
+        return result
     }
 
     public func release() async {

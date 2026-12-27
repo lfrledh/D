@@ -52,12 +52,39 @@ public struct SubprocessModelEngine: ModelEngine {
 
     public func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
                         emit: @escaping EngineEmitter) async throws -> EngineInspection {
-        try await call("prepare", declaration, request, emit)
+        try await withLease(preparing: true) {
+            try await call("prepare", declaration, request) { event in
+                try EngineJob.validate(event, running: nil)
+                try await emit(event)
+            }
+        }
     }
 
     public func run(_ job: EngineJob, declaration: EngineDeclaration,
                     emit: @escaping EngineEmitter) async throws -> InferenceResult {
-        try await call("run", declaration, job, emit)
+        let result: InferenceResult = try await withLease(preparing: false) {
+            try await call("run", declaration, job) { event in
+                try EngineJob.validate(event, running: job)
+                try await emit(event)
+            }
+        }
+        try job.validate(result)
+        return result
+    }
+
+    private func withLease<T: Sendable>(preparing: Bool, _ work: () async throws -> T) async throws -> T {
+        let permit = UUID()
+        try await MLXExecutionLease.shared.acquire(permit, preparingModel: preparing)
+        do {
+            let result = try await work()
+            await MLXExecutionLease.shared.relinquish(permit)
+            return result
+        } catch {
+            // A group that might still compute must block every runtime sharing this GPU.
+            if case InferenceFailure.resourceCleanupUnconfirmed = error { throw error }
+            await MLXExecutionLease.shared.relinquish(permit)
+            throw error
+        }
     }
 
     // Each worker calls release before publishing its result. An interrupted worker
@@ -124,6 +151,9 @@ public struct SubprocessModelEngine: ModelEngine {
             guard status.fullyDrained else {
                 throw InferenceFailure.resourceCleanupUnconfirmed("Engine process group did not drain")
             }
+            // Exit 75 denotes hook failure after draining. The transport is gone, but
+            // engine cleanup failed and must not be presented as a successful stop.
+            if status.exitCode == 75 { throw InferenceFailure.backendFailed("Engine release failed") }
             try Task.checkCancellation()
             if let failure { throw failure }
             guard status.reason == .exited, status.exitCode == 0, pending.isEmpty, let received else {

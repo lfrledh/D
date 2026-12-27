@@ -63,7 +63,10 @@ private actor Probe: ModelEngine {
         if job.invocation.task == .text {
             try await emit(.textPartial(raw: "ab", reasoning: "a", text: "b"))
         }
-        return .init(metadata: ["task": job.invocation.task.rawValue, "model": declaration.id])
+        let media = job.invocation.task.resultMediaType
+        let files = media.map { [ArtifactReference(url: job.invocation.outputDirectory.appendingPathComponent("output"), mediaType: $0)] }
+        return .init(artifacts: files ?? [], metadata: ["task": job.invocation.task.rawValue, "model": declaration.id],
+                     textResponse: media == nil ? .init(rawText: "ab", reasoningText: "a", finalText: "b", finishReason: .stop) : nil)
     }
     func release() { releases += 1 }
     func last() -> EngineJob? { executed.last }
@@ -150,6 +153,20 @@ private struct Fixture {
         #expect(request.memoryBudgetBytes == nil)
         #expect(job?.memoryBudgetBytes == budget)
         #expect(job?.invocation.residency == (budget == 64 ? .low : .full))
+    }
+
+    @Test func rejectConflictingInputsAndUnrelatedResults() throws {
+        let conflict = try definition(.text, model: "test", engine: "test") {
+            $0.replacingOccurrences(of: "\"messages\":", with: "\"prompt\":{\"required\":true},\"messages\":")
+        }
+        #expect(throws: InferenceFailure.self) { try conflict.validate(engines: ["test": 2], keys: keys) }
+        let f = try Fixture(.image)
+        let job = try EngineJob(request: f.request(), declaration: f.spec, seal: "v1")
+        #expect(throws: InferenceFailure.self) { try job.validate(InferenceResult()) }
+        let other = ArtifactReference(url: URL(fileURLWithPath: "/outside.png"), mediaType: "image/png")
+        #expect(throws: InferenceFailure.self) { try job.validate(.init(artifacts: [other])) }
+        #expect(throws: InferenceFailure.self) { try EngineJob.validate(.preview(other), running: job) }
+        #expect(throws: InferenceFailure.self) { try EngineJob.validate(.textDelta("bad"), running: nil) }
     }
 
     @Test func rejectForgedRoleMetadata() throws {

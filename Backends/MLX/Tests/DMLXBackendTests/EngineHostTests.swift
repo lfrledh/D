@@ -25,6 +25,17 @@ import Testing
             emit({"progress":{"completed":1,"total":1}})
             return inspect(spec, value, emit)
         def run(spec, value, emit):
+            budget = value["memoryBudgetBytes"]
+            if budget == 12:
+                return {"artifacts": [], "metadata": {}}
+            if budget == 13:
+                emit({"progress":{"completed":2,"total":1}})
+            if budget == 14:
+                emit({"preview":{"_0":{"url":"file:///outside.png","mediaType":"image/png"}}})
+            if budget == 15:
+                open("release_error", "w").close()
+                emit({"stage":{"_0":"releasing"}})
+                time.sleep(30)
             if value["memoryBudgetBytes"] == 10:
                 raise ValueError("untrusted details")
             if value["memoryBudgetBytes"] == 11:
@@ -33,10 +44,13 @@ import Testing
             emit({"stage":{"_0":"blocked" if signal.SIGTERM in signal.pthread_sigmask(signal.SIG_BLOCK, set()) else "running"}})
             if value["memoryBudgetBytes"] == 9:
                 time.sleep(30)
-            return {"artifacts":[],"metadata":{"id":spec["id"]}}
+            url = value["invocation"]["outputDirectory"].rstrip("/") + "/job/output.wav"
+            return {"artifacts":[{"url":url,"mediaType":"audio/wav"}],"metadata":{"id":spec["id"]}}
         def release():
             with open("releases", "a") as file:
                 file.write("x")
+            if os.path.exists("release_error"):
+                raise RuntimeError("cleanup failed")
         """
         try Data(code.utf8).write(to: implementation)
         let engine = try SubprocessModelEngine(interpreter: URL(fileURLWithPath: "/usr/bin/python3"),
@@ -100,5 +114,44 @@ import Testing
         }
         let count = try String(contentsOf: folder.appendingPathComponent("releases"), encoding: .utf8)
         #expect(count == "xxxxxxx")
+        let permit = UUID()
+        try await MLXExecutionLease.shared.acquire(permit)
+        do {
+            _ = try await engine.run(job(8), declaration: spec) { _ in }
+            Issue.record("Parallel computation accepted")
+        } catch let e as InferenceFailure { #expect(e == .executionBusy(preparingModel: false)) }
+        do {
+            _ = try await engine.prepare(prepare, declaration: spec) { _ in }
+            Issue.record("Parallel preparation accepted")
+        } catch let e as InferenceFailure { #expect(e == .executionBusy(preparingModel: false)) }
+        await MLXExecutionLease.shared.relinquish(permit)
+        for budget in 12...14 {
+            do {
+                _ = try await engine.run(job(UInt64(budget)), declaration: spec) { _ in }
+                Issue.record("Invalid event/result accepted: \(budget)")
+            } catch let e as InferenceFailure {
+                guard case .backendFailed = e else { throw e }
+            }
+        }
+        let badRelease = try job(15)
+        let (stages, waiting) = AsyncStream<InferenceOutput>.makeStream()
+        let task = Task {
+            defer { waiting.finish() }
+            return try await engine.run(badRelease, declaration: spec) { event in waiting.yield(event) }
+        }
+        var first = stages.makeAsyncIterator()
+        #expect(await first.next() == .stage("releasing"))
+        do {
+            try await MLXExecutionLease.shared.acquire(permit)
+            await MLXExecutionLease.shared.relinquish(permit)
+            Issue.record("Host did not hold the shared permit")
+        } catch let e as InferenceFailure { #expect(e == .executionBusy(preparingModel: false)) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("Missing release error")
+        } catch let e as InferenceFailure {
+            guard case .backendFailed = e else { throw e }
+        } catch { Issue.record("Release error hidden: \(error)") }
     }
 }

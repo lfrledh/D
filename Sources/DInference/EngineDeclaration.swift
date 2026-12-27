@@ -187,6 +187,10 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
     func validate(keys: Set<String>) throws {
         try requireModel(!inputs.isEmpty && !output.isEmpty && Set(inputs.keys).isSubset(of: task.ports)
             && inputs.values.allSatisfy { ($0.maximum ?? 1) > 0 }, "ports")
+        if task == .text {
+            try requireModel(inputs["messages"]?.required != true || inputs["prompt"]?.required != true,
+                             "conflicting conversation inputs")
+        }
         let ids = Set(parameters.map(\.id))
         try requireModel(ids.count == parameters.count && ids.isDisjoint(with: inputs.keys), "parameter IDs")
         for p in parameters {

@@ -42,13 +42,22 @@ def main():
         spec = importlib.util.spec_from_file_location("d_local_engine", path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
         try:
+            spec.loader.exec_module(module)
             action = getattr(module, packet["action"])
             result = action(packet["declaration"], packet["payload"], lambda output: send("event", output))
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            module.release()
+            # Initialization can fail after installing the release hook. Exit status
+            # remains observable even if the consumer has already closed its pipe.
+            release = getattr(module, "release", None)
+            if release is not None:
+                try:
+                    release()
+                except BaseException:
+                    raise SystemExit(75)
+            elif sys.exc_info()[0] is None:
+                raise SystemExit(75)
         send("result", result)
     except Exception as error:
         # Do not place prompts, model paths or tracebacks on the control channel.
