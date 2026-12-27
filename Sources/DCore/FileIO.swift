@@ -43,6 +43,15 @@ public enum DFileIO {
         }
     }
 
+    /// Never use the name alone as evidence of ownership after an intervening callback.
+    public static func matchesStagingFile(_ descriptor: Int32, in parent: Int32, name: String) -> Bool {
+        guard isComponent(name) else { return false }
+        var held = stat(), named = stat()
+        return fstat(descriptor, &held) == 0 && held.st_mode & S_IFMT == S_IFREG && held.st_nlink == 1 &&
+            fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0 && named.st_mode & S_IFMT == S_IFREG &&
+            named.st_dev == held.st_dev && named.st_ino == held.st_ino && named.st_nlink == 1
+    }
+
     /// A successful rename transfers ownership even if subsequent directory sync fails.
     /// Preserve errno for the caller's specific error and recovery path.
     public static func publish(_ source: Int32, _ staged: String, _ destination: Int32, _ name: String,

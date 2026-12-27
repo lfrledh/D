@@ -2855,10 +2855,7 @@ enum ProjectFiles {
         let descriptor = openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw error() }
         func ownsTemporary() -> Bool {
-            var held = stat(), named = stat()
-            return fstat(descriptor, &held) == 0 && held.st_nlink == 1 &&
-                fstatat(parent, temporary, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
-                named.st_dev == held.st_dev && named.st_ino == held.st_ino && named.st_nlink == 1
+            DFileIO.matchesStagingFile(descriptor, in: parent, name: temporary)
         }
         var renamed = false
         defer {

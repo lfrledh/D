@@ -177,7 +177,13 @@ final class ModelDirectory: Sendable {
         let temporary = ".write-" + UUID().uuidString
         let fd = Darwin.openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw Self.failure("创建状态临时文件", presentationCode: "model.fileFailure.createTemporaryState") }
-        defer { Darwin.close(fd); _ = unlinkat(parent, temporary, 0) }
+        var published = false
+        defer {
+            if !published && DFileIO.matchesStagingFile(fd, in: parent, name: temporary) {
+                _ = unlinkat(parent, temporary, 0)
+            }
+            Darwin.close(fd)
+        }
         try Self.write(data, to: fd)
         guard fsync(fd) == 0 else { throw Self.failure("保存状态文件", presentationCode: "model.fileFailure.saveState") }
         func destinationIdentity() throws -> ModelFileIdentity? {
@@ -195,7 +201,11 @@ final class ModelDirectory: Sendable {
         if replace, try destinationIdentity() != previous {
             throw ModelLibraryError.unsafePath("State destination changed before publication.", presentationCode: "model.failure.stateReplacementRejected")
         }
+        guard DFileIO.matchesStagingFile(fd, in: parent, name: temporary) else {
+            throw ModelLibraryError.unsafePath("Staged state changed before publication.", presentationCode: "model.failure.stateReplacementRejected")
+        }
         guard DFileIO.publish(parent, temporary, parent, name, replacingVerifiedFile: replace && previous != nil) else { throw Self.failure("提交状态文件", presentationCode: "model.fileFailure.commitState") }
+        published = true
         do { try afterRename?() }
         catch { throw ModelAtomicWriteError.publishedButUnsynced(.storage("状态文件已替换，但目录同步未确认：\(error.localizedDescription)")) }
         guard fsync(parent) == 0 else {
