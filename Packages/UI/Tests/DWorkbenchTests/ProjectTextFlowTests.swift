@@ -72,6 +72,39 @@ struct ProjectTextFlowTests {
         return text
     }
 
+    @Test func projectSwitchInvalidatesOldDraftCallbacksAndKeepsOnlyRecents() async throws {
+        let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
+        let subject = host(engine: FlowEngine())
+        await subject.createProject(at: root.appendingPathComponent("Image.dproject"))
+        let imageID = try #require(subject.manifest?.effectiveInstanceID)
+        subject.prompt = "first project only"
+        subject.seedText = "389"
+        subject.randomSeed = false
+        #expect(await subject.requestClose())
+        #expect(subject.prompt.isEmpty && subject.seedText == "0" && subject.randomSeed)
+        let first = try await prepare(subject, at: root)
+        try await first.flush()
+        let original = first.editor.document
+        let firstID = try #require(subject.manifest?.effectiveInstanceID)
+        await subject.createProject(at: root.appendingPathComponent("Second.dproject"))
+        let secondID = try #require(subject.manifest?.effectiveInstanceID)
+        #expect(firstID != secondID)
+        #expect(subject.text == nil && subject.workflowRecordingNodeID == nil && subject.chatRecordingSessionID == nil)
+        #expect(subject.recentProjects.map(\.effectiveInstanceID) == [secondID, firstID, imageID])
+        await subject.createTextDocument()
+        let second = try #require(subject.text)
+        #expect(second !== first)
+        let fresh = second.editor.document
+        first.edit("stale callback", documentID: original.id)
+        await #expect(throws: ProjectStoreError.self) { try await first.flush() }
+        #expect(subject.manifest?.effectiveInstanceID == secondID)
+        #expect(subject.text?.editor.document == fresh && subject.activeDocument?.textDraft == fresh)
+        #expect(await subject.requestClose())
+        await subject.openProject(at: root.appendingPathComponent("创作.dproject"))
+        #expect(subject.text?.editor.document == original)
+        #expect(await subject.requestClose())
+    }
+
     @Test func modeNavigationCannotDiscardPendingCandidateAndRestoresPerModeDocument() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let subject = host(engine: FlowEngine())

@@ -27,11 +27,27 @@ public final class ProjectSession {
     private var selectedModelReady = false
     public private(set) var modelStatus = "请选择已安装的 FLUX.2 Klein 4B q8 模型文件夹。" { didSet { modelStatusCode = nil } }
     public private(set) var modelStatusCode: String? = "state.status.chooseKlein"
-    public var prompt = "" { didSet { scheduleDraftSave() } }
-    public var randomSeed = true { didSet { scheduleDraftSave() } }
-    public var seedText = "0" { didSet { scheduleDraftSave() } }
-    public var imageSettings: ImageGenerationSettings = .legacy { didSet { scheduleDraftSave() } }
-    public private(set) var referenceImageAssetID: UUID? { didSet { scheduleDraftSave() } }
+    private let imageDraft = ProjectImageDraft()
+    public var prompt: String {
+        get { imageDraft.value.prompt }
+        set { imageDraft.value.prompt = newValue; scheduleDraftSave() }
+    }
+    public var randomSeed: Bool {
+        get { imageDraft.value.randomSeed }
+        set { imageDraft.value.randomSeed = newValue; scheduleDraftSave() }
+    }
+    public var seedText: String {
+        get { imageDraft.value.seedText }
+        set { imageDraft.value.seedText = newValue; scheduleDraftSave() }
+    }
+    public var imageSettings: ImageGenerationSettings {
+        get { imageDraft.value.imageSettings }
+        set { imageDraft.value.imageSettings = newValue; scheduleDraftSave() }
+    }
+    public private(set) var referenceImageAssetID: UUID? {
+        get { imageDraft.value.referenceImageAssetID }
+        set { imageDraft.value.referenceImageAssetID = newValue; scheduleDraftSave() }
+    }
     @ObservationIgnored private var imageAdmissions: [UUID: Task<Void, Never>] = [:]
     public var referenceImageAsset: ProjectAsset? {
         manifest?.assets.first { $0.id == referenceImageAssetID }
@@ -104,7 +120,8 @@ public final class ProjectSession {
     #endif
     public private(set) var isOpeningWorkflow = false
     public private(set) var workflowOpenIssue: DIssue?
-    public private(set) var text: ProjectTextController?
+    private let textBinding = ProjectTextBinding()
+    public var text: ProjectTextController? { textBinding.controller }
     public private(set) var pitchResult: PitchAnalysisResult?
     public private(set) var pitchResultAssetID: UUID?
     public private(set) var pitchStatus: String? { didSet { pitchStatusCode = nil; pitchStatusArguments = [:] } }
@@ -254,10 +271,9 @@ public final class ProjectSession {
     public private(set) var stableAudioModelStatusCode: String? = "state.status.chooseAudio"
     @ObservationIgnored private var playbackDocumentID: UUID?
     public let audioCreationTransport: AudioTransport
-    public private(set) var workflowRecordingNodeID: UUID?
-    public private(set) var chatRecordingSessionID: UUID?
-    @ObservationIgnored private var chatCapture: (id: UUID, chat: ChatController, store: ProjectStore, audio: ProjectAudioController, identity: AudioCaptureHandle?, locale: String, transcriptName: String, draftName: String)?
-    @ObservationIgnored private var workflowCapture: (id: UUID, controller: WorkflowController, target: WorkflowAssetBindingTarget, audio: ProjectAudioController, admitted: Bool, identity: AudioCaptureHandle?)?
+    private let recordings = ProjectRecordings()
+    public var workflowRecordingNodeID: UUID? { recordings.workflowRecordingNodeID }
+    public var chatRecordingSessionID: UUID? { recordings.chatRecordingSessionID }
     public private(set) var workflowPreviewReference: WorkflowAssetReference?
     @ObservationIgnored private var workflowPreviewRequestID: UUID?
     @ObservationIgnored private var audioModelLease: LocationAccess.Lease?
@@ -278,54 +294,14 @@ public final class ProjectSession {
     public var presentedDocument: ProjectDocument? {
         activeDocument.flatMap { CreatorMode($0.kind) == creatorMode ? $0 : nil }
     }
-    public struct RecentProject: Identifiable, Codable, Sendable {
-        public let id: UUID
-        public let name: String
-        fileprivate let bookmark: Data
-        public let instanceID: UUID?
-        public init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            id = try values.decode(UUID.self, forKey: .id)
-            name = try values.decode(String.self, forKey: .name)
-            bookmark = try values.decode(Data.self, forKey: .bookmark)
-            instanceID = try values.decodeIfPresent(UUID.self, forKey: .instanceID)
-        }
-        private enum CodingKeys: String, CodingKey { case id, name, bookmark, instanceID }
-        fileprivate init(id: UUID, name: String, bookmark: Data, instanceID: UUID?) {
-            self.id = id; self.name = name; self.bookmark = bookmark; self.instanceID = instanceID
-        }
-        public var effectiveInstanceID: UUID { instanceID ?? id }
-    }
-    public var recentProjects: [RecentProject] {
-        guard let data = settings.data(forKey: "workbench.recentProjects.v1"), data.count <= 262_144,
-              let entries = try? JSONDecoder().decode([RecentProject].self, from: data) else { return [] }
-        return Array(entries.prefix(10))
-    }
-    public var hasLegacyRecentProject: Bool { settings.data(forKey: Self.projectBookmarkKey) != nil }
+    private let recents: ProjectRecents
+    public var recentProjects: [RecentProject] { recents.recentProjects }
+    public var hasLegacyRecentProject: Bool { recents.lastBookmark != nil }
     private var isInternalWorkspace = false
     private func rememberProject() async {
         guard !isInternalWorkspace, !isTemporaryChatWorkspace,
               let manifest, let lease = projectLease else { return }
-        var entries: [RecentProject] = []
-        for entry in recentProjects where entry.effectiveInstanceID != manifest.effectiveInstanceID {
-            if entry.instanceID == nil, entry.id == manifest.id,
-               await access.matches(entry.bookmark, canonicalURL: lease.url) { continue }
-            entries.append(entry)
-        }
-        guard projectLease?.id == lease.id else { return }
-        entries.insert(RecentProject(id: manifest.effectiveInstanceID, name: manifest.name, bookmark: lease.bookmark,
-                                     instanceID: manifest.instanceID), at: 0)
-        entries = Array(entries.prefix(10))
-        // Preserve the association of grant and instance even at the recents byte limit.
-        while !entries.isEmpty, let data = try? JSONEncoder().encode(entries) {
-            if data.count <= 262_144 {
-                settings.set(data, forKey: "workbench.recentProjects.v1")
-                settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
-                lastProject = .init(name: manifest.name, state: .available)
-                break
-            }
-            entries.removeLast()
-        }
+        await recents.remember(manifest, lease: lease, access: access) { projectLease?.id == lease.id }
     }
     @discardableResult public func openRecentProject(id: UUID) async -> Bool {
         guard let entry = recentProjects.first(where: { $0.effectiveInstanceID == id }), !isChangingProject else { return false }
@@ -369,8 +345,7 @@ public final class ProjectSession {
 
     @ObservationIgnored private var textReference: ModelReference?
     @ObservationIgnored private var textModelLease: LocationAccess.Lease?
-    @ObservationIgnored private var textContextID = UUID()
-    public var isBusy: Bool { chat?.isBusy == true || chatCapture != nil || projectQuick?.isRunning == true || projectQuick?.isImporting == true || workflow?.isRunning == true || workflow?.isSaving == true || !activeJobIDs.isEmpty || isTextWorking || audio?.isBusy == true }
+    public var isBusy: Bool { chat?.isBusy == true || recordings.hasChatCapture || projectQuick?.isRunning == true || projectQuick?.isImporting == true || workflow?.isRunning == true || workflow?.isSaving == true || !activeJobIDs.isEmpty || isTextWorking || audio?.isBusy == true }
     public var canGenerate: Bool {
         creatorMode == .image && manifest != nil && activeDocument?.kind == .image && !isTextWorking && ((selectedModelID != nil && selectedModelReady) || modelLease != nil)
         && !isChangingProject && !showingAllArtworks && !closePending && pendingSaves.isEmpty
@@ -412,13 +387,8 @@ public final class ProjectSession {
     @ObservationIgnored private var pendingSaves: [UUID: RunOutcome] = [:]
     @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored private var modelObservation: Task<Void, Never>?
-    @ObservationIgnored private var draftWriter: Task<Void, Never>?
-    @ObservationIgnored private var draftSaveFailed = false
-    @ObservationIgnored private var draftWriteTail: Task<Void, Never>?
     @ObservationIgnored private var selectionWriteTail: Task<Void, Never>?
     @ObservationIgnored private var metadataWriteTail: Task<Void, Never>?
-    @ObservationIgnored private var applyingDraft = false
-    @ObservationIgnored private var draftEditVersion: UInt64 = 0
     @ObservationIgnored private var selectionVersion: UInt64 = 0
     @ObservationIgnored private var selectedModelRevision: String?
     @ObservationIgnored private var admissionTail: Task<Void, Never>?
@@ -430,7 +400,6 @@ public final class ProjectSession {
             reader?.resume()
         }
     }
-    private static let projectBookmarkKey = "workbench.projectBookmark.v1"
     private static let modelBookmarkKey = "workbench.modelBookmark.v1"
     private static let selectedModelKey = "workbench.selectedModelID.v1"
 
@@ -445,14 +414,12 @@ public final class ProjectSession {
         self.closeDecision = closeDecision
         self.factory = sessionFactory
         self.settings = settings
+        recents = ProjectRecents(settings: settings)
         self.modelLibrary = modelLibrary
         self.audioEnabled = audioEnabled
         self.audioRecordingEnabled = audioRecordingEnabled
         self.injectedAudioTransport = audioTransport
         self.audioCreationTransport = audioCreationTransport ?? AudioTransport(recordingEnabled: false)
-        if let bookmark = settings.data(forKey: Self.projectBookmarkKey) {
-            lastProject = .init(name: recentProjects.first { $0.bookmark == bookmark }?.name, state: .unchecked)
-        }
         if modelLibrary != nil { modelStatus = "请在模型库中安装或选择可用模型。"; modelStatusCode = "state.status.chooseLibrary" }
     }
 
@@ -462,46 +429,22 @@ public final class ProjectSession {
         errorCode = DIssue.presentation(for: error)?.code; errorArguments = DIssue.presentation(for: error)?.arguments ?? [:]
     }
 
-    private var draft: ProjectDraft { ProjectDraft(prompt: prompt, randomSeed: randomSeed, seedText: seedText,
-        imageSettings: imageSettings, referenceImageAssetID: referenceImageAssetID) }
+    private var draft: ProjectDraft { imageDraft.value }
 
     private func scheduleDraftSave() {
-        guard !applyingDraft else { return }
-        draftEditVersion &+= 1
+        imageDraft.didEdit()
         guard !isChangingProject, !closePending else { return }
         scheduleImageDebounce()
     }
+
     private func scheduleImageDebounce() {
         guard let store, let documentID = activeDocumentID, activeDocument?.kind == .image else { return }
-        draftWriter?.cancel()
-        let value = draft
-        draftWriter = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-            guard let self, self.store === store, !Task.isCancelled else { return }
-            let write = self.queueDraftWrite(value, documentID: documentID, store: store)
-            do {
-                let updated = try await write.value
-                guard self.store === store else { return }
-                self.applyManifest(updated)
-                self.draftSaveFailed = false
-            } catch {
-                guard self.store === store else { return }
-                if !self.draftSaveFailed { self.report(error, context: "草稿暂未保存，请恢复项目磁盘访问后重试", contextCode: "state.context.draftSaveDiskRecovery") }
-                self.draftSaveFailed = true
-            }
-        }
-    }
-
-    /// A debounce cancellation must not cancel or overtake an already admitted disk write.
-    private func queueDraftWrite(_ value: ProjectDraft, documentID: UUID,
-                                 store: ProjectStore) -> Task<ProjectManifest, Error> {
-        let preceding = draftWriteTail
-        let write = Task {
-            if let preceding { await preceding.value }
-            return try await store.saveDraft(value, documentID: documentID)
-        }
-        draftWriteTail = Task { _ = try? await write.value }
-        return write
+        imageDraft.schedule(documentID: documentID, store: store,
+            current: { [weak self] in self?.store === store },
+            apply: { [weak self] in self?.applyManifest($0) },
+            failed: { [weak self] in
+                self?.report($0, context: "草稿暂未保存，请恢复项目磁盘访问后重试", contextCode: "state.context.draftSaveDiskRecovery")
+            })
     }
 
     private func flushDraft(to store: ProjectStore) async throws {
@@ -519,17 +462,9 @@ public final class ProjectSession {
             return
         }
         guard let documentID = activeDocumentID else { return }
-        draftWriter?.cancel()
-        await draftWriter?.value
-        draftWriter = nil
-        // While saving is suspended, programmatic edits must also survive a navigation.
-        repeat {
-            let version = draftEditVersion
-            let updated = try await queueDraftWrite(draft, documentID: documentID, store: store).value
-            applyManifest(updated)
-            if version == draftEditVersion { break }
-        } while self.store === store && activeDocumentID == documentID
-        draftSaveFailed = false
+        try await imageDraft.flush(documentID: documentID, store: store,
+            current: { self.store === store && activeDocumentID == documentID },
+            apply: { applyManifest($0) })
     }
 
     private func loadActiveDocument() {
@@ -545,41 +480,15 @@ public final class ProjectSession {
             audioCreationTransport.stopPlayback()
             playbackDocumentID = activeDocument?.audioCreation == nil ? nil : activeDocumentID
         }
-        if let value = activeDocument?.textDraft, let session, let backendID = session.textBackendID {
-            if text?.editor.document.id != value.id {
-                let identity = textContextID
-                text = ProjectTextController(document: value, engine: session.engine, backendID: backendID,
-                    recordRewrite: { [weak self] candidate in
-                        guard let self, self.textContextID == identity, let currentStore = self.store else {
-                            throw ProjectStoreError.invalidProject("改写所属项目已关闭；不能写入另一项目。", presentationCode: "project.failure.rewriteProjectClosed")
-                        }
-                        // One immutable result in the existing asset store; no hidden graph or
-                        // automatic publication into a user's workflow, acceptance, or downstream run.
-                        _ = try await currentStore.publishWorkflowAsset(data: Data(candidate.replacement.utf8),
-                            mediaType: "text/plain", name: self.creationText("project.creation.textRewrite", "Text Rewrite Candidate"), operationID: "d.text.rewrite",
-                            request: candidate.request, details: try candidate.executionDetails(),
-                            assetID: candidate.runID)
-                        guard self.textContextID == identity else { return }
-                        self.applyManifest(await currentStore.snapshot()); await self.refreshAssets()
-                    }) { [weak self] draft, revision in
-                    guard let self, self.textContextID == identity, let currentStore = self.store else {
-                        throw ProjectStoreError.invalidProject("文字文档所属项目已关闭。", presentationCode: "project.failure.textDocumentProjectClosed")
-                    }
-                    let updated = try await currentStore.saveTextDraft(draft, documentID: draft.id, expectedRevision: revision)
-                    guard self.textContextID == identity else { return }
-                    self.applyManifest(updated)
-                }
-            }
-        } else { text = nil }
+        textBinding.bind(activeDocument?.textDraft, to: store, session: session,
+            name: { [weak self] in self?.creationText("project.creation.textRewrite", "Text Rewrite Candidate") ?? "Text Rewrite Candidate" }
+        ) { [weak self] manifest, refresh in
+            guard let self else { return }
+            self.applyManifest(manifest)
+            if refresh { await self.refreshAssets() }
+        }
         if let manifest { audio?.synchronize(manifest) }
-        applyingDraft = true
-        defer { applyingDraft = false }
-        let value = activeDocument?.draft ?? .init()
-        prompt = value.prompt
-        randomSeed = value.randomSeed
-        seedText = value.seedText
-        imageSettings = value.imageSettings
-        referenceImageAssetID = value.referenceImageAssetID
+        imageDraft.load(activeDocument?.draft ?? .init())
         selectedAssetID = activeDocument?.selectedAssetID
         selectionVersion &+= 1
         audio?.resumeAdmissions()
@@ -663,47 +572,17 @@ public final class ProjectSession {
         return errorMessage == nil ? workflowOpeningID : nil
     }
 
-    public struct LastProject: Sendable, Equatable {
-        public enum State: Sendable, Equatable {
-            case none, unchecked, restoring, available, offline, needsAuthorization, inUse, replaced, unreadable
-        }
-        public let name: String?
-        public let state: State
-
-        static func failure(_ error: Error, missingVolume: Bool) -> State {
-            if missingVolume { return .offline }
-            var code: Int?
-            if let store = error as? ProjectStoreError {
-                switch store {
-                case .externalModification: return .replaced
-                case .io(_, let key, let arguments):
-                    if key == "project.failure.projectAlreadyOpen" { return .inUse }
-                    code = arguments["systemCode"].flatMap(Int.init)
-                default: break
-                }
-            } else {
-                let ns = error as NSError
-                if ns.domain == NSCocoaErrorDomain && [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(ns.code) {
-                    return .needsAuthorization
-                }
-                if ns.domain == NSPOSIXErrorDomain { code = ns.code }
-            }
-            if code == Int(EACCES) || code == Int(EPERM) { return .needsAuthorization }
-            if code == Int(ENODEV) || code == Int(ENXIO) { return .offline }
-            return .unreadable
-        }
-    }
-    public private(set) var lastProject = LastProject(name: nil, state: .none)
+    public var lastProject: LastProject { recents.lastProject }
 
     public func restoreLastProject(automatic: Bool = false, current: @MainActor () -> Bool = { true }) async {
         guard manifest == nil, !isInternalWorkspace, !isTemporaryChatWorkspace, !isChangingProject,
-              current(), let bookmark = settings.data(forKey: Self.projectBookmarkKey) else { return }
+              current(), let bookmark = recents.lastBookmark else { return }
         let entry = recentProjects.first { $0.bookmark == bookmark }
         let prior = lastProject
         isChangingProject = true
-        lastProject = .init(name: entry?.name, state: .restoring)
+        recents.setLast(.init(name: entry?.name, state: .restoring))
         defer {
-            if lastProject.state == .restoring { lastProject = prior }
+            if lastProject.state == .restoring { recents.setLast(prior) }
             isChangingProject = false
         }
         do {
@@ -726,7 +605,7 @@ public final class ProjectSession {
             guard current(), !Task.isCancelled else { return }
             let missing = await access.volumeMissing(for: bookmark)
             guard current(), !Task.isCancelled else { return }
-            lastProject = .init(name: entry?.name, state: LastProject.failure(error, missingVolume: missing))
+            recents.setLast(.init(name: entry?.name, state: LastProject.failure(error, missingVolume: missing)))
             if !automatic {
                 report(error, context: "上次的项目无法访问；请连接外置磁盘或使用“打开项目”重新定位", contextCode: "state.context.lastProjectUnavailable")
             }
@@ -743,7 +622,7 @@ public final class ProjectSession {
         // Workflow services retain the Store/runtime that owns their saved and pending
         // results. Replacing only the audio controller would leave a usable-looking
         // workflow attached to closed file descriptors and an obsolete runtime.
-        guard workflow == nil, workflowOpenTask == nil, workflowCapture == nil, projectQuick == nil, chat == nil else {
+        guard workflow == nil, workflowOpenTask == nil, !recordings.hasWorkflowCapture, projectQuick == nil, chat == nil else {
             await access.release(lease)
             reportIssue(DIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
             return nil
@@ -826,9 +705,8 @@ public final class ProjectSession {
             }
         }
         let createdSession = try await factory(candidate.artifactDirectory)
-        textContextID = UUID()
+        textBinding.detach()
         playbackDocumentID = nil
-        text = nil
         projectQuick = nil
         chat = nil
         modelReadinessGeneration = UUID()
@@ -1034,7 +912,7 @@ public final class ProjectSession {
     public var currentStore: ProjectStore? { store }
     public var hasUnsavedDocumentEdits: Bool {
         text?.hasUnsavedEdits == true || audio?.isDirty == true
-            || (activeDocument?.kind == .image && (activeDocument?.draft != draft || draftSaveFailed))
+            || (activeDocument?.kind == .image && (activeDocument?.draft != draft || imageDraft.saveFailed))
     }
     /// Child-editor Save uses the same writers as project navigation, but keeps
     /// the project, runtime and admission owner open. Failures propagate to its gate.
@@ -1056,12 +934,12 @@ public final class ProjectSession {
               document.kind == .image || document.kind == .video else {
             throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
-        let capturedImage = draft, capturedVideo = activeDocument?.videoCreation, editVersion = draftEditVersion
+        let capturedImage = draft, capturedVideo = activeDocument?.videoCreation, editVersion = imageDraft.revision
         let kind: WorkflowModelKind = document.kind == .image ? .image : .video
         let modelIdentity = defaultWorkflowModel(kind), capability = imageCapability
         try await flushDraft(to: owner)
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
+              imageDraft.revision == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
             throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
@@ -1078,13 +956,13 @@ public final class ProjectSession {
             copy = try QuickProjectDraftTransfer.video(capturedVideo, modelID: modelIdentity, title: document.name)
         }
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
+              imageDraft.revision == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
             throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         await enableProjectQuick()
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
+              imageDraft.revision == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity,
               let quick = projectQuick, quick.store === owner else {
             throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
@@ -2806,8 +2684,8 @@ public final class ProjectSession {
         do { input = try imageSettings.request(prompt: prompt, seed: seed, capability: imageCapability) }
         catch { report(error, context: "生成配置暂不可执行；输入已保留", contextCode: "state.context.generationConfigurationUnavailable"); return }
         let referenceID = referenceImageAssetID
-        let savedDraft = queueDraftWrite(draft, documentID: documentID, store: store)
-        draftWriter?.cancel()
+        let savedDraft = imageDraft.enqueue(draft, documentID: documentID, store: store)
+        imageDraft.cancelDelay()
         let selectedID = selectedModelID
         let legacyReference = modelLease.map { ModelReference(directory: $0.url) }
         activeJobIDs.insert(id)
@@ -3123,7 +3001,7 @@ public final class ProjectSession {
     }
 
     public func startAudioRecording(name: String) async -> Bool {
-        guard workflowCapture == nil, chatCapture == nil else { return false }
+        guard recordings.isIdle else { return false }
         guard audioRecordingEnabled else {
             reportIssue(DIssue("无法开始录音。\n当前项目会话未启用录音能力。", code: "state.notice.recordingUnavailable"))
             return false
@@ -3138,42 +3016,25 @@ public final class ProjectSession {
 
     public func startChatRecording(sessionID: UUID, controller: ChatController, locale: String, recordingName: String = "Chat voice recording", transcriptName: String = "Speech transcription", draftName: String = "Transcription draft") async {
         guard chat === controller, !isBusy, !isChangingProject, !closePending, audioRecordingEnabled,
-              let store, let audio, workflowCapture == nil, chatCapture == nil else { return }
-        let id = UUID()
-        chatCapture = (id, controller, store, audio, nil, locale, transcriptName, draftName); chatRecordingSessionID = sessionID
-        do {
-            try await flushDraft(to: store)
-            stopVideoPreview(); audioCreationTransport.stopPlayback()
-            guard chat === controller, self.store === store, chatCapture?.id == id else { return }
-            let identity = await audio.startRecordingWithIdentity(name: recordingName)
-            guard chatCapture?.id == id else { return }
-            guard let identity else { throw DIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments) }
-            chatCapture?.identity = identity
-        } catch {
-            if chatCapture?.id == id { chatCapture = nil; chatRecordingSessionID = nil }
-            report(error, context: "聊天录音未开始", contextCode: "state.context.chatRecordingNotStarted")
-        }
+              let store, let audio, recordings.isIdle else { return }
+        await recordings.startChat(sessionID: sessionID, controller: controller, store: store, audio: audio,
+            locale: locale, recordingName: recordingName, transcriptName: transcriptName, draftName: draftName,
+            prepare: { try await prepareRecording(store) },
+            current: { chat === controller && self.store === store },
+            failed: { report($0, context: "聊天录音未开始", contextCode: "state.context.chatRecordingNotStarted") })
     }
+
     public func finishChatRecording() async {
-        guard let capture = chatCapture, let owner = chatRecordingSessionID else { return }
-        var recordingSaved = false
-        do {
-            guard let identity = capture.identity else {
-                _ = await capture.audio.finishRecording()
-                if chatCapture?.id == capture.id { chatCapture = nil; chatRecordingSessionID = nil }
-                return
-            }
-            let assetID = try await capture.audio.finishRecordingAsset(identity)
-            recordingSaved = true
-            guard chatCapture?.id == capture.id else { return }
-            chatCapture = nil; chatRecordingSessionID = nil
-            guard chat === capture.chat, store === capture.store else { return }
-            let reference = try await capture.store.pinWorkflowAsset(assetID)
-            try await capture.chat.transcribeSpeech(reference, sessionID: owner, locale: capture.locale, transcriptName: capture.transcriptName, draftName: capture.draftName)
-        } catch {
+        await recordings.finishChat(current: { chat === $0 && store === $1 }) { error, recordingSaved in
             report(error, context: recordingSaved ? "原录音已保留；聊天转写未完成" : "录音尚未完成保存",
                 code: recordingSaved ? "chat.recording.transcriptionIncomplete" : "chat.recording.saveIncomplete")
         }
+    }
+
+    private func prepareRecording(_ store: ProjectStore) async throws {
+        try await flushDraft(to: store)
+        stopVideoPreview()
+        audioCreationTransport.stopPlayback()
     }
 
     public func startWorkflowRecording(nodeID: UUID, controller: WorkflowController) async {
@@ -3182,44 +3043,17 @@ public final class ProjectSession {
             if let errorMessage { controller.reportIssue(.init(errorMessage, code: errorCode, arguments: errorArguments)) }
             return
         }
-        guard workflow === controller, workflowCapture == nil, chatCapture == nil, !controller.isRunning,
+        guard workflow === controller, recordings.isIdle, !controller.isRunning,
               audioRecordingEnabled, let store, let audio,
               let target = controller.assetBindingTarget(nodeID: nodeID), !audio.isBusy, !isChangingProject, !closePending else { return }
-        let id = UUID()
-        workflowCapture = (id, controller, target, audio, false, nil); workflowRecordingNodeID = nodeID
-        do {
-            try await flushDraft(to: store)
-            stopVideoPreview(); audioCreationTransport.stopPlayback()
-            guard workflow === controller, self.store === store, controller.isCurrent(target), workflowCapture?.id == id,
-                  !audio.isBusy, !isChangingProject, !closePending else {
-                throw AudioMediaError.unavailable("录音开始前项目或输入已改变", presentationCode: "media.audio.unavailable.recordingInputChanged")
-            }
-            workflowCapture?.admitted = true
-            let identity = await audio.startRecordingWithIdentity(name: creationText("project.creation.workflowRecording", "Workflow Recording"))
-            guard workflowCapture?.id == id else { return }
-            guard let identity else { throw AudioMediaError.unavailable(audio.errorMessage ?? "未开始录音", presentationCode: audio.errorCode ?? "media.audio.recordingNotStarted", arguments: audio.errorArguments) }
-            workflowCapture?.identity = identity
-        } catch {
-            if workflowCapture?.id == id { workflowCapture = nil; workflowRecordingNodeID = nil }
-            controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed"))
-        }
+        await recordings.startWorkflow(nodeID: nodeID, controller: controller, target: target, audio: audio,
+            name: { creationText("project.creation.workflowRecording", "Workflow Recording") },
+            prepare: { try await prepareRecording(store) },
+            current: { workflow === controller && self.store === store && !isChangingProject && !closePending })
     }
 
     public func finishWorkflowRecording() async {
-        guard let capture = workflowCapture else { return }
-        do {
-            if let identity = capture.identity {
-                let assetID = try await capture.audio.finishRecordingAsset(identity)
-                guard workflowCapture?.id == capture.id else { return }
-                workflowCapture = nil; workflowRecordingNodeID = nil
-                guard workflow === capture.controller else { return }
-                await capture.controller.bindRecordedAsset(assetID, target: capture.target)
-            } else {
-                // Explicitly cancel a permission wait, without adopting an old recording.
-                if capture.admitted { _ = await capture.audio.finishRecording() }
-                if workflowCapture?.id == capture.id { workflowCapture = nil; workflowRecordingNodeID = nil }
-            }
-        } catch { capture.controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+        await recordings.finishWorkflow { workflow === $0 }
     }
 
     public func prepareWorkflowPreview(_ reference: WorkflowAssetReference, controller: WorkflowController, requestID: UUID) async -> URL? {
@@ -3300,10 +3134,7 @@ public final class ProjectSession {
     public func keepPendingAudioCaptureForRecovery(id: UUID) -> Bool {
         guard !isChangingProject, !closePending, let audio,
               audio.keepPendingCaptureForRecovery(id: id) else { return false }
-        if let capture = workflowCapture, capture.audio === audio,
-           capture.identity?.contextID == audio.contextID, capture.identity?.captureID == id {
-            workflowCapture = nil; workflowRecordingNodeID = nil
-        }
+        recordings.releaseForRecovery(audio: audio, id: id)
         return true
     }
 
@@ -3734,7 +3565,7 @@ public final class ProjectSession {
             if isBusy {
                 // An unrelated run must not reject editable audio notes merely because
                 // its owner needs draining. Only a live capture must finish before waiting.
-                if (audio?.requiresCaptureDrain == true || chatCapture != nil), !(await prepareOwnedAudioNavigation()) {
+                if (audio?.requiresCaptureDrain == true || recordings.hasChatCapture), !(await prepareOwnedAudioNavigation()) {
                     if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
                     return false
                 }
@@ -3807,12 +3638,11 @@ public final class ProjectSession {
     }
 
     private func pauseProjectSwitchAutosaves() async {
-        draftWriter?.cancel()
+        imageDraft.cancelDelay()
         text?.pauseProjectSwitchAutosave()
         projectQuick?.pauseProjectSwitchAutosave()
         chat?.pauseProjectSwitchAutosave()
-        await draftWriter?.value
-        await draftWriteTail?.value
+        await imageDraft.waitForWrites()
         await text?.waitForAdmittedWrites()
         await projectQuick?.waitForAdmittedWrites()
         await chat?.waitForAdmittedWrites()
@@ -3869,7 +3699,8 @@ public final class ProjectSession {
             // if a preceding disk/cleanup operation fails and the user needs to retry.
             if let session { await session.shutdown() }
             audio?.deactivateAfterClose()
-            workflowCapture = nil; workflowRecordingNodeID = nil; workflowPreviewReference = nil; workflowPreviewRequestID = nil
+            recordings.detachAfterDrain()
+            workflowPreviewReference = nil; workflowPreviewRequestID = nil
             stopVideoPreview()
             await access.release(videoModelLease)
             videoModelLease = nil; videoReference = nil
@@ -3906,8 +3737,8 @@ public final class ProjectSession {
             await access.release(textModelLease)
             textModelLease = nil
             textReference = nil
-            textContextID = UUID()
-            text = nil
+            textBinding.detach()
+            imageDraft.detachAfterDrain()
             textModelState = .choose
             await access.release(modelLease)
             destinationIntent = UUID()
@@ -3963,12 +3794,7 @@ public final class ProjectSession {
     /// Audio navigation publishes the recording before releasing this chat's capture owner.
     /// Closing or changing documents must not start recognition as a side effect.
     private func prepareOwnedAudioNavigation(discardInputs: Bool = false) async -> Bool {
-        let capturedID = chatCapture?.id
-        guard await audio?.prepareForNavigation(discardInputs: discardInputs) != false else { return false }
-        if let capturedID, chatCapture?.id == capturedID {
-            chatCapture = nil; chatRecordingSessionID = nil
-        }
-        return true
+        await recordings.prepareForNavigation(audio: audio, discardInputs: discardInputs)
     }
 
     private func prepareAudioNavigation() async throws {
