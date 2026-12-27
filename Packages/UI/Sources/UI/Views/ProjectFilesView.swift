@@ -106,9 +106,9 @@ enum ProjectFilesPresentation {
     let isCurrent: () -> Bool
     var didImport: @MainActor () async -> Void = {}
     func perform(choose: () async throws -> (URL, AssetImportMode)?) async throws -> Bool {
-        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         guard let (url, mode) = try await choose() else { return false }
-        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         if let controller { try await controller.importLibraryFileReportingFailure(url, mode: mode) }
@@ -127,13 +127,13 @@ enum ProjectFilesPresentation {
     var staleCode: String = "systemMenu.stale"
     let isCurrent: () -> Bool
     func perform(choose: () async throws -> URL?) async throws -> Bool {
-        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         guard let destination = try await choose() else { return false }
-        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
         let token = try await store.readOnlyAsset(id: reference.assetID, reference: reference).token
-        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         try await store.exportReadOnlyCopy(token, to: destination)
         return true
     }
@@ -207,7 +207,7 @@ struct ProjectFilesView: View {
     let modelLibrary: ModelLibrary
     let onContentsChanged: @MainActor (ProjectStore, UUID, Bool) async -> Void
     let saveDraftsForBackup: @MainActor (ProjectStore, UUID) async throws -> Void
-    let onOpenRestored: (URL) async -> WorkflowIssue?
+    let onOpenRestored: (URL) async -> DIssue?
     var onOpenGraph: (UUID, UUID) -> Bool = { _, _ in false }
     let onClose: () -> Void
     var initialAssetID: UUID? = nil

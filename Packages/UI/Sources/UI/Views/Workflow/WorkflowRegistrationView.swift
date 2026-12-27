@@ -61,7 +61,7 @@ struct WorkflowDependencySummary: View {
     let controller: WorkflowController
     @Environment(\.dLanguageStore) private var language
     @State private var rows: [WorkflowDefinitionDependency] = []
-    @State private var issue: WorkflowIssue?
+    @State private var issue: DIssue?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(rows) { row in
@@ -80,7 +80,7 @@ struct WorkflowDependencySummary: View {
             if let issue { WorkbenchIssueText(raw: issue.reason, key: issue.code).foregroundStyle(.orange) }
         }.task(id: graph.revision.uuidString + graph.nodes.map { $0.id.uuidString }.joined()) {
             do { rows = try WorkflowDefinitionDependency.inspect(graph, tools: controller.tools, registry: controller.registry); issue = nil }
-            catch { rows = []; issue = error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            catch { rows = []; issue = error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
     }
 }

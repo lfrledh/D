@@ -94,7 +94,7 @@ struct WorkflowHostView: View {
                         guard let reference,model.projectSession.workflow === controller else { return }
                         controller.mediaPreviewReference=nil
                         do { try model.viewers.open(.init(title:controller.availableAssets.first { $0.id == reference.assetID }?.name ?? WorkbenchBuildInfo.displayName,subtitle:model.manifest?.name ?? "",value:.asset(reference)),model:model,language:languageStore) }
-                        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                        catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
 
             } else if owner.isOpeningWorkflow {
@@ -228,10 +228,10 @@ struct WorkflowHostView: View {
         }
         Task {
             await library.requestNodeAcquisition(operationID: node.operationID, identity: identity, title: node.title, isCurrent: isCurrent) { id, stillAuthorized in
-                guard stillAuthorized(), isCurrent() else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                guard stillAuthorized(), isCurrent() else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                 _ = try await owner.selectWorkflowInstallation(id: id) { prepared in
                     guard stillAuthorized(), isCurrent(), prepared.id == identity, prepared.kind == choice.kind else {
-                        throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
+                        throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                     }
                 }
                 // modelID was already frozen in the draft. Do not edit the graph,
@@ -266,13 +266,13 @@ struct WorkflowHostView: View {
                     guard current() else { throw CancellationError() }
                     guard choice.kind == kind, pinned == nil || choice.id == pinned,
                           WorkflowModelRoutes.permitsSelection(operationID: item.operationID, modelID: choice.id) else {
-                        throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                        throw DIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
                     }
                 }
                 guard current() else { return }
                 if pinned == nil, choice.id != previous {
                     guard await owner.preferWorkflowModel(choice.id, operation: item.operationID, isCurrent: current) else {
-                        throw WorkflowIssue("Model selection changed", code: "modelManagement.targetChanged")
+                        throw DIssue("Model selection changed", code: "modelManagement.targetChanged")
                     }
                 }
                 if library.ownsSelection(token) { library.isPresented = false }
@@ -291,18 +291,18 @@ struct WorkflowHostView: View {
             let token = UUID()
             library.presentSelection(generation: token) { id in
                 do {
-                    guard model.projectSession === owner else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                    guard model.projectSession === owner else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
                         guard library.ownsSelection(token) else { throw CancellationError() }
-                        guard model.projectSession === owner else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                        guard model.projectSession === owner else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                         try owner.checkWorkflowModelSelection(target: target, controller: controller)
                         try target.validateSelection(choice.id)
-                        guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
+                        guard choice.kind == kind else { throw DIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     }
                     guard library.ownsSelection(token), model.projectSession === owner else { return }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
-                    guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
+                    guard choice.kind == kind else { throw DIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     controller.bindModel(choice.id, to: target)
                     library.isPresented = false
                 } catch is CancellationError { } catch {
@@ -320,7 +320,7 @@ struct WorkflowHostView: View {
                 do {
                     guard model.projectSession === owner,
                           item.selectable, try owner.modelInventoryConfigurations().contains(item),
-                          item.identity.hasPrefix(kind.rawValue + ":") else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                          item.identity.hasPrefix(kind.rawValue + ":") else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     try target.validateSelection(item.identity)
                     controller.bindModel(item.identity, to: target)

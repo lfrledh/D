@@ -594,10 +594,10 @@ struct WorkflowCanvasDragTests {
         )
         let registry = try WorkflowRegistry(operations: [
             .init(definition: sourceDefinition, execute: { _, _ in
-                throw WorkflowIssue("must not execute")
+                throw DIssue("must not execute")
             }),
             .init(definition: targetDefinition, execute: { _, _ in
-                throw WorkflowIssue("must not execute")
+                throw DIssue("must not execute")
             }),
         ])
         let source = sourceDefinition.makeNode()

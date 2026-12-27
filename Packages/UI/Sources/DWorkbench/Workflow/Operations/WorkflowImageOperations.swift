@@ -34,19 +34,19 @@ enum WorkflowImageOperations {
             _ = try WorkflowLanguageMessageForm.memoryBudgetBytes(node.parameters)
             if let value = node.parameters["loadingStrategy"] {
                 guard let mode = value.string, ["automatic", "staged", "ssdLayered"].contains(mode) else {
-                    throw WorkflowIssue("此图像实现不支持所选加载方式。", nodeID: node.id, code: "workflow.validation.imageLoadingModeUnsupported")
+                    throw DIssue("此图像实现不支持所选加载方式。", nodeID: node.id, code: "workflow.validation.imageLoadingModeUnsupported")
                 }
             }
             let seed = try WorkflowScalarReader.text("seed", in: node)
             guard node.parameters["randomSeed"]?.flag == true || (!seed.isEmpty && seed.utf8.allSatisfy({ (48 ... 57).contains($0) }) && UInt64(seed) != nil) else {
-                throw WorkflowIssue("seed 必须是 UInt64 十进制字符串。", nodeID: node.id, code: "workflow.validation.seedDecimalRequired")
+                throw DIssue("seed 必须是 UInt64 十进制字符串。", nodeID: node.id, code: "workflow.validation.seedDecimalRequired")
             }
             let count = try WorkflowScalarReader.integer("count", in: node)
-            guard (1 ... 8).contains(count) else { throw WorkflowIssue("count 必须为 1...8。", nodeID: node.id, code: "workflow.validation.candidateCountRange") }
+            guard (1 ... 8).contains(count) else { throw DIssue("count 必须为 1...8。", nodeID: node.id, code: "workflow.validation.candidateCountRange") }
         },
         validateResolvedInputs: { node, inputs in
             if inputs["prompt"] == nil, node.parameters["promptText"]?.string?.isEmpty != false {
-                throw WorkflowIssue("A generation prompt is required.", nodeID: node.id, port: "prompt", code: "workflow.input.promptRequired")
+                throw DIssue("A generation prompt is required.", nodeID: node.id, port: "prompt", code: "workflow.input.promptRequired")
             }
         },
         execute: { context, services in
@@ -57,7 +57,7 @@ enum WorkflowImageOperations {
             } else {
                 prompt = try WorkflowScalarReader.text("promptText", in: context.node)
             }
-            guard !prompt.isEmpty else { throw WorkflowIssue("生成提示不能为空。", nodeID: context.node.id, port: "prompt", code: "workflow.validation.generationPromptEmpty") }
+            guard !prompt.isEmpty else { throw DIssue("生成提示不能为空。", nodeID: context.node.id, port: "prompt", code: "workflow.validation.generationPromptEmpty") }
             try WorkflowExecution.ensureTextLimit(prompt, node: context.node, port: "prompt")
             let references = try context.inputs["ref"].map {
                 try WorkflowPortDefinition("ref", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets($0)
@@ -69,7 +69,7 @@ enum WorkflowImageOperations {
             guard candidates.count == expectedCount,
                   Set(candidates.map(\.id)).count == candidates.count,
                   Set(candidates.map(\.attemptID)).count == candidates.count else {
-                throw WorkflowIssue("生成服务必须返回指定数量且身份独立的全部候选。", nodeID: context.node.id, code: "workflow.validation.candidateServiceResultCount")
+                throw DIssue("生成服务必须返回指定数量且身份独立的全部候选。", nodeID: context.node.id, code: "workflow.validation.candidateServiceResultCount")
             }
             return .outputs(["output": .collection(candidates)])
         }
@@ -90,7 +90,7 @@ enum WorkflowImageOperations {
             let width = try WorkflowScalarReader.integer("width", in: node), height = try WorkflowScalarReader.integer("height", in: node)
             guard (1 ... 8_192).contains(width), (1 ... 8_192).contains(height),
                   width <= 32 * 1_024 * 1_024 / height else {
-                throw WorkflowIssue("尺寸必须为 1...8192，且总像素不超过 32 Mi。", nodeID: node.id, code: "workflow.validation.imageDimensionsLimit")
+                throw DIssue("尺寸必须为 1...8192，且总像素不超过 32 Mi。", nodeID: node.id, code: "workflow.validation.imageDimensionsLimit")
             }
         },
         execute: { context, services in

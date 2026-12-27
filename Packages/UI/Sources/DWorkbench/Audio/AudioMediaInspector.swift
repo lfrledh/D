@@ -119,7 +119,7 @@ public enum AudioMediaInspector {
         guard finalFingerprint == initialFingerprint else {
             throw AudioMediaError.unavailable("录音在读取期间发生改变", presentationCode: "media.audio.unavailable.recordingChangedDuringRead")
         }
-        let format = AudioFormatInfo(container: .caf, sampleRate: layout.sampleRate,
+        let format = DDocuments.AudioFormatInfo(container: .caf, sampleRate: layout.sampleRate,
                                      channelCount: layout.channelCount,
                                      frameCount: layout.frameCount, bitDepth: layout.bitDepth,
                                      floatingPoint: layout.floatingPoint)
@@ -230,7 +230,7 @@ public enum AudioMediaInspector {
 
     private static func validatedFormat(_ audioFormat: AVAudioFormat, container: AudioContainer,
                                         frameCount: Int64,
-                                        policy: AudioInspectionPolicy = .original) throws -> AudioFormatInfo {
+                                        policy: AudioInspectionPolicy = .original) throws -> DDocuments.AudioFormatInfo {
         let description = audioFormat.streamDescription.pointee
         guard description.mFormatID == kAudioFormatLinearPCM else { throw AudioMediaError.unsupportedFormat }
         let floatingPoint = description.mFormatFlags & kAudioFormatFlagIsFloat != 0
@@ -249,7 +249,7 @@ public enum AudioMediaInspector {
         guard duration.isFinite, duration <= policy.maximumSeconds else {
             throw AudioMediaError.limitExceeded
         }
-        return AudioFormatInfo(container: container, sampleRate: sampleRate, channelCount: channelCount,
+        return DDocuments.AudioFormatInfo(container: container, sampleRate: sampleRate, channelCount: channelCount,
                                frameCount: frameCount, bitDepth: bitDepth, floatingPoint: floatingPoint)
     }
 

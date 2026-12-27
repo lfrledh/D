@@ -28,7 +28,7 @@ struct NodeLanguageTextControlRealTests {
     func selectedBranchRunsRealTextWithoutAdmittingUnselectedModel() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let modelPath = environment["D_NODE_LANGUAGE_TEXT_MODEL"] else {
-            throw WorkflowIssue("D_NODE_LANGUAGE_TEXT_MODEL is required for text-control acceptance.")
+            throw DIssue("D_NODE_LANGUAGE_TEXT_MODEL is required for text-control acceptance.")
         }
         let modelURL = URL(fileURLWithPath: modelPath)
         let root = try acceptanceRoot(caseName: "branch")
@@ -45,11 +45,11 @@ struct NodeLanguageTextControlRealTests {
             let runtime = try await AppSessionFactory.makeSession(artifactDirectory: store.artifactDirectory)
             ownedRuntime = runtime
             guard let validateModel = runtime.validateTextModel else {
-                throw WorkflowIssue("The production App session has no text model validator.")
+                throw DIssue("The production App session has no text model validator.")
             }
             let reference = try await validateModel(modelURL)
             guard let backendID = runtime.textBackendID else {
-                throw WorkflowIssue("The production App session has no text backend.")
+                throw DIssue("The production App session has no text backend.")
             }
             let identity = "text:" + (reference.revision ?? modelURL.lastPathComponent)
             let missingIdentity = "text:missing-unselected-" + UUID().uuidString
@@ -61,7 +61,7 @@ struct NodeLanguageTextControlRealTests {
                 resolveModel: { kind, selected in
                     resolvedModelIDs.append(selected)
                     guard kind == .text, selected == identity else {
-                        throw WorkflowIssue("Unexpected model resolution in branch acceptance: \(selected)")
+                        throw DIssue("Unexpected model resolution in branch acceptance: \(selected)")
                     }
                     return .init(identity: identity, reference: reference, backendID: backendID)
                 }
@@ -96,7 +96,7 @@ struct NodeLanguageTextControlRealTests {
             )
             let stateBeforeSave = try await store.workflowState()
             guard let archiveBeforeSave = stateBeforeSave.archive else {
-                throw WorkflowIssue("New branch project has no workflow archive.")
+                throw DIssue("New branch project has no workflow archive.")
             }
             _ = try await store.saveWorkflow(
                 graphs: [graph], runs: [], expectedRevision: archiveBeforeSave.revision
@@ -107,112 +107,112 @@ struct NodeLanguageTextControlRealTests {
             await subject.load()
             await subject.run(target: branch.id, only: false)
             guard subject.errorMessage == nil else {
-                throw WorkflowIssue(subject.errorMessage ?? "Branch execution failed without an error message.")
+                throw DIssue(subject.errorMessage ?? "Branch execution failed without an error message.")
             }
             guard let run = subject.runs.last else {
-                throw WorkflowIssue("Branch execution did not create a run.")
+                throw DIssue("Branch execution did not create a run.")
             }
             guard run.status == .completed else {
-                throw WorkflowIssue("Branch run status was \(run.status.rawValue), expected completed.")
+                throw DIssue("Branch run status was \(run.status.rawValue), expected completed.")
             }
             guard let checkpoint = run.planCheckpoint else {
-                throw WorkflowIssue("Branch run did not retain its plan checkpoint.")
+                throw DIssue("Branch run did not retain its plan checkpoint.")
             }
             let selectedRecords = checkpoint.records.filter { $0.step.node.id == selected.languageID }
             guard selectedRecords.count == 1 else {
-                throw WorkflowIssue("Selected language body must have exactly one call record.")
+                throw DIssue("Selected language body must have exactly one call record.")
             }
             let selectedRecord = selectedRecords[0]
             guard selectedRecord.step.status == .completed else {
-                throw WorkflowIssue("Selected language call did not complete.")
+                throw DIssue("Selected language call did not complete.")
             }
             guard selectedRecord.address.path.contains(.branch(true)) else {
-                throw WorkflowIssue("Selected language call lacks the true-branch execution address.")
+                throw DIssue("Selected language call lacks the true-branch execution address.")
             }
             let unselectedRecords = checkpoint.records.filter {
                 $0.step.node.id == unselected.sourceID || $0.step.node.id == unselected.languageID
             }
             guard unselectedRecords.isEmpty else {
-                throw WorkflowIssue("The unselected body produced call records.")
+                throw DIssue("The unselected body produced call records.")
             }
             guard resolvedModelIDs == [identity] else {
-                throw WorkflowIssue("Model resolver calls were \(resolvedModelIDs), expected only the selected identity.")
+                throw DIssue("Model resolver calls were \(resolvedModelIDs), expected only the selected identity.")
             }
             guard !resolvedModelIDs.contains(missingIdentity) else {
-                throw WorkflowIssue("The unselected missing model was resolved.")
+                throw DIssue("The unselected missing model was resolved.")
             }
             guard let branchRecord = checkpoint.records.first(where: { $0.step.node.id == branch.id }) else {
-                throw WorkflowIssue("Branch execution record is missing.")
+                throw DIssue("Branch execution record is missing.")
             }
             let selectedOutput = selectedRecord.step.outputs["output"]
             guard branchRecord.step.outputs["output"] == selectedOutput else {
-                throw WorkflowIssue("Branch output does not preserve the selected body output.")
+                throw DIssue("Branch output does not preserve the selected body output.")
             }
             let generatedText = selectedOutput?.datum?.text ?? ""
             guard !generatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw WorkflowIssue("Selected real language body returned empty text.")
+                throw DIssue("Selected real language body returned empty text.")
             }
 
             await subject.save()
             guard subject.errorMessage == nil, !subject.hasPendingSaves else {
-                throw WorkflowIssue(subject.errorMessage ?? "Branch result still has pending saves.")
+                throw DIssue(subject.errorMessage ?? "Branch result still has pending saves.")
             }
             let stateAfterRun = try await store.workflowState()
             guard let archive = stateAfterRun.archive else {
-                throw WorkflowIssue("Completed branch project has no workflow archive.")
+                throw DIssue("Completed branch project has no workflow archive.")
             }
             let requestAssets = archive.assets.filter { $0.request != nil }
             guard requestAssets.count == 1 else {
-                throw WorkflowIssue("Branch acceptance expected exactly one submitted inference request.")
+                throw DIssue("Branch acceptance expected exactly one submitted inference request.")
             }
             let requestAsset = requestAssets[0]
             guard requestAsset.stepID == selectedRecord.id else {
-                throw WorkflowIssue("Persisted request does not belong to the selected call.")
+                throw DIssue("Persisted request does not belong to the selected call.")
             }
             guard archive.assets.allSatisfy({ $0.stepID != nil || $0.request == nil }) else {
-                throw WorkflowIssue("A persisted inference request lacks a call identity.")
+                throw DIssue("A persisted inference request lacks a call identity.")
             }
             guard archive.assets.contains(where: { $0.stepID == selectedRecord.id && $0.request != nil }) else {
-                throw WorkflowIssue("Selected call has no persisted inference request.")
+                throw DIssue("Selected call has no persisted inference request.")
             }
             guard archive.assets.contains(where: { $0.stepID == selectedRecord.id && $0.operationID == "d.model.language" }) else {
-                throw WorkflowIssue("Selected language publication is missing.")
+                throw DIssue("Selected language publication is missing.")
             }
             guard let request = requestAsset.request else {
-                throw WorkflowIssue("Selected request metadata is missing.")
+                throw DIssue("Selected request metadata is missing.")
             }
             guard request.id == selectedRecord.id, request.model == reference else {
-                throw WorkflowIssue("Selected request identity or fixed model changed.")
+                throw DIssue("Selected request identity or fixed model changed.")
             }
             guard case .text(let textRequest) = request.input else {
-                throw WorkflowIssue("Selected request is not a text request.")
+                throw DIssue("Selected request is not a text request.")
             }
             let expectedPrompt = selected.task + "\n\nContent:\n" + selected.sourceText
             guard textRequest.prompt == expectedPrompt,
                   textRequest.maxTokens == 64,
                   textRequest.temperature == 0 else {
-                throw WorkflowIssue("Selected text request parameters changed.")
+                throw DIssue("Selected text request parameters changed.")
             }
             guard let sourceRecord = checkpoint.records.first(where: { $0.step.node.id == selected.sourceID }) else {
-                throw WorkflowIssue("Selected source call record is missing.")
+                throw DIssue("Selected source call record is missing.")
             }
             guard let sourceReference = sourceRecord.step.outputs["output"]?.asset else {
-                throw WorkflowIssue("Selected source asset is missing.")
+                throw DIssue("Selected source asset is missing.")
             }
             guard requestAsset.parents == [sourceReference] else {
-                throw WorkflowIssue("Selected inference parent provenance changed.")
+                throw DIssue("Selected inference parent provenance changed.")
             }
             guard selectedRecord.step.outputs["raw"]?.asset == requestAsset.reference else {
-                throw WorkflowIssue("Selected raw output does not reference its persisted request asset.")
+                throw DIssue("Selected raw output does not reference its persisted request asset.")
             }
             let storedSourceData = try await store.workflowData(sourceReference)
             guard String(data: storedSourceData, encoding: .utf8) == selected.sourceText else {
-                throw WorkflowIssue("Selected source body text changed before close.")
+                throw DIssue("Selected source body text changed before close.")
             }
             guard archive.assets.allSatisfy({ asset in
                 asset.stepID != selectedRecord.id || asset.request != nil
             }) else {
-                throw WorkflowIssue("Selected language call has an unexpected non-request publication.")
+                throw DIssue("Selected language call has an unexpected non-request publication.")
             }
 
             subject.deactivateAfterClose()
@@ -222,11 +222,11 @@ struct NodeLanguageTextControlRealTests {
             reopenedStore = reopened
             let reopenedState = try await reopened.workflowState()
             guard reopenedState.archive == archive else {
-                throw WorkflowIssue("Branch workflow archive changed after reopen.")
+                throw DIssue("Branch workflow archive changed after reopen.")
             }
             let reopenedSourceData = try await reopened.workflowData(sourceReference)
             guard String(data: reopenedSourceData, encoding: .utf8) == selected.sourceText else {
-                throw WorkflowIssue("Selected source body text changed after reopen.")
+                throw DIssue("Selected source body text changed after reopen.")
             }
             try await reopened.close()
             reopenedStore = nil
@@ -285,7 +285,7 @@ struct NodeLanguageTextControlRealTests {
             do {
                 try writeReport(failureReport, to: root.appendingPathComponent("real-result-failure.json"))
             } catch {
-                throw WorkflowIssue(
+                throw DIssue(
                     "Branch failure: \(primaryError.localizedDescription); cleanup: \(cleanupErrors); failure evidence write failed: \(error.localizedDescription)"
                 )
             }
@@ -298,7 +298,7 @@ struct NodeLanguageTextControlRealTests {
     func realTextCancellationDrainsBeforeNextRequest() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let modelPath = environment["D_NODE_LANGUAGE_TEXT_MODEL"] else {
-            throw WorkflowIssue("D_NODE_LANGUAGE_TEXT_MODEL is required for text-control acceptance.")
+            throw DIssue("D_NODE_LANGUAGE_TEXT_MODEL is required for text-control acceptance.")
         }
         let modelURL = URL(fileURLWithPath: modelPath)
         let root = try acceptanceRoot(caseName: "cancel")
@@ -320,7 +320,7 @@ struct NodeLanguageTextControlRealTests {
             )
             guard let frozenOriginalDocument = manifestWithDocument.activeDocument,
                   frozenOriginalDocument.textDraft?.text == protectedText else {
-                throw WorkflowIssue("The protected original text document was not created exactly.")
+                throw DIssue("The protected original text document was not created exactly.")
             }
             let protectedAssetData = Data("Test-owned original asset before cancellation.\n".utf8)
             let protectedPublication = try await store.publishWorkflowAsset(
@@ -333,17 +333,17 @@ struct NodeLanguageTextControlRealTests {
             let frozenOriginalRecord = protectedPublication.record
             guard frozenOriginalAsset.role == .original,
                   try await store.workflowData(frozenOriginalRecord.reference) == protectedAssetData else {
-                throw WorkflowIssue("The protected original asset was not frozen exactly.")
+                throw DIssue("The protected original asset was not frozen exactly.")
             }
 
             let runtime = try await AppSessionFactory.makeSession(artifactDirectory: store.artifactDirectory)
             ownedRuntime = runtime
             guard let validateModel = runtime.validateTextModel else {
-                throw WorkflowIssue("The production App session has no text model validator.")
+                throw DIssue("The production App session has no text model validator.")
             }
             let reference = try await validateModel(modelURL)
             guard let backendID = runtime.textBackendID else {
-                throw WorkflowIssue("The production App session has no text backend.")
+                throw DIssue("The production App session has no text backend.")
             }
             let identity = "text:" + (reference.revision ?? modelURL.lastPathComponent)
             var resolvedModelIDs: [String] = []
@@ -354,7 +354,7 @@ struct NodeLanguageTextControlRealTests {
                 resolveModel: { kind, selected in
                     resolvedModelIDs.append(selected)
                     guard kind == .text, selected == identity else {
-                        throw WorkflowIssue("Unexpected model resolution in cancellation acceptance: \(selected)")
+                        throw DIssue("Unexpected model resolution in cancellation acceptance: \(selected)")
                     }
                     return .init(identity: identity, reference: reference, backendID: backendID)
                 }
@@ -376,7 +376,7 @@ struct NodeLanguageTextControlRealTests {
             let graph = WorkflowGraph(name: "Cancel then run", nodes: [first, second])
             let stateBeforeSave = try await store.workflowState()
             guard let archiveBeforeSave = stateBeforeSave.archive else {
-                throw WorkflowIssue("New cancellation project has no workflow archive.")
+                throw DIssue("New cancellation project has no workflow archive.")
             }
             _ = try await store.saveWorkflow(
                 graphs: [graph], runs: [], expectedRevision: archiveBeforeSave.revision
@@ -395,150 +395,150 @@ struct NodeLanguageTextControlRealTests {
                 timeout: .seconds(120)
             )
             guard let observation else {
-                throw WorkflowIssue("The first request completed too quickly or never reached an observable real runtime boundary; cancellation evidence is not satisfied.")
+                throw DIssue("The first request completed too quickly or never reached an observable real runtime boundary; cancellation evidence is not satisfied.")
             }
             await subject.cancel()
             guard let runningTask = firstTask else {
-                throw WorkflowIssue("The owned Controller task handle was lost.")
+                throw DIssue("The owned Controller task handle was lost.")
             }
             await runningTask.value
             firstTask = nil
 
             guard !subject.isRunning else {
-                throw WorkflowIssue("Controller still owns the cancelled task after run returned.")
+                throw DIssue("Controller still owns the cancelled task after run returned.")
             }
             guard subject.errorMessage == nil else {
-                throw WorkflowIssue(subject.errorMessage ?? "Cancellation failed without an error message.")
+                throw DIssue(subject.errorMessage ?? "Cancellation failed without an error message.")
             }
             guard let cancelledRun = subject.runs.last else {
-                throw WorkflowIssue("Cancellation did not create a workflow run.")
+                throw DIssue("Cancellation did not create a workflow run.")
             }
             guard cancelledRun.status == .cancelled else {
-                throw WorkflowIssue("Observed request ended as \(cancelledRun.status.rawValue), so cancellation evidence is not satisfied.")
+                throw DIssue("Observed request ended as \(cancelledRun.status.rawValue), so cancellation evidence is not satisfied.")
             }
             guard let cancelledCheckpoint = cancelledRun.planCheckpoint else {
-                throw WorkflowIssue("Cancelled run did not retain a checkpoint.")
+                throw DIssue("Cancelled run did not retain a checkpoint.")
             }
             let cancelledRecords = cancelledCheckpoint.records.filter { $0.step.node.id == first.id }
             guard cancelledRecords.count == 1 else {
-                throw WorkflowIssue("Cancelled request must retain exactly one call record.")
+                throw DIssue("Cancelled request must retain exactly one call record.")
             }
             let cancelledRecord = cancelledRecords[0]
             guard cancelledRecord.step.status == .cancelled else {
-                throw WorkflowIssue("Cancelled call record is not terminally cancelled.")
+                throw DIssue("Cancelled call record is not terminally cancelled.")
             }
             guard let observedRuntimeRunID = observation.runtimeRunID,
                   observedRuntimeRunID == cancelledRecord.id else {
-                throw WorkflowIssue("Observed runtime identity does not match the cancelled call/request identity.")
+                throw DIssue("Observed runtime identity does not match the cancelled call/request identity.")
             }
             let idleAfterCancel = await runtime.status()
             guard idleAfterCancel.activeRunID == nil, idleAfterCancel.queuedRunIDs.isEmpty else {
-                throw WorkflowIssue("Runtime was not drained before the next request.")
+                throw DIssue("Runtime was not drained before the next request.")
             }
             guard !services.hasPendingSaves else {
-                throw WorkflowIssue("Cancelled request left an unpublished result pending.")
+                throw DIssue("Cancelled request left an unpublished result pending.")
             }
 
             await subject.run(target: second.id, only: true)
             guard subject.errorMessage == nil else {
-                throw WorkflowIssue(subject.errorMessage ?? "Post-cancel request failed without an error message.")
+                throw DIssue(subject.errorMessage ?? "Post-cancel request failed without an error message.")
             }
             guard let recoveryRun = subject.runs.last else {
-                throw WorkflowIssue("Post-cancel request did not create a run.")
+                throw DIssue("Post-cancel request did not create a run.")
             }
             guard recoveryRun.status == .completed else {
-                throw WorkflowIssue("Post-cancel run status was \(recoveryRun.status.rawValue), expected completed.")
+                throw DIssue("Post-cancel run status was \(recoveryRun.status.rawValue), expected completed.")
             }
             guard recoveryRun.id != cancelledRun.id else {
-                throw WorkflowIssue("Post-cancel execution reused the cancelled run identity.")
+                throw DIssue("Post-cancel execution reused the cancelled run identity.")
             }
             guard let recoveryCheckpoint = recoveryRun.planCheckpoint else {
-                throw WorkflowIssue("Post-cancel run did not retain a checkpoint.")
+                throw DIssue("Post-cancel run did not retain a checkpoint.")
             }
             let recoveryRecords = recoveryCheckpoint.records.filter { $0.step.node.id == second.id }
             guard recoveryRecords.count == 1 else {
-                throw WorkflowIssue("Post-cancel request must retain exactly one call record.")
+                throw DIssue("Post-cancel request must retain exactly one call record.")
             }
             let recoveryRecord = recoveryRecords[0]
             guard recoveryRecord.step.status == .completed else {
-                throw WorkflowIssue("Post-cancel call did not complete.")
+                throw DIssue("Post-cancel call did not complete.")
             }
             guard recoveryRecord.id != cancelledRecord.id else {
-                throw WorkflowIssue("Post-cancel request reused the cancelled call identity.")
+                throw DIssue("Post-cancel request reused the cancelled call identity.")
             }
             let recoveredText = recoveryRecord.step.outputs["output"]?.datum?.text ?? ""
             guard !recoveredText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw WorkflowIssue("Post-cancel request returned empty text.")
+                throw DIssue("Post-cancel request returned empty text.")
             }
             guard let recoveryRaw = recoveryRecord.step.outputs["raw"]?.asset else {
-                throw WorkflowIssue("Post-cancel request has no raw text asset.")
+                throw DIssue("Post-cancel request has no raw text asset.")
             }
             let rawData = try await store.workflowData(recoveryRaw)
             guard String(data: rawData, encoding: .utf8) == recoveredText else {
-                throw WorkflowIssue("Post-cancel raw asset and structured output differ.")
+                throw DIssue("Post-cancel raw asset and structured output differ.")
             }
             let idleAfterRecovery = await runtime.status()
             guard idleAfterRecovery.activeRunID == nil, idleAfterRecovery.queuedRunIDs.isEmpty else {
-                throw WorkflowIssue("Runtime was not idle after the recovery request.")
+                throw DIssue("Runtime was not idle after the recovery request.")
             }
             guard resolvedModelIDs == [identity, identity] else {
-                throw WorkflowIssue("Expected one model resolution per real request, got \(resolvedModelIDs).")
+                throw DIssue("Expected one model resolution per real request, got \(resolvedModelIDs).")
             }
 
             await subject.save()
             guard subject.errorMessage == nil, !subject.hasPendingSaves else {
-                throw WorkflowIssue(subject.errorMessage ?? "Cancellation acceptance still has pending saves.")
+                throw DIssue(subject.errorMessage ?? "Cancellation acceptance still has pending saves.")
             }
             let stateAfterRuns = try await store.workflowState()
             guard let archive = stateAfterRuns.archive else {
-                throw WorkflowIssue("Cancellation project has no workflow archive.")
+                throw DIssue("Cancellation project has no workflow archive.")
             }
             guard archive.runs.count == 2 else {
-                throw WorkflowIssue("Cancellation acceptance expected exactly two workflow runs.")
+                throw DIssue("Cancellation acceptance expected exactly two workflow runs.")
             }
             guard archive.assets.count == 2 else {
-                throw WorkflowIssue("Expected one protected original asset and one recovery request asset.")
+                throw DIssue("Expected one protected original asset and one recovery request asset.")
             }
             guard archive.assets.allSatisfy({ $0.stepID != cancelledRecord.id }) else {
-                throw WorkflowIssue("Cancelled call published an asset after cancellation.")
+                throw DIssue("Cancelled call published an asset after cancellation.")
             }
             let requestAssets = archive.assets.filter { $0.request != nil }
             guard requestAssets.count == 1 else {
-                throw WorkflowIssue("Only the post-cancel request may be persisted as submitted output.")
+                throw DIssue("Only the post-cancel request may be persisted as submitted output.")
             }
             let nonRequestAssets = archive.assets.filter { $0.request == nil }
             guard nonRequestAssets == [frozenOriginalRecord] else {
-                throw WorkflowIssue("The protected original workflow asset record changed.")
+                throw DIssue("The protected original workflow asset record changed.")
             }
             let requestAsset = requestAssets[0]
             guard requestAsset.stepID == recoveryRecord.id,
                   requestAsset.reference == recoveryRaw,
                   requestAsset.parents.isEmpty else {
-                throw WorkflowIssue("Post-cancel request provenance contains stale cancelled data.")
+                throw DIssue("Post-cancel request provenance contains stale cancelled data.")
             }
             guard let request = requestAsset.request else {
-                throw WorkflowIssue("Post-cancel request metadata is missing.")
+                throw DIssue("Post-cancel request metadata is missing.")
             }
             guard request.id == recoveryRecord.id, request.model == reference else {
-                throw WorkflowIssue("Post-cancel request identity or fixed model changed.")
+                throw DIssue("Post-cancel request identity or fixed model changed.")
             }
             guard case .text(let textRequest) = request.input else {
-                throw WorkflowIssue("Post-cancel request is not a text request.")
+                throw DIssue("Post-cancel request is not a text request.")
             }
             guard textRequest.prompt == recoveryTask,
                   textRequest.maxTokens == 64,
                   textRequest.temperature == 0 else {
-                throw WorkflowIssue("Post-cancel request contains stale or changed request fields.")
+                throw DIssue("Post-cancel request contains stale or changed request fields.")
             }
             let manifestAfterRuns = await store.snapshot()
             guard manifestAfterRuns.documents.first(where: { $0.id == frozenOriginalDocument.id }) == frozenOriginalDocument else {
-                throw WorkflowIssue("The protected original text document changed during cancellation or recovery.")
+                throw DIssue("The protected original text document changed during cancellation or recovery.")
             }
             guard manifestAfterRuns.assets.first(where: { $0.id == frozenOriginalAsset.id }) == frozenOriginalAsset else {
-                throw WorkflowIssue("The protected original project asset changed during cancellation or recovery.")
+                throw DIssue("The protected original project asset changed during cancellation or recovery.")
             }
             guard try await store.workflowData(frozenOriginalRecord.reference) == protectedAssetData else {
-                throw WorkflowIssue("The protected original asset bytes changed during cancellation or recovery.")
+                throw DIssue("The protected original asset bytes changed during cancellation or recovery.")
             }
 
             subject.deactivateAfterClose()
@@ -548,17 +548,17 @@ struct NodeLanguageTextControlRealTests {
             reopenedStore = reopened
             let reopenedManifest = await reopened.snapshot()
             guard reopenedManifest.documents.first(where: { $0.id == frozenOriginalDocument.id }) == frozenOriginalDocument else {
-                throw WorkflowIssue("The protected original text document changed after reopen.")
+                throw DIssue("The protected original text document changed after reopen.")
             }
             guard reopenedManifest.assets.first(where: { $0.id == frozenOriginalAsset.id }) == frozenOriginalAsset else {
-                throw WorkflowIssue("The protected original project asset changed after reopen.")
+                throw DIssue("The protected original project asset changed after reopen.")
             }
             let reopenedState = try await reopened.workflowState()
             guard reopenedState.archive == archive else {
-                throw WorkflowIssue("Cancellation workflow archive changed after reopen.")
+                throw DIssue("Cancellation workflow archive changed after reopen.")
             }
             guard try await reopened.workflowData(frozenOriginalRecord.reference) == protectedAssetData else {
-                throw WorkflowIssue("The protected original asset bytes changed after reopen.")
+                throw DIssue("The protected original asset bytes changed after reopen.")
             }
             try await reopened.close()
             reopenedStore = nil
@@ -637,7 +637,7 @@ struct NodeLanguageTextControlRealTests {
             do {
                 try writeReport(failureReport, to: root.appendingPathComponent("real-result-failure.json"))
             } catch {
-                throw WorkflowIssue(
+                throw DIssue(
                     "Cancellation failure: \(primaryError.localizedDescription); cleanup: \(cleanupErrors); failure evidence write failed: \(error.localizedDescription)"
                 )
             }
@@ -661,7 +661,7 @@ struct NodeLanguageTextControlRealTests {
 
     private func node(_ operationID: String, title: String) throws -> WorkflowNode {
         guard let operation = WorkflowRegistry.standard.operation(operationID) else {
-            throw WorkflowIssue("Text-control acceptance requires unregistered operation \(operationID).")
+            throw DIssue("Text-control acceptance requires unregistered operation \(operationID).")
         }
         var result = operation.definition.makeNode()
         result.title = title

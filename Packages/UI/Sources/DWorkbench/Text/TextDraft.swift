@@ -26,7 +26,7 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
         }
     }
 
-    var presentation: WorkflowIssue {
+    var presentation: DIssue {
         switch self {
         case .inferenceFailed(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.draft.inferenceFailed", arguments: arguments)
         case .textTooLarge: return .init(localizedDescription, code: "media.draft.textTooLarge")

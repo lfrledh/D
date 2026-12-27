@@ -21,7 +21,7 @@ public struct WorkflowInputContract: Sendable {
         if case .invoke(_, let body) = step.kind, let field = body.interface.inputs.first(where: { $0.name == portID }) {
             port = .init(portID, field.name, kinds: field.type.portKinds); schema = field.type
         } else {
-            guard let input = registry.definition(for: step.node, tools: tools)?.inputs.first(where: { $0.id == portID }) else { throw WorkflowIssue("接收端口不存在。", code: "workflow.issue.receiverPortMissing") }
+            guard let input = registry.definition(for: step.node, tools: tools)?.inputs.first(where: { $0.id == portID }) else { throw DIssue("接收端口不存在。", code: "workflow.issue.receiverPortMissing") }
             port = input
             if case .loop(_, let state, _, _) = step.kind, portID == "input" { schema = state }
             else { schema = step.node.dataConfiguration?.fields.first(where: { $0.name == portID })?.type }
@@ -46,10 +46,10 @@ public struct WorkflowInputContract: Sendable {
         }
     }
     public func validate(_ value: WorkflowValue) throws {
-        guard port.kinds.contains(value.kind) else { throw WorkflowIssue("内容类型与接收端口不匹配。", nodeID: node.id, port: port.id, code: "workflow.validation.inputContentTypeMismatch") }
+        guard port.kinds.contains(value.kind) else { throw DIssue("内容类型与接收端口不匹配。", nodeID: node.id, port: port.id, code: "workflow.validation.inputContentTypeMismatch") }
         if port.assetListKind != nil { _ = try port.resolveAssets(value) }
         if let schema {
-            guard let datum = value.datum else { throw WorkflowIssue("接收端需要明确的数据结构。", code: "workflow.issue.receiverSchemaRequired") }
+            guard let datum = value.datum else { throw DIssue("接收端需要明确的数据结构。", code: "workflow.issue.receiverSchemaRequired") }
             try datum.validate(as: schema)
         }
         switch value {
@@ -62,11 +62,11 @@ public struct WorkflowInputContract: Sendable {
             default: break
             }
         case .asset(let reference):
-            guard reference.sha256.count == 64, reference.sha256.allSatisfy({ $0.isHexDigit }) else { throw WorkflowIssue("资产摘要无效。", code: "workflow.issue.assetDigestInvalid") }
+            guard reference.sha256.count == 64, reference.sha256.allSatisfy({ $0.isHexDigit }) else { throw DIssue("资产摘要无效。", code: "workflow.issue.assetDigestInvalid") }
         case .collection(let values):
-            guard Set(values.map(\.id)).count == values.count else { throw WorkflowIssue("候选身份重复。", code: "workflow.issue.duplicateCandidateIdentity") }
+            guard Set(values.map(\.id)).count == values.count else { throw DIssue("候选身份重复。", code: "workflow.issue.duplicateCandidateIdentity") }
         case .receipt(let receipt):
-            guard receipt.names.count == receipt.hashes.count else { throw WorkflowIssue("导出回执结构无效。", code: "workflow.issue.exportReceiptInvalid") }
+            guard receipt.names.count == receipt.hashes.count else { throw DIssue("导出回执结构无效。", code: "workflow.issue.exportReceiptInvalid") }
         }
     }
     public func compatibility(with value: WorkflowValue, decodedAsset: WorkflowDatum? = nil) -> WorkflowInputCompatibilityResult {
@@ -89,9 +89,9 @@ public struct WorkflowInputContract: Sendable {
             if let schema, case .data(.text(let text)) = value, (try? WorkflowStructuredText.parse(text, as: schema)) != nil {
                 return .init(status: .conversion, reason: "可经 JSON 检查（严格）再读取报告的 data 字段得到接收结构；不会自动转换。", converter: "d.value.validate", reasonCode: "conversion")
             }
-            let issue = WorkflowIssue.presentation(for: error)
+            let issue = DIssue.presentation(for: error)
             return .init(status: .incompatible, reason: error.localizedDescription, converter: nil,
-                diagnosticCode: issue?.code, diagnosticArguments: issue?.arguments ?? WorkflowIssue.causeArguments(for: error))
+                diagnosticCode: issue?.code, diagnosticArguments: issue?.arguments ?? DIssue.causeArguments(for: error))
         }
     }
     public static func conceptIdentity(of datum: WorkflowDatum) -> SharedLibraryConcept? {

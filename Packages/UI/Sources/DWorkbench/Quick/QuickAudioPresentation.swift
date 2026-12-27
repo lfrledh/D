@@ -16,7 +16,7 @@ public enum QuickAudioPresentation: Sendable, Equatable {
         guard draft.inputs.isEmpty, draft.node.dataConfiguration == nil else { return true }
         return form == .aceGenerate && draft.node.parameters["mode"]?.string != "generate"
     }
-    public static func validationIssue(_ draft: QuickDraft) -> WorkflowIssue? {
+    public static func validationIssue(_ draft: QuickDraft) -> DIssue? {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return nil }
         if requiresWorkflow(draft) {
             return .init("This creation uses advanced audio settings. Continue in the node workflow.", code: "quick.audio.complex")
@@ -56,7 +56,7 @@ public enum QuickAudioPresentation: Sendable, Equatable {
         }
         return nil
     }
-    public static func batchIssue(_ draft: QuickDraft) -> WorkflowIssue? {
+    public static func batchIssue(_ draft: QuickDraft) -> DIssue? {
         guard form(for: draft) != nil, draft.attempts > 1,
               let seed = UInt64(draft.node.parameters["seed"]?.string ?? "") else { return nil }
         let (last, overflow) = seed.addingReportingOverflow(UInt64(draft.attempts - 1))

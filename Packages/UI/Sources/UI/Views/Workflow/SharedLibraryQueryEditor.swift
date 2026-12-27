@@ -70,7 +70,7 @@ struct SharedLibraryQueryDraft {
     var query: SharedLibraryQuery
     init(query: SharedLibraryQuery, context: String) { original = query; self.query = query; self.context = context }
     func validated(current: SharedLibraryQuery, context: String) throws -> SharedLibraryQuery {
-        guard current == original, context == self.context else { throw WorkflowIssue("The filter context changed. Reopen the filter editor.", code: "library.filterContextChanged") }
+        guard current == original, context == self.context else { throw DIssue("The filter context changed. Reopen the filter editor.", code: "library.filterContextChanged") }
         try query.scope?.validate(); try query.properties?.validate(); try query.facts?.validate()
         return query
     }

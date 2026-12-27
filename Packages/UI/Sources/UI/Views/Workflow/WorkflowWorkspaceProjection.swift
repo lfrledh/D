@@ -155,7 +155,7 @@ struct WorkflowWorkspaceRunOptions: Equatable {
 struct WorkflowWorkspaceRunDraft: Identifiable {
     let id = UUID()
     var checkedBatch: Bool?
-    var blocker: WorkflowIssue?
+    var blocker: DIssue?
     let owner: ObjectIdentifier
     let project: UUID?
     let instance: UUID?
@@ -174,7 +174,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         switch mode { case 1: .only(target); case 2: .downstream(target,includingAnchor:true); case 3: .downstream(target,includingAnchor:false); default: .through(target) }
     }
     @MainActor init(controller:WorkflowController,target:UUID,mode:Int) throws {
-        guard let graph=controller.rootGraph,controller.bodyPath.isEmpty else { throw WorkflowIssue("Root workflow required", code: "workflow.plan.rootRequired") }
+        guard let graph=controller.rootGraph,controller.bodyPath.isEmpty else { throw DIssue("Root workflow required", code: "workflow.plan.rootRequired") }
         self.owner=ObjectIdentifier(controller);project=controller.projectID;instance=controller.projectInstanceID
         self.graph=graph;tools=controller.tools;defaults=controller.services.capturedModelDefaults()
         self.target=target;self.mode=mode; runs=controller.runs

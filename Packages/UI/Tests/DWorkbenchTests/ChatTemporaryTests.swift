@@ -6,7 +6,7 @@ import Testing
 
 private actor TemporaryFixtureEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("This lifecycle fixture must not run inference")
+        throw DIssue("This lifecycle fixture must not run inference")
     }
 }
 @Suite("Temporary chat ownership", .serialized) @MainActor
@@ -124,8 +124,8 @@ struct ChatTemporaryTests {
                                finalText: "final", finishReason: .stop)
         let wire = try await chat.store.publishWorkflowAsset(data: WorkflowTextResponseFile.encode(raw),
             mediaType: WorkflowTextResponseFile.mediaType, name: "raw", operationID: "fixture").record.reference
-        await #expect(throws: WorkflowIssue.self) { _ = try await chat.retainTemporaryText(wire, in: destination) }
-        await #expect(throws: WorkflowIssue.self) { _ = try await destination.copyWorkflowAsset(output, from: chat.store) }
+        await #expect(throws: DIssue.self) { _ = try await chat.retainTemporaryText(wire, in: destination) }
+        await #expect(throws: DIssue.self) { _ = try await destination.copyWorkflowAsset(output, from: chat.store) }
         #expect(try await destination.workflowState().archive?.assets.isEmpty == true)
         let retained = try await chat.retainTemporaryText(output, in: destination)
         let archive = try #require(try await destination.workflowState().archive)
@@ -227,12 +227,12 @@ struct ChatTemporaryTests {
         let closed = try await owner.endTemporaryChat()
         #expect(closed == .closedWithCache && owner.temporaryChatSession == nil)
         let privateRoot = chat.store.rootURL
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             let leak = try await ProjectStore.open(at: privateRoot)
             try await leak.close()
         }
         let copy = parent.appendingPathComponent("copy.dproject")
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await ProjectBackup.copyReadOnlyProject(at: privateRoot, to: copy)
         }
         #expect(!FileManager.default.fileExists(atPath: copy.path))

@@ -1,3 +1,5 @@
+import DCore
+import DDocuments
 import Foundation
 import UniformTypeIdentifiers
 
@@ -63,7 +65,7 @@ public struct ImageCodecRegistry: Sendable {
 
     // HEIC is an original asset, not an encoding choice. Explicitly injected
     // registries still control the entire set of input and output formats.
-    func inputFormat(for data: Data) throws -> (formatID: String, typeIdentifier: String) {
+    package func inputFormat(for data: Data) throws -> (formatID: String, typeIdentifier: String) {
         if acceptsHEIC, ImageReferencePixels.mediaType(of: data) == "image/heic" {
             return ("heic", UTType.heic.identifier)
         }

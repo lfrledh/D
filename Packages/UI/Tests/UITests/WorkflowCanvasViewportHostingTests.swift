@@ -10,7 +10,7 @@ private actor ViewportNoInferenceEngine: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
-        throw WorkflowIssue("Canvas navigation must not run inference")
+        throw DIssue("Canvas navigation must not run inference")
     }
 }
 
@@ -68,8 +68,8 @@ struct WorkflowCanvasViewportHostingTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in menu test") },
-            resolveImage: { throw WorkflowIssue("No model in menu test") })
+            resolveText: { throw DIssue("No model in menu test") },
+            resolveImage: { throw DIssue("No model in menu test") })
         let controller = WorkflowController(services: services)
         await controller.load()
         controller.addExample("template")
@@ -219,8 +219,8 @@ struct WorkflowCanvasViewportHostingTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in viewport test") },
-            resolveImage: { throw WorkflowIssue("No model in viewport test") })
+            resolveText: { throw DIssue("No model in viewport test") },
+            resolveImage: { throw DIssue("No model in viewport test") })
         let controller = WorkflowController(services: services)
         await controller.load()
         let asset = root.appendingPathComponent("source.txt")

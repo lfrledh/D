@@ -10,10 +10,10 @@ struct WorkflowPlanTests {
         var calculations = 0, failSave = true
         let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in
             calculations += 1
-            throw WorkflowIssue("raw calculation failure", code: "workflow.issue.fieldMissing", arguments: ["part": "input.amount"])
+            throw DIssue("raw calculation failure", code: "workflow.issue.fieldMissing", arguments: ["part": "input.amount"])
         }, save: { checkpoint in
             if failSave && checkpoint.records.contains(where: { $0.step.status == .failed }) {
-                throw WorkflowIssue("raw disk failure", code: "workflow.status.pendingSave")
+                throw DIssue("raw disk failure", code: "workflow.status.pendingSave")
             }
         })
         do { _ = try await executor.execute(.init(plan: plan)); Issue.record("Expected controlled save failure") } catch {}
@@ -107,7 +107,7 @@ struct WorkflowPlanTests {
         #expect(try compiler.compile(graph).steps.count == 3)
         #expect(try compiler.compile(graph, target: sink.id).steps.map(\.node.id) == [source.id, sink.id])
         #expect(try compiler.compile(graph, target: sink.id, only: true).steps.map(\.node.id) == [sink.id])
-        #expect(throws: WorkflowIssue.self) { try compiler.compile(graph, only: true) }
+        #expect(throws: DIssue.self) { try compiler.compile(graph, only: true) }
     }
 
     @Test func compilerUsesToolInterfacesForNamedInvokePortsAndRejectsBadIdentity() throws {
@@ -140,7 +140,7 @@ struct WorkflowPlanTests {
         #expect(compiledBody.interface.outputs.first?.name == "answer")
 
         invoke.control = .invoke(.init(id: tool.id, version: tool.version, digest: "bad"))
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowPlanCompiler(registry: registry).compile(WorkflowGraph(nodes: [invoke]), tools: [tool])
         }
     }
@@ -151,7 +151,7 @@ struct WorkflowPlanTests {
         var invoke = try makeNode("d.control.invoke", registry: registry)
         invoke.control = .invoke(.init(id: id, version: 1, digest: "self-reference"))
         let tool = WorkflowToolDefinition(id: id, name: "recursive", graph: WorkflowGraph(nodes: [invoke]))
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowPlanCompiler(registry: registry).compile(WorkflowGraph(), tools: [tool])
         }
     }
@@ -366,7 +366,7 @@ struct WorkflowPlanTests {
 
         var stale = saving
         stale.error = "stale"
-        await #expect(throws: WorkflowIssue.self) { try await executor.execute(stale) }
+        await #expect(throws: DIssue.self) { try await executor.execute(stale) }
         failSave = false
         let completed = try await executor.execute(saving)
         #expect(completed.state == .completed)
@@ -405,7 +405,7 @@ struct WorkflowPlanTests {
         #expect(firstSaving.state == .saving)
         #expect(calls == 1)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await executor.execute(firstSaving)
         }
         let secondSaving = try #require(executor.checkpoint)
@@ -414,7 +414,7 @@ struct WorkflowPlanTests {
         #expect(secondSaving.outputs.isEmpty)
         #expect(calls == 1)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await executor.execute(secondSaving)
         }
         let stillSaving = try #require(executor.checkpoint)
@@ -580,7 +580,7 @@ struct WorkflowPlanTests {
         waiting.records[humanIndex].step.humanTask?.draft = .text("kept draft")
         waiting.records[humanIndex].step.humanTask?.decision = .text("wrong type")
 
-        await #expect(throws: WorkflowIssue.self) { try await executor.execute(waiting) }
+        await #expect(throws: DIssue.self) { try await executor.execute(waiting) }
         let stillWaiting = try #require(executor.checkpoint)
         #expect(stillWaiting.state == .waiting)
         #expect(stillWaiting.records.first(where: { $0.step.node.id == branch.id })?.step.status == .running)
@@ -631,7 +631,7 @@ struct WorkflowPlanTests {
         waiting.records[humanIndex].step.humanTask?.draft = .text("map draft")
         waiting.records[humanIndex].step.humanTask?.decision = .text("wrong type")
 
-        await #expect(throws: WorkflowIssue.self) { try await executor.execute(waiting) }
+        await #expect(throws: DIssue.self) { try await executor.execute(waiting) }
         let stillWaiting = try #require(executor.checkpoint)
         #expect(stillWaiting.state == .waiting)
         #expect(stillWaiting.records.first(where: { $0.step.node.id == map.id })?.step.status == .running)

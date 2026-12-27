@@ -41,7 +41,7 @@ import Foundation
         var binding = false
         init(_ error: any Error, label: String? = nil, binding: Bool = false) {
             raw = error.localizedDescription
-            let presentation = WorkflowIssue.presentation(for: error)
+            let presentation = DIssue.presentation(for: error)
             key = presentation?.code ?? "workflow.stepStatus.failed"; arguments = presentation?.arguments ?? ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)]
             self.label = label.map(ItemLabel.original); self.binding = binding
         }
@@ -78,9 +78,9 @@ import Foundation
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             return urls.map(Item.file)
         }
-        if StillImageDrop.webOnly(pasteboard) { throw WorkflowIssue("image.drop.webOnly", code: "image.drop.webOnly") }
+        if StillImageDrop.webOnly(pasteboard) { throw DIssue("image.drop.webOnly", code: "image.drop.webOnly") }
         if let png = StillImageDrop.clipboard(pasteboard) { return [.png(png)] }
-        throw WorkflowIssue("剪贴板没有本地文件或PNG图像。", code: "quick.input.issue.emptyClipboard")
+        throw DIssue("剪贴板没有本地文件或PNG图像。", code: "quick.input.issue.emptyClipboard")
     }
 
     static func run(_ items: [Item], quick: QuickGenerationController, draft: QuickDraft,
@@ -113,7 +113,7 @@ import Foundation
                 var admitted: [(reference: WorkflowAssetReference, label: ItemLabel)] = []
                 switch item {
                 case .file, .stagedFile:
-                    guard let url = item.fileURL, url.isFileURL else { throw WorkflowIssue("只接受本地文件URL。", code: "quick.input.issue.localFileOnly") }
+                    guard let url = item.fileURL, url.isFileURL else { throw DIssue("只接受本地文件URL。", code: "quick.input.issue.localFileOnly") }
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     let reference = try await destination.importWorkflowMediaFile(at: url).record.reference
@@ -136,27 +136,27 @@ import Foundation
                         source = destination
                         sourceManifest = manifest
                     } else {
-                        guard let resolveSharedAsset else { throw WorkflowIssue("请先打开来源项目，再拖入该素材。", code: "quick.input.issue.openSource") }
+                        guard let resolveSharedAsset else { throw DIssue("请先打开来源项目，再拖入该素材。", code: "quick.input.issue.openSource") }
                         source = try await resolveSharedAsset(projectID, instanceID)
                         try quick.checkInputActivity(activity)
                         sourceManifest = await source.snapshot()
                         try quick.checkInputActivity(activity)
                     }
                     guard sourceManifest.id == projectID, instanceID == nil || sourceManifest.effectiveInstanceID == instanceID else {
-                        throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                        throw DIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
                     }
                     var resolved: [(reference: WorkflowAssetReference, label: ItemLabel)] = []
                     for member in selection.members {
                         try quick.checkInputActivity(activity)
                         guard let asset = sourceManifest.assets.first(where: { $0.id == member.id }) else {
-                            throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
+                            throw DIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
                         }
                         label = asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? .owned("quick.input.issue.asset", ["id": String(member.id.uuidString.prefix(8))])
                             : .owned("quick.input.issue.assetNamed", ["name": asset.name])
                         let pinned = try await member.resolve(in: source)
                         guard pinned.assetID == member.id, pinned.projectID == projectID else {
-                            throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                            throw DIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
                         }
                         resolved.append((pinned, label))
                     }
@@ -208,7 +208,7 @@ import Foundation
             try quick.checkInputActivity(activity)
             // A corrupt saved input needs an explicit user action, never an implicit repair.
             if let saved = draft.inputs[port.id] { _ = try port.resolveAssets(saved) }
-            guard quick.store === destination else { throw WorkflowIssue("项目已改变；素材已保留在资料库，未修改当前输入。", code: "quick.input.issue.projectChanged") }
+            guard quick.store === destination else { throw DIssue("项目已改变；素材已保留在资料库，未修改当前输入。", code: "quick.input.issue.projectChanged") }
             try quick.checkInputActivity(activity)
             try quick.commitImportedAssets(compatible, port: port, draftID: draft.id,
                                            expectedNode: draft.node, expectedInputs: draft.inputs, admittedActivity: activity)

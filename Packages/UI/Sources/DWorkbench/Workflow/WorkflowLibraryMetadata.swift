@@ -6,12 +6,12 @@ public enum LibraryTagsError: Error, Equatable, LocalizedError, Sendable {
     case tooManyTags(maximum: Int)
     case tagTooLong(tag: String, maximumCharacters: Int)
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         switch self {
-        case .emptyTag: WorkflowIssue(localizedDescription, code: "library.tags.emptyTag")
-        case .duplicateTag(let tag): WorkflowIssue(localizedDescription, code: "library.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
-        case .tooManyTags(let maximum): WorkflowIssue(localizedDescription, code: "library.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
-        case .tagTooLong(let tag, let maximumCharacters): WorkflowIssue(localizedDescription, code: "library.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
+        case .emptyTag: DIssue(localizedDescription, code: "library.tags.emptyTag")
+        case .duplicateTag(let tag): DIssue(localizedDescription, code: "library.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
+        case .tooManyTags(let maximum): DIssue(localizedDescription, code: "library.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
+        case .tagTooLong(let tag, let maximumCharacters): DIssue(localizedDescription, code: "library.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
         }
     }
 

@@ -88,7 +88,7 @@ import Observation
         saving = true; failure = nil; failureKey = nil; failureArguments = [:]
         Task { @MainActor in
             do { try await save(); guard active else { return }; saving = false; asksToClose = false; pendingClose = false; commit() }
-            catch { guard active else { return }; saving = false; pendingClose = false; failure = error.localizedDescription; let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.status.pendingSave"); failureKey = issue.code; failureArguments = issue.arguments ?? [:] }
+            catch { guard active else { return }; saving = false; pendingClose = false; failure = error.localizedDescription; let issue = DIssue(presenting: error, fallbackCode: "workflow.status.pendingSave"); failureKey = issue.code; failureArguments = issue.arguments ?? [:] }
         }
     }
 }

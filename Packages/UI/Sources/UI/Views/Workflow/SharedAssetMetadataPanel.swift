@@ -264,7 +264,7 @@ struct AssetAnnotationEditor: View {
     }
     private func saveDraft() async throws {
         try validate()
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue(t("resultName"), code: "metadata.panel.resultName") }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DIssue(t("resultName"), code: "metadata.panel.resultName") }
         try await save(.init(name: name, note: note, favorite: favorite))
     }
 }

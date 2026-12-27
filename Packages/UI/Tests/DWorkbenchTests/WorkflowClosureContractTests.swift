@@ -22,19 +22,19 @@ import Testing
         try WorkflowBatchValidation.validate([], runs: [run])
         // An old absent marker does not grant the new ordinary-run exception.
         run.planCheckpoint?.batchSeeds?.singleRun = nil
-        #expect(throws: WorkflowIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
+        #expect(throws: DIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
         run.planCheckpoint = checkpoint
         run.planCheckpoint?.batchSeeds?.assignments.append(.init(path: [.node(text.id)], value: "7"))
-        #expect(throws: WorkflowIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
+        #expect(throws: DIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
         run.planCheckpoint = checkpoint
         run.planCheckpoint?.batchSeeds?.strategy = .automatic
-        #expect(throws: WorkflowIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
+        #expect(throws: DIssue.self) { try WorkflowBatchValidation.validate([], runs: [run]) }
         run.planCheckpoint = checkpoint
         run.scope = .init(selection: .only(random.id), recomputeSelected: true)
         let stage = WorkflowBatchStage(name: "Controlled batch", repetitions: 1,
             attempts: [.init(ordinal: 1, runID: run.id)])
-        #expect(throws: WorkflowIssue.self) { try WorkflowBatchValidation.validate([stage], runs: [run]) }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) { try WorkflowBatchValidation.validate([stage], runs: [run]) }
+        #expect(throws: DIssue.self) {
             _ = try WorkflowBatchSeedSchedule.allocate(plan: plan, strategy: .fixed, count: 2,
                 registry: registry, nextSeed: { 42 }, singleRun: true)
         }
@@ -120,7 +120,7 @@ import Testing
         #expect(mismatch.status == .incompatible)
         #expect(mismatch.diagnosticCode != nil)
             node.operationID = "custom.unknown"; node.title = "音符序列"
-            #expect(throws: WorkflowIssue.self) { try WorkflowInputContract(step: .init(node: node, inputs: []), portID: port) }
+            #expect(throws: DIssue.self) { try WorkflowInputContract(step: .init(node: node, inputs: []), portID: port) }
         }
     }
     @Test @MainActor func contentFiltersDoNotConfuseAssetsWithOperationOutputs() throws {

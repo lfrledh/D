@@ -325,7 +325,7 @@ struct WorkflowGraphSurface: View {
                         Task { @MainActor in
                             do {
                                 let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
-                                guard controller.isCurrent(target) else { throw WorkflowIssue("Drop target changed.", code: "container.stale") }
+                                guard controller.isCurrent(target) else { throw DIssue("Drop target changed.", code: "container.stale") }
                                 if custom {
                                     let value = try WorkflowCanvasTransfer.decode(bytes)
                                     if value.libraryPayload != nil, case .port(let port) = destination {
@@ -333,17 +333,17 @@ struct WorkflowGraphSurface: View {
                                             libraryDropIssues.report(message.reason, code: message.code, arguments: message.arguments ?? [:], scope: scope, token: issueToken)
                                         }
                                     } else {
-                                        if value.libraryPayload != nil, destination == .blocked { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
+                                        if value.libraryPayload != nil, destination == .blocked { throw DIssue("Drop target does not accept this source.", code: "container.dropTarget") }
                                         _ = acceptSurfaceDrop([value], at: raw, scope: scope)
                                     }
                                 }
                                 else if let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL {
-                                    guard destination == .canvas else { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
+                                    guard destination == .canvas else { throw DIssue("Drop target does not accept this source.", code: "container.dropTarget") }
                                     _ = await acceptFileDrop([url], at: raw, scope: scope)
                                 } else { throw CocoaError(.fileReadUnsupportedScheme) }
                             } catch {
                                 guard !Task.isCancelled, controller.isCurrent(target) else { return }
-                                let issue = WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed")
+                                let issue = DIssue(presenting: error, fallbackCode: "container.issue.actionFailed")
                                 controller.reportIssue(issue)
                                 libraryDropIssues.report(issue.reason, code: issue.code, arguments: issue.arguments ?? [:], scope: scope, token: issueToken)
                             }
@@ -953,7 +953,7 @@ struct WorkflowGraphSurface: View {
 
     private func reportImageDrop(_ error: Error, scope: WorkflowCanvasScope, token: UUID) {
         guard libraryDropIssues.token(for: scope) == token else { return }
-        let issue = WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
+        let issue = DIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
         controller.reportIssue(issue)
         libraryDropIssues.report(issue.reason, code: issue.code, arguments: issue.arguments ?? [:], scope: scope, token: token)
     }
@@ -963,7 +963,7 @@ struct WorkflowGraphSurface: View {
         guard !readOnly, controller.canEditCanvas, let target = controller.canvasInsertionTarget() else { return false }
         let token = libraryDropIssues.begin(scope: scope)
         guard destination == .canvas, reads.count == 1, reads.first?.count == 1 else {
-            reportImageDrop(WorkflowIssue("Drop a single image on blank canvas.", code: "container.dropTarget"),
+            reportImageDrop(DIssue("Drop a single image on blank canvas.", code: "container.dropTarget"),
                             scope: scope, token: token)
             return true
         }
@@ -989,7 +989,7 @@ struct WorkflowGraphSurface: View {
               !readOnly, controller.canEditCanvas, controller.readOnlyReason == nil,
               controller.graph == nil || scope.isCurrent(in: controller) else { return false }
         if intersectsNode(rawPoint) {
-            controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
+            controller.reportIssue(DIssue("Drop target changed", code: "container.dropTarget"))
             return true
         }
         return await onDropCanvasFile(url, rawPoint)
@@ -1019,7 +1019,7 @@ struct WorkflowGraphSurface: View {
         guard scope.isCurrent(in: controller) else { return false }
         if item.libraryPayload != nil {
             if intersectsNode(rawPoint) {
-                controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
+                controller.reportIssue(DIssue("Drop target changed", code: "container.dropTarget"))
                 return true
             }
         }
@@ -1874,7 +1874,7 @@ private struct WorkflowNodeCard: View {
 
     private func acceptAsset(_ items: [WorkflowCanvasTransfer]) -> Bool {
         if items.count == 1, items[0].libraryPayload != nil {
-            controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
+            controller.reportIssue(DIssue("Drop target changed", code: "container.dropTarget"))
             return true
         }
         guard items.count == 1, !readOnly, controller.canEditCanvas,

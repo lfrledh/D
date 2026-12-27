@@ -77,7 +77,7 @@ struct ChatSessionArchiveSelectionTests {
         for version in [0, 5] {
             var unsupported = WorkflowArchive()
             unsupported.version = version
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 try ChatSessionArchiveSelection.make(state: state, archive: unsupported, sessionID: selected.id)
             }
         }
@@ -357,7 +357,7 @@ struct ChatSessionArchiveSelectionTests {
         do {
             _ = try ChatSessionArchiveSelection.make(state: state, archive: archive, sessionID: session.id)
             Issue.record("The 4097th unique external use must be rejected")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.reason == "External personal-memory provenance exceeds the archive limit.")
         }
     }

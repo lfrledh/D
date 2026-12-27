@@ -125,7 +125,7 @@ struct CompiledTextRouteTests {
                       title: module.title, backendID: module.backendID, textCapability: module.capability,
                       validateModel: { .init(directory: $0, revision: revision) })
             }
-            await #expect(throws: WorkflowIssue.self) {
+            await #expect(throws: DIssue.self) {
                 try await adapter("different").validateModel(root)
             }
             let exact = adapter(module.revision)
@@ -133,7 +133,7 @@ struct CompiledTextRouteTests {
                 let reference = try await exact.validateModel(root)
                 #expect(reference.revision == module.revision)
             } else {
-                await #expect(throws: WorkflowIssue.self) { try await exact.validateModel(root) }
+                await #expect(throws: DIssue.self) { try await exact.validateModel(root) }
             }
         }
     }

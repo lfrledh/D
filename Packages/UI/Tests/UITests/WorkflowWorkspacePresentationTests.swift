@@ -12,7 +12,7 @@ private actor WorkspaceNoInference: InferenceEngine {
     private(set) var submissions = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         submissions += 1
-        throw WorkflowIssue("Presentation must not submit inference")
+        throw DIssue("Presentation must not submit inference")
     }
 }
 
@@ -258,7 +258,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let runtime = WorkbenchSession(engine: WorkspaceNoInference(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: .init(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load()
         let a = try await store.publishWorkflowAsset(data: Data("A".utf8), mediaType: "text/plain", name: "A", operationID: "d.text.input")
         let b = try await store.publishWorkflowAsset(data: Data("B".utf8), mediaType: "text/plain", name: "B", operationID: "d.text.input")
@@ -294,15 +294,15 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let failure = WorkflowCandidate(error: "failed before publication", seed: "none")
         #expect(results.keepsVisible(.collection([failure]), store: tags))
         #expect(results.keepsVisible(.data(.text("waiting for a decision")), store: tags))
-        await results.load(identity: .init(controller: controller, references: [b.record.reference])) { throw WorkflowIssue("Read unavailable", code: "project.failure.systemError", arguments: ["systemCode": "28"]) }
+        await results.load(identity: .init(controller: controller, references: [b.record.reference])) { throw DIssue("Read unavailable", code: "project.failure.systemError", arguments: ["systemCode": "28"]) }
         #expect(results.failure?.reason.contains("Read unavailable") == true && !results.isLoading)
         #expect(results.failure?.code == "project.failure.systemError" && results.failure?.arguments?["systemCode"] == "28")
         let before = await store.snapshot()
         let expected = ProjectAssetEditBaseline(project: before, asset: b.asset)
         try await controller.saveAssetAnnotations(expected: expected, name: nil, note: "Saved by current controller", isFavorite: nil)
-        await #expect(throws: WorkflowIssue.self) { try await controller.saveAssetAnnotations(expected: expected, name: nil, note: "Stale draft", isFavorite: nil) }
+        await #expect(throws: DIssue.self) { try await controller.saveAssetAnnotations(expected: expected, name: nil, note: "Stale draft", isFavorite: nil) }
         controller.deactivateAfterClose()
-        await #expect(throws: WorkflowIssue.self) { try await controller.saveAssetAnnotations(expected: expected, name: "Closed writer", note: nil, isFavorite: nil) }
+        await #expect(throws: DIssue.self) { try await controller.saveAssetAnnotations(expected: expected, name: "Closed writer", note: nil, isFavorite: nil) }
         let saved = try await store.assetMetadataSnapshot(id: b.asset.id)
         #expect(saved.asset.name == b.asset.name && saved.asset.note == "Saved by current controller")
         try await store.close()
@@ -317,7 +317,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let runtime = WorkbenchSession(engine: WorkspaceNoInference(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") })
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") })
         let controller = WorkflowController(services: services)
         await controller.load(); controller.addExample("text")
         let graph = try #require(controller.graph), a = graph.nodes[0], b = graph.nodes[1]
@@ -400,7 +400,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let runtime = WorkbenchSession(engine: WorkspaceNoInference(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addExample("text")
         let original = try #require(controller.graph)
         let a = try #require(original.nodes.first { $0.operationID == "d.text.input" })
@@ -590,12 +590,12 @@ extension WorkflowWorkspacePresentationTests {
         let published = try await store.publishWorkflowAsset(data: Data("text".utf8), mediaType: "text/plain", name: "source", operationID: "d.text.input")
         let runtime = WorkbenchSession(engine: WorkspaceNoInference(), backendID: "never", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load()
         let check = WorkflowMetadataTarget.validation(controller: controller, assetID: published.asset.id)
         try check()
         controller.deactivateAfterClose()
-        #expect(throws: WorkflowIssue.self) { try check() }
+        #expect(throws: DIssue.self) { try check() }
         try await store.close()
     }
 }
@@ -725,7 +725,7 @@ extension WorkflowWorkspacePresentationTests {
         do {
             try coordinator.open(target, model: model, language: nil, ownerWindow: window)
             Issue.record("Unavailable viewer admission unexpectedly succeeded")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == expected)
         }
         #expect(coordinator.count == 0)
@@ -739,7 +739,7 @@ extension WorkflowWorkspacePresentationTests {
         let viewer = f.viewer(.init(title: "Original", subtitle: "", value: .data(.text("frozen output"))))
         await viewer.load()?.value
         let generation = viewer.generation, language = UILanguageStore(preferredLanguages: ["en"])
-        viewer.performViewerCommand { throw WorkflowIssue("exact original diagnostic", code: "workflow.viewer.windowLimit") }
+        viewer.performViewerCommand { throw DIssue("exact original diagnostic", code: "workflow.viewer.windowLimit") }
         let issue = try #require(viewer.commandIssue)
         #expect(issue.code == "workflow.viewer.windowLimit" && issue.reason == "exact original diagnostic")
         #expect(viewer.displayedValue == .data(.text("frozen output")) && viewer.generation == generation && viewer.failure == nil)
@@ -852,7 +852,7 @@ extension WorkflowWorkspacePresentationTests {
                 guard case .operation(let id, _) = entry.selection else { return false }
                 return c.registry.operation(id)?.definition.modelKind == .text
             })
-        guard case .operation(let operation, let model) = catalog.selection else { throw WorkflowIssue("Missing catalog model") }
+        guard case .operation(let operation, let model) = catalog.selection else { throw DIssue("Missing catalog model") }
         let modelID = try #require(model)
         let program = SharedLibraryBrowserEntry(item: .init(key: "operation:d.text.input", title: "Text input", kind: .program, readiness: .available),
             selection: .operation(id: "d.text.input", modelID: nil))
@@ -972,7 +972,7 @@ extension WorkflowWorkspacePresentationTests {
         let resize = try #require(c.graph?.nodes.last?.id)
         c.addNode(operationID: "d.image.generate")
         let image = try #require(c.graph?.nodes.last?.id)
-        func check(_ target: UUID) async throws -> WorkflowIssue? {
+        func check(_ target: UUID) async throws -> DIssue? {
             let draft = try WorkflowWorkspaceRunDraft(controller: c, target: target, mode: 0)
             return await c.previewIssue(in: draft.slice, allowReuse: true)
         }
@@ -1069,7 +1069,7 @@ extension WorkflowWorkspacePresentationTests {
             let data=try await f.store.workflowText(ref)
             if ref == a.record.reference {
                 await withCheckedContinuation { waiting=$0 }
-                if fail { throw WorkflowIssue("late A failure") }
+                if fail { throw DIssue("late A failure") }
             }
             return data
         })
@@ -1174,7 +1174,7 @@ extension WorkflowWorkspacePresentationTests {
         let old=WorkflowViewerSession(owner:f.owner,store:f.store,projectID:f.manifest.id,instanceID:f.manifest.effectiveInstanceID,target:f.target(asset.record.reference),readText:{ ref in
             let bytes=try await f.store.workflowText(ref)
             await withCheckedContinuation { waiting=$0 }
-            if fail { throw WorkflowIssue("old reader failure") }
+            if fail { throw DIssue("old reader failure") }
             return bytes
         })
         let read=try #require(old.load())
@@ -1290,7 +1290,7 @@ extension WorkflowWorkspacePresentationTests {
                     guard case .operation(let id, _) = entry.selection else { return false }
                     return c.registry.operation(id)?.definition.modelKind == .text
                 })
-            guard case .operation(_, let id) = entry.selection else { throw WorkflowIssue("Missing model") }
+            guard case .operation(_, let id) = entry.selection else { throw DIssue("Missing model") }
             c.modelChoices = [.init(id: try #require(id), kind: .text, displayName: "Registered fixture")]
         } else {
             entry = .init(item: .init(key: "operation:d.text.input", title: "Text", kind: .program, readiness: .available),
@@ -1613,7 +1613,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(missing.status(in: c) == .obsolete)
         let failedID = try await c.requestCollection(sources, owner: owner, folderID: UUID(), requestID: UUID())
         let failed = SharedLibraryCollectionFeedback(requestID: failedID, context: feedback.context)
-        await c.processCollectionRequests { _ in throw WorkflowIssue("controlled classification failure") }
+        await c.processCollectionRequests { _ in throw DIssue("controlled classification failure") }
         // The collection receipt carries the stable presentation cause, not the Swift type name.
         #expect(failed.status(in: c) == .failed(.init("controlled classification failure", code: "container.issue.collectionClassifyPending", arguments: ["causeCode": "workflow.stepStatus.failed"])))
         #expect(feedback.status(in: c) == .completed)
@@ -1947,7 +1947,7 @@ extension WorkflowWorkspacePresentationTests {
         draft.enabled = true; #expect(draft.dirty)
         draft.enabled = false; draft.folderID = UUID(); #expect(!draft.dirty, "Disabled folder is not an effective rule change")
         draft.folderID = nil; draft.enabled = true
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         #expect(draft.dirty && draft.applied && !draft.saving && draft.failure?.code == "container.issue.ruleSave")
         let appliedRevision = try #require(c.graph?.revision)
         #expect(c.graph?.nodes.last?.collectionRule == draft.value)
@@ -1972,7 +1972,7 @@ extension WorkflowWorkspacePresentationTests {
             try await c.saveExplicitEdits()
         })
         #expect(!draft.retriesSaving && !draft.dirty)
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         #expect(draft.retriesSaving && !draft.applied && draft.failure != nil)
         try await draft.save()
         #expect(calls == 2 && draft.saved && draft.failure == nil && c.graph?.nodes.last?.collectionRule == nil)
@@ -1995,7 +1995,7 @@ extension WorkflowWorkspacePresentationTests {
         for _ in 0..<50 where completion == nil { await Task.yield() }
         let release = try #require(completion)
         #expect(draft.saving && draft.applied)
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         #expect(saves == 1)
         c.addBlankGraph(name: "Different exact graph")
         release.resume()
@@ -2043,10 +2043,10 @@ extension WorkflowWorkspacePresentationTests {
             let language = UILanguageStore(settings: settings, preferredLanguages: [locale]); try language.select(locale)
             for key in keys { #expect(language.text(key, fallback: "MISSING") != "MISSING") }
         }
-        let old = try JSONDecoder().decode(WorkflowIssue.self, from: Data(#"{"reason":"original diagnostic"}"#.utf8))
+        let old = try JSONDecoder().decode(DIssue.self, from: Data(#"{"reason":"original diagnostic"}"#.utf8))
         #expect(old.code == nil && old.reason == "original diagnostic")
-        let coded = WorkflowIssue("raw diagnostic", code: "container.issue.targetChanged")
-        #expect(try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(coded)) == coded)
+        let coded = DIssue("raw diagnostic", code: "container.issue.targetChanged")
+        #expect(try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(coded)) == coded)
     }
 }
 
@@ -2098,14 +2098,14 @@ extension WorkflowWorkspacePresentationTests {
         let admitted = try WorkflowContainerPresentation.submissionSnapshot(displayed: displayed, fresh: fresh)
         #expect(admitted == fresh && admitted.runs[0].planCheckpoint?.records[1].step.containerSelectionDraft == ["value"])
         run.planCheckpoint!.records[0].step.containerSelectionDraft = ["value"]
-        #expect(throws: WorkflowIssue.self) { try WorkflowContainerPresentation.submissionSnapshot(displayed: displayed, fresh: snapshot(run)) }
+        #expect(throws: DIssue.self) { try WorkflowContainerPresentation.submissionSnapshot(displayed: displayed, fresh: snapshot(run)) }
         run = fresh.runs[0]; run.planCheckpoint!.records[1].step.inputs["input"] = .data(.text("changed"))
-        #expect(throws: WorkflowIssue.self) { try WorkflowContainerPresentation.submissionSnapshot(displayed: displayed, fresh: snapshot(run)) }
+        #expect(throws: DIssue.self) { try WorkflowContainerPresentation.submissionSnapshot(displayed: displayed, fresh: snapshot(run)) }
         let source = WorkflowLibrarySource.runtime(try .init(call: .init(address: records[1].address, stepID: records[1].id), port: "input", value: .data(.text("frozen")), itemID: "value", input: true))
         var own = fresh.runs[0]; own.id = UUID()
         let ownSnapshot = WorkflowContainerSnapshot(projectID: project, instanceID: instance, scope: .init(runID: own.id, path: [.node(a.id)]), stage: nil, runs: [own])
         #expect(ContainerProjectionIdentity.dependencies(snapshot: ownSnapshot, sources: [source], runs: [own, run]).map(\.id) == [own.id, run.id])
-        #expect(throws: WorkflowIssue.self) { try WorkflowAssetContainer.sourceValues([source], runs: [own, run]) }
+        #expect(throws: DIssue.self) { try WorkflowAssetContainer.sourceValues([source], runs: [own, run]) }
     }
 
     @Test func nativeTypedRecordAndNominalFixtureUsesFormalStore() async throws {
@@ -2150,7 +2150,7 @@ extension WorkflowWorkspacePresentationTests {
         let draft = WorkflowCollectionRuleDraft(controller: c, node: node, target: target, tagStore: library)
         draft.enabled = true; draft.tagName = "unfinished"
         #expect(draft.dirty)
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         #expect(!draft.applied && !draft.saved && library.metadata.tags.isEmpty)
         draft.tagName = ""; draft.newTagNames = ["new"]
         draft.enabled = false
@@ -2172,12 +2172,12 @@ extension WorkflowWorkspacePresentationTests {
         let node = try #require(c.graph?.nodes.last), target = try #require(c.canvasInsertionTarget())
         let draft = WorkflowCollectionRuleDraft(controller: c, node: node, target: target)
         draft.enabled = true; draft.newTagNames = ["retained"]
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         #expect(draft.dirty && !draft.applied && draft.newTagNames == ["retained"])
         let store = try SharedLibraryStore()
         let stale = WorkflowCollectionRuleDraft(controller: c, node: node, target: target, tagStore: store)
         stale.enabled = true; stale.tagIDs = [UUID()]
-        await #expect(throws: WorkflowIssue.self) { try await stale.save() }
+        await #expect(throws: DIssue.self) { try await stale.save() }
         #expect(stale.failure?.code == "container.issue.tagChanged" && !stale.applied)
         try await f.close()
     }
@@ -2194,7 +2194,7 @@ extension WorkflowWorkspacePresentationTests {
             target: try #require(c.canvasInsertionTarget()), tagStore: store)
         draft.enabled = true; draft.newTagNames = [name]
         let graph = c.graph
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         let failure = try #require(draft.failure)
         #expect(failure.code == "metadata.error.duplicateName" && failure.arguments?["name"] == name)
         #expect(!draft.applied && !draft.saved && draft.newTagNames == [name] && c.graph == graph)
@@ -2222,7 +2222,7 @@ extension WorkflowWorkspacePresentationTests {
                 try await c.saveExplicitEdits()
             })
         draft.enabled = true
-        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        await #expect(throws: DIssue.self) { try await draft.save() }
         let failure = try #require(draft.failure), applied = c.graph
         #expect(failure.arguments?["status"] == "-54" && draft.applied && !draft.allowsDiscard)
         for locale in ["en", "zh-Hans"] {

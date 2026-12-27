@@ -7,7 +7,7 @@ struct QuickDraftArchiveTests {
     private func controller(_ store: ProjectStore) -> QuickGenerationController {
         QuickGenerationController(store: store) {
             Issue.record("Draft recovery requested inference")
-            throw WorkflowIssue("Unexpected inference")
+            throw DIssue("Unexpected inference")
         }
     }
 

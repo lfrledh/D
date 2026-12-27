@@ -9,7 +9,7 @@ struct ChatArtifactStoreTests {
             .appendingPathComponent("artifact-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Artifact")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store) { throw DIssue("No inference") }
         await chat.load(); let id = try chat.newSession()
         let original = try await store.publishWorkflowAsset(data: Data("Original e\u{301}".utf8), mediaType: "text/plain",
             name: "Original", operationID: "fixture").record.reference
@@ -42,7 +42,7 @@ struct ChatArtifactStoreTests {
             .appendingPathComponent("artifact-sidecar-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Artifact")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store) { throw DIssue("No inference") }
         await chat.load(); let id = try chat.newSession()
         let first = try await chat.saveArtifact(.init(sessionID: id, title: "First", kind: .plainText, text: "original"))
         let sidecar = store.rootURL.appendingPathComponent("quick-chat.json")
@@ -70,7 +70,7 @@ struct ChatArtifactStoreTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Artifact")
         var admissions = 0
-        let chat = ChatController(store: store, allowsSubmission: { admissions += 1; return admissions == 1 }) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store, allowsSubmission: { admissions += 1; return admissions == 1 }) { throw DIssue("No inference") }
         await chat.load(); let id = try chat.newSession()
         let saved = try await chat.saveArtifact(.init(sessionID: id, title: "Accepted", kind: .plainText, text: "preserve"))
         #expect(try await store.chatState().sessions.first?.artifacts == [saved])
@@ -94,7 +94,7 @@ struct ChatArtifactStoreTests {
         let session = try #require(state.sessions.first)
         state.selectedSessionID = session.id
         _ = try await store.saveChatState(state, expectedRevision: 0)
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }; await chat.load()
+        let chat = ChatController(store: store) { throw DIssue("No inference") }; await chat.load()
         let before = chat.state, assets = await store.snapshot().assets
         let content = ChatArtifactContent(sessionID: session.id, title: "Large", kind: .code, text: String(repeating: "b", count: 1_048_576))
         await #expect(throws: (any Error).self) { try await chat.saveArtifact(content) }
@@ -110,7 +110,7 @@ struct ChatArtifactStoreTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Artifact")
         var admission = true
-        let chat = ChatController(store: store, allowsSubmission: { admission }) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store, allowsSubmission: { admission }) { throw DIssue("No inference") }
         await chat.load(); let id = try chat.newSession()
         try chat.updateDraft("Unsent original 原文", sessionID: id)
         let first = try await chat.saveArtifact(.init(sessionID: id, title: "Code", kind: .code, text: "print('a')"))

@@ -134,7 +134,7 @@ struct WorkflowCheckpointValidationTests {
         do {
             _ = try await branchExecutor.execute(branchInitial)
             Issue.record("Expected the incompatible Branch predicate to fail")
-        } catch is WorkflowIssue {}
+        } catch is DIssue {}
         let branchFailed = try #require(branchExecutor.checkpoint)
         #expect(branchFailed.state == .failed)
         #expect(branchCallCount == 0)
@@ -194,7 +194,7 @@ struct WorkflowCheckpointValidationTests {
         let forgedMapOutput = WorkflowValue.data(.list(element: element, items: items))
         forgedMapFailure.records[mapRecordIndex].step.outputs = ["output": forgedMapOutput]
         forgedMapFailure.outputs = ["output": forgedMapOutput]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(
                 forgedMapFailure,
                 expected: mapPlan,
@@ -259,7 +259,7 @@ struct WorkflowCheckpointValidationTests {
         forgedProgress.records[pausedLoopIndex].step.outputs = [
             "output": .data(.number(77, unit: nil)),
         ]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(
                 forgedProgress,
                 expected: loopPlan,
@@ -371,49 +371,49 @@ struct WorkflowCheckpointValidationTests {
 
         var wrongRun = completed
         wrongRun.records[0].address.runID = UUID()
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongRun, expected: plan, registry: fixture.registry)
         }
 
         var wrongPlan = completed
         wrongPlan.plan.graphRevision = UUID()
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongPlan, expected: plan, registry: fixture.registry)
         }
 
         var duplicateAddress = completed
         duplicateAddress.records[1].address = duplicateAddress.records[0].address
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(duplicateAddress, expected: plan, registry: fixture.registry)
         }
 
         var duplicateStepID = completed
         duplicateStepID.records[1].step.id = duplicateStepID.records[0].step.id
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(duplicateStepID, expected: plan, registry: fixture.registry)
         }
 
         var replacedNode = completed
         replacedNode.records[0].step.node.title = "substituted"
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(replacedNode, expected: plan, registry: fixture.registry)
         }
 
         var wrongParameters = completed
         wrongParameters.records[0].step.node.parameters["unexpected"] = .flag(true)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongParameters, expected: plan, registry: fixture.registry)
         }
 
         var externalOverride = completed
         externalOverride.externalInputs[sink.id] = ["input": .data(.number(99, unit: nil))]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(externalOverride, expected: plan, registry: fixture.registry)
         }
 
         var invalidDatum = completed
         invalidDatum.records[0].step.outputs["output"] = .data(.number(.nan, unit: nil))
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(invalidDatum, expected: plan, registry: fixture.registry)
         }
 
@@ -422,7 +422,7 @@ struct WorkflowCheckpointValidationTests {
             .init(name: "same", nodeID: sink.id, schema: .number(unit: nil)),
             .init(name: "same", nodeID: sink.id, schema: .number(unit: nil)),
         ]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(
                 duplicateInterface,
                 expected: duplicateInterface.plan,
@@ -455,7 +455,7 @@ struct WorkflowCheckpointValidationTests {
             if case .branch = $0 { return .branch(false) }
             return $0
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongBranch, expected: branchPlan, registry: fixture.registry)
         }
 
@@ -476,7 +476,7 @@ struct WorkflowCheckpointValidationTests {
             if case .item = $0 { return .item("unknown") }
             return $0
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongItem, expected: mapPlan, registry: fixture.registry)
         }
 
@@ -501,7 +501,7 @@ struct WorkflowCheckpointValidationTests {
             if case .iteration = $0 { return .iteration(0) }
             return $0
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongIteration, expected: loopPlan, registry: fixture.registry)
         }
 
@@ -526,7 +526,7 @@ struct WorkflowCheckpointValidationTests {
             if case .tool = $0 { return .tool(altered) }
             return $0
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongTool, expected: invokePlan, registry: fixture.registry)
         }
     }
@@ -550,7 +550,7 @@ struct WorkflowCheckpointValidationTests {
         branch.records.removeAll { record in
             record.address.path.contains { if case .branch = $0 { true } else { false } }
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(branch, expected: branchPlan, registry: fixture.registry)
         }
 
@@ -569,7 +569,7 @@ struct WorkflowCheckpointValidationTests {
         map.records.removeAll { record in
             record.address.path.contains { if case .item("one") = $0 { true } else { false } }
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(map, expected: mapPlan, registry: fixture.registry)
         }
 
@@ -589,7 +589,7 @@ struct WorkflowCheckpointValidationTests {
         loop.records.removeAll { record in
             record.address.path.contains { if case .iteration = $0 { true } else { false } }
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(loop, expected: loopPlan, registry: fixture.registry)
         }
 
@@ -608,7 +608,7 @@ struct WorkflowCheckpointValidationTests {
         invoke.records.removeAll { record in
             record.address.path.contains { if case .tool = $0 { true } else { false } }
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(invoke, expected: invokePlan, registry: fixture.registry)
         }
     }
@@ -631,7 +631,7 @@ struct WorkflowCheckpointValidationTests {
         var forgedProjection = checkpoint
         forgedProjection.records[0].step.outputs = ["output": .data(.number(10, unit: nil))]
         forgedProjection.outputs = ["output": .data(.number(10, unit: nil))]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(forgedProjection, expected: plan, registry: fixture.registry)
         }
 
@@ -645,20 +645,20 @@ struct WorkflowCheckpointValidationTests {
 
         var wrongTask = waiting
         wrongTask.records[0].step.humanTask?.id = UUID()
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongTask, expected: humanPlan, registry: fixture.registry)
         }
 
         var wrongDecision = waiting
         wrongDecision.records[0].step.humanTask?.decision = .text("not a boolean")
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(wrongDecision, expected: humanPlan, registry: fixture.registry)
         }
 
         var rejectedAndDecided = waiting
         rejectedAndDecided.records[0].step.humanTask?.rejected = true
         rejectedAndDecided.records[0].step.humanTask?.decision = .boolean(false)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(rejectedAndDecided, expected: humanPlan, registry: fixture.registry)
         }
     }
@@ -690,7 +690,7 @@ struct WorkflowCheckpointValidationTests {
         var forgedHuman = humanCompleted
         forgedHuman.records[0].step.outputs = ["output": .data(.boolean(true))]
         forgedHuman.outputs = ["output": .data(.boolean(true))]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(forgedHuman, expected: humanPlan, registry: fixture.registry)
         }
 
@@ -716,7 +716,7 @@ struct WorkflowCheckpointValidationTests {
         var forgedReview = reviewCompleted
         forgedReview.records[0].step.outputs = ["output": .asset(forgedReference)]
         forgedReview.outputs = ["output": .asset(forgedReference)]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(forgedReview, expected: reviewPlan, registry: fixture.registry)
         }
 
@@ -769,7 +769,7 @@ struct WorkflowCheckpointValidationTests {
         forgedPreview.outputs = [:]
         forgedPreview.records[0].step.status = .waiting
         forgedPreview.records[0].step.outputs = ["preview": .asset(acceptedReference)]
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowCheckpointValidation.validate(
                 forgedPreview,
                 expected: previewPlan,

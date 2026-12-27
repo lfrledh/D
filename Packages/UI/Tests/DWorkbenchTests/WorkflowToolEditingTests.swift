@@ -22,7 +22,7 @@ struct WorkflowToolEditingTests {
             do {
                 _ = try WorkflowToolEditing.extract(graph, selected: selected, name: "Tool", inputs: inputs, outputs: outputs, tools: [])
                 Issue.record("Invalid boundary accepted")
-            } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools." + reason) }
+            } catch { #expect((error as? DIssue)?.code == "workflow.language.tools." + reason) }
             #expect(graph.nodes == [input, node] && graph.connections.count == 1)
         }
         let result = try WorkflowToolEditing.extract(graph, selected: [node.id], name: "Tool",
@@ -44,7 +44,7 @@ struct WorkflowToolEditingTests {
         #expect(body.interface.inputs.map(\.name) == ["content"])
         #expect(body.interface.outputs.map(\.name) == ["answer"])
         #expect(graph.nodes.count == 3); #expect(extracted.graph.nodes.count == 3)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowToolEditing.extract(graph, selected: [middle.id], name: "Wrong type",
                 inputs: [.init(name: "content", schema: .asset(.text), sourceNode: input.id, sourcePort: "output")],
                 outputs: [.init(name: "answer", nodeID: middle.id, schema: .text)], tools: [])
@@ -52,7 +52,7 @@ struct WorkflowToolEditingTests {
         let copy = WorkflowToolEditing.editableCopy(of: extracted.tool, suffix: "· Editable copy")
         #expect(copy.name == extracted.tool.name + " · Editable copy")
         #expect(copy.id != extracted.tool.graph.id); #expect(copy.nodes == extracted.tool.graph.nodes)
-        #expect(throws: WorkflowIssue.self) { try WorkflowToolEditing.extract(graph, selected: [middle.id], name: "bad", inputs: [], outputs: [.init(name: "answer", nodeID: middle.id, schema: .text)], tools: []) }
+        #expect(throws: DIssue.self) { try WorkflowToolEditing.extract(graph, selected: [middle.id], name: "bad", inputs: [], outputs: [.init(name: "answer", nodeID: middle.id, schema: .text)], tools: []) }
     }
     @Test func containerPublicationKeepsExactConfiguredOutput() throws {
         let registry = WorkflowRegistry.standard
@@ -60,7 +60,7 @@ struct WorkflowToolEditingTests {
         node.dataConfiguration = .init(schema: .asset(.text))
         #expect(WorkflowToolEditing.outputSchemaProposal(for: node, port: "output", registry: registry, tools: []) == .asset(.text))
         let graph = WorkflowGraph(nodes: [node])
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowToolEditing.extract(graph, selected: [node.id], name: "Container", inputs: [],
                                             outputs: [.init(name: "item", nodeID: node.id, schema: .text)], tools: [])
         }
@@ -76,9 +76,9 @@ struct WorkflowToolEditingTests {
         let decoded = try JSONDecoder().decode(WorkflowToolDefinition.self, from: bytes)
         #expect(try WorkflowPlanCompiler.digest(decoded) == WorkflowPlanCompiler.digest(original))
         let invalid = WorkflowToolRegistration(purpose: "Purpose", inputLabels: ["invented": "Name"])
-        #expect(throws: WorkflowIssue.self) { try invalid.validate(interface: .init()) }
+        #expect(throws: DIssue.self) { try invalid.validate(interface: .init()) }
         var future = WorkflowToolRegistration(purpose: "Purpose"); future.version = 2
-        #expect(throws: WorkflowIssue.self) { try future.validate(interface: .init()) }
+        #expect(throws: DIssue.self) { try future.validate(interface: .init()) }
     }
 
     @Test func candidateAdapterKeepsFailuresAndExactLargeSeed() throws {
@@ -89,6 +89,6 @@ struct WorkflowToolEditingTests {
         #expect(converted["successful"]?.datum?.items?.map(\.id) == [first.id.uuidString])
         #expect(try converted["output"]?.datum?.items?.first?.value.value(at: ["seed"]).text == String(UInt64.max))
         #expect(try WorkflowCandidateList.convert([])["successful"]?.datum?.items?.isEmpty == true)
-        #expect(throws: WorkflowIssue.self) { try WorkflowCandidateList.convert([first, first]) }
+        #expect(throws: DIssue.self) { try WorkflowCandidateList.convert([first, first]) }
     }
 }

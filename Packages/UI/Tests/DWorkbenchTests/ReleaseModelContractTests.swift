@@ -232,7 +232,7 @@ struct ReleaseModelContractTests {
             #expect(node.parameters["loadingStrategy"] == .text("automatic"))
             #expect((node.parameters["messagesJSON"] != nil) == visual)
             if visual { try ChatState.validateNode(node) }
-            else { #expect(throws: WorkflowIssue.self) { try ChatState.validateNode(node) } }
+            else { #expect(throws: DIssue.self) { try ChatState.validateNode(node) } }
         }
     }
 
@@ -285,7 +285,7 @@ struct ReleaseModelContractTests {
         }
         let duplicate = WorkflowDataItem(value: .asset(.init(projectID: UUID(), assetID: UUID(), kind: .image, sha256: String(repeating: "a", count: 64))))
         let port = WorkflowPortDefinition("ref", "", kinds: [.image, .list], assetListKind: .image)
-        #expect(throws: WorkflowIssue.self) { try port.resolveAssets(.data(.list(element: .asset(.image), items: [duplicate, duplicate]))) }
+        #expect(throws: DIssue.self) { try port.resolveAssets(.data(.list(element: .asset(.image), items: [duplicate, duplicate]))) }
     }
     @Test func imageLoadingChoiceIsSharedExplicitAndBackwardCompatible() throws {
         let definition = try #require(WorkflowRegistry.standard.operation("d.image.generate")?.definition)
@@ -326,7 +326,7 @@ struct ReleaseModelContractTests {
             WorkflowOperationDefinition(id: "fixture.bad-kind", title: "Fixture", detail: "CPU", inputs: [contradictory], outputs: []),
             WorkflowOperationDefinition(id: "fixture.output", title: "Fixture", detail: "CPU", inputs: [], outputs: [typed])
         ] {
-            #expect(throws: WorkflowIssue.self) { try WorkflowRegistry(operations: [
+            #expect(throws: DIssue.self) { try WorkflowRegistry(operations: [
                 WorkflowOperation(definition: definition, execute: { _, _ in .outputs([:]) })]) }
         }
     }
@@ -369,7 +369,7 @@ struct ReleaseModelContractTests {
         let node = operation.definition.makeNode()
         try registry.validateInputs(["references": ordered], node: node, connectedPorts: [])
         for value in invalid {
-            #expect(throws: WorkflowIssue.self) { try registry.validateInputs(["references": value], node: node, connectedPorts: []) }
+            #expect(throws: DIssue.self) { try registry.validateInputs(["references": value], node: node, connectedPorts: []) }
         }
     }
 

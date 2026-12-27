@@ -91,7 +91,7 @@ struct ChatSettingField: View {
     static func choose(_ attempt: ChatAttempt, sessionID: UUID, chat: ChatController) throws {
         guard let session = chat.state.sessions.first(where: { $0.id == sessionID }),
               canChoose(session, attempt: attempt, chat: chat) else {
-            throw WorkflowIssue("请等待回答和保存完成，并在原对话中选择。", code: "chat.error.configurationBusy")
+            throw DIssue("请等待回答和保存完成，并在原对话中选择。", code: "chat.error.configurationBusy")
         }
         try chat.selectLeaf(attempt.assistantMessageID, sessionID: sessionID)
     }
@@ -101,7 +101,7 @@ struct ChatSettingField: View {
         guard let session = chat.state.sessions.first(where: { $0.id == sessionID }),
               canCompare(session, source: source, chat: chat),
               let configuration = session.configuration else {
-            throw WorkflowIssue("当前对话或模型参数尚不能提交比较。", code: "chat.error.compareUnavailable")
+            throw DIssue("当前对话或模型参数尚不能提交比较。", code: "chat.error.compareUnavailable")
         }
         try await chat.compare(source.id, configuration: configuration, sessionID: sessionID)
     }
@@ -113,7 +113,7 @@ struct ChatSettingField: View {
             guard let sessionID, let session = chat.state.sessions.first(where: { $0.id == sessionID }),
                   !chat.hasInvalidParameterText(sessionID: sessionID),
                   let configuration = session.configuration else {
-                throw WorkflowIssue("请先完成参数输入并选择模型，再保存当前配置。", code: "chat.error.saveConfiguration")
+                throw DIssue("请先完成参数输入并选择模型，再保存当前配置。", code: "chat.error.saveConfiguration")
             }
             preset.configuration = configuration
         }
@@ -196,18 +196,18 @@ struct ChatPresetsPanel: View {
         if issue == nil { editorOpen = false; draftLoaded = false }
     }
     private func saveAndFlush() async throws {
-        guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
+        guard isAvailable() else { throw DIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
         saving = true; defer { saving = false }
         if !closeSaveApplied {
             save()
             guard issue == nil, !draftLoaded else {
-                throw WorkflowIssue(issue ?? text("closeSaveInvalid"), code: issueCode ?? "chat.config.closeSaveInvalid", arguments: issueArguments)
+                throw DIssue(issue ?? text("closeSaveInvalid"), code: issueCode ?? "chat.config.closeSaveInvalid", arguments: issueArguments)
             }
             closeSaveApplied = true; editorOpen = true; draftLoaded = true
         }
         do {
             try await chat.flush()
-            guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
+            guard isAvailable() else { throw DIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
             issue = nil
             closeSaveApplied = false; editorOpen = false; draftLoaded = false
         } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]; throw error }

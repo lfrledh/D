@@ -109,7 +109,7 @@ struct ProjectStorageBudgetTests {
         let reopened = try await ProjectStore.open(at: url)
         let read = try #require(try await reopened.workflowState().archive)
         #expect(read == archive)
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await reopened.saveWorkflow(graphs: graphs, runs: runs + [runs[0]], expectedRevision: read.revision)
         }
         #expect(await reopened.snapshot().workflowSnapshot == pointer)
@@ -157,7 +157,7 @@ struct ProjectStorageBudgetTests {
         var archive = WorkflowArchive(assets: records)
         try ProjectStore.validateWorkflowLimits(archive)
         archive.assets.append(records[0])
-        #expect(throws: WorkflowIssue.self) { try ProjectStore.validateWorkflowLimits(archive) }
+        #expect(throws: DIssue.self) { try ProjectStore.validateWorkflowLimits(archive) }
     }
 
     @Test func largeInputPreflightCountsStructureOutsideEscapedStrings() throws {
@@ -175,12 +175,12 @@ struct ProjectStorageBudgetTests {
         var draft = QuickDraft(id: "fixture", node: node)
         draft.fieldText["promptText"] = String(repeating: "x", count: 16 * 1_024 * 1_024)
         state.drafts = [draft]
-        #expect(throws: WorkflowIssue.self) { try state.checkedPublication() }
+        #expect(throws: DIssue.self) { try state.checkedPublication() }
         let injected = try JSONEncoder().encode(state)
-        #expect(throws: WorkflowIssue.self) { try ProjectStorageBudget.checkQuick(injected) }
+        #expect(throws: DIssue.self) { try ProjectStorageBudget.checkQuick(injected) }
         let graph = WorkflowGraph(name: String(repeating: "x", count: 32 * 1_024 * 1_024))
         let archive = WorkflowArchive(graphs: [graph])
-        #expect(throws: WorkflowIssue.self) { try ProjectStore.workflowBytes(archive) }
+        #expect(throws: DIssue.self) { try ProjectStore.workflowBytes(archive) }
         let bytes = try JSONEncoder().encode(archive)
         #expect(throws: ProjectStoreError.self) { try ProjectStorageBudget.checkWorkflow(bytes) }
     }

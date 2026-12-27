@@ -38,7 +38,7 @@ struct ChatToolControllerTests {
         saved.sessions[0].attachments = [.init(name: "numbers.csv", reference: reference,
             textSnapshot: "name,value\npreview,999\n")]
         _ = try await store.saveChatState(saved, expectedRevision: saved.revision)
-        let chat = ChatController(store: store) { throw WorkflowIssue("CSV must not run models") }
+        let chat = ChatController(store: store) { throw DIssue("CSV must not run models") }
         await chat.load()
         let other = try chat.newSession()
         let activityID = try await chat.executeTool(.csv(reference, columns: ["value"]), sessionID: owner)
@@ -208,7 +208,7 @@ struct ChatToolControllerTests {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("ChatTools-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Tools.dproject"), name: "Tool fixture")
-        let chat = ChatController(store: store, webClient: web) { throw WorkflowIssue("Explicit tools must not start models") }
+        let chat = ChatController(store: store, webClient: web) { throw DIssue("Explicit tools must not start models") }
         await chat.load(); return (store, chat)
     }
 }

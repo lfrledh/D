@@ -286,7 +286,7 @@ struct ModelLocalFilesForm: View {
                         space = nil; spaceContext = nil; spaceIssue = nil
                         do {
                             guard let checked = try await model.localFileSpace(selection) else {
-                                throw WorkflowIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
+                                throw DIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
                             }
                             guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
                                   model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }

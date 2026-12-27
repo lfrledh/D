@@ -31,7 +31,7 @@ import Testing
             .appendingPathComponent("settings-destination-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Target.dproject"), name: "Target")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No service may be requested") }
+        let chat = ChatController(store: store) { throw DIssue("No service may be requested") }
         await chat.load()
         let first = try chat.newSession()
         try await chat.flush()
@@ -48,7 +48,7 @@ import Testing
         try await chat.flush()
 
         // Even the same persisted project/session must not redirect to a new controller.
-        let other = ChatController(store: store) { throw WorkflowIssue("No service may be requested") }
+        let other = ChatController(store: store) { throw DIssue("No service may be requested") }
         await other.load()
         #expect(other.state.selectedSessionID == first)
         #expect(!request.matches(other))
@@ -62,7 +62,7 @@ import Testing
             .appendingPathComponent("settings-empty-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Empty.dproject"), name: "Empty")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No service may be requested") }
+        let chat = ChatController(store: store) { throw DIssue("No service may be requested") }
         await chat.load()
         let before = chat.state
         let request = ChatToolsNavigationRequest(chat: chat)

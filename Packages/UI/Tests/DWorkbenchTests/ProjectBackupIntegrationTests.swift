@@ -10,7 +10,7 @@ struct ProjectBackupIntegrationTests {
             .appendingPathComponent("QuickConflictBackup-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("original.dproject"), name: "conflict")
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await quick.load(); quick.select(operationID: "d.model.language", modelID: "fixture")
         let draftID = try #require(quick.draft?.id)
         quick.setParameter("task", value: .text("initial"), draftID: draftID)
@@ -52,7 +52,7 @@ struct ProjectBackupIntegrationTests {
                 status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in }) },
                 settings: settings)
         }
-        let originalQuick = QuickGenerationController(store: original) { throw WorkflowIssue("No generation") }
+        let originalQuick = QuickGenerationController(store: original) { throw DIssue("No generation") }
         await originalQuick.load(); originalQuick.select(operationID: "d.image.generate", modelID: "image:fixture")
         let draft = try #require(originalQuick.draft)
         originalQuick.setParameter("promptText", value: .text("未保存中文 e\u{301} 🙂"), draftID: draft.id)
@@ -154,7 +154,7 @@ struct ProjectBackupIntegrationTests {
             let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
                 .appendingPathComponent("QuickClose-" + UUID().uuidString + ".dproject")
             let source = try await ProjectStore.create(at: root, name: "关闭中保持尝试归属")
-            let seed = QuickGenerationController(store: source) { throw WorkflowIssue("No generation") }
+            let seed = QuickGenerationController(store: source) { throw DIssue("No generation") }
             await seed.load(); seed.select(operationID: "d.model.language", modelID: "text:fixture.close")
             let draftID = try #require(seed.draft?.id)
             seed.setParameter("task", value: .text("保留两个已提交尝试"), draftID: draftID)
@@ -341,7 +341,7 @@ private actor BackupNoGenerationEngine: InferenceEngine {
     private(set) var submissions = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         submissions += 1
-        throw WorkflowIssue("Backup must not generate")
+        throw DIssue("Backup must not generate")
     }
 }
 

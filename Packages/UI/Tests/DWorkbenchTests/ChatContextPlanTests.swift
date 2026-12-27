@@ -7,11 +7,11 @@ import Testing
 struct ChatContextPlanTests {
     @Test func stableIssueArgumentsRoundTripWithoutChangingLegacyDiagnostics() throws {
         let raw = "Original diagnostic bytes"
-        let issue = WorkflowIssue(raw, port: "user-port", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "2049", "limit": "2048"])
-        let reopened = try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(issue))
+        let issue = DIssue(raw, port: "user-port", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "2049", "limit": "2048"])
+        let reopened = try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(issue))
         #expect(reopened == issue)
         #expect(reopened.reason == raw && reopened.port == "user-port")
-        let legacy = try JSONDecoder().decode(WorkflowIssue.self, from: Data("{\"reason\":\"legacy\"}".utf8))
+        let legacy = try JSONDecoder().decode(DIssue.self, from: Data("{\"reason\":\"legacy\"}".utf8))
         #expect(legacy.code == nil && legacy.arguments == nil && legacy.reason == "legacy")
     }
 
@@ -204,7 +204,7 @@ struct ChatContextPlanTests {
         for field in ["task", "toolsJSON", "modelID"] {
             var invalid = node
             invalid.parameters[field] = .text(plan.messagesJSON)
-            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+            #expect(throws: DIssue.self) { try registry.validate(invalid) }
         }
     }
 
@@ -213,17 +213,17 @@ struct ChatContextPlanTests {
         let registry = WorkflowRegistry.standard
         var node = try #require(registry.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["messagesJSON"] = .text(block)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(node) }
+        #expect(throws: DIssue.self) { try registry.validate(node) }
         let unknown = #"[{"role":"user","parts":[{"type":"text","text":"\#(block)","extra":true}]}]"#
         let call = #"[{"role":"assistant","parts":[],"toolCalls":[{"id":"a","name":"lookup","arguments":{"q":"\#(block)"}}]}]"#
         let result = #"[{"role":"tool","toolCallID":"a","parts":[{"type":"text","text":"\#(block)"}]}]"#
         for json in [unknown, call, result] {
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 try WorkflowLanguageMessageForm.messages(json, images: [], videos: [])
             }
         }
         let tools = #"[{"name":"lookup","description":"\#(block)","parameters":{"type":"object"}}]"#
-        #expect(throws: WorkflowIssue.self) { try WorkflowLanguageMessageForm.tools(tools) }
+        #expect(throws: DIssue.self) { try WorkflowLanguageMessageForm.tools(tools) }
     }
 
     @Test func toolStateCannotBeAdoptedAndCompletedReasoningIsReal() throws {

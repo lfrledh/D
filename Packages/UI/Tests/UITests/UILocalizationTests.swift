@@ -51,7 +51,7 @@ struct UILocalizationTests {
     @Test func appFailureSummaryIncludesTypedCauseInBothLanguages() throws {
         let store = UILanguageStore(preferredLanguages: ["en"])
         let cause = ProjectStoreError.unsafePath("demo.dproject")
-        let issue = WorkflowIssue("original raw", code: "app.startup.quickUnavailable", arguments: WorkflowIssue.causeArguments(for: cause))
+        let issue = DIssue("original raw", code: "app.startup.quickUnavailable", arguments: DIssue.causeArguments(for: cause))
         let en = workbenchIssueSummary(issue, language: store)
         #expect(en.contains("demo.dproject") && en.contains("unsafe") && !en.contains("original raw"))
         try store.select("zh-Hans")
@@ -661,11 +661,11 @@ extension UILocalizationTests {
 
 extension UILocalizationTests {
     @Test func recordingCleanupKeepsAllTypedCausesAcrossLanguages() throws {
-        let file = WorkflowIssue("private file diagnostic", code: "media.audio.recordingFileSyncFailed", arguments: ["code": "28"])
-        let directory = WorkflowIssue("private directory diagnostic", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": "5"])
+        let file = DIssue("private file diagnostic", code: "media.audio.recordingFileSyncFailed", arguments: ["code": "28"])
+        let directory = DIssue("private directory diagnostic", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": "5"])
         let combined = try #require(audioIssues([file, directory]))
         let encoded = try JSONEncoder().encode(combined)
-        let restored = try JSONDecoder().decode(WorkflowIssue.self, from: encoded)
+        let restored = try JSONDecoder().decode(DIssue.self, from: encoded)
         let language = UILanguageStore(preferredLanguages: ["en"])
         for locale in ["en", "zh-Hans"] {
             try language.select(locale)
@@ -692,7 +692,7 @@ extension UILocalizationTests {
         for (draft, duration, field) in cases {
             do { _ = try draft.makeSequence(durationText: duration); Issue.record("Invalid music field was accepted") }
             catch {
-                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let issue = try #require(DIssue.presentation(for: error))
                 let code = try #require(issue.code)
                 #expect(code.hasSuffix("." + field))
                 try language.select("zh-Hans")
@@ -711,7 +711,7 @@ extension UILocalizationTests {
         try bytes.write(to: file)
         do { _ = try SharedLibraryStore(fileURL: file); Issue.record("Unknown library field was accepted") }
         catch {
-            let issue = try #require(WorkflowIssue.presentation(for: error))
+            let issue = try #require(DIssue.presentation(for: error))
             #expect(issue.code == "metadata.failure.unknownField")
             #expect(issue.arguments?["fields"] == "unexpected")
             for locale in ["en", "zh-Hans"] {

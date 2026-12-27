@@ -14,7 +14,7 @@ struct WorkflowToolPanel: View {
     @State private var inputLabels: [String: String] = [:]
     @State private var outputLabels: [String: String] = [:]
     @State private var publishing = false
-    @State private var publicationError: WorkflowIssue?
+    @State private var publicationError: DIssue?
     @State private var boundary: ToolBoundaryDraft?
     @WorkbenchDismiss private var dismiss
     @Environment(\.workbenchChildClose) private var closeGate

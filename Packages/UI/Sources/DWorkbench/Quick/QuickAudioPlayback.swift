@@ -5,7 +5,7 @@ import Observation
 @MainActor @Observable public final class QuickAudioPlayback {
     public let transport: AudioTransport
     public private(set) var reference: WorkflowAssetReference?
-    public private(set) var format: AudioFormatInfo?
+    public private(set) var format: DDocuments.AudioFormatInfo?
     public private(set) var name = ""
     public private(set) var issue: String?
     public private(set) var issueCode: String?
@@ -21,7 +21,7 @@ import Observation
         do {
             let (url, asset) = try await store.workflowMedia(reference)
             guard reference.kind == .audio, let format = asset.metadata.audio?.format else {
-                throw WorkflowIssue("This output is not playable audio.", code: "quick.audio.outputMismatch")
+                throw DIssue("This output is not playable audio.", code: "quick.audio.outputMismatch")
             }
             let policy = try await store.workflowAudioPlaybackPolicy(reference)
             guard generation == ticket, !Task.isCancelled else { return }

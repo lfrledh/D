@@ -471,17 +471,17 @@ final class WorkflowMusicProgramsTests: XCTestCase {
     private func midiChannelEvents(_ data: Data) throws -> [(tick: Int, status: UInt8, pitch: UInt8, velocity: UInt8)] {
         guard data.count >= 22,
               String(data: Data(data[14..<18]), encoding: .ascii) == "MTrk" else {
-            throw WorkflowIssue("Test MIDI lacks a track chunk.")
+            throw DIssue("Test MIDI lacks a track chunk.")
         }
         var offset = 22
         let trackEnd = offset + Int(uint32BE(data, 18))
-        guard trackEnd <= data.count else { throw WorkflowIssue("Test MIDI track length is invalid.") }
+        guard trackEnd <= data.count else { throw DIssue("Test MIDI track length is invalid.") }
 
         func readVLQ() throws -> Int {
             var value = 0
             var count = 0
             while true {
-                guard offset < trackEnd, count < 4 else { throw WorkflowIssue("Test MIDI VLQ is invalid.") }
+                guard offset < trackEnd, count < 4 else { throw DIssue("Test MIDI VLQ is invalid.") }
                 let byte = data[offset]
                 offset += 1
                 value = (value << 7) | Int(byte & 0x7F)
@@ -494,21 +494,21 @@ final class WorkflowMusicProgramsTests: XCTestCase {
         var events: [(tick: Int, status: UInt8, pitch: UInt8, velocity: UInt8)] = []
         while offset < trackEnd {
             tick += try readVLQ()
-            guard offset < trackEnd else { throw WorkflowIssue("Test MIDI event is truncated.") }
+            guard offset < trackEnd else { throw DIssue("Test MIDI event is truncated.") }
             let status = data[offset]
             offset += 1
             if status == 0xFF {
-                guard offset < trackEnd else { throw WorkflowIssue("Test MIDI meta event is truncated.") }
+                guard offset < trackEnd else { throw DIssue("Test MIDI meta event is truncated.") }
                 offset += 1 // meta type
                 let length = try readVLQ()
                 guard length >= 0, offset <= trackEnd - length else {
-                    throw WorkflowIssue("Test MIDI meta event length is invalid.")
+                    throw DIssue("Test MIDI meta event length is invalid.")
                 }
                 offset += length
             } else {
                 guard status & 0xF0 == 0x80 || status & 0xF0 == 0x90,
                       offset <= trackEnd - 2 else {
-                    throw WorkflowIssue("Test MIDI contains an unsupported channel event.")
+                    throw DIssue("Test MIDI contains an unsupported channel event.")
                 }
                 events.append((tick, status & 0xF0, data[offset], data[offset + 1]))
                 offset += 2

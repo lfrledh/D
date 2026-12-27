@@ -201,7 +201,7 @@ struct WorkflowValidatedReadTests {
         #expect(state.archive == nil && state.readOnlyCode == "workflow.readOnly.operation")
         #expect(state.originalBytes == bytes)
         let revision = archive.revision
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await opened.saveWorkflow(graphs: [], runs: [], expectedRevision: revision)
         }
         let content = try await opened.readOnlyAsset(id: asset.asset.id)
@@ -227,7 +227,7 @@ struct WorkflowValidatedReadTests {
         let full = try await store.saveWorkflow(graphs: candidate.graphs, runs: [], expectedRevision: below.revision)
         #expect(await store.snapshot().workflowSnapshot?.byteCount == limit)
         candidate.graphs[0].name.append("y")
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await store.saveWorkflow(graphs: candidate.graphs, runs: [], expectedRevision: full.revision)
         }
         #expect(try await store.workflowState().archive?.revision == full.revision)
@@ -250,7 +250,7 @@ struct WorkflowValidatedReadTests {
         do {
             try ProjectStore.validateWorkflowLimits(archive)
             Issue.record("Accepted 65537 stored nodes")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "workflow.issue.storedWorkflowNodeBudget")
         }
     }
@@ -571,17 +571,17 @@ struct WorkflowValidatedReadTests {
             let storedOuter = try #require(archive.graphs.first?.nodes.first)
             guard case .branch(_, let storedNestedGraph, _) = storedOuter.control else {
                 Issue.record("Expected persisted outer Branch")
-                throw WorkflowIssue("missing outer Branch")
+                throw DIssue("missing outer Branch")
             }
             let storedNested = try #require(storedNestedGraph.nodes.first)
             guard case .branch(_, let storedDeepest, _) = storedNested.control else {
                 Issue.record("Expected persisted nested Branch")
-                throw WorkflowIssue("missing nested Branch")
+                throw DIssue("missing nested Branch")
             }
             let storedLeaf = try #require(storedDeepest.nodes.first?.dataConfiguration?.value)
             guard case .record(let storedFields, let storedValues) = storedLeaf else {
                 Issue.record("Expected persisted leaf Record")
-                throw WorkflowIssue("missing leaf Record")
+                throw DIssue("missing leaf Record")
             }
             let storedField = try #require(storedFields.first)
             let storedEntry = try #require(storedValues.first {
@@ -589,7 +589,7 @@ struct WorkflowValidatedReadTests {
             })
             guard case .text(let leaf) = storedEntry.value else {
                 Issue.record("Expected persisted leaf Text")
-                throw WorkflowIssue("missing leaf Text")
+                throw DIssue("missing leaf Text")
             }
             return (storedOuter.title, storedField.name, storedEntry.key, leaf)
         }
@@ -602,7 +602,7 @@ struct WorkflowValidatedReadTests {
             let storedInvocation = try #require(archive.graphs.dropFirst().first?.nodes.first)
             guard case .invoke(let reference) = storedInvocation.control else {
                 Issue.record("Expected persisted tool invocation")
-                throw WorkflowIssue("missing tool invocation")
+                throw DIssue("missing tool invocation")
             }
             #expect(reference.id == toolID)
             #expect(reference.version == toolVersion)
@@ -677,7 +677,7 @@ struct WorkflowValidatedReadTests {
         await #expect(throws: (any Error).self) {
             _ = try await store.publishWorkflowAsset(data: text, mediaType: "text/plain", metadata: .init(), name: "输入", parents: [],
                 operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: assetID,
-                checkpoint: { if case .beforeManifest = $0 { throw WorkflowIssue("injected publication failure") } })
+                checkpoint: { if case .beforeManifest = $0 { throw DIssue("injected publication failure") } })
         }
         #expect(try Data(contentsOf: store.rootURL.appendingPathComponent("project.json")) == before)
         #expect(try await store.workflowState().archive == saved)
@@ -714,7 +714,7 @@ struct WorkflowValidatedReadTests {
                     checkpoint: { point in
                         switch (boundary, point) {
                         case (.snapshotDurable, .snapshotDurable), (.beforeManifest, .beforeManifest):
-                            throw WorkflowIssue("injected durable boundary failure")
+                            throw DIssue("injected durable boundary failure")
                         default:
                             break
                         }

@@ -63,7 +63,7 @@ struct ChatOpenWebUIImportTests {
         history["messages"] = messages; value["history"] = history
         do { _ = try ChatInterchange.previewImport(data(value)); Issue.record("Invalid history accepted") }
         catch let error as ChatInterchangeError {
-            let projected = try #require(WorkflowIssue.presentation(for: error))
+            let projected = try #require(DIssue.presentation(for: error))
             #expect(projected.code == "chat.interchange.reason." + expected)
             #expect(projected.reason == error.localizedDescription)
             #expect(ChatToolIssue.code(error) == projected.code)

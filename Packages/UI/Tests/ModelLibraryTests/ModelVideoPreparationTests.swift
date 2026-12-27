@@ -931,7 +931,7 @@ extension ModelVideoPreparationTests {
         do {
             _ = try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: { .init(directory: $0, revision: "wrong-exact-identity") })
             Issue.record("A different validated model identity must be rejected")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "modelManagement.local.filesChanged")
         }
         #expect(try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: validate) == id)

@@ -6,7 +6,7 @@ import Testing
 private actor FieldNoInference: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        calls += 1; throw WorkflowIssue("Field handoff cannot invoke a model")
+        calls += 1; throw DIssue("Field handoff cannot invoke a model")
     }
 }
 @Suite("Adopted structured answer handoff", .serialized) @MainActor
@@ -37,7 +37,7 @@ struct ChatAnswerFieldTests {
         #expect(try await JSONDecoder().decode(WorkflowDatum.self, from: store.workflowData(firstRef)) == .number(2, unit: "m"))
         let engine = FieldNoInference()
         let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let canvas = WorkflowController(services: WorkflowServices(store: store, session: runtime, resolveModel: { _, _ in throw WorkflowIssue("No model") }))
+        let canvas = WorkflowController(services: WorkflowServices(store: store, session: runtime, resolveModel: { _, _ in throw DIssue("No model") }))
         await canvas.load(); canvas.addBlankGraph()
         try await canvas.insertQuickValue(value, target: #require(canvas.canvasInsertionTarget()))
         #expect(canvas.graph?.nodes.last?.dataConfiguration?.value == value)
@@ -62,7 +62,7 @@ struct ChatAnswerFieldTests {
         let ref = try #require(value.fields?["source"]?.assetReferences.first)
         let engine = FieldNoInference()
         let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let canvas = WorkflowController(services: WorkflowServices(store: store, session: runtime, resolveModel: { _, _ in throw WorkflowIssue("No model") }))
+        let canvas = WorkflowController(services: WorkflowServices(store: store, session: runtime, resolveModel: { _, _ in throw DIssue("No model") }))
         await canvas.load(); canvas.addBlankGraph()
         let target = try #require(canvas.canvasInsertionTarget()), before = canvas.graph
         for isValue in [true, false] {
@@ -101,7 +101,7 @@ struct ChatAnswerFieldTests {
         state.sessions[0].attempts[0].rawText = text
         state.sessions[0].attempts[0].response = .init(rawText: text, finalText: text, finishReason: .stop)
         _ = try await store.saveChatState(state, expectedRevision: state.revision)
-        let loaded = ChatController(store: store) { throw WorkflowIssue("No inference") }; await loaded.load()
+        let loaded = ChatController(store: store) { throw DIssue("No inference") }; await loaded.load()
         let field = try ChatAnswerField(session: #require(loaded.selectedSession), messageID: messageID, path: [])
         let before = await store.snapshot()
         await #expect(throws: (any Error).self) { _ = try await loaded.saveAnswerField(field) }
@@ -144,7 +144,7 @@ struct ChatAnswerFieldTests {
         session.messages = [user, answer]; session.attempts = [attempt]; session.selectedLeafID = answer.id
         var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
         _ = try await store.saveChatState(state, expectedRevision: 0)
-        let chat = ChatController(store: store) { throw WorkflowIssue("No model") }; await chat.load()
+        let chat = ChatController(store: store) { throw DIssue("No model") }; await chat.load()
         return (root, store, chat, answer.id)
     }
 }

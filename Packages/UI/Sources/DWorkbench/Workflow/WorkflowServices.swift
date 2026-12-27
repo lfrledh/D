@@ -13,7 +13,7 @@ struct WorkflowSaveFailure: LocalizedError {
     }
     init(cause: any Error, languageEnd: WorkflowLanguageEnd? = nil) {
         self.reason = cause.localizedDescription; self.languageEnd = languageEnd
-        self.presentationArguments = WorkflowIssue.causeArguments(for: cause)
+        self.presentationArguments = DIssue.causeArguments(for: cause)
     }
     var errorDescription: String? { "计算结果仍保留，保存未完成：\(reason)。恢复磁盘后重试保存，不必重新推理。" }
 }
@@ -23,7 +23,7 @@ struct WorkflowSaveFailure: LocalizedError {
 struct WorkflowImageHistoryFailure: LocalizedError {
     let failure: InferenceFailure
     let saveReason: String
-    let saveIssue: WorkflowIssue
+    let saveIssue: DIssue
     let presentationArguments: [String: String]
 
     init?(failure: any Error, saving: any Error) {
@@ -40,9 +40,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             }
             saveIssue = .init(saveReason, code: code, arguments: arguments)
         } else {
-            saveIssue = WorkflowIssue.presentation(for: saving) ?? .init(saveReason, code: "workflow.status.pendingSave")
+            saveIssue = DIssue.presentation(for: saving) ?? .init(saveReason, code: "workflow.status.pendingSave")
         }
-        presentationArguments = WorkflowIssue.causeArguments(for: saveIssue, name: "saveCause")
+        presentationArguments = DIssue.causeArguments(for: saveIssue, name: "saveCause")
     }
     var errorDescription: String? { "\(failure.localizedDescription)\n失败记录保存错误：\(saveReason)" }
 }
@@ -78,7 +78,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private var backgroundLanguageAdmission = false
     /// Configure a fresh auxiliary service once. This does not change the shared engine.
     public func useBackgroundLanguageAdmission() throws {
-        guard !admissionStarted else { throw WorkflowIssue("Admission is already fixed for this service.", code: "workflow.validation.serviceAdmissionAlreadyFixed") }
+        guard !admissionStarted else { throw DIssue("Admission is already fixed for this service.", code: "workflow.validation.serviceAdmissionAlreadyFixed") }
         backgroundLanguageAdmission = true
     }
     private var activeOperation: Task<WorkflowOperationResult, Error>?
@@ -229,7 +229,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
               original.inputs == context.inputs, original.address == context.address, original.graphID == context.graphID,
               context.address != nil, context.graphID != nil, hasPendingPublication(stepID: context.stepID),
               let definition = registry.operation(context.node.operationID)?.definition else {
-            throw WorkflowIssue("没有属于此冻结调用的待保存内容。", code: "workflow.issue.noFrozenCallSave")
+            throw DIssue("没有属于此冻结调用的待保存内容。", code: "workflow.issue.noFrozenCallSave")
         }
         if WorkflowModelRoutes.isImage(context.node.operationID) {
             let project = await store.snapshot()
@@ -237,7 +237,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                   owner.instanceID == project.effectiveInstanceID, owner.node == context.node,
                   owner.inputs == context.inputs, owner.address == context.address, owner.graphID == context.graphID,
                   candidateProgress[context.stepID]?.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) == true else {
-                throw WorkflowIssue("候选保存所有者已改变。", code: "workflow.issue.candidateSaveOwnerChanged")
+                throw DIssue("候选保存所有者已改变。", code: "workflow.issue.candidateSaveOwnerChanged")
             }
             return try await retryQuickPublications(context)
         }
@@ -245,7 +245,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             return try await retryQuickPublications(context)
         }
         guard definition.outputs.count == 1, definition.outputs[0].id == "output",
-              definition.interaction != .textReview else { throw WorkflowIssue("此调用没有已登记的单输出保存映射。", code: "workflow.issue.missingSingleOutputMapping") }
+              definition.interaction != .textReview else { throw DIssue("此调用没有已登记的单输出保存映射。", code: "workflow.issue.missingSingleOutputMapping") }
         return ["output": .asset(try await publish(context))]
     }
     private var candidateProgress: [UUID: [WorkflowCandidate]] = [:]
@@ -279,7 +279,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 resolveText: @escaping @MainActor () async throws -> WorkflowModelBinding,
                 resolveImage: @escaping @MainActor () async throws -> WorkflowModelBinding) {
         self.init(store: store, session: session, defaultIdentity: defaultIdentity) { kind, _ in
-            guard kind == .text || kind == .image else { throw WorkflowIssue("旧模型解析入口不支持此模态。", code: "workflow.issue.legacyModelMode") }
+            guard kind == .text || kind == .image else { throw DIssue("旧模型解析入口不支持此模态。", code: "workflow.issue.legacyModelMode") }
             let binding = try await (kind == .text ? resolveText() : resolveImage())
             return WorkflowModelBinding(identity: binding.identity, reference: binding.reference,
                 backendID: binding.backendID, installationID: binding.installationID, imageRecipe: binding.imageRecipe ?? (kind == .image ? .klein(capability: session.imageCapability) : nil),
@@ -301,13 +301,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let identity = node.parameters["modelID"]?.string ?? ""
         try requireSupply(node, identity: identity)
         guard !identity.isEmpty else {
-            throw WorkflowIssue("Model selection required", code: "state.failure.installedModelRequiredForNode")
+            throw DIssue("Model selection required", code: "state.failure.installedModelRequiredForNode")
         }
         let binding = try await resolveModel(kind, identity)
         let check = Result {
             try Task.checkCancellation()
             guard binding.identity == identity else {
-                throw WorkflowIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
+                throw DIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
             if let original, case .image(let image) = original.input {
@@ -331,10 +331,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                         steps: p["steps"]?.integer ?? capability.steps, guidanceScale: Float(p["guidance"]?.decimal ?? 1))
                 } catch {
                     if capability != .flux2Dev, p["steps"]?.integer != capability.steps {
-                        throw WorkflowIssue(error.localizedDescription, code: "workflow.plan.imageSteps",
+                        throw DIssue(error.localizedDescription, code: "workflow.plan.imageSteps",
                                             arguments: ["count": String(capability.steps)])
                     }
-                    throw WorkflowIssue(error.localizedDescription, code: "workflow.plan.imageParameters")
+                    throw DIssue(error.localizedDescription, code: "workflow.plan.imageParameters")
                 }
             }
         }
@@ -343,7 +343,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
 
     public func prepare(_ graph: WorkflowGraph, nodes: [UUID]) async throws -> WorkflowGraph {
-        guard bindings.isEmpty else { throw WorkflowIssue("上一运行的模型使用权尚未释放。", code: "workflow.issue.previousModelInUse") }
+        guard bindings.isEmpty else { throw DIssue("上一运行的模型使用权尚未释放。", code: "workflow.issue.previousModelInUse") }
         cancelled = false
         var result = graph
         // Capture defaults before the first suspension; each nonempty node ID remains authoritative.
@@ -353,7 +353,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 try checkCancellation()
                 let node = result.nodes[i]
                 guard let definition = registry.operation(node.operationID)?.definition else {
-                    throw WorkflowIssue("未知操作，不能准备模型。", nodeID: node.id, code: "workflow.validation.unknownOperationCannotPrepare")
+                    throw DIssue("未知操作，不能准备模型。", nodeID: node.id, code: "workflow.validation.unknownOperationCannotPrepare")
                 }
                 guard let kind = definition.modelKind else { continue }
                 let required = node.parameters["modelID"]?.string ?? ""
@@ -364,9 +364,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 bindings[node.id] = binding
                 try requireSupply(node, identity: binding.identity)
                 guard !binding.identity.isEmpty, selected.isEmpty || selected == binding.identity else {
-                    throw WorkflowIssue("节点模型缺失或身份不符，不会改用当前模型。", nodeID: node.id, code: "workflow.validation.nodeModelUnavailable")
+                    throw DIssue("节点模型缺失或身份不符，不会改用当前模型。", nodeID: node.id, code: "workflow.validation.nodeModelUnavailable")
                 }
-                if kind == .image && binding.imageRecipe == nil { throw WorkflowIssue("图像实现未提供执行配方。", nodeID: node.id, code: "workflow.validation.imageExecutionRecipeMissing") }
+                if kind == .image && binding.imageRecipe == nil { throw DIssue("图像实现未提供执行配方。", nodeID: node.id, code: "workflow.validation.imageExecutionRecipeMissing") }
                 result.nodes[i].parameters["modelID"] = .text(binding.identity)
                 try checkCancellation()
             }
@@ -464,7 +464,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         do {
             if let expected = capturedInstallations[identity] {
                 guard binding.installationID?.rawValue == expected else {
-                    throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                    throw DIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
                 }
             } else {
                 let originals = legacyReferences[identity] ?? []
@@ -472,7 +472,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     guard old.directory.isFileURL, old.revision == binding.reference.revision,
                           old.directory.standardizedFileURL.path == binding.reference.directory.standardizedFileURL.path,
                           old.installationID == nil || old.installationID == binding.reference.installationID else {
-                        throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                        throw DIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
                     }
                 }
                 if originals.isEmpty || originals.contains(where: { $0.installationID == nil }) {
@@ -489,7 +489,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         try beginPlan()
         if let installationID {
             guard let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
-                throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                throw DIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
             }
             capturedInstallations = [identity: installationID]
         } else {
@@ -498,7 +498,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
     }
     public func beginPlan(checkpoint: WorkflowPlanCheckpoint? = nil, confirmedExportStep: UUID? = nil) throws {
-        guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw WorkflowIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
+        guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw DIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
         capturedInstallations = checkpoint.map { $0.installationIDs ?? [:] }
         legacyReferences = checkpoint?.legacyModelReferences ?? [:]
         for record in checkpoint?.records ?? [] {
@@ -517,10 +517,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public func executeCall(_ context: WorkflowExecutionContext) async throws -> WorkflowOperationResult {
         admissionStarted = true
         if backgroundLanguageAdmission && !WorkflowModelRoutes.acceptsOrderedMessages(context.node.operationID) {
-            throw WorkflowIssue("Background language services accept only the declared text operations.", code: "workflow.validation.backgroundTextOperationRequired")
+            throw DIssue("Background language services accept only the declared text operations.", code: "workflow.validation.backgroundTextOperationRequired")
         }
         try checkCancellation()
-        guard !languageCallActive, bindings.isEmpty, let operation = registry.operation(context.node.operationID) else { throw WorkflowIssue("操作未注册或上一模型租约未释放。", code: "workflow.issue.operationOrModelActive") }
+        guard !languageCallActive, bindings.isEmpty, let operation = registry.operation(context.node.operationID) else { throw DIssue("操作未注册或上一模型租约未释放。", code: "workflow.issue.operationOrModelActive") }
         try registry.validate(context.node)
         try registry.validateInputs(context.inputs, node: context.node, connectedPorts: Set(context.inputs.keys))
         if pending[context.stepID] != nil { try checkRewriteOwner(context) }
@@ -545,11 +545,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             // retained bytes before lazily acquiring a model for any missing candidate.
             if !WorkflowModelRoutes.isImage(context.node.operationID), pending[context.stepID] == nil, let kind = operation.definition.modelKind {
                 let identity = context.node.parameters["modelID"]?.string ?? ""
-                guard !identity.isEmpty else { throw WorkflowIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
+                guard !identity.isEmpty else { throw DIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
                 try requireSupply(context.node, identity: identity)
                 let binding = try await planBinding(kind, identity)
                 bindings[context.node.id] = binding
-                guard binding.identity == identity else { throw WorkflowIssue("指定模型身份不一致；不会替换。", code: "workflow.issue.modelIdentityMismatch") }
+                guard binding.identity == identity else { throw DIssue("指定模型身份不一致；不会替换。", code: "workflow.issue.modelIdentityMismatch") }
                 try checkCancellation()
             }
             let child = Task { @MainActor in try await operation.execute(context, self) }
@@ -573,7 +573,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let (url, asset) = try await store.workflowMedia(reference)
-        guard let audio = asset.metadata.audio else { throw WorkflowIssue("缺少原声音频规格。", code: "workflow.issue.missingSourceAudioFormat") }
+        guard let audio = asset.metadata.audio else { throw DIssue("缺少原声音频规格。", code: "workflow.issue.missingSourceAudioFormat") }
         let p = context.node.parameters
         let range = p["whole"]?.flag == false ? AudioFrameRange(startFrame: Int64(p["startFrame"]?.integer ?? -1), endFrame: Int64(p["endFrame"]?.integer ?? -1)) : nil
         let rate = p["sampleRate"]?.integer ?? 0, channels = p["channels"]?.integer ?? 0
@@ -594,7 +594,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     private func model(for context: WorkflowExecutionContext) throws -> WorkflowModelBinding {
         guard let binding = bindings[context.node.id], binding.identity == context.node.parameters["modelID"]?.string else {
-            throw WorkflowIssue("模型未绑定到本次操作。", code: "workflow.issue.modelOperationBinding")
+            throw DIssue("模型未绑定到本次操作。", code: "workflow.issue.modelOperationBinding")
         }
         try validate(binding: binding, node: context.node)
         return binding
@@ -602,14 +602,14 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private func requireSupply(_ node: WorkflowNode, identity: String) throws {
         guard WorkflowModelRoutes.offersOperation(node.operationID),
               WorkbenchModelAvailability.offers(configurationIdentity: identity) else {
-            throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+            throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
         }
     }
     private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
         if let pin = node.recipeInstallation {
             guard pin.identity == binding.identity, pin.selected == binding.installationID?.rawValue,
                   pin.executable == binding.reference.installationID, pin.revision == binding.reference.revision else {
-                throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                throw DIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
             }
         }
         try requireSupply(node, identity: binding.identity)
@@ -618,12 +618,12 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                   binding.backendID == module.backendID, binding.textCapability == module.capability,
                   binding.operationID == module.operation,
                   node.operationID == module.operation || (module.rewrite && node.operationID == "d.text.rewrite") else {
-                throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                throw DIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
             }
             return
         }
         if CompiledTextRegistration.operation(node.operationID) != nil || binding.textCapability?.module != nil {
-            throw WorkflowIssue("Unregistered model", code: "workflow.issue.modelCapabilityMismatch")
+            throw DIssue("Unregistered model", code: "workflow.issue.modelCapabilityMismatch")
         }
         if node.operationID == "d.text.rewrite" || node.operationID == "d.model.language" {
             let spec = binding.identity.hasPrefix("text:")
@@ -636,16 +636,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                       binding.operationID == spec.profile.operationID,
                       binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile,
                       WorkflowModelRoutes.additionalOperations(identity: binding.identity).contains(node.operationID) else {
-                    throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                    throw DIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
                 }
                 return
             }
         }
         if [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, WorkflowModelRoutes.fluxDev, WorkflowModelRoutes.ace].contains(node.operationID), binding.operationID == nil {
-            throw WorkflowIssue("所选模型未提供此能力契约。", code: "workflow.issue.missingModelCapability")
+            throw DIssue("所选模型未提供此能力契约。", code: "workflow.issue.missingModelCapability")
         }
         if let operationID = binding.operationID, operationID != node.operationID {
-            throw WorkflowIssue("模型身份与此节点的能力契约不匹配；不会静默改用其他实现。", code: "workflow.issue.modelCapabilityMismatch")
+            throw DIssue("模型身份与此节点的能力契约不匹配；不会静默改用其他实现。", code: "workflow.issue.modelCapabilityMismatch")
         }
     }
     private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
@@ -887,7 +887,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             return published
         }
         if let failure { throw failure }
-        throw WorkflowIssue("未生成内容。", code: "partial.empty")
+        throw DIssue("未生成内容。", code: "partial.empty")
     }
     private func withLanguageRequest<Result>(task: String, content: String?, context: WorkflowExecutionContext,
                                              binding: WorkflowModelBinding,
@@ -899,7 +899,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if p["maximumOutputTokens"] == nil { p["maximumOutputTokens"] = .integer(128) }
         }
         let messagesJSON = p["messagesJSON"]?.string ?? ""
-        guard !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !messagesJSON.isEmpty else { throw WorkflowIssue("任务或有序消息不能为空。", code: "workflow.issue.emptyLanguageRequest") }
+        guard !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !messagesJSON.isEmpty else { throw DIssue("任务或有序消息不能为空。", code: "workflow.issue.emptyLanguageRequest") }
         let prompt = task + (content.map { "\n\nContent:\n" + $0 } ?? "")
         let capability = binding.textCapability ?? session.textCapability
         let visual = capability?.profile == TextExecutionCapability.qwen35VLMProfile
@@ -908,7 +908,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         var prepared: [PreparedVisualInput] = []
         defer { for image in prepared { image.removeIfOwned() } }
         if let value = context.inputs["images"] {
-            guard visual else { throw WorkflowIssue("此文字实现不支持图像。", code: "workflow.issue.imageInputUnsupported") }
+            guard visual else { throw DIssue("此文字实现不支持图像。", code: "workflow.issue.imageInputUnsupported") }
             let references = try WorkflowPortDefinition("images", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets(value)
             for reference in references {
                 try checkCancellation()
@@ -926,11 +926,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let images = prepared.map(\.reference)
         var videos: [TextVideoReference] = []
         if let value = context.inputs["video"] {
-            guard visual else { throw WorkflowIssue("此文字实现不支持视频。", code: "workflow.issue.videoInputUnsupported") }
+            guard visual else { throw DIssue("此文字实现不支持视频。", code: "workflow.issue.videoInputUnsupported") }
             let references = try WorkflowPortDefinition("video", "", kinds: [.video, .list], required: false, assetListKind: .video).resolveAssets(value)
             for reference in references {
                 let (url, asset) = try await store.workflowMedia(reference)
-                guard asset.mediaType == "video/mp4", let metadata = asset.metadata.video else { throw WorkflowIssue("视频理解需要完整的 MP4 和真实时长。", code: "workflow.issue.videoInputFormat") }
+                guard asset.mediaType == "video/mp4", let metadata = asset.metadata.video else { throw DIssue("视频理解需要完整的 MP4 和真实时长。", code: "workflow.issue.videoInputFormat") }
                 let bytes = try await store.workflowData(reference)
                 videos.append(.init(url: url, byteCount: UInt64(bytes.count), contentSHA256: reference.sha256,
                     durationSeconds: Double(metadata.durationNumerator) / Double(metadata.durationDenominator)))
@@ -938,7 +938,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         var messages = try WorkflowLanguageMessageForm.messages(messagesJSON, images: images, videos: videos)
         if messages != nil {
-            guard task.isEmpty, content == nil || content == "" else { throw WorkflowIssue("有序消息模式请清空任务和内容；不会猜测消息插入位置。", code: "workflow.issue.orderedMessageConflict") }
+            guard task.isEmpty, content == nil || content == "" else { throw DIssue("有序消息模式请清空任务和内容；不会猜测消息插入位置。", code: "workflow.issue.orderedMessageConflict") }
         } else if videos.count > 1 {
             messages = [.init(role: .user, parts: images.map(TextMessagePart.image) + videos.map(TextMessagePart.video) + [.text(prompt)])]
         }
@@ -967,26 +967,26 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// Uses the same request construction and model lease without entering inference.
     public func previewLanguageTemplate(node: WorkflowNode, inputs: [String: WorkflowValue]) async throws -> TextTemplatePreview {
         guard !languageCallActive, bindings.isEmpty, let preview = session.previewTextTemplate else {
-            throw WorkflowIssue("模板预览当前不可用或已有操作尚未释放。", code: "workflow.issue.templatePreviewBusy")
+            throw DIssue("模板预览当前不可用或已有操作尚未释放。", code: "workflow.issue.templatePreviewBusy")
         }
         try registry.validate(node)
         guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
               CompiledTextRegistration.operation(node.operationID) == nil,
               let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
-            throw WorkflowIssue("请选择支持模板预览的明确文字模型。", code: "workflow.issue.templateModelRequired")
+            throw DIssue("请选择支持模板预览的明确文字模型。", code: "workflow.issue.templateModelRequired")
         }
         languageCallActive = true
         defer { languageCallActive = false }
         try requireSupply(node, identity: identity)
         let binding = try await resolveModel(.text, identity)
         do {
-            guard binding.identity == identity else { throw WorkflowIssue("模板模型身份不一致。", code: "workflow.issue.templateIdentityMismatch") }
+            guard binding.identity == identity else { throw DIssue("模板模型身份不一致。", code: "workflow.issue.templateIdentityMismatch") }
             try validate(binding: binding, node: node)
             try Task.checkCancellation()
             let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: inputs)
             let result = try await withLanguageRequest(task: node.parameters["task"]?.string ?? "", content: nil,
                                                        context: context, binding: binding) { request in
-                guard case .text(let text) = request.input else { throw WorkflowIssue("模板请求类型无效。", code: "workflow.issue.templateRequestType") }
+                guard case .text(let text) = request.input else { throw DIssue("模板请求类型无效。", code: "workflow.issue.templateRequestType") }
                 return try await preview(binding.reference, text)
             }
             await binding.release()
@@ -1001,20 +1001,20 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         _ = try await store.workflowData(reference)
         guard let record = try await store.workflowState().archive?.assets.first(where: { $0.reference == reference }),
               let encoded = record.metadata["textResponse.v1"] else { return nil }
-        guard encoded.utf8.count <= 4 * 1_048_576 else { throw WorkflowIssue("模型响应记录超过解析预算。", code: "workflow.issue.responseParsingBudget") }
+        guard encoded.utf8.count <= 4 * 1_048_576 else { throw DIssue("模型响应记录超过解析预算。", code: "workflow.issue.responseParsingBudget") }
         return try JSONDecoder().decode(TextResponse.self, from: Data(encoded.utf8))
     }
     public func generateMusic(_ input: AudioRequest, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
-        guard input.noteSequence != nil, let capability = session.musicCapability else { throw WorkflowIssue("需要 MRT2 的真实音符条件配方。", code: "workflow.issue.mrt2RecipeRequired") }
+        guard input.noteSequence != nil, let capability = session.musicCapability else { throw DIssue("需要 MRT2 的真实音符条件配方。", code: "workflow.issue.mrt2RecipeRequired") }
         try input.validate(); try capability.validateDuration(input.durationSeconds)
         return try await generateMedia(.audio(input), mediaType: "audio/wav", parents: parents, binding: binding, context: context)
     }
     public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
-        guard binding.operationID == WorkflowModelRoutes.ace else { throw WorkflowIssue("ACE实现未绑定。", code: "workflow.issue.aceNotBound") }
+        guard binding.operationID == WorkflowModelRoutes.ace else { throw DIssue("ACE实现未绑定。", code: "workflow.issue.aceNotBound") }
         let p = context.node.parameters
         let prompt = try await WorkflowLanguageOperations.text(context.inputs["prompt"], fallback: p["promptText"]?.string ?? "", services: self)
         let lyrics = try await WorkflowLanguageOperations.text(context.inputs["lyrics"], fallback: p["lyricsText"]?.string ?? "", services: self)
@@ -1022,7 +1022,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             guard let value = context.inputs[port] else { return nil }
             let reference = try WorkflowExecution.asset(value, kind: .audio, port: port, node: context.node)
             let (url, asset) = try await store.workflowMedia(reference)
-            guard let format = asset.metadata.audio?.format, let sampleRate = Int(exactly: format.sampleRate) else { throw WorkflowIssue("缺少可核验的音频规格。", code: "workflow.issue.missingAudioSpecification") }
+            guard let format = asset.metadata.audio?.format, let sampleRate = Int(exactly: format.sampleRate) else { throw DIssue("缺少可核验的音频规格。", code: "workflow.issue.missingAudioSpecification") }
             return AudioSourceReference(url: url, sha256: reference.sha256, frameCount: format.frameCount,
                 sampleRate: sampleRate, channels: format.channelCount)
         }
@@ -1034,12 +1034,12 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public func generateVideo(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context), p = context.node.parameters
-        guard let seed = UInt64(p["seed"]?.string ?? "") else { throw WorkflowIssue("T2V 配方或 seed 无效。", code: "workflow.issue.invalidT2VRecipe") }
+        guard let seed = UInt64(p["seed"]?.string ?? "") else { throw DIssue("T2V 配方或 seed 无效。", code: "workflow.issue.invalidT2VRecipe") }
         let prompt: String
         if let value = context.inputs["prompt"] {
             if let text = value.datum?.text { prompt = text }
             else if let ref = value.datum?.assetReferences.first, ref.kind == .text { prompt = try await readInputText(ref) }
-            else { throw WorkflowIssue("视频提示输入需要文字。", code: "workflow.issue.videoPromptType") }
+            else { throw DIssue("视频提示输入需要文字。", code: "workflow.issue.videoPromptType") }
         } else { prompt = p["promptText"]?.string ?? "" }
         let input: VideoRequest
         var frames: [PreparedVideoFrame] = []
@@ -1047,7 +1047,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         defer { for frame in frames { frame.removeIfOwned() } }
         if let recipe = binding.videoRecipe {
             guard context.node.operationID == recipe.operationID else {
-                throw WorkflowIssue("所选视频模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.videoRecipeMismatch")
+                throw DIssue("所选视频模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.videoRecipeMismatch")
             }
             let target = try recipe.request(node: context.node, prompt: prompt, seed: seed)
             for port in ["firstFrame", "lastFrame"] {
@@ -1060,7 +1060,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 lastFrame: frames.first { $0.port == "lastFrame" }?.reference)
         } else {
             guard context.node.operationID == "d.video.generate", let capability = session.videoCapability else {
-                throw WorkflowIssue("指定视频实现尚未准备。", code: "workflow.issue.videoNotPrepared")
+                throw DIssue("指定视频实现尚未准备。", code: "workflow.issue.videoNotPrepared")
             }
             input = VideoRequest(prompt: prompt, negativePrompt: p["negativePrompt"]?.string ?? "",
             width: p["width"]?.integer ?? 256, height: p["height"]?.integer ?? 256, frameCount: p["frameCount"]?.integer ?? 17,
@@ -1134,7 +1134,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             memoryBudgetBytes: budget,
             loadingSelection: context.node.parameters["loadingStrategy"]?.string == "automatic" || context.node.parameters["memoryStrategySelection"]?.string == "automatic" ? .automatic : nil)
         let (result, _) = try await infer(request, binding: binding)
-        guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == mediaType else { throw WorkflowIssue("模型未交付预期的单个完整媒体。", code: "workflow.issue.incompleteSingleMedia") }
+        guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == mediaType else { throw DIssue("模型未交付预期的单个完整媒体。", code: "workflow.issue.incompleteSingleMedia") }
         let data = try await (session.artifactStore ?? store).readWorkflowBackendMedia(artifact, request: request)
         var details = result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new }
         for frame in frames {
@@ -1149,19 +1149,19 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let content = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
         guard reference.kind == .text,
               let body = String(data: try content.ordinaryData(requireComplete: true), encoding: .utf8) else {
-            throw WorkflowIssue("Expected UTF-8 text.", code: "project.failure.textUTF8Incomplete")
+            throw DIssue("Expected UTF-8 text.", code: "project.failure.textUTF8Incomplete")
         }
         return body
     }
     public func readText(_ reference: WorkflowAssetReference) async throws -> String {
         let content = try await store.workflowLanguageContent(reference)
-        guard content.end?.inspectionOnly != true else { throw WorkflowIssue("已有内容仅供检查，不能用作运行输入。", code: "partial.inspectionOnly") }
+        guard content.end?.inspectionOnly != true else { throw DIssue("已有内容仅供检查，不能用作运行输入。", code: "partial.inspectionOnly") }
         return content.rawText
     }
     public func verifyAsset(_ reference: WorkflowAssetReference) async throws {
         _ = try await store.workflowData(reference)
         if reference.kind == .text, try await store.workflowLanguageContent(reference).end?.inspectionOnly == true {
-            throw WorkflowIssue("已有内容仅供检查，不能用作运行输入。", code: "partial.inspectionOnly")
+            throw DIssue("已有内容仅供检查，不能用作运行输入。", code: "partial.inspectionOnly")
         }
     }
 
@@ -1171,7 +1171,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 owner?.node.operationID == "d.text.rewrite" else { return }
         guard let owner, owner.node == context.node, owner.inputs == context.inputs,
               owner.address == context.address, owner.graphID == context.graphID else {
-            throw WorkflowIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
+            throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
         }
     }
 
@@ -1193,7 +1193,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
 
     private func publishBytes(_ context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        guard let content = pending[context.stepID] else { throw WorkflowIssue("没有待保存结果。", code: "workflow.issue.noPendingResult") }
+        guard let content = pending[context.stepID] else { throw DIssue("没有待保存结果。", code: "workflow.issue.noPendingResult") }
         reportProgress(.init("savingResult"))
         do {
             // Freeze the first successfully encoded bytes before the first disk write.
@@ -1241,7 +1241,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public func rewriteText(_ text: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         guard let binding = bindings[context.node.id], binding.identity == context.node.parameters["modelID"]?.string else {
-            throw WorkflowIssue("文字模型未绑定到本次运行。", code: "workflow.issue.textModelNotBound")
+            throw DIssue("文字模型未绑定到本次运行。", code: "workflow.issue.textModelNotBound")
         }
         try validate(binding: binding, node: context.node)
         let p = context.node.parameters
@@ -1292,7 +1292,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             catch var error as WorkflowSaveFailure { error.languageEnd = end; throw error }
         }
         try checkCancellation()
-        guard let candidate = editor.candidate else { throw WorkflowIssue("后端没有返回可发布文字。", code: "workflow.issue.missingPublishableText") }
+        guard let candidate = editor.candidate else { throw DIssue("后端没有返回可发布文字。", code: "workflow.issue.missingPublishableText") }
         pending[context.stepID] = Publication(id: UUID(), data: Data(candidate.replacement.utf8), mediaType: "text/plain",
             metadata: .init(), parents: parents, request: candidate.request,
             details: try candidate.executionDetails()
@@ -1306,16 +1306,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             node: context.node, inputs: context.inputs, address: context.address, graphID: context.graphID,
             prompt: prompt, reference: reference)
         if let original = imageCallOwners[context.stepID], original != owner {
-            throw WorkflowIssue("待保存候选不属于此项目、运行或冻结调用；未发布到其他目标。", code: "workflow.issue.candidateSaveTargetMismatch")
+            throw DIssue("待保存候选不属于此项目、运行或冻结调用；未发布到其他目标。", code: "workflow.issue.candidateSaveTargetMismatch")
         }
         let p = context.node.parameters
-        guard let seed = UInt64(p["seed"]?.string ?? ""), let count = p["count"]?.integer, (1...8).contains(count) else { throw WorkflowIssue("候选数量或 seed 无效。", code: "workflow.issue.invalidCandidateCountSeed") }
+        guard let seed = UInt64(p["seed"]?.string ?? ""), let count = p["count"]?.integer, (1...8).contains(count) else { throw DIssue("候选数量或 seed 无效。", code: "workflow.issue.invalidCandidateCountSeed") }
         var items = candidateProgress[context.stepID] ?? context.retryCandidates ?? (0..<count).map { offset in
             WorkflowCandidate(seed: String(seed &+ UInt64(offset)))
         }
-        guard items.count == count else { throw WorkflowIssue("候选重试数量与原快照不符。", code: "workflow.issue.candidateRetryCountMismatch") }
+        guard items.count == count else { throw DIssue("候选重试数量与原快照不符。", code: "workflow.issue.candidateRetryCountMismatch") }
         guard items.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) else {
-            throw WorkflowIssue("待保存候选属于另一调用，未发布。", code: "workflow.issue.candidateCallMismatch")
+            throw DIssue("待保存候选属于另一调用，未发布。", code: "workflow.issue.candidateCallMismatch")
         }
         let references = try context.inputs["ref"].map {
             try WorkflowPortDefinition("ref", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets($0)
@@ -1339,7 +1339,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 let asset = try await publish(.init(node: context.node, stepID: old.attemptID, inputs: context.inputs))
                 items[i] = .init(id: old.id, attemptID: old.attemptID, asset: asset, seed: old.seed)
             } catch {
-                items[i].error = error.localizedDescription; items[i].errorCode = WorkflowIssue.presentation(for: error)?.code; items[i].errorArguments = WorkflowIssue.presentation(for: error)?.arguments
+                items[i].error = error.localizedDescription; items[i].errorCode = DIssue.presentation(for: error)?.code; items[i].errorArguments = DIssue.presentation(for: error)?.arguments
                 candidateProgress[context.stepID] = items
                 throw error
             }
@@ -1360,7 +1360,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             do {
                 if bindings[context.node.id] == nil {
                     let identity = context.node.parameters["modelID"]?.string ?? ""
-                    guard !identity.isEmpty else { throw WorkflowIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
+                    guard !identity.isEmpty else { throw DIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
                     try requireSupply(context.node, identity: identity)
                     let acquired = try await planBinding(.image, identity)
                     bindings[context.node.id] = acquired
@@ -1369,10 +1369,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 try checkCancellation()
             } catch is CancellationError { throw CancellationError() }
             catch {
-                let incomplete = WorkflowIssue("候选尚未全部完成（已保存 \(items.filter { $0.asset != nil }.count)/\(count)）；缺少的候选仍需原模型：\(error.localizedDescription)", nodeID: context.node.id,
+                let incomplete = DIssue("候选尚未全部完成（已保存 \(items.filter { $0.asset != nil }.count)/\(count)）；缺少的候选仍需原模型：\(error.localizedDescription)", nodeID: context.node.id,
                     code: "workflow.validation.candidatesIncomplete",
                     arguments: ["savedCount": String(items.filter { $0.asset != nil }.count), "totalCount": String(count)]
-                        .merging(WorkflowIssue.presentation(for: error).map { issue in
+                        .merging(DIssue.presentation(for: error).map { issue in
                             ["causeCode": issue.code ?? "unknown"].merging((issue.arguments ?? [:]).reduce(into: [String: String]()) { $0["cause." + $1.key] = $1.value }) { _, value in value }
                         } ?? ["causeDomain": (error as NSError).domain, "causeNumber": String((error as NSError).code)]) { _, value in value })
                 items[i] = .init(id: old.id, attemptID: attempt, error: incomplete.localizedDescription, seed: old.seed, errorCode: incomplete.code, errorArguments: incomplete.arguments)
@@ -1384,7 +1384,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 if pending[attempt] == nil {
                     let prepared = try await store.prepareWorkflowImageReferences(references, runID: attempt,
                         autoFit: autoFit, quick: quick)
-                    guard let recipe = binding.imageRecipe else { throw WorkflowIssue("此图像实现缺少执行配方。", code: "workflow.issue.imageRecipeMissing") }
+                    guard let recipe = binding.imageRecipe else { throw DIssue("此图像实现缺少执行配方。", code: "workflow.issue.imageRecipeMissing") }
                     let input = try recipe.request(node: context.node, prompt: prompt, seed: UInt64(old.seed)!, references: prepared.inputs)
                     let request = InferenceRequest(id: attempt, model: binding.reference, input: .image(input),
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
@@ -1421,7 +1421,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     case .failed(let failure): throw failure
                     }
                     guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == "image/png" else {
-                        throw WorkflowIssue("后端未交付单张完整 PNG。", code: "workflow.issue.incompletePNG")
+                        throw DIssue("后端未交付单张完整 PNG。", code: "workflow.issue.incompletePNG")
                     }
                     let data = try await (session.artifactStore ?? store).readWorkflowBackendImage(artifact, runID: attempt)
                     let metadata = MediaMetadata(width: input.width, height: input.height, bitDepth: 8, colorSpace: "sRGB")
@@ -1443,7 +1443,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 candidateProgress[context.stepID] = items
                 throw failure
             } catch {
-                items[i] = WorkflowCandidate(id: old.id, attemptID: attempt, error: error.localizedDescription, seed: old.seed, errorCode: WorkflowIssue.presentation(for: error)?.code, errorArguments: WorkflowIssue.presentation(for: error)?.arguments)
+                items[i] = WorkflowCandidate(id: old.id, attemptID: attempt, error: error.localizedDescription, seed: old.seed, errorCode: DIssue.presentation(for: error)?.code, errorArguments: DIssue.presentation(for: error)?.arguments)
                 if let failure = error as? InferenceFailure {
                     switch failure {
                     case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped:
@@ -1471,7 +1471,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// Save-only recovery for the Quick caller. This path never resolves a model or submits inference.
     public func retryQuickPublications(_ context: WorkflowExecutionContext) async throws -> [String: WorkflowValue] {
         if WorkflowModelRoutes.isImage(context.node.operationID) {
-            guard var items = candidateProgress[context.stepID] else { throw WorkflowIssue("没有待保存的候选记录。", code: "workflow.issue.noPendingCandidate") }
+            guard var items = candidateProgress[context.stepID] else { throw DIssue("没有待保存的候选记录。", code: "workflow.issue.noPendingCandidate") }
             for index in items.indices {
                 let old = items[index]
                 if pending[old.attemptID] != nil {
@@ -1486,14 +1486,14 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         if context.node.operationID == "d.text.rewrite" {
             guard context.address == nil, context.graphID == nil else {
-                throw WorkflowIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
+                throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
             }
             try checkRewriteOwner(context)
             return ["output": .asset(try await publish(context))]
         }
         guard WorkflowModelRoutes.isLanguage(context.node.operationID) || ([WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
             + ExternalVideoExecutionProfile.allCases.map { WorkflowVideoRecipe(profile: $0).operationID }).contains(context.node.operationID) else {
-            throw WorkflowIssue("此操作不支持快速保存恢复。", code: "workflow.issue.quickSaveUnsupported")
+            throw DIssue("此操作不支持快速保存恢复。", code: "workflow.issue.quickSaveUnsupported")
         }
         let ref = try await publish(context)
         if context.node.operationID == "d.music.pitch" {
@@ -1527,7 +1527,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
     public func export(_ value: WorkflowValue, context: WorkflowExecutionContext) async throws -> WorkflowExportReceipt {
         try checkCancellation()
-        guard let destination else { throw WorkflowIssue("请先选择导出文件夹。", code: "workflow.issue.exportGrantRequired") }
+        guard let destination else { throw DIssue("请先选择导出文件夹。", code: "workflow.issue.exportGrantRequired") }
         // Without a historical destination an old bound call may only reconcile
         // an existing matching receipt. It cannot publish into a newly chosen folder.
         let verifyOnly = context.recoveringBoundStep && (capturedDestination == nil || confirmedExportStep != context.stepID)
@@ -1535,18 +1535,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
               !requiresCapturedDestination || capturedDestination != nil || context.recoveringBoundStep,
               grant == (try? WorkflowDirectoryIdentity.read(destination)),
               verifyOnly || Self.canPublishExport(to: destination) else {
-            throw WorkflowIssue("Choose the original destination.", code: "workflow.issue.verifyExportDestination")
+            throw DIssue("Choose the original destination.", code: "workflow.issue.verifyExportDestination")
         }
         let format = context.node.parameters["format"]?.string ?? "auto"
-        guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。", code: "workflow.issue.exportFormatUnsupported") }
+        guard ["auto", "json", "midi"].contains(format) else { throw DIssue("导出格式不支持。", code: "workflow.issue.exportFormatUnsupported") }
         if format != "auto" {
             let datum: WorkflowDatum
             switch value {
             case .data(let data): datum = data
             case .asset(let ref): datum = .asset(ref)
             case .collection:
-                throw WorkflowIssue("候选集合请先转换为有类型的列表或选择一个结果；未忽略格式选择。", code: "workflow.issue.exportCollectionSelection")
-            case .receipt: throw WorkflowIssue("回执不是可导出内容。", code: "workflow.issue.receiptNotExportable")
+                throw DIssue("候选集合请先转换为有类型的列表或选择一个结果；未忽略格式选择。", code: "workflow.issue.exportCollectionSelection")
+            case .receipt: throw DIssue("回执不是可导出内容。", code: "workflow.issue.receiptNotExportable")
             }
             return try await store.exportWorkflowDatum(datum, format: format,
                 name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
@@ -1555,7 +1555,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         switch value {
         case .asset(let ref): refs = [ref]
         case .collection(let candidates):
-            guard candidates.allSatisfy({ $0.asset != nil }), !candidates.isEmpty else { throw WorkflowIssue("含失败候选的集合不能直接导出；先明确选择成功结果。", code: "workflow.issue.exportFailedCandidates") }
+            guard candidates.allSatisfy({ $0.asset != nil }), !candidates.isEmpty else { throw DIssue("含失败候选的集合不能直接导出；先明确选择成功结果。", code: "workflow.issue.exportFailedCandidates") }
             refs = candidates.compactMap(\.asset)
         case .data(let datum):
             if case .asset(let reference) = datum, context.node.parameters["format"]?.string != "json" && context.node.parameters["format"]?.string != "midi" { refs = [reference] }
@@ -1563,7 +1563,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 return try await store.exportWorkflowDatum(datum, format: context.node.parameters["format"]?.string ?? "json",
                     name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
             }
-        case .receipt: throw WorkflowIssue("回执不是可导出媒体。", code: "workflow.issue.receiptNotMedia")
+        case .receipt: throw DIssue("回执不是可导出媒体。", code: "workflow.issue.receiptNotMedia")
         }
         return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "Result"),
             exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)

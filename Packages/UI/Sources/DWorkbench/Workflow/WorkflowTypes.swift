@@ -1,50 +1,6 @@
 import DInference
 import Foundation
 
-public enum WorkflowDataKind: String, Codable, Sendable, CaseIterable { case text, image, images, receipt, number, boolean, enumeration, record, list, optional, result, audio, video, notes, chords, tempo, pitch, document }
-public enum WorkflowScalar: Codable, Sendable, Equatable {
-    case text(String), integer(Int), decimal(Double), flag(Bool)
-    public var string: String? { if case .text(let v) = self { v } else { nil } }
-    public var integer: Int? { if case .integer(let v) = self { v } else { nil } }
-    public var decimal: Double? { if case .decimal(let v) = self { v } else { nil } }
-    public var flag: Bool? { if case .flag(let v) = self { v } else { nil } }
-}
-
-/// Immutable published content; locations remain owned and resolved by ProjectStore.
-public struct WorkflowAssetReference: Codable, Sendable, Equatable, Hashable, Identifiable {
-    public var id: UUID { assetID }
-    public let projectID: UUID
-    public let assetID: UUID
-    public let version: UUID
-    public let kind: WorkflowDataKind
-    public let sha256: String
-    public init(projectID: UUID, assetID: UUID, version: UUID = UUID(), kind: WorkflowDataKind, sha256: String) {
-        self.projectID = projectID; self.assetID = assetID; self.version = version; self.kind = kind; self.sha256 = sha256
-    }
-}
-
-public struct WorkflowCandidate: Codable, Sendable, Equatable, Identifiable {
-    public let id: UUID
-    public let attemptID: UUID
-    public var asset: WorkflowAssetReference?
-    public var error: String? { didSet { errorCode = nil; errorArguments = nil } }
-    public var errorCode: String?
-    public var errorArguments: [String: String]?
-    public let seed: String
-    public init(id: UUID = UUID(), attemptID: UUID = UUID(), asset: WorkflowAssetReference? = nil,
-                error: String? = nil, seed: String, errorCode: String? = nil, errorArguments: [String: String]? = nil) {
-        self.id = id; self.attemptID = attemptID; self.asset = asset; self.error = error; self.seed = seed; self.errorCode = errorCode; self.errorArguments = errorArguments
-    }
-}
-public struct WorkflowExportReceipt: Codable, Sendable, Equatable {
-    public let id: UUID
-    public let names: [String]
-    public let hashes: [String]
-    public let completedAt: Date
-    public init(id: UUID, names: [String], hashes: [String], completedAt: Date = Date()) {
-        self.id = id; self.names = names; self.hashes = hashes; self.completedAt = completedAt
-    }
-}
 public enum WorkflowValue: Codable, Sendable, Equatable {
     case asset(WorkflowAssetReference), collection([WorkflowCandidate]), receipt(WorkflowExportReceipt), data(WorkflowDatum)
     public var kind: WorkflowDataKind {
@@ -76,16 +32,6 @@ public struct WorkflowNode: Codable, Sendable, Equatable, Identifiable {
                 parameters: [String: WorkflowScalar] = [:], assetReference: WorkflowAssetReference? = nil) {
         self.id = id; self.operationID = operationID; self.definitionVersion = definitionVersion
         self.title = title; self.parameters = parameters; self.assetReference = assetReference
-    }
-}
-public struct WorkflowConnection: Codable, Sendable, Equatable, Identifiable {
-    public var id: UUID
-    public var sourceNode: UUID
-    public var sourcePort: String
-    public var targetNode: UUID
-    public var targetPort: String
-    public init(id: UUID = UUID(), sourceNode: UUID, sourcePort: String = "output", targetNode: UUID, targetPort: String = "input") {
-        self.id = id; self.sourceNode = sourceNode; self.sourcePort = sourcePort; self.targetNode = targetNode; self.targetPort = targetPort
     }
 }
 public struct WorkflowLayout: Codable, Sendable, Equatable {
@@ -223,27 +169,7 @@ public struct WorkflowArchive: Codable, Sendable, Equatable {
         self.revision = revision; self.graphs = graphs; self.runs = runs; self.assets = assets
     }
 }
-public struct WorkflowSnapshotPointer: Codable, Sendable, Equatable {
-    public let generation: UUID
-    public let byteCount: Int
-    public let sha256: String
-    public var relativePath: String { "Workflows/\(generation.uuidString).json" }
-    public init(generation: UUID, byteCount: Int, sha256: String) { self.generation = generation; self.byteCount = byteCount; self.sha256 = sha256 }
-}
-public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable {
-    public var nodeID: UUID?
-    public var port: String?
-    public var reason: String
-    /// Stable presentation identity; legacy diagnostics decode without it.
-    public var code: String?
-    /// Optional for legacy archives; arguments are presentation data, never identity.
-    public var arguments: [String: String]?
-    public init(_ reason: String, nodeID: UUID? = nil, port: String? = nil, code: String? = nil, arguments: [String: String] = [:]) {
-        self.reason = reason; self.nodeID = nodeID; self.port = port; self.code = code
-        var values = arguments
-        if let port { values["port"] = port }
-        self.arguments = values.isEmpty ? nil : values
-    }
+extension DIssue {
     /// Preserve a nested owned cause without storing translated text. The UI
     /// formats the cause through the same language pack; details keep its parameters.
     public static func causeArguments(for error: any Error, name: String = "cause") -> [String: String] {
@@ -259,7 +185,7 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         return values
     }
     /// Presentation only: callers retain and catch the original error type.
-    public static func presentation(for error: any Error) -> WorkflowIssue? {
+    public static func presentation(for error: any Error) -> DIssue? {
         if let interchange = error as? ChatInterchangeError { return interchange.presentation }
         if let model = error as? ModelLibraryError { return model.presentation }
         if let project = error as? ProjectStoreError { return project.presentation }
@@ -285,7 +211,7 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
             return .init(error.localizedDescription, code: "model.failure.publishedStateSyncIncomplete",
                 arguments: causeArguments(for: failure))
         }
-        if var issue = error as? WorkflowIssue {
+        if var issue = error as? DIssue {
             if let port = issue.port { var values = issue.arguments ?? [:]; values["port"] = port; issue.arguments = values }
             return issue
         }
@@ -348,7 +274,6 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         }
         return .init(error.localizedDescription, code: "workflow.failure." + code, arguments: arguments)
     }
-    public var errorDescription: String? { [port.map { "端口 \($0)" }, reason].compactMap { $0 }.joined(separator: "：") }
 }
 
 public struct WorkflowPortDefinition: Sendable, Equatable, Identifiable {
@@ -371,11 +296,11 @@ public struct WorkflowPortDefinition: Sendable, Equatable, Identifiable {
         guard let kind = assetListKind, kinds.contains(.list),
               case .list(let element, let items)? = value.datum,
               element == .asset(kind), !items.isEmpty else {
-            throw WorkflowIssue("此输入需要规定类型的资产或非空有序资产列表。", port: id, code: "workflow.validation.typedAssetInputRequired")
+            throw DIssue("此输入需要规定类型的资产或非空有序资产列表。", port: id, code: "workflow.validation.typedAssetInputRequired")
         }
         return try items.map { item in
             guard case .asset(let asset) = item.value, asset.kind == kind else {
-                throw WorkflowIssue("资产列表含不兼容的项目。", port: id, code: "workflow.validation.incompatibleAssetListItem")
+                throw DIssue("资产列表含不兼容的项目。", port: id, code: "workflow.validation.incompatibleAssetListItem")
             }
             return asset
         }

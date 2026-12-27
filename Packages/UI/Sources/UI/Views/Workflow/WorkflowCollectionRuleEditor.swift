@@ -22,7 +22,7 @@ import SwiftUI
     private(set) var saved = false
     private var appliedValue: WorkflowAssetCollectionRule?
     private(set) var saving = false
-    var failure: WorkflowIssue?
+    var failure: DIssue?
     @ObservationIgnored private let flush: @MainActor () async throws -> Void
 
     init(controller: WorkflowController, node: WorkflowNode, target: WorkflowCanvasInsertionTarget,
@@ -51,11 +51,11 @@ import SwiftUI
         return node.collectionRule == appliedValue
     }
     var allowsDiscard: Bool { !applied || saved || !appliedObjectMatches }
-    private func stale() -> WorkflowIssue {
+    private func stale() -> DIssue {
         .init("Collection rule editor target changed; the captured draft was not written to another container.", code: "container.issue.ruleTarget")
     }
     func save() async throws {
-        guard !saving else { throw WorkflowIssue("Collection settings save already in progress.", code: "container.issue.ruleBusy") }
+        guard !saving else { throw DIssue("Collection settings save already in progress.", code: "container.issue.ruleBusy") }
         saving = true; failure = nil; defer { saving = false }
         do {
             if saved { return }
@@ -67,13 +67,13 @@ import SwiftUI
                       node.collectionRule == baseline else { throw stale() }
             }
             if !applied, enabled, !tagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw WorkflowIssue("Finish adding the tag before saving.", code: "container.issue.pendingTag")
+                throw DIssue("Finish adding the tag before saving.", code: "container.issue.pendingTag")
             }
             if !applied, enabled, tagStore == nil, !newTagNames.isEmpty || !tagIDs.isEmpty {
-                throw WorkflowIssue("Tag store is unavailable; the draft is retained.", code: "metadata.tags.unavailable")
+                throw DIssue("Tag store is unavailable; the draft is retained.", code: "metadata.tags.unavailable")
             }
             if !applied, enabled, let tagStore {
-                guard tagIDs.allSatisfy({ tagStore.metadata.tags[$0] != nil }) else { throw WorkflowIssue("Selected tag disappeared.", code: "container.issue.tagChanged") }
+                guard tagIDs.allSatisfy({ tagStore.metadata.tags[$0] != nil }) else { throw DIssue("Selected tag disappeared.", code: "container.issue.tagChanged") }
                 if !newTagNames.isEmpty {
                     tagIDs.formUnion(try tagStore.createTags(newTagNames)); newTagNames.removeAll(); editsTags = true
                 }
@@ -87,7 +87,7 @@ import SwiftUI
             // this await cannot turn a successful save into an unsaved dead end.
             saved = true
         } catch {
-            let value = WorkflowIssue(presenting: error, fallbackCode: "container.issue.ruleSave")
+            let value = DIssue(presenting: error, fallbackCode: "container.issue.ruleSave")
             failure = value; throw value
         }
     }

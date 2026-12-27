@@ -15,7 +15,7 @@ struct WorkflowLanguageResultView: View {
     var pendingSave = false
     @State private var loaded: WorkflowLanguageContent?
     @State private var loadedReference: WorkflowAssetReference?
-    @State private var readFailure: WorkflowIssue?
+    @State private var readFailure: DIssue?
     @State private var failureReference: WorkflowAssetReference?
     @Environment(\.dLanguageStore) private var language
     private var content: WorkflowLanguageContent? {

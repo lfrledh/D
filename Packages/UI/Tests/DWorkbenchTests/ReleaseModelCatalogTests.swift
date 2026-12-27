@@ -25,9 +25,9 @@ struct ReleaseModelCatalogTests {
                 let otherID = try #require(other.workflowIdentity)
                 let fixed = WorkflowModelSelectionTarget(graphID: free.graphID, nodeID: free.nodeID,
                     operationID: route, kind: .image, previousIdentity: identity)
-                #expect(throws: WorkflowIssue.self) { try fixed.validateSelection(otherID) }
+                #expect(throws: DIssue.self) { try fixed.validateSelection(otherID) }
                 if other.workflowProfileID != route {
-                    #expect(throws: WorkflowIssue.self) { try free.validateSelection(otherID) }
+                    #expect(throws: DIssue.self) { try free.validateSelection(otherID) }
                 }
             }
         }

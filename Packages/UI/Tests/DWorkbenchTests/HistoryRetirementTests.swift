@@ -23,7 +23,7 @@ struct HistoryRetirementTests {
         original.selectedSessionID = id
         try fillChatStorageForTest(&original, after: 0, paddingSession: 2)
         try await store.saveChatState(original, expectedRevision: 0)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected inference") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected inference") }
         await chat.load()
         let backup = store.rootURL.deletingLastPathComponent().appendingPathComponent("chat.dbackup")
         let receipt = try #require(try await chat.exportSessionPackage(sessionID: id, to: backup))
@@ -33,7 +33,7 @@ struct HistoryRetirementTests {
 
     func quickFixture() async throws -> (ProjectStore, QuickGenerationController, URL, UUID) {
         let store = try await makeStore()
-        let seed = QuickGenerationController(store: store) { throw WorkflowIssue("Unexpected inference") }
+        let seed = QuickGenerationController(store: store) { throw DIssue("Unexpected inference") }
         await seed.load()
         try #require(seed.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:A"))
         try await seed.flush()
@@ -43,7 +43,7 @@ struct HistoryRetirementTests {
         ledger.runs = [QuickRunRecord(id: id, draft: draft, createdAt: Date(), status: .failed,
                                       outputs: [:], candidates: [], issue: "保留失败输入")]
         try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Unexpected inference") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Unexpected inference") }
         await quick.load()
         let backup = store.rootURL.deletingLastPathComponent().appendingPathComponent("run.dbackup")
         return (store, quick, backup, id)
@@ -59,7 +59,7 @@ struct HistoryRetirementTests {
             try await retire()
             Issue.record("Retirement succeeded with a read-only source directory")
         } catch let error as ProjectStoreError {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "project.failure.systemError")
+            #expect(DIssue.presentation(for: error)?.code == "project.failure.systemError")
         }
         try files.moveItem(at: backup, to: backup.appendingPathExtension("offline"))
         try files.setAttributes([.posixPermissions: mode], ofItemAtPath: path)

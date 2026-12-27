@@ -1,6 +1,7 @@
 import CoreGraphics
 import CryptoKit
 @testable import DWorkbench
+@testable import DMedia
 import Foundation
 import ImageIO
 import Testing
@@ -505,7 +506,7 @@ struct ImportedStillImageTests {
                 do {
                     _ = try await store.importWorkflowPNG(bytes, name: "Bad")
                     Issue.record("Unexpected image admission")
-                } catch let issue as WorkflowIssue {
+                } catch let issue as DIssue {
                     #expect(issue.code == code)
                 }
             }
@@ -517,7 +518,7 @@ struct ImportedStillImageTests {
             do {
                 _ = try await store.importWorkflowMediaFile(at: file, mode: .reference)
                 Issue.record("Unexpected oversized image admission")
-            } catch let issue as WorkflowIssue {
+            } catch let issue as DIssue {
                 #expect(issue.code == "rc.image.bytes")
                 #expect(issue.arguments?["limit"] == "64 MiB")
             }

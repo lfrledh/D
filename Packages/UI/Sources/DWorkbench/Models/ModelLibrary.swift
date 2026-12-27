@@ -245,11 +245,11 @@ public actor ModelLibrary {
             index = try Self.validateIndex(original, in: directory, catalog: catalog)
         } catch {
             guard tolerateInvalidIndex, !(error is CancellationError) else { throw error }
-            let cause = WorkflowIssue.presentation(for: error)?.code
+            let cause = DIssue.presentation(for: error)?.code
             let code = cause == "model.library.indexNewer" || cause == "model.library.indexMissing"
                 ? cause : "model.library.indexRecovery"
             indexFailure = .unavailable(error.localizedDescription, presentationCode: code,
-                                        arguments: WorkflowIssue.causeArguments(for: error))
+                                        arguments: DIssue.causeArguments(for: error))
             self.catalog = []
             disk = DiskState(downloads: [])
             accepting = false
@@ -281,7 +281,7 @@ public actor ModelLibrary {
         recoverACEJournalsAtStartup()
         do { try recoverPreparedPublication() }
         catch {
-            if let id = index.pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription, WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed", WorkflowIssue.presentation(for: error)?.arguments) }
+            if let id = index.pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription, DIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed", DIssue.presentation(for: error)?.arguments) }
             else { throw error }
         }
         for value in disk.records where value.record.storage == .external {
@@ -1191,7 +1191,7 @@ public actor ModelLibrary {
                     }
                 }
             } catch {
-                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copySetupCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error))
+                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copySetupCleanupIncomplete", arguments: DIssue.causeArguments(for: error))
             }
             throw setupError
         }
@@ -1256,7 +1256,7 @@ public actor ModelLibrary {
             catch {
                 if case ModelAtomicWriteError.publishedButUnsynced(let reason) = error {
                     indexPublished = true
-                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)", presentationCode: "model.failure.copyIndexSyncUnconfirmed", arguments: WorkflowIssue.causeArguments(for: reason).merging(["path": installed.url.path]) { _, value in value })
+                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)", presentationCode: "model.failure.copyIndexSyncUnconfirmed", arguments: DIssue.causeArguments(for: reason).merging(["path": installed.url.path]) { _, value in value })
                 }
                 throw error
             }
@@ -1280,10 +1280,10 @@ public actor ModelLibrary {
                 guard unlinkat(installations.descriptor, id.description, AT_REMOVEDIR) == 0,
                       fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("回退未登记的复制目录", presentationCode: "model.fileFailure.rollbackUnregisteredCopy") }
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil) }
-                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyRollbackCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error)) }
+                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyRollbackCleanupIncomplete", arguments: DIssue.causeArguments(for: error)) }
             } else {
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: content) }
-                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error)) }
+                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyCleanupIncomplete", arguments: DIssue.causeArguments(for: error)) }
             }
             throw error
         }
@@ -1391,7 +1391,7 @@ public actor ModelLibrary {
     private func rollbackRebinding(_ id: ModelID, previous: StoredRecord, scope: ModelScopedLocation?, error: any Error) {
         if error is CancellationError { cancelledOperations.insert(id) }
         externalScopes[id] = scope
-        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription; $0.record.errorCode = "model.failure.relocationValidationIncomplete"; $0.record.errorArguments = WorkflowIssue.causeArguments(for: error) }
+        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription; $0.record.errorCode = "model.failure.relocationValidationIncomplete"; $0.record.errorArguments = DIssue.causeArguments(for: error) }
         do { try persist() }
         catch { mutate(id) { $0.record.error = "重新定位失败且状态暂未保存；原位置和文件仍保留。"; $0.record.errorCode = "model.failure.relocationStateNotSaved" } }
         workers.removeValue(forKey: id)
@@ -1793,7 +1793,7 @@ public actor ModelLibrary {
             let primaryCode = $0.record.errorCode, primaryArguments = $0.record.errorArguments
             $0.record.error = [$0.record.error, "状态保存失败：" + error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
             $0.record.errorCode = primaryCode ?? "model.failure.stateSaveFailed"
-            $0.record.errorArguments = primaryCode == nil ? WorkflowIssue.causeArguments(for: error) : primaryArguments
+            $0.record.errorArguments = primaryCode == nil ? DIssue.causeArguments(for: error) : primaryArguments
         } }
         workers.removeValue(forKey: id)
         scheduleDownloads()
@@ -2326,7 +2326,7 @@ public actor ModelLibrary {
                 try checkpoint(purpose + ".afterRename"); try afterRename?()
             })
         }
-        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = WorkflowIssue.causeArguments(for: error); retryWake?.cancel(); throw error }
+        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = DIssue.causeArguments(for: error); retryWake?.cancel(); throw error }
     }
     private func requireAdmission() throws {
         if let indexFailure { throw indexFailure }
@@ -3195,7 +3195,7 @@ extension ModelLibrary {
                     // explicit queue recovery able to persist and dispatch it again.
                     disk.downloads![index].state = .queued
                 } else { disk = previous }
-                queueError = "队列等待处理：" + error.localizedDescription; queueErrorCode = "model.failure.queueWaiting"; queueErrorArguments = WorkflowIssue.causeArguments(for: error); disk.revision &+= 1
+                queueError = "队列等待处理：" + error.localizedDescription; queueErrorCode = "model.failure.queueWaiting"; queueErrorArguments = DIssue.causeArguments(for: error); disk.revision &+= 1
             }
             return
         }
@@ -3221,7 +3221,7 @@ extension ModelLibrary {
             } else {
                 let message = error.localizedDescription
                 disk.downloads![index].error = message
-                let issue = WorkflowIssue.presentation(for: error)
+                let issue = DIssue.presentation(for: error)
                 let system = error as NSError
                 let outOfSpace = (system.domain == NSPOSIXErrorDomain && system.code == Int(ENOSPC)) ||
                     (system.domain == NSCocoaErrorDomain && system.code == CocoaError.fileWriteOutOfSpace.rawValue)
@@ -3289,8 +3289,8 @@ extension ModelLibrary {
         do { try registerResource(resource); disk.downloads![index].postActionError = nil }
         catch {
             disk.downloads![index].postActionError = error.localizedDescription
-            disk.downloads![index].postActionErrorCode = WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"
-            disk.downloads![index].postActionErrorArguments = WorkflowIssue.presentation(for: error)?.arguments
+            disk.downloads![index].postActionErrorCode = DIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"
+            disk.downloads![index].postActionErrorArguments = DIssue.presentation(for: error)?.arguments
             mutate(disk.downloads![index].resourceID.modelID) { $0.record.registrationState = .pending }
         }
         do { try persist() } catch { /* download remains completed; secondary persistence error gates queue */ }
@@ -3383,7 +3383,7 @@ extension ModelLibrary {
         guard let index = try? taskIndex(id) else { return }
         disk.downloads![index].preparationRunning = false
         disk.downloads![index].postActionError = error.localizedDescription
-        let issue = WorkflowIssue.presentation(for: error)
+        let issue = DIssue.presentation(for: error)
         disk.downloads![index].postActionErrorCode = issue?.code ?? (error is CancellationError ? "model.failure.preparationRecoveryPending" : "modelManagement.operationFailed")
         disk.downloads![index].postActionErrorArguments = issue?.arguments
         do { try persist(purpose: "preparationReceipt") }
@@ -3487,7 +3487,7 @@ extension ModelLibrary {
             mutate(id) { $0.control?.fileState = .deleted; $0.deletion = nil; $0.record.availability = .unavailable; $0.record.error = nil }
             event(id, "filesDeleted"); try persist(purpose: "deleteResult")
         } catch {
-            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription; $0.record.errorCode = "model.failure.copyDeletionIncomplete"; $0.record.errorArguments = WorkflowIssue.causeArguments(for: error) }
+            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription; $0.record.errorCode = "model.failure.copyDeletionIncomplete"; $0.record.errorArguments = DIssue.causeArguments(for: error) }
             try? persist(); throw error
         }
         scheduleDownloads()
@@ -3594,7 +3594,7 @@ extension ModelLibrary {
         // Keep the heavy-operation slot until adapter validation and persistence finish.
         // Keep a typed D-owned reason across the existing worker's persisted
         // raw diagnostic. The result belongs only to this awaited registration.
-        let typedFailure = Mutex<WorkflowIssue?>(nil)
+        let typedFailure = Mutex<DIssue?>(nil)
         workers[id] = Task { [weak self] in
             guard let self else { return }
             do {
@@ -3602,7 +3602,7 @@ extension ModelLibrary {
                 try Task.checkCancellation()
                 try await self.commitPreparedRegistration(id, reference: reference, original: original)
             } catch {
-                if let issue = error as? WorkflowIssue { typedFailure.withLock { $0 = issue } }
+                if let issue = error as? DIssue { typedFailure.withLock { $0 = issue } }
                 await self.preparedRegistrationFailed(id, error: error)
             }
             await self.release(lease)
@@ -4012,7 +4012,7 @@ extension ModelLibrary {
         source: ModelDirectory, library: ForeignInstallations) throws -> ModelID {
         guard selection.supportsOriginal,
               try source.entries(expectedPaths: Set(foreign.tree.files.keys)) == foreign.tree.files else {
-            throw WorkflowIssue("Copy required.", code: "modelManagement.local.foreignIncomplete")
+            throw DIssue("Copy required.", code: "modelManagement.local.foreignIncomplete")
         }
         try library.validateAuthority()
         try Task.checkCancellation()
@@ -4330,13 +4330,13 @@ extension ModelLibrary {
             }
             try requireACELibraryRecoveryCleared()
         }
-        guard storage == .managed || selection.supportsOriginal else { throw WorkflowIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
+        guard storage == .managed || selection.supportsOriginal else { throw DIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
         if selection.prepared {
             guard let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
             return try await registerPreparedLocal(at: directory.url, entry: entry, storage: storage, additionOwner: owner, validate: validatePrepared)
         }
         if Self.localVideoProfile(entry) != nil {
-            guard storage == .managed, let validatePrepared else { throw WorkflowIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
+            guard storage == .managed, let validatePrepared else { throw DIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
             return try await addRawVideo(selection, entry: entry, source: directory, owner: owner, validate: validatePrepared)
         }
         if storage == .managed, let space = try localFileSpace(selection), space.additionalBytes > 0 {
@@ -4421,7 +4421,7 @@ extension ModelLibrary {
                     guard entry.workflowIdentity == "video:" + (reference.revision ?? ""),
                           reference.directory.standardizedFileURL == source.url.standardizedFileURL,
                           try source.requiredTree(paths: Set(tree.files.keys)) == tree else {
-                        throw WorkflowIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
+                        throw DIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
                     }
                     try await self.recordExternalPrepared(id, entry: entry, source: source, scope: scope, tree: tree, reference: reference)
                 } catch { await self.setLocalRegistrationFailure(id, error: error) }
@@ -4492,7 +4492,7 @@ extension ModelLibrary {
         let exactValidator: @Sendable (URL) async throws -> ModelReference = { url in
             let reference = try await validate(url)
             guard reference.revision == profile.modelIdentity, reference.directory.standardizedFileURL == url.standardizedFileURL else {
-                throw WorkflowIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
+                throw DIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
             }
             return reference
         }
@@ -4569,7 +4569,7 @@ extension ModelLibrary {
             let verified = try content.verify(required)
             guard try source.requiredTree(paths: Set(modelFiles.map(\.path))) == modelTree,
                   try companion.map({ try $0.requiredTree(paths: Set(encoderFiles.map(\.path))) }) == encoderTree else {
-                throw WorkflowIssue("Selected model files changed during preparation.", code: "modelManagement.local.filesChanged")
+                throw DIssue("Selected model files changed during preparation.", code: "modelManagement.local.filesChanged")
             }
             return verified
         }
@@ -4578,7 +4578,7 @@ extension ModelLibrary {
         copyJob = nil // Completed bytes no longer occupy the copy worker; localAddition still owns the transaction.
         try Task.checkCancellation()
         guard try content.entries(expectedPaths: Set(required.map(\.path))) == verified else {
-            throw WorkflowIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
+            throw DIssue("Prepared model identity changed; files retained.", code: "modelManagement.local.filesChanged")
         }
         try source.validateLocation(); try companion?.validateLocation(); try validateManagedRoot(root)
         let installations = try root.child("Installations")
@@ -4603,7 +4603,7 @@ extension ModelLibrary {
                 // Only files observed as this copy's own writes may be removed.
                 // Changed/unknown entries cause cleanup to refuse, never guessed deletion.
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: content, knownDirectories: copyKnownDirectories) }
-                catch { throw WorkflowIssue("Preparation stopped; changed staging files retained at \(stage.url.path): \(error.localizedDescription)", code: "modelManagement.local.stagingRetained") }
+                catch { throw DIssue("Preparation stopped; changed staging files retained at \(stage.url.path): \(error.localizedDescription)", code: "modelManagement.local.stagingRetained") }
             }
             throw error
         }
@@ -4777,7 +4777,7 @@ private extension ModelLibrary {
     struct ACERecoveryFailure: Equatable {
         let journal: ACEJournal
         let owner: ModelID?
-        let issue: WorkflowIssue
+        let issue: DIssue
         let committed: Bool
         let fileIdentity: ModelFileIdentity?
         var incompleteSetAside = false
@@ -4873,7 +4873,7 @@ private extension ModelLibrary {
             if mode == .reclassify, journal != .preparation, let owner = provenOwner {
                 // Defer recovery of the survivor to its own operation or startup.
                 // Set Aside never performs publication or cleanup on an installation.
-                let issue = aceRecoveryFailures[name]?.issue ?? WorkflowIssue("ACE recovery pending.",
+                let issue = aceRecoveryFailures[name]?.issue ?? DIssue("ACE recovery pending.",
                     code: "model.failure.preparationRecoveryPending")
                 aceRecoveryFailures[name] = .init(journal: journal, owner: owner, issue: issue, committed: false,
                                                    fileIdentity: nil)
@@ -4922,7 +4922,7 @@ private extension ModelLibrary {
 
     func retainACERecoveryFailure(_ error: any Error, journal: ACEJournal, name: String, owner: ModelID?, recordedID: ModelID?,
                                   committed: Bool = false, observedIdentity: ModelFileIdentity? = nil) {
-        let issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription,
+        let issue = DIssue.presentation(for: error) ?? DIssue(error.localizedDescription,
             code: error is DecodingError ? "model.failure.preparedRecoveryInvalid" : "modelManagement.operationFailed",
             arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
         Self.aceRecoveryLogger.error("ACE recovery branch=\(journal.rawValue, privacy: .public) committed=\(committed, privacy: .public) presentationCode=\(issue.code ?? "unknown", privacy: .public) modelID=\(recordedID?.description ?? "unknown", privacy: .public)")
@@ -4931,7 +4931,7 @@ private extension ModelLibrary {
         if aceRecoveryFailures.updateValue(failure, forKey: name) != failure { stateDidChange(urgent: true) }
     }
 
-    var aceLibraryRecoveryIssue: WorkflowIssue? {
+    var aceLibraryRecoveryIssue: DIssue? {
         aceLibraryRecoveryName.flatMap { aceRecoveryFailures[$0]?.issue }
     }
     var aceLibraryRecoveryName: String? {
@@ -4944,11 +4944,11 @@ private extension ModelLibrary {
         return .init(name: name, stateDirectory: stateDirectory.url,
                      identity: failure.incompleteSetAside ? nil : failure.fileIdentity, managedRoot: libraryRoot?.identity)
     }
-    func aceModelRecoveryIssue(_ id: ModelID) -> WorkflowIssue? {
+    func aceModelRecoveryIssue(_ id: ModelID) -> DIssue? {
         aceRecoveryFailures.keys.sorted().compactMap { aceRecoveryFailures[$0] }.first { $0.owner == id && !$0.committed }?.issue
     }
-    var aceFinalizationIssues: [ModelID: WorkflowIssue] {
-        var issues: [ModelID: WorkflowIssue] = [:]
+    var aceFinalizationIssues: [ModelID: DIssue] {
+        var issues: [ModelID: DIssue] = [:]
         for name in aceRecoveryFailures.keys.sorted() {
             if let pending = aceRecoveryFailures[name], pending.committed, let owner = pending.owner {
                 issues[owner] = issues[owner] ?? pending.issue
@@ -4970,7 +4970,7 @@ private extension ModelLibrary {
     func requireACEFinalizationCleared(for id: ModelID) throws {
         if let issue = aceFinalizationIssues[id] {
             throw ModelLibraryError.busy(issue.reason, presentationCode: "model.failure.preparationRecoveryPending",
-                arguments: WorkflowIssue.causeArguments(for: issue))
+                arguments: DIssue.causeArguments(for: issue))
         }
     }
     func checkACESelection(_ directory: ModelDirectory, reusingCopyFor catalogID: String? = nil, allowingFinalization: Bool = false) throws {
@@ -4996,10 +4996,10 @@ private extension ModelLibrary {
             throw error
         }
     }
-    func aceRecoveryBlock(_ cause: WorkflowIssue, libraryWide: Bool) -> ModelLibraryError {
+    func aceRecoveryBlock(_ cause: DIssue, libraryWide: Bool) -> ModelLibraryError {
         .unavailable(cause.reason,
             presentationCode: libraryWide ? "model.library.recoveryPending" : "model.failure.recoveryPendingForModel",
-            arguments: WorkflowIssue.causeArguments(for: cause))
+            arguments: DIssue.causeArguments(for: cause))
     }
 
     // Keep legacy journal names where possible. An attributable failure can pin
@@ -5756,11 +5756,11 @@ private extension ModelLibrary {
     }
 
     func incompleteACESetAside(_ error: any Error, failures: [any Error], locations: String,
-                               name: String) -> WorkflowIssue {
+                               name: String) -> DIssue {
         let cause = error as NSError
         Self.aceRecoveryLogger.error("ACE Set Aside incomplete domain=\(cause.domain, privacy: .public) code=\(cause.code, privacy: .public)")
         let details = ([error] + failures).map(aceSetAsideDiagnostic).joined(separator: "\n") + "\n" + locations
-        let issue = WorkflowIssue(details, code: "modelManagement.operationFailed", arguments: ["originalDiagnostic": details])
+        let issue = DIssue(details, code: "modelManagement.operationFailed", arguments: ["originalDiagnostic": details])
         if let pending = aceRecoveryFailures[name] {
             aceRecoveryFailures[name] = .init(journal: pending.journal, owner: nil, issue: issue, committed: false,
                                              fileIdentity: nil, incompleteSetAside: true)
@@ -5905,8 +5905,8 @@ private extension ModelLibrary {
         stateDidChange(urgent: true)
     }
 
-    func aceSetAsideFailure(_ error: any Error) -> WorkflowIssue {
-        if let issue = error as? WorkflowIssue, issue.arguments?["originalDiagnostic"] != nil { return issue }
+    func aceSetAsideFailure(_ error: any Error) -> DIssue {
+        if let issue = error as? DIssue, issue.arguments?["originalDiagnostic"] != nil { return issue }
         let original = aceSetAsideDiagnostic(error)
         var arguments = ["originalDiagnostic": original]
         if let posix = error as? POSIXError {
@@ -5966,10 +5966,10 @@ private extension ModelLibrary {
             throw ModelDirectory.failure("Move owned ACE directory", presentationCode: code)
         }
     }
-    func aceRecoveryRollbackError(_ error: any Error, rollbackError: any Error) -> WorkflowIssue {
-        let issue = WorkflowIssue.presentation(for: error)
-        return WorkflowIssue(error.localizedDescription, code: issue?.code ?? "modelManagement.operationFailed",
-            arguments: (issue?.arguments ?? [:]).merging(WorkflowIssue.causeArguments(for: rollbackError, name: "additionalCause")) { first, _ in first })
+    func aceRecoveryRollbackError(_ error: any Error, rollbackError: any Error) -> DIssue {
+        let issue = DIssue.presentation(for: error)
+        return DIssue(error.localizedDescription, code: issue?.code ?? "modelManagement.operationFailed",
+            arguments: (issue?.arguments ?? [:]).merging(DIssue.causeArguments(for: rollbackError, name: "additionalCause")) { first, _ in first })
     }
     private func persistACERecovery(_ updated: StoredRecord, purpose: String, apply: () throws -> Void) throws {
         if let indexFailure { throw indexFailure }

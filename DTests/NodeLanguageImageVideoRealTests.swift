@@ -56,7 +56,7 @@ struct NodeLanguageImageVideoRealTests {
                                  backendID: session.backendID,
                                  imageRecipe: .klein(capability: session.imageCapability))
                 default:
-                    throw WorkflowIssue("Unexpected model binding in real image check: \(kind.rawValue):\(selected)")
+                    throw DIssue("Unexpected model binding in real image check: \(kind.rawValue):\(selected)")
                 }
             })
             let subject = WorkflowController(services: services)
@@ -180,7 +180,7 @@ struct NodeLanguageImageVideoRealTests {
                     try #require(request.id == candidate.attemptID)
                     try #require(request.model == imageReference)
                     guard case .image(let input) = request.input else {
-                        throw WorkflowIssue("E02 candidate did not persist an image request.")
+                        throw DIssue("E02 candidate did not persist an image request.")
                     }
                     try #require(input.prompt == theme.prompt)
                     try #require(input.seed.description == candidate.seed)
@@ -273,7 +273,7 @@ struct NodeLanguageImageVideoRealTests {
             try #require(derivedRequest.id == referenceCandidate.attemptID)
             try #require(derivedRequest.model == imageReference)
             guard case .image(let derivedInput) = derivedRequest.input else {
-                throw WorkflowIssue("Reference result did not persist an image request.")
+                throw DIssue("Reference result did not persist an image request.")
             }
             let derivedReferences = try derivedInput.resolvedReferences()
             try #require(derivedReferences.count == 1)
@@ -344,7 +344,7 @@ struct NodeLanguageImageVideoRealTests {
             try #require(Set(reopenedRecord.parents) == expectedParents)
             let reopenedRequest = try #require(reopenedRecord.request)
             guard case .image(let reopenedInput) = reopenedRequest.input else {
-                throw WorkflowIssue("Reopened reference result lost its image request.")
+                throw DIssue("Reopened reference result lost its image request.")
             }
             let reopenedReferences = try reopenedInput.resolvedReferences()
             try #require(reopenedReferences.count == 1)
@@ -415,7 +415,7 @@ struct NodeLanguageImageVideoRealTests {
                 kind == .video ? videoIdentity : ""
             }, resolveModel: { kind, selected in
                 guard kind == .video, selected == videoIdentity else {
-                    throw WorkflowIssue("Unexpected model binding in real video check: \(kind.rawValue):\(selected)")
+                    throw DIssue("Unexpected model binding in real video check: \(kind.rawValue):\(selected)")
                 }
                 return .init(identity: videoIdentity, reference: videoReference, backendID: videoBackendID)
             })
@@ -490,7 +490,7 @@ struct NodeLanguageImageVideoRealTests {
             try #require(request.model == videoReference)
             try #require(request.memoryBudgetBytes == 13 * Self.gibibyte)
             guard case .video(let input) = request.input else {
-                throw WorkflowIssue("Video node did not persist a video request.")
+                throw DIssue("Video node did not persist a video request.")
             }
             try #require(input.prompt == prompt)
             try #require(input.width == 256 && input.height == 256)
@@ -648,7 +648,7 @@ struct NodeLanguageImageVideoRealTests {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw WorkflowIssue("No usable exact runtime milestone was observed within 180 seconds; cancellation evidence is unavailable.")
+        throw DIssue("No usable exact runtime milestone was observed within 180 seconds; cancellation evidence is unavailable.")
     }
 
     private static func requireRuntimeDrained(_ session: WorkbenchSession) async throws {
@@ -692,7 +692,7 @@ struct NodeLanguageImageVideoRealTests {
         try #require(items.map(\.id) == planned.map(\.itemID))
         return try zip(items, planned).map { item, theme in
             guard case .result(let outerResult) = item.value else {
-                throw WorkflowIssue("E02 final theme item is not a Map result.")
+                throw DIssue("E02 final theme item is not a Map result.")
             }
             try #require(outerResult.status == .success)
             try #require(outerResult.issues.isEmpty)
@@ -716,16 +716,16 @@ struct NodeLanguageImageVideoRealTests {
                 try #require(candidateItem.id == idText)
                 let seed = try #require(candidateFields["seed"]?.text)
                 guard case .enumeration(let status, let choices)? = candidateFields["status"] else {
-                    throw WorkflowIssue("E02 candidate status is not an enumeration.")
+                    throw DIssue("E02 candidate status is not an enumeration.")
                 }
                 try #require(status == "success")
                 try #require(choices == ["success", "failed"])
                 guard case .asset(let asset)? = candidateFields["asset"] else {
-                    throw WorkflowIssue("E02 successful candidate has no image asset.")
+                    throw DIssue("E02 successful candidate has no image asset.")
                 }
                 try #require(asset.kind == .image)
                 guard case .none(let errorType)? = candidateFields["error"] else {
-                    throw WorkflowIssue("E02 successful candidate retained an error.")
+                    throw DIssue("E02 successful candidate retained an error.")
                 }
                 try #require(errorType == .text)
                 return .init(id: id, attemptID: attemptID, seed: seed, asset: asset)
@@ -738,13 +738,13 @@ struct NodeLanguageImageVideoRealTests {
             try #require(processedItems.map(\.id) == candidateItems.map(\.id))
             let processed = try processedItems.map { processedItem -> WorkflowAssetReference in
                 guard case .result(let result) = processedItem.value else {
-                    throw WorkflowIssue("E02 processed image is not a Map result.")
+                    throw DIssue("E02 processed image is not a Map result.")
                 }
                 try #require(result.status == .success)
                 try #require(result.issues.isEmpty)
                 try #require(result.expected == .asset(.image))
                 guard case .asset(let asset)? = result.value else {
-                    throw WorkflowIssue("E02 processed success has no image asset.")
+                    throw DIssue("E02 processed success has no image asset.")
                 }
                 try #require(asset.kind == .image)
                 return asset

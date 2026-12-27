@@ -60,12 +60,12 @@ struct QuickGenerationRealTests {
                 let validate = try #require(session.validateVideoModel)
                 reference = try await validate(modelURL)
                 backend = try #require(session.videoBackendID); operation = "d.video.generate"
-            default: throw WorkflowIssue("Unsupported test kind")
+            default: throw DIssue("Unsupported test kind")
             }
             let identity = kind.rawValue + ":" + (reference.revision ?? "unknown")
             func services() -> WorkflowServices {
                 WorkflowServices(store: store, session: session, resolveModel: { requested, selected in
-                    guard requested == kind, selected == identity else { throw WorkflowIssue("Unexpected model binding") }
+                    guard requested == kind, selected == identity else { throw DIssue("Unexpected model binding") }
                     return .init(identity: identity, reference: reference, backendID: backend,
                                  imageRecipe: kind == .image ? .klein(capability: session.imageCapability) : nil)
                 })

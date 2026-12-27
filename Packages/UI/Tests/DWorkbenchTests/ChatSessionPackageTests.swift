@@ -164,7 +164,7 @@ struct ChatSessionPackageTests {
         #expect(chat.state == before && chat.hasUnwrittenChanges)
         // Saving is blocked in this window. Even the attempted late edit
         // cannot discharge the drafts. A new external edit invalidates both receipts.
-        #expect(throws: WorkflowIssue.self) { try chat.updateDraft("later edit", sessionID: a) }
+        #expect(throws: DIssue.self) { try chat.updateDraft("later edit", sessionID: a) }
         manifest.name = "another external update"
         let latest = try ProjectFiles.manifestData(manifest)
         try latest.write(to: path, options: .atomic)
@@ -205,7 +205,7 @@ struct ChatSessionPackageTests {
         do {
             _ = try await chat.exportSessionPackage(sessionID: id, to: backup)
             Issue.record("missing input accepted")
-        } catch let error as WorkflowIssue {
+        } catch let error as DIssue {
             #expect(error.code == "project.failure.requiredArchiveAssets")
         }
         #expect(!FileManager.default.fileExists(atPath: backup.path))
@@ -269,7 +269,7 @@ struct ChatSessionPackageTests {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("ChatPackage-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Package")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store) { throw DIssue("No inference") }
         await chat.load(); return (root, store, chat)
     }
 }

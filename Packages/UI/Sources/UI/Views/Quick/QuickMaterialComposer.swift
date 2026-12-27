@@ -139,7 +139,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         .background {
             QuickFilePromiseDrop(enabled: editable && !ports.isEmpty,
                 hover: delegate.promiseHover, leave: { drop.leave() },
-                receive: delegate.receiveFiles, failure: { error in delegate.reportFailure(WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")) })
+                receive: delegate.receiveFiles, failure: { error in delegate.reportFailure(DIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")) })
                 .accessibilityHidden(true)
         }
         .onChange(of: scope) { _, _ in drop.reset() }
@@ -202,7 +202,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
 
     private enum Chip: Identifiable {
         case empty(String)
-        case invalid(String, WorkflowIssue)
+        case invalid(String, DIssue)
         case asset(String, WorkflowAssetReference, index: Int?)
 
         var id: String {
@@ -235,7 +235,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             }
             return .init(port: port, chips: chips.isEmpty && port.required ? [.empty(port.id)] : chips)
         } catch {
-            let issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+            let issue = DIssue.presentation(for: error) ?? DIssue(error.localizedDescription)
             return .init(port: port, chips: [.invalid(port.id, issue)])
         }
     }
@@ -312,7 +312,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             .lineLimit(1).help(title).frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
     }
 
-    private func issueText(_ issue: WorkflowIssue, portTitle: String) -> String {
+    private func issueText(_ issue: DIssue, portTitle: String) -> String {
         guard let code = issue.code else { return issue.reason }
         var arguments = issue.arguments ?? [:]
         if arguments["port"] != nil { arguments["port"] = portTitle }
@@ -480,8 +480,8 @@ private struct QuickMaterialAssetChip: View {
     @Environment(\.colorScheme) private var scheme
     @State private var name: String?
     @State private var thumbnail: CGImage?
-    @State private var issue: WorkflowIssue?
-    @State private var referenceIssue: WorkflowIssue?
+    @State private var issue: DIssue?
+    @State private var referenceIssue: DIssue?
     @State private var referenceFit: ImageReferenceFit?
 
     private var title: String {
@@ -582,7 +582,7 @@ private struct QuickMaterialAssetChip: View {
                         referenceFit = fit
                     } catch {
                         guard !Task.isCancelled else { return }
-                        referenceIssue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+                        referenceIssue = DIssue.presentation(for: error) ?? DIssue(error.localizedDescription)
                         // Only geometry failures have already passed the container safety checks.
                         switch error as? ImageReferencePixelsError {
                         case .tooSmall, .tooNarrow, .unsupportedDimensions: break
@@ -601,7 +601,7 @@ private struct QuickMaterialAssetChip: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+                issue = DIssue.presentation(for: error) ?? DIssue(error.localizedDescription)
             }
         }
     }
@@ -896,7 +896,7 @@ private struct QuickMaterialAssetChip: View {
                 // Owner loss is not an error belonging to the newly visible draft.
             } catch {
                 guard drop.releaseID == id, current, !Task.isCancelled else { return }
-                reportFailure(WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable"))
+                reportFailure(DIssue(presenting: error, fallbackCode: "viewer.imageUnreadable"))
             }
         }
         return true

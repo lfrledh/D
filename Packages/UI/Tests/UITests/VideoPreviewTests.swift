@@ -70,7 +70,7 @@ struct VideoImportMessageTests {
         let key = "media.video.invalid.h264SampleDurationDiscontinuous"
         let arguments = ["videoImportVariableRate": "true", "videoImportRotation": "90",
                          "videoImportStart": "1/4", "videoImportCodec": "HEVC"]
-        let issue = WorkflowIssue("original diagnostic", code: key, arguments: arguments)
+        let issue = DIssue("original diagnostic", code: key, arguments: arguments)
         let file = ProjectFilesMessage.failure(issue)
         let quick = QuickInputImport.Failure(issue, label: "sample.mp4")
         let video = try #require(VideoImportDiagnostic(key, arguments))
@@ -87,7 +87,7 @@ struct VideoImportMessageTests {
             #expect(video.details(language).contains(technical))
             #expect(video.details(language).contains(key))
             #expect(video.details(language).contains("1/4"))
-            let nested = WorkflowIssue.causeArguments(for: issue).merging(["project": "A"]) { _, new in new }
+            let nested = DIssue.causeArguments(for: issue).merging(["project": "A"]) { _, new in new }
             #expect(workflowText(language, "quick.collect.failed", arguments: nested).contains(expected))
         }
     }

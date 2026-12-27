@@ -80,7 +80,7 @@ public enum DocumentTextExtractionError: Error, LocalizedError, Sendable, Equata
         }
     }
 
-    var presentation: WorkflowIssue {
+    var presentation: DIssue {
         switch self {
         case .invalidLimits: return .init(localizedDescription, code: "text.extraction.invalidLimits")
         case .emptyInput: return .init(localizedDescription, code: "text.extraction.emptyInput")

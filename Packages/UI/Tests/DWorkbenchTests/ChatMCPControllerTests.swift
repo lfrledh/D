@@ -13,7 +13,7 @@ struct ChatMCPControllerTests {
         try await chat.flush()
         var saved = chat.state; saved.sessions[0].mcpEndpoint = "http://127.0.0.1:12345/mcp"
         _ = try await store.saveChatState(saved, expectedRevision: saved.revision)
-        let restored = ChatController(store: store) { throw WorkflowIssue("No generation") }
+        let restored = ChatController(store: store) { throw DIssue("No generation") }
         await restored.load()
         #expect(restored.isLoaded && restored.mcpStatus == .disconnected && restored.mcpSessionID == nil && restored.mcpTools.isEmpty)
         await #expect(throws: ChatMCPError.permissionDenied) { try await restored.executeTool(.mcp(endpoint: "http://127.0.0.1:12345/mcp", tool: "fake", argumentsJSON: "{}"), sessionID: id, mcpPermission: true) }
@@ -51,7 +51,7 @@ struct ChatMCPControllerTests {
         let target = store.rootURL.deletingLastPathComponent().appendingPathComponent("Restored.dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: target)
         let restoredStore = try await ProjectStore.open(at: target)
-        let restored = ChatController(store: restoredStore) { throw WorkflowIssue("No generation") }
+        let restored = ChatController(store: restoredStore) { throw DIssue("No generation") }
         await restored.load()
         #expect(restored.mcpSessionID == nil && restored.mcpStatus == .disconnected && restored.mcpTools.isEmpty)
         #expect(restored.state.sessions == chat.state.sessions)
@@ -62,7 +62,7 @@ struct ChatMCPControllerTests {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("ChatMCP-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Fixture.dproject"), name: "MCP")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No generation") }
+        let chat = ChatController(store: store) { throw DIssue("No generation") }
         await chat.load(); return (store, chat)
     }
 }
@@ -111,7 +111,7 @@ extension ChatMCPControllerTests {
     func directUIDisconnectWaitsForActiveCallAndPreservesOriginalOwner(delivery: Bool?) async throws {
         let (store, unused) = try await fixture(); _ = unused
         let service = ControlledChatMCP(delivery: delivery); await service.resume()
-        let chat = ChatController(store: store, mcpService: service) { throw WorkflowIssue("No generation") }
+        let chat = ChatController(store: store, mcpService: service) { throw DIssue("No generation") }
         await chat.load()
         let a = try chat.newSession(), b = try chat.newSession()
         let endpoint = "http://127.0.0.1:12345/mcp"
@@ -157,7 +157,7 @@ extension ChatMCPControllerTests {
         let (store, unused) = try await fixture(); _ = unused
         let service = ControlledChatMCP(), web = UnrelatedSlowWeb()
         await service.resume()
-        let chat = ChatController(store: store, webClient: .init(transport: web), mcpService: service) { throw WorkflowIssue("No generation") }
+        let chat = ChatController(store: store, webClient: .init(transport: web), mcpService: service) { throw DIssue("No generation") }
         await chat.load(); let id = try chat.newSession()
         try await chat.connectMCP(endpoint: "http://127.0.0.1:12345/mcp", sessionID: id, permitted: true)
         var options = ChatWebOptions(); options.allowed = true; try chat.setWebOptions(options, sessionID: id)
@@ -173,7 +173,7 @@ extension ChatMCPControllerTests {
     @Test func duplicateDisconnectsShareOneDrainAndBlockNewConnectionUntilComplete() async throws {
         let (store, unused) = try await fixture(); _ = unused
         let service = ControlledChatMCP()
-        let chat = ChatController(store: store, mcpService: service) { throw WorkflowIssue("No generation") }
+        let chat = ChatController(store: store, mcpService: service) { throw DIssue("No generation") }
         await chat.load(); let a = try chat.newSession(), b = try chat.newSession()
         try await chat.connectMCP(endpoint: "http://127.0.0.1:12345/mcp", sessionID: a, permitted: true)
         let first = Task { await chat.disconnectMCP() }

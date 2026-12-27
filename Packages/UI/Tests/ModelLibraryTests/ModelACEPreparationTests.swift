@@ -1163,7 +1163,7 @@ private struct ACEFileFixture: Sendable {
                 try await library!.setAsideACERecoveryRecord(confirmation)
                 Issue.record("Expected a Set Aside failure")
             } catch {
-                let issue = WorkflowIssue.presentation(for: error)
+                let issue = DIssue.presentation(for: error)
                 #expect(issue?.code == (incomplete ? "modelManagement.operationFailed" : "model.library.setAsideFailed"))
                 if incomplete {
                     let archive = try onlySetAsideDirectory(f)
@@ -1354,7 +1354,7 @@ private struct ACEFileFixture: Sendable {
             try Data("unowned".utf8).write(to: content.appendingPathComponent("unowned.txt"))
         }
         if changed {
-            await #expect(throws: WorkflowIssue.self) { try await library.setAsideACERecoveryRecord(confirmation) }
+            await #expect(throws: DIssue.self) { try await library.setAsideACERecoveryRecord(confirmation) }
             #expect(FileManager.default.fileExists(atPath: journal.path))
             #expect(await library.snapshot().aceRecoveryIssue != nil)
             #expect(!FileManager.default.fileExists(atPath: f.staging.deletingLastPathComponent().appendingPathComponent("Set Aside").path))
@@ -1924,7 +1924,7 @@ private struct ACEFileFixture: Sendable {
             try await operation()
             Issue.record("Expected ACE recovery to block this operation")
         } catch {
-            let issue = WorkflowIssue.presentation(for: error)
+            let issue = DIssue.presentation(for: error)
             #expect(issue?.code == code)
             #expect(issue?.arguments?["causeCode"] == cause)
         }

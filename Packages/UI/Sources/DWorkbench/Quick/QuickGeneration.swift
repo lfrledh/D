@@ -58,7 +58,7 @@ public extension WorkflowController.CollectionReceipt {
         if issue.code == "project.failure.assetLibraryChangedBeforeSave" {
             // Refresh a stale baseline only when Undo/Redo cannot replay older library state.
             guard controller.canEditLibraryMetadata, !controller.canUndoCollection, !controller.canRedoCollection else {
-                return .failed(request, WorkflowIssue(issue.reason, code: "quick.collect.reopen"), copyRetained: retained)
+                return .failed(request, DIssue(issue.reason, code: "quick.collect.reopen"), copyRetained: retained)
             }
             await controller.initializeAssetCollection()
         }
@@ -142,7 +142,7 @@ public struct QuickRunRecord: Codable, Sendable, Equatable, Identifiable {
     public var issueArguments: [String: String]? = nil
     mutating func retainFailure(_ error: any Error) {
         issue = error.localizedDescription
-        let presentation = WorkflowIssue.presentation(for: error)
+        let presentation = DIssue.presentation(for: error)
         issueCode = presentation?.code; issueArguments = presentation?.arguments
     }
 }
@@ -172,14 +172,14 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public init() {}
     func checkedPublication() throws -> Data {
         guard drafts.count <= 512, runs.count <= ProjectStorageBudget.quickRuns else {
-            throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
+            throw DIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(self)
         guard data.count <= ProjectStorageBudget.quickLimit(runs: runs.count),
               ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalQuickBytes) else {
-            throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
+            throw DIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
         }
         return data
     }
@@ -188,25 +188,25 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard version == 1, drafts.count <= 512, runs.count <= ProjectStorageBudget.quickRuns,
               Set(drafts.map(\.id)).count == drafts.count, Set(runs.map(\.id)).count == runs.count,
               selectedDraftID == nil || drafts.contains(where: { $0.id == selectedDraftID }) else {
-            throw WorkflowIssue("快速记录的版本或内容无效，已保留原件。", code: "quick.failure.recordVersionOrContentInvalid")
+            throw DIssue("快速记录的版本或内容无效，已保留原件。", code: "quick.failure.recordVersionOrContentInvalid")
         }
         if let navigation {
             for (category, draftID) in navigation.lastDrafts {
                 guard let family = QuickCategory(rawValue: category),
                       let draft = drafts.first(where: { $0.id == draftID }),
                       QuickCategory.category(for: draft.node.operationID) == family else {
-                    throw WorkflowIssue("快速分类记录无效，原件未改。", code: "quick.failure.categoryRecordInvalid")
+                    throw DIssue("快速分类记录无效，原件未改。", code: "quick.failure.categoryRecordInvalid")
                 }
             }
             guard selectedDraftID == navigation.lastDrafts[navigation.selected.rawValue] else {
-                throw WorkflowIssue("快速分类与所选草稿不一致，原件未改。", code: "quick.failure.categoryDraftMismatch")
+                throw DIssue("快速分类与所选草稿不一致，原件未改。", code: "quick.failure.categoryDraftMismatch")
             }
         }
         func validateDraft(_ draft: QuickDraft) throws {
             guard !draft.id.isEmpty, draft.id.utf8.count <= 2048,
                   (1...8).contains(draft.attempts),
                   WorkflowRegistry.standard.operation(draft.node.operationID)?.definition.modelKind != nil else {
-                throw WorkflowIssue("快速记录包含未知模型操作，不能覆盖。", code: "quick.failure.recordUnknownModelOperation")
+                throw DIssue("快速记录包含未知模型操作，不能覆盖。", code: "quick.failure.recordUnknownModelOperation")
             }
         }
         for draft in drafts { try validateDraft(draft) }
@@ -231,9 +231,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public func beginInputActivity() throws -> UUID {
         try Task.checkCancellation()
         guard !isArchivingDraft else {
-            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+            throw DIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
         }
-        guard isLoaded, allowsSubmission() else { throw WorkflowIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching") }
+        guard isLoaded, allowsSubmission() else { throw DIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching") }
         let id = UUID(); inputActivities.insert(id); return id
     }
     public func checkInputActivity(_ id: UUID) throws {
@@ -264,12 +264,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public private(set) var saveIssueArguments: [String: String] = [:]
     private func report(_ failure: any Error) {
         error = failure.localizedDescription
-        let presentation = WorkflowIssue.presentation(for: failure)
+        let presentation = DIssue.presentation(for: failure)
         errorCode = presentation?.code; errorArguments = presentation?.arguments ?? [:]
     }
     private func reportSave(_ failure: any Error) {
         saveIssue = failure.localizedDescription
-        let presentation = WorkflowIssue.presentation(for: failure)
+        let presentation = DIssue.presentation(for: failure)
         saveIssueCode = presentation?.code; saveIssueArguments = presentation?.arguments ?? [:]
     }
 
@@ -359,30 +359,30 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public var inputIssueCode: String? { inputValidationIssue?.code }
     public var inputIssueArguments: [String: String] { inputValidationIssue?.arguments ?? [:] }
     public var audioRequiresWorkflow: Bool { draft.map(QuickAudioPresentation.requiresWorkflow) ?? false }
-    private var inputValidationIssue: WorkflowIssue? { draft.flatMap { Self.validationIssue($0) ?? QuickAudioPresentation.batchIssue($0) } }
-    public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false) -> WorkflowIssue? {
-        guard let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return WorkflowIssue("Unknown operation", code: "quick.failure.unknownOperation") }
+    private var inputValidationIssue: DIssue? { draft.flatMap { Self.validationIssue($0) ?? QuickAudioPresentation.batchIssue($0) } }
+    public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false) -> DIssue? {
+        guard let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return DIssue("Unknown operation", code: "quick.failure.unknownOperation") }
         if let model = draft.node.parameters["modelID"]?.string,
            !WorkflowModelRoutes.permitsSelection(operationID: draft.node.operationID, modelID: model) {
-            return WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+            return DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
         }
         if !forCanvas, let issue = QuickAudioPresentation.validationIssue(draft) { return issue }
-        guard (1...8).contains(draft.attempts) else { return WorkflowIssue("快速生成一次支持 1–8 次独立尝试。", code: "quick.failure.independentAttemptCountLimit") }
+        guard (1...8).contains(draft.attempts) else { return DIssue("快速生成一次支持 1–8 次独立尝试。", code: "quick.failure.independentAttemptCountLimit") }
         for field in definition.fields {
             guard let raw = draft.fieldText[field.id] else { continue }
             switch field.kind {
-            case .integer: if Int(raw) == nil { return WorkflowIssue(field.title + "需要整数", code: "quick.failure.fieldNeedsInteger", arguments: ["field": field.id]) }
-            case .decimal: if Double(raw)?.isFinite != true { return WorkflowIssue(field.title + "需要有效数值", code: "quick.failure.fieldNeedsNumber", arguments: ["field": field.id]) }
+            case .integer: if Int(raw) == nil { return DIssue(field.title + "需要整数", code: "quick.failure.fieldNeedsInteger", arguments: ["field": field.id]) }
+            case .decimal: if Double(raw)?.isFinite != true { return DIssue(field.title + "需要有效数值", code: "quick.failure.fieldNeedsNumber", arguments: ["field": field.id]) }
             default: break
             }
         }
         for port in definition.inputs where port.assetListKind != nil {
             guard let value = draft.inputs[port.id] else { continue }
             do { _ = try Self.assetItems(from: value, port: port) }
-            catch { return WorkflowIssue(port.title + "：" + error.localizedDescription, code: "quick.failure.portInput", arguments: WorkflowIssue.causeArguments(for: error).merging(["port": port.id]) { _, value in value }) }
+            catch { return DIssue(port.title + "：" + error.localizedDescription, code: "quick.failure.portInput", arguments: DIssue.causeArguments(for: error).merging(["port": port.id]) { _, value in value }) }
         }
         do { try WorkflowRegistry.standard.validateInputs(draft.inputs, node: draft.node, connectedPorts: []) }
-        catch { return WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed") }
+        catch { return DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed") }
         return nil
     }
     public var canStart: Bool {
@@ -443,7 +443,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public func prepareModelSelection(operationID: String, modelID: String) throws -> @MainActor () -> Bool {
         guard acceptsSettings, WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
               let next = selecting(operationID: operationID, modelID: modelID, preserveHistorical: false) else {
-            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+            throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         return try preparedSelection(next)
     }
@@ -461,7 +461,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
     }
     private func validateSelection(_ next: QuickCreationState) throws {
-        guard diskRevision < UInt64.max else { throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit") }
+        guard diskRevision < UInt64.max else { throw DIssue("Revision limit.", code: "quick.failure.recordRevisionLimit") }
         var proposed = next
         proposed.revision = diskRevision + 1
         _ = try proposed.checkedPublication()
@@ -475,7 +475,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     /// Restore an existing exact draft; never recreate simplified defaults or execute it.
     public func resumeAudioDraft(_ captured: QuickDraft) throws {
         guard QuickCategory.category(for: captured.node.operationID) == .audio else {
-            throw WorkflowIssue("This creation has changed.", code: "quick.audio.draftChanged")
+            throw DIssue("This creation has changed.", code: "quick.audio.draftChanged")
         }
         try resumeMediaDraft(captured)
     }
@@ -483,7 +483,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard isLoaded, allowsSubmission(), !isRunning, !isImporting, saveIssue == nil, pendingSaveRunID == nil,
               let category = QuickCategory.category(for: captured.node.operationID), !switchPausesAutosave,
               state.drafts.first(where: { $0.id == captured.id }) == captured else {
-            throw WorkflowIssue("This creation has changed. Select it again.", code: "quick.audio.draftChanged")
+            throw DIssue("This creation has changed. Select it again.", code: "quick.audio.draftChanged")
         }
         var navigation = state.navigation ?? navigationFromExistingDrafts()
         navigation.selected = category; navigation.lastDrafts[category.rawValue] = captured.id
@@ -624,12 +624,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               state.drafts[index].node == expectedNode,
               state.drafts[index].inputs == expectedInputs,
               WorkflowRegistry.standard.definition(for: expectedNode)?.inputs.contains(port) == true else {
-            throw WorkflowIssue("输入已改变；导入的素材已保留在资料库，当前草稿未覆盖。", code: "quick.failure.inputChangedImportedAssetRetained")
+            throw DIssue("输入已改变；导入的素材已保留在资料库，当前草稿未覆盖。", code: "quick.failure.inputChangedImportedAssetRetained")
         }
         guard !assets.isEmpty else { return }
         if let kind = port.assetListKind {
             guard assets.allSatisfy({ $0.kind == kind }) else {
-                throw WorkflowIssue("文件已保留为素材，但不符合此输入端口。", port: port.id, code: "quick.failure.savedAssetInputPortMismatch")
+                throw DIssue("文件已保留为素材，但不符合此输入端口。", port: port.id, code: "quick.failure.savedAssetInputPortMismatch")
             }
             var items = try Self.assetItems(from: expectedInputs[port.id], port: port)
             items += assets.map { WorkflowDataItem(value: .asset($0)) }
@@ -638,7 +638,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             state.drafts[index].inputs[port.id] = value
         } else {
             guard assets.count == 1, let asset = assets.first, port.kinds.contains(asset.kind) else {
-                throw WorkflowIssue("文件已保留为素材，但不符合此输入端口。", port: port.id, code: "quick.failure.savedAssetInputPortMismatch")
+                throw DIssue("文件已保留为素材，但不符合此输入端口。", port: port.id, code: "quick.failure.savedAssetInputPortMismatch")
             }
             state.drafts[index].inputs[port.id] = .asset(asset)
         }
@@ -648,7 +648,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard let draft = state.drafts.first(where: { $0.id == draftID }),
               let actual = WorkflowRegistry.standard.definition(for: draft.node)?.inputs.first(where: { $0.id == port.id }),
               actual == port, port.assetListKind != nil else {
-            throw WorkflowIssue("当前草稿或输入端口已改变。", code: "quick.failure.draftOrInputPortChanged")
+            throw DIssue("当前草稿或输入端口已改变。", code: "quick.failure.draftOrInputPortChanged")
         }
         return try Self.assetItems(from: draft.inputs[port.id], port: port)
     }
@@ -661,7 +661,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               state.drafts[index].inputs == expectedInputs,
               expectedInputs[port.id] != nil,
               WorkflowRegistry.standard.definition(for: expectedNode)?.inputs.contains(port) == true else {
-            throw WorkflowIssue("输入已改变；原有输入未清空。", port: port.id, code: "quick.failure.inputChangedOriginalRetained")
+            throw DIssue("输入已改变；原有输入未清空。", port: port.id, code: "quick.failure.inputChangedOriginalRetained")
         }
         state.drafts[index].inputs[port.id] = nil
         scheduleSave(edited: draftID)
@@ -690,7 +690,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard isLoaded, state.selectedDraftID == draftID, port.assetListKind != nil,
               let index = state.drafts.firstIndex(where: { $0.id == draftID }),
               WorkflowRegistry.standard.definition(for: state.drafts[index].node)?.inputs.contains(port) == true else {
-            throw WorkflowIssue("当前草稿或输入端口已改变。", code: "quick.failure.draftOrInputPortChanged")
+            throw DIssue("当前草稿或输入端口已改变。", code: "quick.failure.draftOrInputPortChanged")
         }
         return index
     }
@@ -699,20 +699,20 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         do { _ = try port.resolveAssets(value) }
         catch {
             if case .data(.list(let element, let items)) = value {
-                if items.isEmpty { throw WorkflowIssue("有序资产列表为空；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListEmpty") }
+                if items.isEmpty { throw DIssue("有序资产列表为空；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListEmpty") }
                 if Set(items.map(\.id)).count != items.count {
-                    throw WorkflowIssue("有序资产列表包含重复项目身份；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListDuplicateIdentity")
+                    throw DIssue("有序资产列表包含重复项目身份；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListDuplicateIdentity")
                 }
                 if let kind = port.assetListKind, element != .asset(kind) {
-                    throw WorkflowIssue("有序资产列表的成员类型与端口不符；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListPortTypeMismatch")
+                    throw DIssue("有序资产列表的成员类型与端口不符；请显式清空整个输入。", port: port.id, code: "quick.failure.orderedAssetListPortTypeMismatch")
                 }
             } else if case .data = value {
-                throw WorkflowIssue("已保存的输入不是有序资产列表或单个资产；请显式清空整个输入。", port: port.id, code: "quick.failure.savedInputAssetStructureInvalid")
+                throw DIssue("已保存的输入不是有序资产列表或单个资产；请显式清空整个输入。", port: port.id, code: "quick.failure.savedInputAssetStructureInvalid")
             }
             throw error
         }
         if case .data(.list(_, let items)) = value { return items }
-        guard let asset = value.asset else { throw WorkflowIssue("输入不是资产列表。", port: port.id, code: "quick.failure.inputNotAssetList") }
+        guard let asset = value.asset else { throw DIssue("输入不是资产列表。", port: port.id, code: "quick.failure.inputNotAssetList") }
         return [WorkflowDataItem(id: asset.version.uuidString, value: .asset(asset))]
     }
     // Resolve through this controller's store. A picker preference must not
@@ -721,7 +721,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if let verifiedInstallations, verifiedInstallations.count != 1 { return nil }
         let destination = try makeServices()
         guard destination.store === store else {
-            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+            throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         var query = node
         if let candidate = verifiedInstallations?.first {
@@ -807,7 +807,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
               let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
               definition.fields.contains(where: { $0.id == "promptText" }) else {
-            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+            throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         var next = state
         var candidate = blankDraft(definition, modelID: modelID, id: UUID().uuidString)
@@ -864,7 +864,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               WorkflowModelRoutes.isImage(expected.node.operationID),
               WorkflowModelRoutes.permitsSelection(operationID: expected.node.operationID, modelID: modelID),
               operation.definition.fields.contains(where: { $0.id == "promptText" }) else {
-            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+            throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         var fresh = blankDraft(operation.definition, modelID: modelID, id: expected.id)
         fresh.node.id = expected.node.id
@@ -893,7 +893,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard allowsSubmission(), isLoaded, !isRunning, !isImporting, !switchPausesAutosave,
               pendingSaveRunID == nil, saveIssue == nil,
               let category = QuickCategory.category(for: source.node.operationID) else {
-            throw WorkflowIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching")
+            throw DIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching")
         }
         var copy = source
         copy.id = UUID().uuidString; copy.node.id = UUID()
@@ -946,7 +946,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
     }
     public func flush() async throws {
-        guard isLoaded else { throw WorkflowIssue(error ?? "快速记录尚未读取。", code: errorCode ?? "quick.failure.notLoaded", arguments: errorArguments) }
+        guard isLoaded else { throw DIssue(error ?? "快速记录尚未读取。", code: errorCode ?? "quick.failure.notLoaded", arguments: errorArguments) }
         debounce?.cancel(); debounce = nil
         let preceding = writeTail
         let task = Task { @MainActor [self] in
@@ -960,9 +960,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             }
             let generation = editGeneration
             var value = state
-            guard diskRevision < UInt64.max else { throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit") }
+            guard diskRevision < UInt64.max else { throw DIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit") }
             value.revision = diskRevision + 1
-            guard let writeToken else { throw WorkflowIssue("快速记录没有有效的保存身份。", code: "quick.failure.recordSaveIdentityInvalid") }
+            guard let writeToken else { throw DIssue("快速记录没有有效的保存身份。", code: "quick.failure.recordSaveIdentityInvalid") }
             let saved: QuickCreationWriteToken
             do {
                 saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision,
@@ -992,7 +992,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     /// Only a fresh explicit submission draws randomness. Retry and save recovery
     /// use the captured draft already persisted by launch, never this function.
     static func captureNewAttempts(_ source: QuickDraft, nextSeed: () -> UInt64) throws -> [QuickDraft] {
-        guard (1...8).contains(source.attempts) else { throw WorkflowIssue("快速生成一次支持 1–8 次独立尝试。", code: "quick.failure.independentAttemptCountLimit") }
+        guard (1...8).contains(source.attempts) else { throw DIssue("快速生成一次支持 1–8 次独立尝试。", code: "quick.failure.independentAttemptCountLimit") }
         var attempts: [QuickDraft] = []
         let random = WorkflowModelRoutes.isImage(source.node.operationID) && source.node.parameters["randomSeed"]?.flag == true
         let base = random ? nextSeed() : nil
@@ -1005,7 +1005,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 captured.node.parameters["randomSeed"] = .flag(false)
             } else if offset > 0, let raw = captured.node.parameters["seed"]?.string, let seed = UInt64(raw) {
                 let (next, overflow) = seed.addingReportingOverflow(UInt64(offset))
-                guard !overflow else { throw WorkflowIssue("独立尝试的种子超出范围，请减少次数或调整种子。", code: "quick.failure.independentAttemptSeedOutOfRange") }
+                guard !overflow else { throw DIssue("独立尝试的种子超出范围，请减少次数或调整种子。", code: "quick.failure.independentAttemptSeedOutOfRange") }
                 captured.node.parameters["seed"] = .text(String(next))
             }
             attempts.append(captured)
@@ -1016,7 +1016,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public func archiveRun(_ id: UUID, to destination: URL,
                            confirmRemoval: @MainActor () async -> Bool) async throws {
         guard !isRunning, !isImporting, pendingSaveRunID == nil else {
-            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+            throw DIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
         }
         let activity = try beginInputActivity()
         isArchivingDraft = true
@@ -1190,7 +1190,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 do {
                     var candidate = state
                     guard diskRevision < UInt64.max else {
-                        throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit")
+                        throw DIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit")
                     }
                     candidate.revision = diskRevision + 1
                     candidate.runs.append(next)
@@ -1199,7 +1199,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     // Always leave room for a minimal terminal record, including
                     // the exact cold-open interruption and next revision.
                     guard candidate.revision < UInt64.max else {
-                        throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
+                        throw DIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
                     }
                     let last = candidate.runs.count - 1
                     candidate.revision += 1
@@ -1211,7 +1211,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                         // Output bytes cannot be predicted. Keep the per-item publication checks.
                         for (index, draft) in attempts.enumerated().dropFirst() {
                             guard candidate.revision <= UInt64.max - 2 else {
-                                throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
+                                throw DIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
                             }
                             candidate.revision += 2
                             var reserve = QuickRunRecord(id: UUID(), draft: draft, createdAt: next.createdAt,
@@ -1270,14 +1270,14 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 executingRunID = id
                 let result = try await service.executeCall(.init(node: captured.node, stepID: id, inputs: captured.inputs))
                 executingRunID = nil
-                guard let index = state.runs.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("运行记录丢失。", code: "quick.failure.runRecordMissing") }
+                guard let index = state.runs.firstIndex(where: { $0.id == id }) else { throw DIssue("运行记录丢失。", code: "quick.failure.runRecordMissing") }
                 state.runs[index].executionRecords = service.executionRecords(for: id)
                 switch result {
                 case .outputs(let values): state.runs[index].outputs = values
-                default: throw WorkflowIssue("此模型操作需要工作流中的人工任务，请在画布运行。", code: "quick.failure.modelOperationRequiresWorkflowHumanTask")
+                default: throw DIssue("此模型操作需要工作流中的人工任务，请在画布运行。", code: "quick.failure.modelOperationRequiresWorkflowHumanTask")
                 }
                 updateOutcome(at: index); phase = "运行已结束"; progressPresentation = .init("quick.ended")
-                do { try await flush() } catch { self.report(WorkflowIssue("结果已产生，记录待保存：" + error.localizedDescription, code: "quick.failure.resultSavePending", arguments: WorkflowIssue.causeArguments(for: error))) }
+                do { try await flush() } catch { self.report(DIssue("结果已产生，记录待保存：" + error.localizedDescription, code: "quick.failure.resultSavePending", arguments: DIssue.causeArguments(for: error))) }
             } catch {
                 executingRunID = nil
                 if services?.hasPendingSaves == true { pendingSaveRunID = id }
@@ -1301,8 +1301,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     // Keep both failures. Preserve specific storage codes from flush,
                     // and supply the localized save context for unclassified errors.
                     if saveIssueCode == nil {
-                        reportSave(WorkflowIssue(error.localizedDescription, code: "quick.failure.stateSavePending",
-                                                 arguments: WorkflowIssue.causeArguments(for: error)))
+                        reportSave(DIssue(error.localizedDescription, code: "quick.failure.stateSavePending",
+                                                 arguments: DIssue.causeArguments(for: error)))
                     }
                     return
                 }
@@ -1385,7 +1385,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public func prepareForTermination(discardEdits: Bool = false) async throws {
         // A rejected sidecar is read-only: no edits were admitted and its bytes must remain intact.
         guard isLoaded else { return }
-        guard !isRunning, !isImporting, pendingSaveRunID == nil else { throw WorkflowIssue("快速生成仍有导入、运行或待保存结果。", code: "quick.failure.importRunOrSavePending") }
+        guard !isRunning, !isImporting, pendingSaveRunID == nil else { throw DIssue("快速生成仍有导入、运行或待保存结果。", code: "quick.failure.importRunOrSavePending") }
         if !discardEdits { try await flush() }
     }
 }
@@ -1419,7 +1419,7 @@ extension QuickGenerationController {
                              nextDraft: @MainActor ([QuickDraft]) async -> (QuickDraft, URL)? = { _ in nil },
                              confirmRemoval: @MainActor () async -> Bool) async throws -> QuickDraftArchiveResult {
         guard !isRunning, !isImporting, pendingSaveRunID == nil else {
-            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+            throw DIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
         }
         let activity = try beginInputActivity()
         isArchivingDraft = true
@@ -1437,7 +1437,7 @@ extension QuickGenerationController {
         func check() throws {
             try checkInputActivity(activity)
             if let saveIssue, saveIssueCode != "project.failure.quickRecordSizeLimit" {
-                throw WorkflowIssue(saveIssue, code: saveIssueCode, arguments: saveIssueArguments)
+                throw DIssue(saveIssue, code: saveIssueCode, arguments: saveIssueArguments)
             }
             guard isCurrent(), allowsSubmission(), !switchPausesAutosave, !isRunning,
                   inputActivities.count == 1, pendingSaveRunID == nil,

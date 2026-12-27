@@ -224,7 +224,7 @@ struct WorkflowJSONRepairToolTests {
         var executor: WorkflowPlanExecutor!
         executor = WorkflowPlanExecutor(registry: registry, executeCall: { context in
             guard let operation = registry.operation(context.node.operationID) else {
-                throw WorkflowIssue("Missing operation in JSON repair test.")
+                throw DIssue("Missing operation in JSON repair test.")
             }
             let result = try await operation.execute(context, services)
             if context.node.operationID == "d.model.language" { executor.requestStop() }
@@ -284,7 +284,7 @@ struct WorkflowJSONRepairToolTests {
         _ = try WorkflowPlanCompiler(registry: registry).compile(tool.graph)
         return WorkflowPlanExecutor(registry: registry, executeCall: { context in
             guard let operation = registry.operation(context.node.operationID) else {
-                throw WorkflowIssue("Missing operation in JSON repair test.")
+                throw DIssue("Missing operation in JSON repair test.")
             }
             return try await operation.execute(context, services)
         }, save: save)

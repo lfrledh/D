@@ -106,7 +106,7 @@ enum ModelVideoPreparation {
         } catch {
             if !published && !completed, discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) { throw error }
             // Unknown/replaced leaves and already published output stay protected.
-            throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: WorkflowIssue.causeArguments(for: error).merging(["path": stage.url.path]) { _, value in value })
+            throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: DIssue.causeArguments(for: error).merging(["path": stage.url.path]) { _, value in value })
         }
     }
 

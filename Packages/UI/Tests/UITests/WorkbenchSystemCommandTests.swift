@@ -227,7 +227,7 @@ import Testing
             _ = try await command.perform { file }
             Issue.record("An existing export must never be replaced")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
+            #expect(DIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
         }
         #expect(try Data(contentsOf: file) == Data("Original".utf8))
         let next = QuickStartPresentation.numberedCopy(file.lastPathComponent, number: 2)

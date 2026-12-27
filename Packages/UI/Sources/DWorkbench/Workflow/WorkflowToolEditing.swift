@@ -51,19 +51,19 @@ public enum WorkflowToolEditing {
                                registration: WorkflowToolRegistration? = nil) throws -> WorkflowToolExtraction {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.utf8.count <= 256 else {
-            throw WorkflowIssue("名称不能为空或过长。", code: "workflow.language.tools.invalidName")
+            throw DIssue("名称不能为空或过长。", code: "workflow.language.tools.invalidName")
         }
         guard !selected.isEmpty else {
-            throw WorkflowIssue("Select the nodes you want to combine first.", code: "workflow.language.tools.noSelection")
+            throw DIssue("Select the nodes you want to combine first.", code: "workflow.language.tools.noSelection")
         }
         guard selected.isSubset(of: Set(graph.nodes.map(\.id))) else {
-            throw WorkflowIssue("The selected nodes or workflow have changed.", code: "workflow.language.tools.selectionChanged")
+            throw DIssue("The selected nodes or workflow have changed.", code: "workflow.language.tools.selectionChanged")
         }
         guard !outputs.isEmpty else {
-            throw WorkflowIssue("Select at least one output port.", code: "workflow.language.tools.noOutputs")
+            throw DIssue("Select at least one output port.", code: "workflow.language.tools.noOutputs")
         }
         guard Set(inputs.map(\.name)).count == inputs.count, Set(outputs.map(\.name)).count == outputs.count else {
-            throw WorkflowIssue("Conflicting input or output port information.", code: "workflow.language.tools.portConflict")
+            throw DIssue("Conflicting input or output port information.", code: "workflow.language.tools.portConflict")
         }
         try registry.validate(graph, tools: tools)
         let incoming = graph.connections.filter { !selected.contains($0.sourceNode) && selected.contains($0.targetNode) }
@@ -72,20 +72,20 @@ public enum WorkflowToolEditing {
               incoming.allSatisfy({ edge in inputs.filter { $0.sourceNode == edge.sourceNode && $0.sourcePort == edge.sourcePort }.count == 1 }),
               outputs.allSatisfy({ selected.contains($0.nodeID) }),
               outgoing.allSatisfy({ edge in outputs.contains { $0.nodeID == edge.sourceNode && $0.port == edge.sourcePort } }) else {
-            throw WorkflowIssue("所有跨界连接必须在公开接口中明确映射；没有移除或猜测连接。", code: "workflow.issue.toolBoundaryMapping")
+            throw DIssue("所有跨界连接必须在公开接口中明确映射；没有移除或猜测连接。", code: "workflow.issue.toolBoundaryMapping")
         }
         var body = WorkflowGraph(name: title, nodes: graph.nodes.filter { selected.contains($0.id) },
                                  connections: graph.connections.filter { selected.contains($0.sourceNode) && selected.contains($0.targetNode) },
                                  layout: graph.layout.filter { selected.contains($0.nodeID) })
         // A published parameter already inside the selection must first be made an explicit boundary.
         guard !body.nodes.contains(where: { $0.operationID == "d.value.input" && !($0.parameters["publicName"]?.string ?? "").isEmpty }) else {
-            throw WorkflowIssue("选区包含已有公开输入；请使用完整流程另存工具，或把该输入留在选区外。", code: "workflow.issue.toolSelectionPublicInput")
+            throw DIssue("选区包含已有公开输入；请使用完整流程另存工具，或把该输入留在选区外。", code: "workflow.issue.toolSelectionPublicInput")
         }
         for output in outputs {
             if let node = graph.nodes.first(where: { $0.id == output.nodeID }),
                let known = outputSchemaProposal(for: node, port: output.port, registry: registry, tools: tools),
                known != output.schema {
-                throw WorkflowIssue("Output type differs from its source.", code: "workflow.language.tools.schemaMismatch")
+                throw DIssue("Output type differs from its source.", code: "workflow.language.tools.schemaMismatch")
             }
         }
         let fields = inputs.map { WorkflowRecordField($0.name, $0.schema) }
@@ -94,10 +94,10 @@ public enum WorkflowToolEditing {
             guard let source = graph.nodes.first(where: { $0.id == item.sourceNode }),
                   let port = registry.definition(for: source, tools: tools)?.outputs.first(where: { $0.id == item.sourcePort }),
                   !Set(port.kinds).isDisjoint(with: item.schema.portKinds),
-                  let definition = registry.operation("d.value.input")?.definition else { throw WorkflowIssue("公开输入类型与边界端口不兼容。", code: "workflow.issue.toolInputTypeMismatch") }
+                  let definition = registry.operation("d.value.input")?.definition else { throw DIssue("公开输入类型与边界端口不兼容。", code: "workflow.issue.toolInputTypeMismatch") }
             if let known = outputSchemaProposal(for: source, port: item.sourcePort, registry: registry, tools: tools),
                known != item.schema {
-                throw WorkflowIssue("Input type differs from its source.", code: "workflow.language.tools.schemaMismatch")
+                throw DIssue("Input type differs from its source.", code: "workflow.language.tools.schemaMismatch")
             }
             var literal = definition.makeNode(); literal.title = item.name
             literal.parameters["publicName"] = .text(item.name); literal.dataConfiguration = .init(schema: item.schema)
@@ -110,7 +110,7 @@ public enum WorkflowToolEditing {
         let tool = WorkflowToolDefinition(name: title, graph: body, registration: registration)
         let available = tools + [tool]
         _ = try WorkflowPlanCompiler(registry: registry).compile(body, tools: available)
-        guard let definition = registry.operation("d.control.invoke")?.definition else { throw WorkflowIssue("工具调用操作未注册。", code: "workflow.issue.toolCallUnregistered") }
+        guard let definition = registry.operation("d.control.invoke")?.definition else { throw DIssue("工具调用操作未注册。", code: "workflow.issue.toolCallUnregistered") }
         var call = definition.makeNode(); call.title = title
         call.control = .invoke(.init(id: tool.id, version: tool.version, digest: try WorkflowPlanCompiler.digest(tool)))
         call.dataConfiguration = .init(fields: fields)
@@ -120,13 +120,13 @@ public enum WorkflowToolEditing {
         result.layout.removeAll { selected.contains($0.nodeID) }; result.layout.append(.init(nodeID: call.id, x: 120, y: 120))
         for item in inputs { result.connections.append(.init(sourceNode: item.sourceNode, sourcePort: item.sourcePort, targetNode: call.id, targetPort: item.name)) }
         for edge in outgoing {
-            guard let output = outputs.first(where: { $0.nodeID == edge.sourceNode && $0.port == edge.sourcePort }) else { throw WorkflowIssue("公开输出映射丢失。", code: "workflow.issue.toolOutputMappingMissing") }
+            guard let output = outputs.first(where: { $0.nodeID == edge.sourceNode && $0.port == edge.sourcePort }) else { throw DIssue("公开输出映射丢失。", code: "workflow.issue.toolOutputMappingMissing") }
             result.connections.append(.init(sourceNode: call.id, sourcePort: output.name, targetNode: edge.targetNode, targetPort: edge.targetPort))
         }
         if var interface = result.interface {
             for index in interface.outputs.indices where selected.contains(interface.outputs[index].nodeID) {
                 let original = interface.outputs[index]
-                guard let exposed = outputs.first(where: { $0.nodeID == original.nodeID && $0.port == original.port && $0.schema == original.schema }) else { throw WorkflowIssue("原流程公开输出必须保留。", code: "workflow.issue.toolOutputPreservation") }
+                guard let exposed = outputs.first(where: { $0.nodeID == original.nodeID && $0.port == original.port && $0.schema == original.schema }) else { throw DIssue("原流程公开输出必须保留。", code: "workflow.issue.toolOutputPreservation") }
                 interface.outputs[index].nodeID = call.id; interface.outputs[index].port = exposed.name
             }
             result.interface = interface

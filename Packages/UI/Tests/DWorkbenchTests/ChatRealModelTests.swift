@@ -99,7 +99,7 @@ private func realChatWrite<T: Encodable>(_ value: T, to url: URL) throws {
         var leases: [String] = []
         let chat = ChatController(store: store) {
             WorkflowServices(store: store, session: runtime) { kind, identity in
-                guard kind == .text, let i = identities.firstIndex(of: identity) else { throw WorkflowIssue("Unexpected model identity") }
+                guard kind == .text, let i = identities.firstIndex(of: identity) else { throw DIssue("Unexpected model identity") }
                 leases.append("acquire:" + identity)
                 return .init(identity: identity, reference: references[i], backendID: backend.descriptor.id,
                     operationID: operations[i], textCapability: backend.executionCapability,
@@ -174,7 +174,7 @@ private func realChatWrite<T: Encodable>(_ value: T, to url: URL) throws {
                 #expect(runEvents.map(\.phase) == [.loading, .loaded, .generating, .drained, .released])
                 #expect(runEvents.last?.memory.activeBytes == 0 && runEvents.last?.memory.cacheBytes == 0)
             }
-            guard case .text(let actualFirst) = requests[0].input, case .text(let actualSecond) = requests[1].input else { throw WorkflowIssue("Wrong request type") }
+            guard case .text(let actualFirst) = requests[0].input, case .text(let actualSecond) = requests[1].input else { throw DIssue("Wrong request type") }
             #expect(actualFirst.messages == actualSecond.messages && actualFirst.thinking == actualSecond.thinking && actualFirst.seed == actualSecond.seed)
             #expect(actualFirst.chatTemplateOverride == override && actualSecond.chatTemplateOverride == nil)
             #expect(results[0].metadata["promptTokens"] == String(preview.templateTokenIDs.count))

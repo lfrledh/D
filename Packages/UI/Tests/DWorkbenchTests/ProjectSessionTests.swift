@@ -244,7 +244,7 @@ struct ProjectSessionTests {
                 context: .init(node: node, stepID: UUID(), inputs: [:]))
             Issue.record("Published without directory search permission")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
+            #expect(DIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
         }
         let source = try #require(s.currentStore)
         let preflight = await s.suggestExport(filename: "claim.png", from: source)
@@ -585,7 +585,7 @@ struct ProjectSessionTests {
         let backend = WorkbenchTestBackend(root: root)
         let subject = model(root: root, backend: backend)
         let staleID = subject.workflowOpeningID
-        let failure = WorkflowIssue("Fixture could not read the graph", code: "project.failure.workflowDataDecodeFailed", arguments: ["fixture": "read"])
+        let failure = DIssue("Fixture could not read the graph", code: "project.failure.workflowDataDecodeFailed", arguments: ["fixture": "read"])
         var attemptCount = 0
         subject.loadWorkflowController = { controller in
             attemptCount += 1
@@ -629,7 +629,7 @@ struct ProjectSessionTests {
                 await controller.load()
                 readsOfA += 1
                 await releaseA.wait()
-                if oldReadThrows { throw WorkflowIssue("A finished late", code: "workflow.readOnly.loadFailed") }
+                if oldReadThrows { throw DIssue("A finished late", code: "workflow.readOnly.loadFailed") }
             } else {
                 readsOfB += 1
                 await controller.load()
@@ -869,7 +869,7 @@ struct ProjectSessionTests {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
-        subject.presentDocumentError(WorkflowIssue("原始诊断", code: "project.failure.assetIdentityMismatch", arguments: ["id": "owned"]))
+        subject.presentDocumentError(DIssue("原始诊断", code: "project.failure.assetIdentityMismatch", arguments: ["id": "owned"]))
         #expect(subject.errorMessage == "原始诊断")
         #expect(subject.errorCode == "project.failure.assetIdentityMismatch" && subject.errorArguments == ["id": "owned"])
         subject.errorMessage = "other raw diagnostic"
@@ -1427,13 +1427,13 @@ struct ProjectSessionTests {
         let snapshot = await owner.snapshot()
         let baseline = ProjectAssetEditBaseline(project: snapshot, asset: asset.asset)
         try await subject.saveAssetAnnotations(owner: owner, expected: baseline, note: "saved note")
-        await #expect(throws: WorkflowIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, note: "old draft") }
+        await #expect(throws: DIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, note: "old draft") }
         #expect(await subject.cancelAndCloseProject())
-        await #expect(throws: WorkflowIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, name: "closed") }
+        await #expect(throws: DIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, name: "closed") }
         await subject.createProject(at: b)
         let newOwner = try #require(subject.currentStore)
         let beforeB = await newOwner.snapshot()
-        await #expect(throws: WorkflowIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, name: "wrong instance") }
+        await #expect(throws: DIssue.self) { try await subject.saveAssetAnnotations(owner: owner, expected: baseline, name: "wrong instance") }
         #expect(await newOwner.snapshot() == beforeB)
         #expect(await subject.cancelAndCloseProject())
         await subject.openProject(at: a)

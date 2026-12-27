@@ -166,8 +166,8 @@ import Testing
         let suiteName = "chat-display-models-\(UUID().uuidString)"
         let settings = try #require(UserDefaults(suiteName: suiteName))
         defer { settings.removePersistentDomain(forName: suiteName) }
-        let global = WorkbenchModel(sessionFactory: { _ in throw WorkflowIssue("No inference") }, settings: settings)
-        let project = WorkbenchModel(sessionFactory: { _ in throw WorkflowIssue("No inference") },
+        let global = WorkbenchModel(sessionFactory: { _ in throw DIssue("No inference") }, settings: settings)
+        let project = WorkbenchModel(sessionFactory: { _ in throw DIssue("No inference") },
             settings: settings, displaySettingsOwner: global)
         var choice = global.chatDisplaySettings.preferences; choice.textPointSize = 22
         #expect(global.chatDisplaySettings.update(choice))

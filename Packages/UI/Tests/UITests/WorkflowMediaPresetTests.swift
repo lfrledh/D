@@ -11,7 +11,7 @@ private actor MediaPresetNoInferenceEngine: InferenceEngine {
 
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
-        throw WorkflowIssue("Media preset hosting must not execute inference.")
+        throw DIssue("Media preset hosting must not execute inference.")
     }
 }
 
@@ -90,8 +90,8 @@ struct WorkflowMediaPresetTests {
         let services = WorkflowServices(
             store: store,
             session: runtime,
-            resolveText: { throw WorkflowIssue("Media preset hosting must not resolve text models.") },
-            resolveImage: { throw WorkflowIssue("Media preset hosting must not resolve image models.") }
+            resolveText: { throw DIssue("Media preset hosting must not resolve text models.") },
+            resolveImage: { throw DIssue("Media preset hosting must not resolve image models.") }
         )
         let controller = WorkflowController(services: services)
         await controller.load()
@@ -210,8 +210,8 @@ struct WorkflowMediaPresetTests {
         let services = WorkflowServices(
             store: store,
             session: runtime,
-            resolveText: { throw WorkflowIssue("Preset reopen must not resolve text models.") },
-            resolveImage: { throw WorkflowIssue("Preset reopen must not resolve image models.") }
+            resolveText: { throw DIssue("Preset reopen must not resolve text models.") },
+            resolveImage: { throw DIssue("Preset reopen must not resolve image models.") }
         )
         let controller = WorkflowController(services: services)
         await controller.load()
@@ -255,8 +255,8 @@ struct WorkflowMediaPresetTests {
         let reopenedServices = WorkflowServices(
             store: reopenedStore,
             session: reopenedRuntime,
-            resolveText: { throw WorkflowIssue("Preset reopen must not resolve text models.") },
-            resolveImage: { throw WorkflowIssue("Preset reopen must not resolve image models.") }
+            resolveText: { throw DIssue("Preset reopen must not resolve text models.") },
+            resolveImage: { throw DIssue("Preset reopen must not resolve image models.") }
         )
         let reopened = WorkflowController(services: reopenedServices)
         await reopened.load()

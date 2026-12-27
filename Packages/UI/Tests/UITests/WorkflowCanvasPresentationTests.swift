@@ -62,7 +62,7 @@ struct WorkflowCanvasPresentationTests {
             inputs: (0..<20).map { .init("i\($0)", "Input \($0)", kinds: [.text]) },
             outputs: [.init("output", "Output", kinds: [.text])])
         let registry = try WorkflowRegistry(operations: [.init(definition: definition,
-            execute: { _, _ in throw WorkflowIssue("Geometry must not execute") })])
+            execute: { _, _ in throw DIssue("Geometry must not execute") })])
         let node = definition.makeNode()
         let graph = WorkflowGraph(nodes: [node], layout: [.init(nodeID: node.id, x: 0, y: -20)])
         let geometry = WorkflowGraphGeometry(graph: graph, registry: registry)
@@ -93,7 +93,7 @@ struct WorkflowCanvasPresentationTests {
             inputs: (0..<(kind == "many-ports" ? 20 : 1)).map { .init("i\($0)", "Input", kinds: [.text]) },
             outputs: [.init("output", "Output", kinds: [.text])])
         let registry = try WorkflowRegistry(operations: [.init(definition: definition,
-            execute: { _, _ in throw WorkflowIssue("Geometry must not execute") })])
+            execute: { _, _ in throw DIssue("Geometry must not execute") })])
         let first = definition.makeNode(), second = definition.makeNode()
         let graph = kind == "empty" ? WorkflowGraph() : WorkflowGraph(nodes: [first, second], layout: [
             .init(nodeID: first.id, x: kind == "negative" ? -2500 : 0, y: kind == "negative" ? -1800 : 0),

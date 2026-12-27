@@ -29,7 +29,7 @@ struct WorkflowDataOperationsTests {
         #expect(try datum("output", in: returned) == frozen)
         #expect(services.callCount == 0)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute("d.value.input", services: services)
         }
     }
@@ -53,7 +53,7 @@ struct WorkflowDataOperationsTests {
         #expect(try datum("output", in: outputs) == .text("你好 小林 / 2.0 / true / 草图 / 保留 {{名字}}"))
         #expect(services.callCount == 0)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.template", configuration: .init(value: fields),
                 parameters: ["template": .text("{{missing}}")], services: services
@@ -66,7 +66,7 @@ struct WorkflowDataOperationsTests {
         let value = String(repeating: "x", count: 600 * 1_024)
         let schema: [WorkflowRecordField] = [.init("x", .text)]
         let fields = WorkflowDatum.record(schema: schema, fields: ["x": .text(value)])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.template",
                 configuration: .init(value: fields),
@@ -105,13 +105,13 @@ struct WorkflowDataOperationsTests {
         )
         #expect(try datum("output", in: selected) == .none(.text))
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.field", configuration: .init(schema: .text, path: ["missing"]),
                 inputs: ["input": .data(explicitNone)], services: services
             )
         }
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.record", configuration: .init(fields: [.init("n", .number(unit: "s"))]),
                 inputs: ["n": .data(.number(1, unit: "frames"))], services: services
@@ -154,7 +154,7 @@ struct WorkflowDataOperationsTests {
         #expect(try datum("output", in: concat).items?.map(\.id) == ["left-1", "right-1"])
 
         let duplicate = WorkflowDatum.list(element: .text, items: [.init(id: "left-1", value: .text("R"))])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.list",
                 configuration: .init(
@@ -174,7 +174,7 @@ struct WorkflowDataOperationsTests {
         let heterogeneous = WorkflowDatum.list(
             element: .text, items: [.init(id: "wrong", value: .number(1, unit: nil))]
         )
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.list",
                 configuration: .init(schema: .text, fields: [.init("source", .list(.text))]),
@@ -217,7 +217,7 @@ struct WorkflowDataOperationsTests {
         )
         #expect(try datum("output", in: zero).items?.isEmpty == true)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.filter",
                 configuration: .init(rules: [
@@ -235,7 +235,7 @@ struct WorkflowDataOperationsTests {
         let invalidUnitRule = WorkflowDataRule(
             comparison: .greater, value: .number(0, unit: "frames")
         )
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.filter", configuration: .init(rules: [invalidUnitRule]),
                 inputs: ["input": .data(empty)], services: services
@@ -246,7 +246,7 @@ struct WorkflowDataOperationsTests {
             element: .number(unit: "seconds"),
             items: [.init(id: "one", value: .number(1, unit: "seconds"))]
         )
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.filter",
                 configuration: .init(rules: [
@@ -293,7 +293,7 @@ struct WorkflowDataOperationsTests {
             .init(path: ["gate"], comparison: .equals, value: .boolean(true)),
             .init(path: ["x"], comparison: .equals, value: .text("a")),
         ]
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.filter", configuration: .init(rules: gateThenX),
                 inputs: ["input": .data(missingInput)], services: services
@@ -331,7 +331,7 @@ struct WorkflowDataOperationsTests {
         let input = WorkflowDatum.list(element: .text, items: [
             .init(id: "a", value: .text("A")), .init(id: "b", value: .text("B")),
         ])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute("d.value.select", inputs: ["input": .data(input)], services: services)
         }
         let byID = try await execute(
@@ -345,7 +345,7 @@ struct WorkflowDataOperationsTests {
             inputs: ["input": .data(input)], services: services
         )
         #expect(try datum("output", in: byIndex) == .text("A"))
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.select", parameters: ["method": .text("index"), "index": .integer(3)],
                 inputs: ["input": .data(input)], services: services
@@ -382,7 +382,7 @@ struct WorkflowDataOperationsTests {
         let duplicateLeft = WorkflowDatum.list(element: element, items: [
             .init(id: "one", value: row("same", "1")), .init(id: "two", value: row("same", "2")),
         ])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.pair", configuration: .init(path: ["key"]),
                 inputs: ["left": .data(duplicateLeft), "right": .data(right)], services: services
@@ -404,7 +404,7 @@ struct WorkflowDataOperationsTests {
         #expect(report.fields?["issues"]?.items?.count == 1)
         #expect(report.fields?["data"] != invalid)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.validate", configuration: .init(schema: .number(unit: "seconds")),
                 parameters: ["strict": .flag(true)], inputs: ["input": .data(invalid)], services: services
@@ -451,7 +451,7 @@ struct WorkflowDataOperationsTests {
         #expect(mismatchReport.fields?["data"] == .none(expected))
         #expect(mismatchReport.fields?["issues"]?.items?.count == 1)
 
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.validate", configuration: .init(schema: expected),
                 parameters: ["strict": .flag(true)],
@@ -470,7 +470,7 @@ struct WorkflowDataOperationsTests {
             "d.value.return", inputs: ["input": .asset(reference)], services: services
         )
         #expect(try datum("output", in: outputs) == .asset(reference))
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute(
                 "d.value.return", inputs: ["input": .asset(reference), "extra": .data(.text("bad"))],
                 services: services
@@ -497,7 +497,7 @@ struct WorkflowDataOperationsTests {
         let report = try datum("output", in: success)
         #expect(report.fields?["valid"] == .boolean(true))
         #expect(report.fields?["data"]?.fields?["title"] == .text("中文 👩🏽‍🎨"))
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await execute("d.value.validate", configuration: config, inputs: ["input": .data(.boolean(true))], services: services)
         }
     }
@@ -578,14 +578,14 @@ struct WorkflowDataOperationsTests {
             .init(node: node, stepID: UUID(), inputs: inputs), services
         )
         guard case .outputs(let outputs) = result else {
-            throw WorkflowIssue("Expected data outputs from \(id).")
+            throw DIssue("Expected data outputs from \(id).")
         }
         return outputs
     }
 
     private func datum(_ port: String, in outputs: [String: WorkflowValue]) throws -> WorkflowDatum {
         guard case .data(let value)? = outputs[port] else {
-            throw WorkflowIssue("Expected data output at \(port).")
+            throw DIssue("Expected data output at \(port).")
         }
         return value
     }
@@ -596,7 +596,7 @@ struct WorkflowDataOperationsTests {
 
     private func unexpected<T>(_ name: String) throws -> T {
         callCount += 1
-        throw WorkflowIssue("Data operation unexpectedly called \(name).")
+        throw DIssue("Data operation unexpectedly called \(name).")
     }
 
     func readText(_ reference: WorkflowAssetReference) async throws -> String { try unexpected("readText") }

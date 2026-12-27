@@ -21,13 +21,13 @@ class UIConsistencyGuardTests(unittest.TestCase):
                               ["未列名 cn", "未列名 other", "未列名 bad", "过期 old"])
 
     def test_issue_calls_include_interpolation_named_arguments_and_english(self):
-        source = '''// WorkflowIssue("example")
-let sample = "WorkflowIssue(ignored)"
-throw WorkflowIssue("Input failed", nodeID: owner)
-throw WorkflowIssue(
+        source = '''// DIssue("example")
+let sample = "DIssue(ignored)"
+throw DIssue("Input failed", nodeID: owner)
+throw DIssue(
     "文件 \\(name) 不可用", port: "input")
-throw WorkflowIssue("known", nodeID: owner, code: "stable.key")
-throw WorkflowIssue(presenting: error, fallbackCode: "stable.key")
+throw DIssue("known", nodeID: owner, code: "stable.key")
+throw DIssue(presenting: error, fallbackCode: "stable.key")
 '''
         self.assertEqual(list(GUARD.uncoded_literal_issues(source)), [3, 4])
 

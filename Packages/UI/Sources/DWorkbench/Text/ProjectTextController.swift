@@ -14,7 +14,7 @@ public final class ProjectTextController {
     public private(set) var errorArguments: [String: String] = [:]
     private func present(_ raw: String, code: String, cause: (any Error)? = nil) {
         errorMessage = raw; errorCode = code
-        errorArguments = cause.map { WorkflowIssue.causeArguments(for: $0) } ?? [:]
+        errorArguments = cause.map { DIssue.causeArguments(for: $0) } ?? [:]
     }
     public private(set) var canUndo = false
     public private(set) var isRecordingRewrite = false

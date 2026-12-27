@@ -32,7 +32,7 @@ struct QuickMediaViewport: View {
     private enum Preview {
         case image(NSImage)
         case player(AVPlayer, size: CGSize?)
-        case issue(WorkflowIssue)
+        case issue(DIssue)
     }
 
     @State private var presentedIdentity: QuickResultMediaIdentity?
@@ -157,7 +157,7 @@ struct QuickMediaViewport: View {
             try Task.checkCancellation()
             guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0,
                   image.size.width.isFinite, image.size.height.isFinite else {
-                throw WorkflowIssue("Image could not be read.", code: "refinement.quick.media.imageUnreadable")
+                throw DIssue("Image could not be read.", code: "refinement.quick.media.imageUnreadable")
             }
             return .image(image)
         case .video:
@@ -165,13 +165,13 @@ struct QuickMediaViewport: View {
             try Task.checkCancellation()
             let asset = AVURLAsset(url: url)
             guard let track = try await asset.loadTracks(withMediaType: .video).first else {
-                throw WorkflowIssue("Video track unavailable.", code: "media.video.invalid.mp4RequiresOneVideoTrack")
+                throw DIssue("Video track unavailable.", code: "media.video.invalid.mp4RequiresOneVideoTrack")
             }
             let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
             let transformed = CGRect(origin: .zero, size: naturalSize).applying(transform).size
             guard transformed.width.isFinite, transformed.height.isFinite,
                   transformed.width > 0, transformed.height > 0 else {
-                throw WorkflowIssue("Video frame size unavailable.", code: "project.failure.invalidVideoMetadata")
+                throw DIssue("Video frame size unavailable.", code: "project.failure.invalidVideoMetadata")
             }
             try Task.checkCancellation()
             return .player(AVPlayer(playerItem: AVPlayerItem(asset: asset)), size: transformed)

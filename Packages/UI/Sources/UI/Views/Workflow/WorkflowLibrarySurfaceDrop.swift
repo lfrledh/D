@@ -79,11 +79,11 @@ enum WorkflowLibraryDropAdmission: Equatable {
 
     static func submit(_ value: WorkflowCanvasTransfer, port: WorkflowPortIdentity,
                        scope: WorkflowCanvasScope, controller: WorkflowController, language: UILanguageStore?,
-                       onIssue: @escaping @MainActor (WorkflowIssue) -> Void = { _ in }) -> Bool {
+                       onIssue: @escaping @MainActor (DIssue) -> Void = { _ in }) -> Bool {
         guard let payload = value.libraryPayload else { return false }
         let admission = admission(value, port: port, scope: scope, controller: controller)
         guard admission.permitsDrop, let target = controller.canvasInsertionTarget() else {
-            let issue = WorkflowIssue("Asset drop rejected before insertion.", code: admission.key)
+            let issue = DIssue("Asset drop rejected before insertion.", code: admission.key)
             controller.reportIssue(issue); onIssue(issue); return true
         }
         let origin = controller.graph?.layout.first { $0.nodeID == port.nodeID }
@@ -92,7 +92,7 @@ enum WorkflowLibraryDropAdmission: Equatable {
                 let sources = try await controller.resolveLibraryDrop(payload.items, owner: payload.owner, target: target)
                 try await controller.insertLibrarySources(sources, owner: payload.owner, target: target,
                     x: (origin?.x ?? 100) - 420, y: origin?.y ?? 100, inputNode: port.nodeID, inputPort: port.port)
-            } catch { let issue = WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed"); controller.reportIssue(issue); onIssue(issue) }
+            } catch { let issue = DIssue(presenting: error, fallbackCode: "container.issue.actionFailed"); controller.reportIssue(issue); onIssue(issue) }
         }
         return true
     }

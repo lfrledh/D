@@ -21,7 +21,7 @@ struct LowMemoryDecisionTests {
         #expect(!owner.resolvePressureRetry(proposalID: retry.id, entryToken: record.submissionID, retry: true))
         #expect(try await task.value)
         #expect(owner.preference == .allow)
-        #expect(WorkflowIssue.presentation(for: InferenceFailure.memoryPressureStopped)?.code == "memory.pressureStopped")
+        #expect(DIssue.presentation(for: InferenceFailure.memoryPressureStopped)?.code == "memory.pressureStopped")
         #expect(WorkflowLanguageEnd(.pressureStopped).noticeKey(reasoningOnly: true) == "memory.pressureStopped")
     }
 

@@ -125,11 +125,11 @@ def uncoded_literal_issues(text):
         elif text.startswith("/*", i):
             end = text.find("*/", i + 2)
             i = len(text) if end < 0 else end + 2
-        elif text.startswith("WorkflowIssue(", i) and (i == 0 or not (text[i-1].isalnum() or text[i-1] == "_")):
-            start = i + len("WorkflowIssue(")
+        elif text.startswith("DIssue(", i) and (i == 0 or not (text[i-1].isalnum() or text[i-1] == "_")):
+            start = i + len("DIssue(")
             while start < len(text) and text[start].isspace():
                 start += 1
-            end = swift_call_end(text, i + len("WorkflowIssue"))
+            end = swift_call_end(text, i + len("DIssue"))
             if start < len(text) and text[start] == '"':
                 rest = text[swift_quoted_end(text, start):end]
                 if not re.search(r"\bcode\s*:", rest):
@@ -143,7 +143,7 @@ def uncoded_literal_issues(text):
 
 def issues_without_code():
     """Owned literal issues in either language must have stable identity."""
-    return [f"{rel(path)}:{line}" for path in swift_files(UI, SERVICE, ROOT / "D")
+    return [f"{rel(path)}:{line}" for path in swift_files(SOURCES, ROOT / "Sources" / "DCore", ROOT / "D")
             for line in uncoded_literal_issues(path.read_text(encoding="utf-8"))]
 
 
@@ -278,7 +278,7 @@ BILINGUAL = re.compile(r'[A-Za-z][A-Za-z ,.()0-9\-]{8,} / [^"\n]*[㐀-鿿]')
 def bilingual_strings(packs):
     """同一句里写中英两种语言（如 "Output ... / 输出..."），任何语言下都会两种一起显示。"""
     hits = []
-    for path in swift_files(UI, SERVICE):
+    for path in swift_files(SOURCES, ROOT / "Sources" / "DCore"):
         for number, line in code_lines(path):
             for literal in CJK_LITERAL.findall(line):
                 if BILINGUAL.search(literal):
@@ -312,7 +312,7 @@ def measure():
 
 LABELS = {
     "raw_ui_chinese": "视图/状态里没走语言包的中文字面量（行）",
-    "issues_without_code": "不带 code 的自有字面 WorkflowIssue",
+    "issues_without_code": "不带 code 的自有字面 DIssue",
     "reverse_lookup_entries": "按原句反查 key 的对照表条目",
     "hashed_keys": "由中文哈希生成的 key",
     "bilingual_strings": "一句里同时写中英文的字符串",
@@ -479,7 +479,7 @@ def copy_findings(zh, en, references, commands, legacy_keys):
 
 
 def copy_inputs():
-    roots=(ROOT/"D", UI, SERVICE, ROOT/"Sources")
+    roots=(ROOT/"D", SOURCES, ROOT/"Sources")
     files=[(p,p.read_text(encoding="utf-8")) for p in swift_files(*roots)]
     resources=[(p,p.read_text(encoding="utf-8")) for root in roots for p in sorted(root.rglob("*.json")) if p.parent!=PACKS or p.name=="WorkbenchFeatureHelp.json"]
     return files,resources

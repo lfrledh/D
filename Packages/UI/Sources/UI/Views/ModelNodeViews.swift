@@ -61,7 +61,7 @@ public struct ModelNodeDetail: View {
     public let node: ModelNodeDescriptor
     private var displayNode: ModelNodeDescriptor { ModelNodeUILocalization.display(node, language: legacyLanguage) }
     private let tagState: ModelNodeTagReadState
-    private let onTagsChange: ([String]) -> WorkflowIssue?
+    private let onTagsChange: ([String]) -> DIssue?
     private let organizationTags: AnyView?
     @State private var tagEditor: ModelNodeTagEditorState
     private var layoutProbe: ((String, CGRect) -> Void)?
@@ -69,7 +69,7 @@ public struct ModelNodeDetail: View {
     public init(
         node: ModelNodeDescriptor,
         tagState: ModelNodeTagReadState,
-        onTagsChange: @escaping ([String]) -> WorkflowIssue?, organizationTags: AnyView? = nil
+        onTagsChange: @escaping ([String]) -> DIssue?, organizationTags: AnyView? = nil
     ) {
         self.node = node
         self.tagState = tagState
@@ -250,13 +250,13 @@ public struct ModelNodeDetail: View {
 
 enum ModelNodeTagProposal: Equatable {
     case success([String])
-    case failure(WorkflowIssue)
+    case failure(DIssue)
 }
 
 struct ModelNodeTagEditorState: Equatable {
     var tags: [String]
     var draft = ""
-    var errorMessage: WorkflowIssue?
+    var errorMessage: DIssue?
     var isEditable: Bool
 
     init(tagState: ModelNodeTagReadState) {
@@ -284,7 +284,7 @@ struct ModelNodeTagEditorState: Equatable {
         errorMessage = nil
     }
 
-    mutating func reject(_ error: WorkflowIssue) {
+    mutating func reject(_ error: DIssue) {
         errorMessage = error
     }
 
@@ -300,7 +300,7 @@ struct ModelNodeTagEditorState: Equatable {
         return .success(tags + [candidate])
     }
 
-    mutating func addDraft(using persist: ([String]) -> WorkflowIssue?) {
+    mutating func addDraft(using persist: ([String]) -> DIssue?) {
         guard isEditable else { return }
         switch proposedAddition() {
         case .failure(let message):
@@ -314,7 +314,7 @@ struct ModelNodeTagEditorState: Equatable {
         }
     }
 
-    mutating func remove(_ tag: String, using persist: ([String]) -> WorkflowIssue?) {
+    mutating func remove(_ tag: String, using persist: ([String]) -> DIssue?) {
         guard isEditable else { return }
         let proposed = tags.filter { $0 != tag }
         if let error = persist(proposed) {

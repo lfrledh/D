@@ -7,10 +7,12 @@ let package = Package(
     name: "DPlatform",
     platforms: [.macOS(.v14)],
     products: [
+        .library(name: "DCore", targets: ["DCore"]),
         .library(name: "DInference", targets: ["DInference"]),
         .library(name: "DRuntime", targets: ["DRuntime"]),
     ],
     targets: [
+        .target(name: "DCore"),
         .target(name: "DInference"),
         .target(name: "DRuntime", dependencies: ["DInference"]),
         .testTarget(name: "DRuntimeTests", dependencies: ["DInference", "DRuntime"]),

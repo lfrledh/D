@@ -1,3 +1,5 @@
+import DCore
+import DDocuments
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -31,7 +33,7 @@ public enum WorkflowImageProcessorError: Error, LocalizedError, Sendable, Equata
     case encodeFailed
     case outputVerificationFailed
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         let suffix: String
         switch self {
         case .unsupportedOperation(let id): return .init(localizedDescription, code: "image.processing.unsupportedOperation", arguments: ["operation": id])
@@ -68,7 +70,7 @@ public enum WorkflowImageProcessorError: Error, LocalizedError, Sendable, Equata
 
 public enum WorkflowImageProcessor {
     // The standard UTIs are fixed even when Launch Services is unavailable.
-    static func mediaType(for identifier: String) -> String? {
+    package static func mediaType(for identifier: String) -> String? {
         switch identifier {
         case UTType.png.identifier: "image/png"
         case UTType.jpeg.identifier: "image/jpeg"
@@ -84,7 +86,7 @@ public enum WorkflowImageProcessor {
 
     // Preserve the oriented aspect ratio. The adapter owns stretch/cover and
     // validates the requested video dimensions separately from this raster.
-    static func videoFrame(_ data: Data, mediaType: String, metadata: MediaMetadata,
+    package static func videoFrame(_ data: Data, mediaType: String, metadata: MediaMetadata,
                            targetWidth: Int, targetHeight: Int) throws -> WorkflowImageProduct {
         guard let width = metadata.width, let height = metadata.height,
               width > 0, height > 0, targetWidth > 0, targetHeight > 0 else { throw ImageReferencePixelsError.invalid }
@@ -117,7 +119,7 @@ public enum WorkflowImageProcessor {
 
     // Import retains the full raster and alpha. Use the embedded RGB space
     // for rotation, and color-manage non-RGB models that PNG cannot store.
-    static func importPNG(_ source: CGImageSource, width: Int, height: Int, orientation: Int) throws -> Data {
+    package static func importPNG(_ source: CGImageSource, width: Int, height: Int, orientation: Int) throws -> Data {
         try Task.checkCancellation()
         guard let image = CGImageSourceCreateImageAtIndex(source, 0,
                 [kCGImageSourceShouldCache: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
@@ -173,31 +175,31 @@ private extension WorkflowImageProcessor {
         case stretch
     }
 
-    struct DecodedImage {
-        let image: CGImage
-        let sourceWidth: Int
-        let sourceHeight: Int
-        let formatID: String
-        let originalOrientation: String
-        let originalColorSpace: String
-        let hadAlpha: Bool
+    package struct DecodedImage {
+        package let image: CGImage
+        package let sourceWidth: Int
+        package let sourceHeight: Int
+        package let formatID: String
+        package let originalOrientation: String
+        package let originalColorSpace: String
+        package let hadAlpha: Bool
     }
 
-    struct EncodedInspection {
-        let mediaType: String
-        let width: Int
-        let height: Int
-        let bitDepth: Int
+    package struct EncodedInspection {
+        package let mediaType: String
+        package let width: Int
+        package let height: Int
+        package let bitDepth: Int
     }
 
     // A very long video edge must not force a square photo into a huge bitmap.
-    static func thumbnailLimit(width: Int, height: Int, target: Int, pixelBudget: Int = 16 * 1_048_576) -> Int {
+    package static func thumbnailLimit(width: Int, height: Int, target: Int, pixelBudget: Int = 16 * 1_048_576) -> Int {
         let longer = max(width, height), shorter = min(width, height)
         let budget = Double(pixelBudget) * Double(longer) / Double(shorter)
         return min(target, longer, 16_384, Int(budget.squareRoot()))
     }
 
-    static func decode(_ data: Data, codecs: ImageCodecRegistry, target: Int? = nil) throws -> DecodedImage {
+    package static func decode(_ data: Data, codecs: ImageCodecRegistry, target: Int? = nil) throws -> DecodedImage {
         guard data.count <= maximumInputBytes else {
             throw WorkflowImageProcessorError.inputTooLarge
         }
@@ -275,7 +277,7 @@ private extension WorkflowImageProcessor {
                             originalColorSpace: originalColorSpace, hadAlpha: originalAlpha)
     }
 
-    static func resize(_ data: Data,
+    package static func resize(_ data: Data,
                        parameters: [String: WorkflowScalar],
                        codecs: ImageCodecRegistry) throws -> WorkflowImageProduct {
         try rejectUnknownParameters(parameters, allowed: ["width", "height", "mode"])
@@ -338,7 +340,7 @@ private extension WorkflowImageProcessor {
         return product(encoded, inspection: inspection, details: details)
     }
 
-    static func convert(_ input: DecodedImage,
+    package static func convert(_ input: DecodedImage,
                         parameters: [String: WorkflowScalar],
                         codecs: ImageCodecRegistry) throws -> WorkflowImageProduct {
         try rejectUnknownParameters(parameters, allowed: ["format", "quality", "background"])
@@ -367,7 +369,7 @@ private extension WorkflowImageProcessor {
         return product(encoded, inspection: inspection, details: details)
     }
 
-    static func validateDimensions(width: Int, height: Int) throws {
+    package static func validateDimensions(width: Int, height: Int) throws {
         guard width > 0, height > 0, width <= maximumSide, height <= maximumSide else {
             throw WorkflowImageProcessorError.invalidDimensions
         }
@@ -377,7 +379,7 @@ private extension WorkflowImageProcessor {
         }
     }
 
-    static func rejectUnknownParameters(_ parameters: [String: WorkflowScalar],
+    package static func rejectUnknownParameters(_ parameters: [String: WorkflowScalar],
                                         allowed: Set<String>) throws {
         let unknown = Set(parameters.keys).subtracting(allowed)
         guard unknown.isEmpty else {
@@ -386,13 +388,13 @@ private extension WorkflowImageProcessor {
         }
     }
 
-    static func integerProperty(_ value: Any?) -> Int? {
+    package static func integerProperty(_ value: Any?) -> Int? {
         if let value = value as? Int { return value }
         if let value = value as? NSNumber { return value.intValue }
         return nil
     }
 
-    static func colorSpaceName(properties: [String: Any], image: CGImage) -> String {
+    package static func colorSpaceName(properties: [String: Any], image: CGImage) -> String {
         if let profile = properties[kCGImagePropertyProfileName as String] as? String,
            !profile.isEmpty {
             return profile
@@ -401,7 +403,7 @@ private extension WorkflowImageProcessor {
         return "unknown"
     }
 
-    static func hasAlpha(_ image: CGImage) -> Bool {
+    package static func hasAlpha(_ image: CGImage) -> Bool {
         switch image.alphaInfo {
         case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly: true
         case .none, .noneSkipFirst, .noneSkipLast: false
@@ -409,7 +411,7 @@ private extension WorkflowImageProcessor {
         }
     }
 
-    static func render(width: Int, height: Int, opaque: Bool = false,
+    package static func render(width: Int, height: Int, opaque: Bool = false,
                        workingSpace: CGColorSpace? = nil, depth: Int = 8,
                        drawing: (CGContext) -> Void) throws -> CGImage {
         guard let colorSpace = workingSpace ?? CGColorSpace(name: CGColorSpace.sRGB) else {
@@ -429,7 +431,7 @@ private extension WorkflowImageProcessor {
         return image
     }
 
-    static func verify(_ data: Data, expectedCodec: any ImageCodec,
+    package static func verify(_ data: Data, expectedCodec: any ImageCodec,
                        expectedWidth: Int, expectedHeight: Int) throws -> EncodedInspection {
         guard expectedCodec.matchesSignature(data),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -459,7 +461,7 @@ private extension WorkflowImageProcessor {
             bitDepth: image.bitsPerComponent)
     }
 
-    static func isSRGB(properties: [String: Any], image: CGImage) -> Bool {
+    package static func isSRGB(properties: [String: Any], image: CGImage) -> Bool {
         if let actual = image.colorSpace,
            let standard = CGColorSpace(name: CGColorSpace.sRGB),
            CFEqual(actual, standard) {
@@ -483,7 +485,7 @@ private extension WorkflowImageProcessor {
         return identifiers.contains { standardNames.contains($0) }
     }
 
-    static func commonDetails(input: DecodedImage,
+    package static func commonDetails(input: DecodedImage,
                               output: any ImageCodec) -> [String: String] {
         [
             "originalFormat": input.formatID,
@@ -497,7 +499,7 @@ private extension WorkflowImageProcessor {
         ]
     }
 
-    static func product(_ data: Data, inspection: EncodedInspection,
+    package static func product(_ data: Data, inspection: EncodedInspection,
                         details: [String: String]) -> WorkflowImageProduct {
         WorkflowImageProduct(
             data: data,

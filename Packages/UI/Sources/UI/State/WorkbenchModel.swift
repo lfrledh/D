@@ -96,7 +96,7 @@ public final class WorkbenchModel {
         }
         return entries
     }
-    @discardableResult public func openRecentProject(id: String, onFailure: ((WorkflowIssue) -> Void)? = nil) async -> Bool {
+    @discardableResult public func openRecentProject(id: String, onFailure: ((DIssue) -> Void)? = nil) async -> Bool {
         guard !isChangingProject, !isChoosingLocation, !refuseEditorClose() else { return false }
         projectSession.clearError()
         if id == "last-project" {
@@ -529,7 +529,7 @@ public final class WorkbenchModel {
         return closed
     }
 
-    @discardableResult public func newProject(onFailure: ((WorkflowIssue) -> Void)? = nil) async -> Bool {
+    @discardableResult public func newProject(onFailure: ((DIssue) -> Void)? = nil) async -> Bool {
         guard !refuseEditorClose() else { return false }
         guard !isChangingProject, !isChoosingLocation else { return false }
         isChoosingLocation = true
@@ -548,7 +548,7 @@ public final class WorkbenchModel {
         return projectSession.errorMessage == nil && projectSession.currentStore?.rootURL.standardizedFileURL == url.standardizedFileURL
     }
 
-    @discardableResult public func openProject(onFailure: ((WorkflowIssue) -> Void)? = nil) async -> Bool {
+    @discardableResult public func openProject(onFailure: ((DIssue) -> Void)? = nil) async -> Bool {
         guard !refuseEditorClose() else { return false }
         guard !isChangingProject, !isChoosingLocation else { return false }
         isChoosingLocation = true
@@ -568,9 +568,9 @@ public final class WorkbenchModel {
 
     // Called only after an actual operation, after its old error was cleared.
     // Cancelling a file panel or refusing to start never republishes an old error.
-    private func reportNavigationFailure(_ callback: ((WorkflowIssue) -> Void)?) {
+    private func reportNavigationFailure(_ callback: ((DIssue) -> Void)?) {
         guard let message = projectSession.errorMessage else { return }
-        callback?(WorkflowIssue(message, code: projectSession.errorCode, arguments: projectSession.errorArguments))
+        callback?(DIssue(message, code: projectSession.errorCode, arguments: projectSession.errorArguments))
     }
 
     public func registerModel() async {

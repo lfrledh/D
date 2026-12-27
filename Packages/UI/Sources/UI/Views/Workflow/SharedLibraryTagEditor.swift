@@ -143,7 +143,7 @@ struct SharedLibraryTagEditor: View {
     }
     private func saveDraft() throws {
         try validateTarget()
-        guard name.isEmpty else { throw WorkflowIssue(text("invalidName", ""), code: "metadata.tags.invalidName") }
+        guard name.isEmpty else { throw DIssue(text("invalidName", ""), code: "metadata.tags.invalidName") }
         let keys = Set(targets.filter { !$0.isRuntime }.map(\.key)).subtracting(baseline.integratedKeys)
         var legacy: [String: [String]] = [:]
         for target in targets where keys.contains(target.key) {
@@ -176,7 +176,7 @@ struct WorkflowAssetOrganization: View {
 
 @MainActor @Observable final class AssetMetadataLoadState {
     private(set) var snapshot: ProjectAssetMetadataSnapshot?
-    private(set) var failure: WorkflowIssue?
+    private(set) var failure: DIssue?
     private(set) var identity: WorkflowAssetPreviewState.Identity?
     private var generation: UUID?
     func invalidate() { generation = nil; identity = nil; snapshot = nil; failure = nil }
@@ -229,7 +229,7 @@ struct WorkflowAssetMetadataHost: View {
         let requested = target, expected = identity
         await state.load(identity: expected) {
             let value = try await controller.services.store.assetMetadataSnapshot(id: requested.assetID, reference: requested)
-            guard controller.canReadLibraryMetadata, controller.projectInstanceID == value.instanceID else { throw WorkflowIssue("Metadata owner closed", code: "metadata.failure.ownerClosed") }
+            guard controller.canReadLibraryMetadata, controller.projectInstanceID == value.instanceID else { throw DIssue("Metadata owner closed", code: "metadata.failure.ownerClosed") }
             return value
         }
     }
@@ -242,10 +242,10 @@ struct WorkflowAssetMetadataHost: View {
             guard controller.canReadLibraryMetadata, controller.projectID == project,
                   controller.projectInstanceID == instance,
                   assetID.map({ id in controller.availableAssets.contains { $0.id == id } }) ?? true else {
-                throw WorkflowIssue("The current project or selected content has changed. These changes have not been saved.", code: "metadata.error.targetUnavailable")
+                throw DIssue("The current project or selected content has changed. These changes have not been saved.", code: "metadata.error.targetUnavailable")
             }
             guard controller.canEditLibraryMetadata else {
-                throw WorkflowIssue("Metadata editing is temporarily busy.", code: "container.issue.busy")
+                throw DIssue("Metadata editing is temporarily busy.", code: "container.issue.busy")
             }
         }
     }
@@ -274,7 +274,7 @@ struct SharedLibraryIssueText: View {
     let error: any Error
     @Environment(\.dLanguageStore) private var language
     var body: some View {
-        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
+        if let issue = DIssue.presentation(for: error), let code = issue.code {
             WorkbenchIssueText(raw: issue.localizedDescription, key: code, arguments: issue.arguments ?? [:])
         } else { Text(sharedLibraryErrorText(error, language: language)) }
     }

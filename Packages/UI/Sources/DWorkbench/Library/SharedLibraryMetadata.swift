@@ -180,7 +180,7 @@ public enum SharedLibraryError: Error, LocalizedError, Equatable {
     case corruptedMetadata(String, presentationCode: String? = nil, arguments: [String: String]? = nil)
     case invalidFileURL, externalChange, staleTagEdit, staleAnnotation, invalidProperty
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
     let code: String
     var arguments: [String: String] = [:]
     switch self {
@@ -196,17 +196,17 @@ public enum SharedLibraryError: Error, LocalizedError, Equatable {
     case .invalidMembership: code = "invalidMembership"
     case .tagInSavedQuery: code = "tagInSavedQuery"
     case .limitExceeded(_, let key, let values):
-        return WorkflowIssue(localizedDescription, code: key ?? "metadata.error.limitExceededUnknown", arguments: values ?? [:])
+        return DIssue(localizedDescription, code: key ?? "metadata.error.limitExceededUnknown", arguments: values ?? [:])
     case .unsupportedSchema(let version): code = "unsupportedSchema"; arguments["version"] = String(version)
     case .corruptedMetadata(_, let key, let values):
-        return WorkflowIssue(localizedDescription, code: key ?? "metadata.error.corruptedUnknown", arguments: values ?? [:])
+        return DIssue(localizedDescription, code: key ?? "metadata.error.corruptedUnknown", arguments: values ?? [:])
     case .invalidFileURL: code = "invalidFileURL"
     case .externalChange: code = "externalChange"
     case .staleTagEdit: code = "staleTagEdit"
     case .staleAnnotation: code = "staleAnnotation"
     case .invalidProperty: code = "invalidProperty"
     }
-        return WorkflowIssue(localizedDescription, code: "metadata.error." + code, arguments: arguments)
+        return DIssue(localizedDescription, code: "metadata.error." + code, arguments: arguments)
     }
 
     public var errorDescription: String? {
@@ -269,12 +269,12 @@ public final class SharedLibraryStore {
         }
         let header: SharedLibraryHeader
         do { header = try JSONDecoder().decode(SharedLibraryHeader.self, from: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: DIssue.causeArguments(for: error)) }
         guard [1, 2, 3].contains(header.schema) else { throw SharedLibraryError.unsupportedSchema(header.schema) }
         try Self.rejectUnknownFields(data, schema: header.schema)
         let envelope: SharedLibraryEnvelope
         do { envelope = try JSONDecoder().decode(SharedLibraryEnvelope.self, from: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: DIssue.causeArguments(for: error)) }
         try Self.validate(envelope.metadata)
         metadata = envelope.metadata
         diskBaseline = data; diskSchema = header.schema
@@ -609,7 +609,7 @@ public final class SharedLibraryStore {
     private static func rejectUnknownFields(_ data: Data, schema: Int) throws {
         let rootObject: Any
         do { rootObject = try JSONSerialization.jsonObject(with: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: DIssue.causeArguments(for: error)) }
         guard let root = rootObject as? [String: Any], let body = root["metadata"] as? [String: Any] else {
             throw SharedLibraryError.corruptedMetadata("invalid envelope", presentationCode: "metadata.failure.envelope")
         }

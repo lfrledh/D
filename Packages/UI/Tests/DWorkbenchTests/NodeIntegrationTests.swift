@@ -39,7 +39,7 @@ struct NodeIntegrationTests {
             print("NODE-VERIFIED", catalogID, identity, root.lastPathComponent)
             func services() -> WorkflowServices {
                 WorkflowServices(store: store, session: session, resolveModel: { kind, selected in
-                    guard kind == .text, selected == identity else { throw WorkflowIssue("wrong identity") }
+                    guard kind == .text, selected == identity else { throw DIssue("wrong identity") }
                     return .init(identity: identity, reference: try await library.resolve(key),
                         backendID: backend.descriptor.id, textCapability: backend.executionCapability)
                 })

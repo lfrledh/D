@@ -177,7 +177,7 @@ struct WorkflowLibraryFilters: View {
     let save: ([String]) async throws -> Void
     @State private var values: [String] = []
     @State private var draft = ""
-    @State private var error: WorkflowIssue?
+    @State private var error: DIssue?
     @State private var busy = false
     @Environment(\.dLanguageStore) private var language
     var body: some View {
@@ -322,7 +322,7 @@ struct WorkflowLibraryFilters: View {
                     _ = await onDropFile(url)
                 } catch {
                     guard !Task.isCancelled, controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
-                    controller.reportIssue(WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed"))
+                    controller.reportIssue(DIssue(presenting: error, fallbackCode: "container.issue.actionFailed"))
                 }
             }
             return true

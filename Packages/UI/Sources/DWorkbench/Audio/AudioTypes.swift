@@ -1,8 +1,5 @@
 import Foundation
 
-/// HUM1: original media and frame-based editing data, independent of inference and views.
-public enum AudioContainer: String, Codable, Sendable { case wav, caf }
-public enum AudioOrigin: String, Codable, Sendable { case importedFile, microphone, modelGenerated, programGenerated }
 public enum AudioInspectionPolicy: Sendable { case original, generated, aceGenerated, workflowOriginal }
 public enum AudioLimits {
     public static let maximumBytes = 64 * 1024 * 1024
@@ -30,35 +27,6 @@ extension AudioInspectionPolicy {
         case .aceGenerated: 602
         case .workflowOriginal: 600
         }
-    }
-}
-public struct AudioFormatInfo: Codable, Sendable, Equatable {
-    public let container: AudioContainer
-    public let sampleRate: Double
-    public let channelCount: Int
-    public let frameCount: Int64
-    public let bitDepth: Int
-    public let floatingPoint: Bool
-    public init(container: AudioContainer, sampleRate: Double, channelCount: Int,
-                frameCount: Int64, bitDepth: Int, floatingPoint: Bool) {
-        self.container = container; self.sampleRate = sampleRate; self.channelCount = channelCount
-        self.frameCount = frameCount; self.bitDepth = bitDepth; self.floatingPoint = floatingPoint
-    }
-}
-public struct AudioAssetMetadata: Codable, Sendable, Equatable {
-    public let format: AudioFormatInfo
-    public let contentSHA256: String
-    public let origin: AudioOrigin
-    public init(format: AudioFormatInfo, contentSHA256: String, origin: AudioOrigin) {
-        self.format = format; self.contentSHA256 = contentSHA256; self.origin = origin
-    }
-}
-/// Half-open original-frame coordinates. Validation belongs to media/store admission.
-public struct AudioFrameRange: Codable, Sendable, Equatable {
-    public var startFrame: Int64
-    public var endFrame: Int64
-    public init(startFrame: Int64, endFrame: Int64) {
-        self.startFrame = startFrame; self.endFrame = endFrame
     }
 }
 public struct AudioClip: Codable, Sendable, Equatable, Identifiable {
@@ -99,10 +67,10 @@ public struct AudioPeak: Sendable, Equatable {
     public init(minimum: Float, maximum: Float) { self.minimum = minimum; self.maximum = maximum }
 }
 public struct AudioInspection: Sendable {
-    public let format: AudioFormatInfo
+    public let format: DDocuments.AudioFormatInfo
     public let contentSHA256: String
     public let waveform: [AudioPeak]
-    public init(format: AudioFormatInfo, contentSHA256: String, waveform: [AudioPeak]) {
+    public init(format: DDocuments.AudioFormatInfo, contentSHA256: String, waveform: [AudioPeak]) {
         self.format = format; self.contentSHA256 = contentSHA256; self.waveform = waveform
     }
 }
@@ -119,7 +87,7 @@ public enum AudioMediaError: Error, LocalizedError, Sendable, Equatable {
         }
     }
 
-    var presentation: WorkflowIssue {
+    var presentation: DIssue {
         switch self {
         case .invalidMedia(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.audio.invalidMedia", arguments: arguments)
         case .unavailable(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.audio.unavailable", arguments: arguments)
@@ -132,16 +100,16 @@ public enum AudioMediaError: Error, LocalizedError, Sendable, Equatable {
 }
 
 // Recording can fail in more than one cleanup step. Preserve each cause and its order.
-func audioIssues(_ failures: [WorkflowIssue]) -> WorkflowIssue? {
+func audioIssues(_ failures: [DIssue]) -> DIssue? {
     failures.reduce(nil) { previous, next in
         guard let previous else { return next }
-        return WorkflowIssue(previous.reason + "；" + next.reason, code: "media.audio.multipleCauses",
-            arguments: WorkflowIssue.causeArguments(for: previous).merging(
-                WorkflowIssue.causeArguments(for: next, name: "additionalCause")) { _, value in value })
+        return DIssue(previous.reason + "；" + next.reason, code: "media.audio.multipleCauses",
+            arguments: DIssue.causeArguments(for: previous).merging(
+                DIssue.causeArguments(for: next, name: "additionalCause")) { _, value in value })
     }
 }
-func audioIssue(_ error: any Error) -> WorkflowIssue {
-    WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription,
+func audioIssue(_ error: any Error) -> DIssue {
+    DIssue.presentation(for: error) ?? DIssue(error.localizedDescription,
         code: "workflow.stepStatus.failed", arguments: ["domain": (error as NSError).domain,
                                                         "systemCode": String((error as NSError).code)])
 }

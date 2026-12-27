@@ -120,7 +120,7 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
         c.setParameter(nodeID: target, key: "modelID", value: .text("image:frozen"))
         c.setParameter(nodeID: target, key: "promptText", value: .text("fixture"))
         c.setParameter(nodeID: target, key: "count", value: .integer(1))
-        await engine.configure { c.beforeHistorySave = { throw WorkflowIssue("DHA UI history write") } }
+        await engine.configure { c.beforeHistorySave = { throw DIssue("DHA UI history write") } }
         await c.run(target: target, only: false)
         let run = try #require(c.runs.last)
         try #require(run.status == .saving && run.steps.last?.status == .failed)
@@ -187,7 +187,7 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
                 try await Task.sleep(for: .milliseconds(10))
             }
             print("D_APP_HOST_RECOVERY_AX_MISSING", identifier)
-            throw WorkflowIssue("Recovery fixture accessibility element was not mounted: " + identifier)
+            throw DIssue("Recovery fixture accessibility element was not mounted: " + identifier)
         }
         func waitForHuman(_ stage: String, maximumCalls: Int,
                           condition: @MainActor () async -> Bool) async throws {
@@ -199,7 +199,7 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
                 if await condition() { return }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            throw WorkflowIssue("Attended recovery check timed out: " + stage)
+            throw DIssue("Attended recovery check timed out: " + stage)
         }
         let recoveryID = "workflow-run-recovery-" + run.id.uuidString
         if attended {

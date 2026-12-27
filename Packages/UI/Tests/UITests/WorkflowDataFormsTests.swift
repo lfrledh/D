@@ -212,7 +212,7 @@ struct WorkflowDataFormsTests {
             fields: fields
         )
 
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             _ = try WorkflowFormSupport.replacingField(
                 in: configuration, at: 0, type: .enumeration([])
             )

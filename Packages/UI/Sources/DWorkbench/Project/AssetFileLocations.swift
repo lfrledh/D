@@ -75,7 +75,7 @@ public struct AssetFileOperationFailure: Error, LocalizedError, Sendable {
     public var errorDescription: String? { diagnostic }
     public init(_ issue: AssetFileIssue, stage: Stage = .notPublished, destination: URL? = nil, diagnostic: String, cause: (any Error)? = nil) {
         self.issue = issue; self.stage = stage; self.destination = destination; self.diagnostic = diagnostic
-        self.presentationArguments = cause.map { WorkflowIssue.causeArguments(for: $0) } ?? [:]
+        self.presentationArguments = cause.map { DIssue.causeArguments(for: $0) } ?? [:]
     }
     public static func classify(_ error: Error) -> AssetFileIssue {
         if let failure = error as? Self { return failure.issue }
@@ -304,7 +304,7 @@ enum AssetLocationFiles {
             case .changed: .contentMismatch
             default: .checkFailed
             }
-            return .init(location: location, status: status, reason: error.localizedDescription, resolvedURL: location.url, issue: issue, diagnosticCode: WorkflowIssue.presentation(for: error)?.code, diagnosticArguments: WorkflowIssue.causeArguments(for: error))
+            return .init(location: location, status: status, reason: error.localizedDescription, resolvedURL: location.url, issue: issue, diagnosticCode: DIssue.presentation(for: error)?.code, diagnosticArguments: DIssue.causeArguments(for: error))
         }
     }
 }

@@ -35,7 +35,7 @@ struct ChatRunFeedbackView: View {
 /// SwiftUI has dismissed or replaced that inspection, so publication is guarded.
 @MainActor @Observable final class ChatRunFeedbackReading {
     private(set) var feedback: ChatRunFeedback?
-    private(set) var issue: WorkflowIssue?
+    private(set) var issue: DIssue?
     private var ticket: UUID?
     func load(_ read: @MainActor () async throws -> ChatRunFeedback) async {
         let current = UUID(); ticket = current

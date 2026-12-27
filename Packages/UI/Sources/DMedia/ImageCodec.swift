@@ -1,3 +1,5 @@
+import DCore
+import DDocuments
 import CoreGraphics
 import Foundation
 import ImageIO

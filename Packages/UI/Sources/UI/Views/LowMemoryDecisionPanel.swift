@@ -215,7 +215,7 @@ struct ModelFileCopyDecisionPanel: View {
     let proposal: ModelFilePreparationProposal
     @State private var storage: ModelStorageKind = .managed
     @State private var choosing = false
-    @State private var issue: WorkflowIssue?
+    @State private var issue: DIssue?
     @Environment(\.dLanguageStore) private var language
     private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     private func bytes(_ value: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file) }
@@ -265,7 +265,7 @@ struct ModelFileCopyDecisionPanel: View {
                 defer { choosing = false }
                 guard response == .OK, let url = panel.url else { return }
                 do { try await owner.chooseFileLocation(url, proposalID: proposal.id) }
-                catch { issue = WorkflowIssue(presenting: error, fallbackCode: "modelManagement.operationFailed") }
+                catch { issue = DIssue(presenting: error, fallbackCode: "modelManagement.operationFailed") }
             }
         }
     }

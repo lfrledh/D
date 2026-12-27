@@ -90,7 +90,7 @@ struct VideoAVMediaInspectorTests {
                         _ = try await VideoMediaInspector.inspect(at: file, expected: wan)
                         Issue.record("Wan output must still reject reordering")
                     } catch {
-                        let issue = try #require(WorkflowIssue.presentation(for: error))
+                        let issue = try #require(DIssue.presentation(for: error))
                         #expect(issue.code == "media.video.invalid.h264ReorderedFrames" ||
                                 issue.code == "media.video.invalid.h264SamplePTSDiscontinuous")
                     }
@@ -168,7 +168,7 @@ struct VideoAVMediaInspectorTests {
                 _ = try await VideoMediaInspector.inspectImported(at: shiftedVideo)
                 Issue.record("A leading empty edit must not hide a nonzero picture start")
             } catch {
-                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let issue = try #require(DIssue.presentation(for: error))
                 #expect(issue.arguments?["videoImportStart"] != nil)
                 #expect(issue.arguments?["videoImportVariableRate"] == nil)
             }

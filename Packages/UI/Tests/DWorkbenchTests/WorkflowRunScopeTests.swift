@@ -30,14 +30,14 @@ struct WorkflowRunScopeTests {
             "\(graph.right.id):output>\(graph.sink.id):right",
         ]))
 
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.select(
                 graph: graph.graph,
                 selection: .downstream(graph.sink.id, includingAnchor: false),
                 registry: fixture.registry
             )
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.select(
                 graph: graph.graph,
                 selection: .downstream(UUID(), includingAnchor: true),
@@ -83,7 +83,7 @@ struct WorkflowRunScopeTests {
         let tool = WorkflowToolDefinition(name: "fixed", graph: toolBody)
         var invoke = try fixture.node("d.control.invoke", title: "invoke")
         invoke.control = .invoke(.init(id: tool.id, version: tool.version, digest: "bad"))
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.select(
                 graph: .init(nodes: [invoke]),
                 selection: .only(invoke.id),
@@ -154,31 +154,31 @@ struct WorkflowRunScopeTests {
         let rerunResult = try await fixture.executor().execute(rerun)
         #expect(rerunResult.outputs["output"] == .data(.text("old-sourceold-source")))
 
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 Array(pins.dropLast()), destination: destination, sources: [source], registry: fixture.registry
             )
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [pins[0], pins[0]], destination: destination, sources: [source], registry: fixture.registry
             )
         }
         var internalPin = pins[0]
         internalPin.destinationNodeID = original.left.id
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [internalPin, pins[1]], destination: destination, sources: [source], registry: fixture.registry
             )
         }
         var wrongStep = pins
         wrongStep[0].sourceCall.stepID = UUID()
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 wrongStep, destination: destination, sources: [source], registry: fixture.registry
             )
         }
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 pins, destination: destination, sources: [source, source], registry: fixture.registry
             )
@@ -191,7 +191,7 @@ struct WorkflowRunScopeTests {
             selection: .through(original.sink.id),
             checkpoint: forgedCheckpoint
         )
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 pins, destination: destination, sources: [forged], registry: fixture.registry
             )
@@ -206,7 +206,7 @@ struct WorkflowRunScopeTests {
             selection: .through(original.sink.id),
             checkpoint: forgedInputsCheckpoint
         )
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 pins, destination: destination, sources: [forgedInputs], registry: fixture.registry
             )
@@ -275,7 +275,7 @@ struct WorkflowRunScopeTests {
         #expect(derivedResult.records.map(\.step.node.id) == [item.id])
         #expect(derivedResult.outputs["output"] == .data(.text("beta")))
 
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveCall(
                 .init(address: second.address, stepID: UUID()),
                 source: .init(graph: graph, selection: .through(map.id), checkpoint: checkpoint),
@@ -285,7 +285,7 @@ struct WorkflowRunScopeTests {
         var waiting = checkpoint
         let index = try #require(waiting.records.firstIndex(where: { $0.step.id == second.step.id }))
         waiting.records[index].step.status = .waiting
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveCall(
                 reference,
                 source: .init(graph: graph, selection: .through(map.id), checkpoint: waiting),
@@ -383,7 +383,7 @@ struct WorkflowRunScopeTests {
             sourceCall: .init(address: toolRecord.address, stepID: toolRecord.step.id),
             sourcePort: "output"
         )
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [collidingToolPin],
                 destination: rootDestination,
@@ -453,7 +453,7 @@ struct WorkflowRunScopeTests {
             sourceCall: .init(address: record.address, stepID: record.step.id),
             sourcePort: "output"
         )
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [pin],
                 destination: .init(graph: graph, selection: .only(sink.id), checkpoint: destinationCheckpoint),
@@ -499,7 +499,7 @@ struct WorkflowRunScopeTests {
             sourceCall: .init(address: record.address, stepID: record.step.id),
             sourcePort: "output"
         )
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [pin],
                 destination: .init(graph: graph, selection: .only(loop.id), checkpoint: destinationCheckpoint),
@@ -565,7 +565,7 @@ struct WorkflowRunScopeTests {
         )
         #expect(explicitAsset[assetSink.id]?["input"] == record.step.outputs["output"])
 
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowScopePlanner.resolveHistoricalInputs(
                 [pin(textSink)],
                 destination: destination(textSink),

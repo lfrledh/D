@@ -30,12 +30,12 @@ struct ModelNodeViewsTests {
     func tagEditorUsesRealStoreCallbackAndPreservesDraftAccordingToAction() throws {
         let modelID = "editor-\(UUID().uuidString)"
         let store = ModelNodeTagStore()
-        let persist: ([String]) -> WorkflowIssue? = { tags in
+        let persist: ([String]) -> DIssue? = { tags in
             do {
                 try store.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                return DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
 
@@ -73,24 +73,24 @@ struct ModelNodeViewsTests {
                 try persistedStore.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                return DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "候选")
-        #expect(editor.errorMessage?.code == WorkflowIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
+        #expect(editor.errorMessage?.code == DIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
 
         editor.remove("收藏") { tags in
             do {
                 try persistedStore.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                return DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "候选")
-        #expect(editor.errorMessage?.code == WorkflowIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
+        #expect(editor.errorMessage?.code == DIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
 
         var corruptEditor = ModelNodeTagEditorState(tagState: .corrupt)
         corruptEditor.draft = "不会提交"

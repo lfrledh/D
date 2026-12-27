@@ -106,9 +106,9 @@ import Testing
         case "apply": live = try draft.validated(current: live, context: draft.context)
         case "changed-query":
             live.text = "new query"
-            #expect(throws: WorkflowIssue.self) { try draft.validated(current: live, context: draft.context) }
+            #expect(throws: DIssue.self) { try draft.validated(current: live, context: draft.context) }
         case "changed-context":
-            #expect(throws: WorkflowIssue.self) { try draft.validated(current: live, context: "different-call") }
+            #expect(throws: DIssue.self) { try draft.validated(current: live, context: "different-call") }
         default:
             draft.query.properties?.width = .init(minimum: 100, maximum: 1)
             #expect(throws: SharedLibraryError.self) { try draft.validated(current: live, context: draft.context) }

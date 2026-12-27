@@ -34,10 +34,10 @@ public struct ProjectReadOnlyContent: Sendable {
             let response = try JSONDecoder().decode(TextResponse.self, from: Data(encoded.utf8))
             content = .init(rawText: response.rawText, response: response)
         } else {
-            throw WorkflowIssue("Invalid legacy response.", code: "workflow.issue.responseFileInvalid")
+            throw DIssue("Invalid legacy response.", code: "workflow.issue.responseFileInvalid")
         }
         guard content.end?.inspectionOnly != true, !(requireComplete && content.end?.interrupted == true) else {
-            throw WorkflowIssue("Response available for inspection only.", code: "partial.inspectionOnly")
+            throw DIssue("Response available for inspection only.", code: "partial.inspectionOnly")
         }
         if let response = content.response, response.toolCalls.isEmpty,
            response.finishReason == .stop || (!requireComplete && response.finishReason == .length),
@@ -48,7 +48,7 @@ public struct ProjectReadOnlyContent: Sendable {
         if content.response == nil, content.end?.cause == .completed, !content.rawText.isEmpty {
             return Data(content.rawText.utf8)
         }
-        throw WorkflowIssue("No verified answer.", code: "workflow.issue.responseNeedsInspection")
+        throw DIssue("No verified answer.", code: "workflow.issue.responseNeedsInspection")
     }
 
     public var text: String? {

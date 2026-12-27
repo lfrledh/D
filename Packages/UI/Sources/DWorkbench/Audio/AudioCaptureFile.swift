@@ -43,7 +43,7 @@ final class AudioCaptureFile: @unchecked Sendable {
     private let lock = NSLock()
     private var fileDescriptor: Int32
     private var directoryDescriptor: Int32
-    private var firstCallbackError: WorkflowIssue?
+    private var firstCallbackError: DIssue?
     private var sealed = false
     private let synchronizeFile: (Int32) -> Int32
     private let synchronizeDirectory: (Int32) -> Int32
@@ -147,30 +147,30 @@ final class AudioCaptureFile: @unchecked Sendable {
 
     func synchronize() -> String? { synchronizeIssue()?.reason }
 
-    func synchronizeIssue() -> WorkflowIssue? {
+    func synchronizeIssue() -> DIssue? {
         lock.withLock {
-            var failures: [WorkflowIssue] = []
+            var failures: [DIssue] = []
             if let firstCallbackError { failures.append(firstCallbackError) }
             if fileDescriptor >= 0 {
                 if synchronizeFile(fileDescriptor) != 0 {
-                    failures.append(WorkflowIssue("录音文件同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingFileSyncFailed", arguments: ["code": String(errno)]))
+                    failures.append(DIssue("录音文件同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingFileSyncFailed", arguments: ["code": String(errno)]))
                 }
             } else {
-                failures.append(WorkflowIssue("录音文件已经关闭", code: "media.audio.io.recordingFileClosed"))
+                failures.append(DIssue("录音文件已经关闭", code: "media.audio.io.recordingFileClosed"))
             }
             if directoryDescriptor >= 0 {
                 if synchronizeDirectory(directoryDescriptor) != 0 {
-                    failures.append(WorkflowIssue("录音目录同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": String(errno)]))
+                    failures.append(DIssue("录音目录同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": String(errno)]))
                 }
             } else {
-                failures.append(WorkflowIssue("录音目录已经关闭", code: "media.audio.recordingDirectoryClosed"))
+                failures.append(DIssue("录音目录已经关闭", code: "media.audio.recordingDirectoryClosed"))
             }
             return audioIssues(failures)
         }
     }
 
     func injectCallbackErrorForTesting(_ message: String) {
-        lock.withLock { if firstCallbackError == nil { firstCallbackError = WorkflowIssue(message, code: "workflow.stepStatus.failed") } }
+        lock.withLock { if firstCallbackError == nil { firstCallbackError = DIssue(message, code: "workflow.stepStatus.failed") } }
     }
 
     fileprivate func read(at position: Int64, count: UInt32, into buffer: UnsafeMutableRawPointer,
@@ -246,7 +246,7 @@ final class AudioCaptureFile: @unchecked Sendable {
     }
 
     private func fail(_ message: String, code: String, arguments: [String: String] = [:]) -> OSStatus {
-        if firstCallbackError == nil { firstCallbackError = WorkflowIssue(message, code: code, arguments: arguments) }
+        if firstCallbackError == nil { firstCallbackError = DIssue(message, code: code, arguments: arguments) }
         return kAudioFileUnspecifiedError
     }
 }

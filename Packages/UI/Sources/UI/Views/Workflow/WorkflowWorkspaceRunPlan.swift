@@ -98,7 +98,7 @@ import SwiftUI
         guard controller.services.destination == nil else { return [] }
         return draft.slice.plan.steps.compactMap { $0.effect == .externalExport ? $0.node.id : nil }
     }
-    private var otherIssue: WorkflowIssue? {
+    private var otherIssue: DIssue? {
         guard let issue = draft.blocker else { return nil }
         if issue.code == "workflow.issue.exportGrantRequired", !missingFolders.isEmpty { return nil }
         if let id = issue.nodeID, missingModels.contains(id),
@@ -247,13 +247,13 @@ import SwiftUI
                     guard (!options.batch && draft.mode == 0) || inputs.count == draft.slice.boundaries.count else { return }
                     close()
                     Task {
-                        guard draft.isCurrent(in:controller) else { controller.reportIssue(WorkflowIssue("Run plan changed", code: "metadata.panel.workspace.stalePlan"));return }
+                        guard draft.isCurrent(in:controller) else { controller.reportIssue(DIssue("Run plan changed", code: "metadata.panel.workspace.stalePlan"));return }
                         if isBatch {
                             do {
                                 let id = try await controller.createBatchStage(selection: draft.selection, pins: inputs,
                                     repetitions: count, expectedGraphID: draft.graph.id, expectedRevision: draft.graph.revision, seedStrategy: selectedSeed)
                                 await controller.runBatchStage(id)
-                            } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                            } catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                         } else if draft.mode == 0 { await controller.run(target:draft.target,only:false) }
                         else { await controller.runScoped(draft.selection,pins:inputs,expectedGraphID:draft.graph.id,expectedRevision:draft.graph.revision) }
                     }

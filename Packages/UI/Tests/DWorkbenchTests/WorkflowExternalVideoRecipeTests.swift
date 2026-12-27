@@ -180,7 +180,7 @@ struct WorkflowExternalVideoServicesTests {
         do {
             _ = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: ["firstFrame": .asset(stale)]))
             Issue.record("An unregistered version cannot reach inference")
-        } catch is WorkflowIssue {}
+        } catch is DIssue {}
         #expect(await engine.calls.count == 1)
         try await store.close()
     }
@@ -193,12 +193,12 @@ struct WorkflowExternalVideoServicesTests {
         let result = try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
             metadata: metadata, name: "Photo", operationID: "d.image.convert")
         #expect(try await store.workflowData(result.record.reference) == data)
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
                 metadata: .init(width: 8064, height: 6047), name: "Mismatch", operationID: "d.image.convert")
         }
         for operation in ["d.image.generate", WorkflowModelRoutes.fluxDev] {
-            await #expect(throws: WorkflowIssue.self) {
+            await #expect(throws: DIssue.self) {
                 try await store.publishWorkflowAsset(data: data, mediaType: "image/jpeg",
                     metadata: metadata, name: "Generated", operationID: operation)
             }
@@ -404,7 +404,7 @@ struct WorkflowExternalVideoServicesTests {
                 _ = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:]))
                 Issue.record("Expected explicit rejection or stopped CPU probe")
             } catch {
-                if mismatch { #expect(error is WorkflowIssue) }
+                if mismatch { #expect(error is DIssue) }
                 else { #expect(error is VideoAdmissionProbeFailure) }
             }
         }

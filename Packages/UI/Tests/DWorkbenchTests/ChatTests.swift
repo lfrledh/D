@@ -111,7 +111,7 @@ struct ChatTests {
         let id = try chat.newSession(); try configure(chat, session: id)
         try chat.updateDraft("Preserve this draft", sessionID: id)
         let before = chat.state
-        await #expect(throws: WorkflowIssue("尝试记录已丢失。", code: "chat.error.missingAttempt")) {
+        await #expect(throws: DIssue("尝试记录已丢失。", code: "chat.error.missingAttempt")) {
             try await chat.reproduce(UUID(), sessionID: id)
         }
         #expect(chat.state == before)
@@ -141,7 +141,7 @@ struct ChatTests {
         if seed != nil {
             let before = try await store.chatState()
             // Frozen seed validation supplies both the original diagnostic and its presentation code.
-            await #expect(throws: WorkflowIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required")) {
+            await #expect(throws: DIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required")) {
                 try await store.saveChatState(state, expectedRevision: state.revision)
             }
             #expect(try await store.chatState() == before)
@@ -152,12 +152,12 @@ struct ChatTests {
         try await store.saveChatState(state, expectedRevision: state.revision)
         var serviceCalls = 0
         let reader = ChatController(store: store) {
-            serviceCalls += 1; throw WorkflowIssue("Unexpected inference service request")
+            serviceCalls += 1; throw DIssue("Unexpected inference service request")
         }
         await reader.load()
         #expect(reader.isLoaded)
         let before = reader.state
-        await #expect(throws: WorkflowIssue("旧尝试缺少可重现的冻结参数或种子，不能按当前设置冒充重现。", code: "chat.error.replayMissingParameters")) {
+        await #expect(throws: DIssue("旧尝试缺少可重现的冻结参数或种子，不能按当前设置冒充重现。", code: "chat.error.replayMissingParameters")) {
             try await reader.reproduce(original.id, sessionID: id)
         }
         #expect(reader.state == before && reader.selectedSession?.draft == "Keep unsent input")
@@ -234,7 +234,7 @@ struct ChatTests {
         let id = try old.newSession(); try configure(old, session: id)
         try await old.sendAfterDraft("foo foo", sessionID: id); try await old.flush()
         var accepting = true
-        let chat = ChatController(store: store, allowsSubmission: { accepting }) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store, allowsSubmission: { accepting }) { throw DIssue("No inference") }
         await chat.load()
         let message = try #require(chat.selectedSession?.messages.first)
         let source = try chat.quoteSource(kind: .message, id: message.id, sessionID: id)
@@ -339,7 +339,7 @@ struct ChatTests {
         var legacy = try await store.chatState()
         legacy.presets = [.init(name: " ", prompt: "old preserved instructions")]
         _ = try await store.saveChatState(legacy, expectedRevision: legacy.revision)
-        let reader = ChatController(store: store) { throw WorkflowIssue("No inference in migration test") }
+        let reader = ChatController(store: store) { throw DIssue("No inference in migration test") }
         await reader.load()
         #expect(reader.isLoaded && reader.error == nil)
         _ = try reader.newSession()
@@ -624,10 +624,10 @@ struct ChatTests {
         let suite = "D.Chat.Defaults." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }
-        let chat = ChatController(store: store, settings: settings) { throw WorkflowIssue("No model calls in defaults test") }
+        let chat = ChatController(store: store, settings: settings) { throw DIssue("No model calls in defaults test") }
         await chat.load()
         let (otherStore, _, _) = try await fixture()
-        let other = ChatController(store: otherStore, settings: settings) { throw WorkflowIssue("No model calls in defaults test") }
+        let other = ChatController(store: otherStore, settings: settings) { throw DIssue("No model calls in defaults test") }
         await other.load()
         let first = try chat.newSession()
         try chat.setDefaultSystemPrompt("new rules 中文")
@@ -657,7 +657,7 @@ struct ChatTests {
         var saved = try await store.chatState()
         saved.sessions[0].pendingSpeechDraft = .init(name: "Transcript", reference: reference, textSnapshot: text, sourceOnly: true)
         _ = try await store.saveChatState(saved, expectedRevision: saved.revision)
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference in this test") }
+        let chat = ChatController(store: store) { throw DIssue("No inference in this test") }
         await chat.load()
         try chat.updateDraft("手写的新草稿", sessionID: id)
         try chat.adoptSpeechDraft(sessionID: id)
@@ -809,7 +809,7 @@ struct ChatTests {
         #expect(try await store.chatState().sessions.first?.attempts.first == notices.first)
         try await chat.flush(); await chat.retrySave()
         #expect(notices.count == 1)
-        let reopened = ChatController(store: store) { throw WorkflowIssue("No new request") }
+        let reopened = ChatController(store: store) { throw DIssue("No new request") }
         reopened.onPersistedTerminal = { notices.append($0) }; await reopened.load()
         #expect(notices.count == 1)
         #expect(try await chat.runFeedback(for: notices[0]).generationTokens == nil)
@@ -938,7 +938,7 @@ struct ChatTests {
         if source.executionRecords == nil { source.executionRecords = [] }
         snapshot.sessions[0].attempts[0] = source
         try await store.saveChatState(snapshot, expectedRevision: snapshot.revision)
-        let chat = ChatController(store: store) { throw WorkflowIssue("unexpected") }
+        let chat = ChatController(store: store) { throw DIssue("unexpected") }
         await chat.load()
         let fork = try chat.forkSession(sid)
         let branch = try #require(chat.selectedSession?.attempts.first)
@@ -953,7 +953,7 @@ struct ChatTests {
         old.sessions[index].attempts[0].languageEnd = nil
         old.sessions[index].attempts[0].executionRecords = nil
         try await store.saveChatState(old, expectedRevision: old.revision)
-        let copy = ChatController(store: store) { throw WorkflowIssue("unexpected") }
+        let copy = ChatController(store: store) { throw DIssue("unexpected") }
         await copy.load()
         #expect(copy.selectedSession?.attempts.first?.executionRecords == source.executionRecords)
         #expect(copy.selectedSession?.attempts.first?.languageEnd == source.languageEnd)
@@ -969,9 +969,9 @@ struct ChatTests {
             #expect(text.contains("origin"))
             #expect(!text.contains(body))
         }
-        #expect(throws: WorkflowIssue.self) { try copy.quoteSource(kind: .message, id: source.assistantMessageID, sessionID: fork) }
-        #expect(throws: WorkflowIssue.self) { try copy.adoptAnswer(source.assistantMessageID, text: "manual", sessionID: fork) }
-        #expect(throws: WorkflowIssue.self) { try copy.contextPreview(sessionID: fork) }
+        #expect(throws: DIssue.self) { try copy.quoteSource(kind: .message, id: source.assistantMessageID, sessionID: fork) }
+        #expect(throws: DIssue.self) { try copy.adoptAnswer(source.assistantMessageID, text: "manual", sessionID: fork) }
+        #expect(throws: DIssue.self) { try copy.contextPreview(sessionID: fork) }
         #expect(await engine.requests.count == 1)
         try await store.close()
     }
@@ -1123,7 +1123,7 @@ struct ChatTests {
         _ = try await store.saveChatState(saved, expectedRevision: revision)
         try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let restored = ChatController(store: reopened) { throw WorkflowIssue("unexpected inference") }
+        let restored = ChatController(store: reopened) { throw DIssue("unexpected inference") }
         await restored.load()
         #expect(restored.state.sessions.first?.attempts.first?.status == .interrupted)
         #expect(restored.state.sessions.first?.attempts.first?.rawText == "partial")
@@ -1155,7 +1155,7 @@ struct ChatTests {
         object["futureField"] = "must survive"
         let unknown = try JSONSerialization.data(withJSONObject: object)
         try unknown.write(to: sidecar)
-        let rejected = ChatController(store: store) { throw WorkflowIssue("unexpected inference") }
+        let rejected = ChatController(store: store) { throw DIssue("unexpected inference") }
         await rejected.load()
         #expect(!rejected.isLoaded)
         try chat.rename(try #require(chat.selectedSession?.id), title: "changed locally")
@@ -1230,7 +1230,7 @@ struct ChatTests {
         let reference = try await store.publishWorkflowAsset(data: Data("source".utf8), mediaType: "text/plain",
             name: "source.txt", operationID: "d.asset.import").record.reference
         var accepting = true
-        let chat = ChatController(store: store, allowsSubmission: { accepting }) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store, allowsSubmission: { accepting }) { throw DIssue("No inference") }
         await chat.load()
         let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
         let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
@@ -1355,7 +1355,7 @@ struct ChatTests {
         let restored = try await ProjectStore.open(at: destination)
         #expect(try await restored.chatState().knowledgeDocuments == chat.state.knowledgeDocuments)
         #expect(try await restored.workflowData(ref) == bytes)
-        let reopened = ChatController(store: restored) { throw WorkflowIssue("Search must not create inference services") }
+        let reopened = ChatController(store: restored) { throw DIssue("Search must not create inference services") }
         await reopened.load()
         let rebuilt = try await reopened.searchKnowledge("moon", sessionID: id)
         #expect(rebuilt.excerpts.map(\.text) == found.excerpts.map(\.text))
@@ -1747,7 +1747,7 @@ struct ChatTests {
         #expect(chat.error?.contains(ProjectStoreError.externalModification.localizedDescription) == true)
         #expect(await engine.requests.count == 1)
         #expect(try Data(contentsOf: manifest) == externalBytes)
-        await #expect(throws: WorkflowIssue.self) { try await chat.prepareForTermination() }
+        await #expect(throws: DIssue.self) { try await chat.prepareForTermination() }
         try originalManifest.write(to: manifest, options: .atomic)
         await chat.retrySave()
         #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil)
@@ -1801,7 +1801,7 @@ struct ChatTests {
         #expect(chat.pendingSaveAttemptID != nil)
         #expect(await engine.requests.count == 1)
         #expect(try Data(contentsOf: obstruction) == original)
-        await #expect(throws: WorkflowIssue.self) { try await chat.prepareForTermination() }
+        await #expect(throws: DIssue.self) { try await chat.prepareForTermination() }
         try FileManager.default.removeItem(at: obstruction)
         await chat.retrySave()
         #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil)
@@ -1811,10 +1811,10 @@ struct ChatTests {
 
     @Test func computeContentionRetainsTheOwnerReason() {
         for preparing in [true, false] {
-            let issue = WorkflowIssue.presentation(for: InferenceFailure.executionBusy(preparingModel: preparing))
+            let issue = DIssue.presentation(for: InferenceFailure.executionBusy(preparingModel: preparing))
             #expect(issue?.code == (preparing ? "workflow.failure.modelPreparationBusy" : "workflow.failure.executionBusy"))
         }
-        #expect(WorkflowIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
+        #expect(DIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
     }
 
     private func historyAttachment(in store: ProjectStore) async throws -> ChatAttachment {
@@ -1837,11 +1837,11 @@ struct ChatTests {
         initial.sessions = [session]; initial.selectedSessionID = session.id
         initial.storageLimitBytes = 16 * 1024 * 1024
         try await store.saveChatState(initial, expectedRevision: 0)
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store) { throw DIssue("No inference") }
         await chat.load()
         let draft = String(repeating: "/", count: 32_768)
         try chat.updateDraft(draft, sessionID: session.id)
-        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        await #expect(throws: DIssue.self) { try await chat.flush() }
         try #require(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
         // Reuse the exact overflowing conversation to check the default write path.
         var unlimited = chat.state
@@ -1954,7 +1954,7 @@ struct ChatTests {
         let longDraft = String(repeating: "/", count: 32768)
         try chat.updateDraft(String(other), sessionID: second.id)
         try chat.updateDraft(longDraft, sessionID: first.id)
-        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        await #expect(throws: DIssue.self) { try await chat.flush() }
         let disk = try await store.chatState()
         #expect(disk.sessions[1] == second)
         let dest = store.rootURL.deletingLastPathComponent().appendingPathComponent("selected.dbackup")
@@ -1988,13 +1988,13 @@ struct ChatTests {
         state.selectedSessionID = id
         try fillChatStorageForTest(&state, after: 0, paddingSession: 1)
         try await store.saveChatState(state, expectedRevision: 0)
-        let live = ChatController(store: store) { throw WorkflowIssue("Unexpected request") }
+        let live = ChatController(store: store) { throw DIssue("Unexpected request") }
         await live.load()
         try live.setWebOptions(options, sessionID: id)
         try await live.flush()
         options.allowed = false; options.automaticSearch = false
         try live.setWebOptions(options, sessionID: id)
-        await #expect(throws: WorkflowIssue.self) { try await live.flush() }
+        await #expect(throws: DIssue.self) { try await live.flush() }
         try #require(live.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(live.selectedSession?.webOptions?.allowed == false)
         let target = store.rootURL.deletingLastPathComponent().appendingPathComponent("revocation.dbackup")
@@ -2004,7 +2004,7 @@ struct ChatTests {
         #expect(live.selectedSession?.webOptions?.allowed == false)
         try await store.close()
         let next = try await ProjectStore.open(at: store.rootURL)
-        let cold = ChatController(store: next) { throw WorkflowIssue("Unexpected request") }
+        let cold = ChatController(store: next) { throw DIssue("Unexpected request") }
         await cold.load()
         #expect(cold.selectedSession?.webOptions?.allowed == false)
         #expect(cold.selectedSession?.webOptions?.automaticSearch == false)
@@ -2024,7 +2024,7 @@ struct ChatTests {
             try chat.importPresets(ChatPresetFile.encode([.init(name: "legacy", prompt: "copy me", configuration: node)]))
             let preset = try #require(chat.state.presets.last)
             let before = chat.state
-            #expect(throws: WorkflowIssue.self) { try chat.applyPreset(preset.id, sessionID: id) }
+            #expect(throws: DIssue.self) { try chat.applyPreset(preset.id, sessionID: id) }
             #expect(chat.state == before)
             #expect(await engine.requests.isEmpty)
         }
@@ -2052,20 +2052,20 @@ struct ChatTests {
         #expect(try encoder.encode(value).count == limit)
         #expect(try ProjectStore.chatWrite(value, after: below).byteCount == limit)
         let atLimit = try await store.saveChatState(value, expectedRevision: below)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await chat.load()
         let fullBackup = store.rootURL.deletingLastPathComponent().appendingPathComponent("full.dbackup")
         let manual = try #require(try await chat.exportSessionPackage(sessionID: id, to: fullBackup))
         #expect(!manual.needsReload && !manual.independentFiles && !manual.isDetached)
         #expect(try await store.chatState() == chat.state)
-        #expect(throws: WorkflowIssue.self) { try chat.newSession() }
-        #expect(throws: WorkflowIssue.self) { try chat.forkSession(id) }
+        #expect(throws: DIssue.self) { try chat.newSession() }
+        #expect(throws: DIssue.self) { try chat.forkSession(id) }
         #expect(chat.state.selectedSessionID == id && chat.state.sessions.count == 16)
         try chat.updateDraft(value.sessions[15].draft + "!", sessionID: id)
-        #expect(throws: WorkflowIssue.self) { try chat.selectSession(value.sessions[0].id) }
-        #expect(throws: WorkflowIssue.self) { try chat.setDeleted(true, sessionID: id) }
+        #expect(throws: DIssue.self) { try chat.selectSession(value.sessions[0].id) }
+        #expect(throws: DIssue.self) { try chat.setDeleted(true, sessionID: id) }
         #expect(chat.state.selectedSessionID == id)
-        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        await #expect(throws: DIssue.self) { try await chat.flush() }
         #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(try await store.chatState().revision == atLimit)
         #expect(chat.selectedSession?.draft.last == "!")
@@ -2101,7 +2101,7 @@ struct ChatTests {
         try fillChatStorageForTest(&filled, after: 7, paddingSession: 1, leaving: 2)
         for revision in UInt64(0)..<7 { try await store.saveChatState(ChatState(), expectedRevision: revision) }
         try await store.saveChatState(filled, expectedRevision: 7)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await chat.load()
         let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
         let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
@@ -2111,7 +2111,7 @@ struct ChatTests {
         let writing = Task { try await chat.flush() }
         for _ in 0..<200 where chat.writingRevision == nil { try await Task.sleep(for: .milliseconds(2)) }
         try #require(chat.writingRevision == 9)
-        #expect(throws: WorkflowIssue.self) { try chat.setSystemPrompt("x", sessionID: id) }
+        #expect(throws: DIssue.self) { try chat.setSystemPrompt("x", sessionID: id) }
         #expect(chat.selectedSession?.systemPrompt == "")
         release.signal()
         await blocker.value
@@ -2121,8 +2121,8 @@ struct ChatTests {
         // Revision 10 uses the final available byte. Retry of a published write must not append revision 11.
         last.sessions[0].draft = "b"
         let exact = last
-        await #expect(throws: WorkflowIssue.self) {
-            _ = try await store.saveChatState(exact, expectedRevision: 9, afterPublication: { throw WorkflowIssue("sync") })
+        await #expect(throws: DIssue.self) {
+            _ = try await store.saveChatState(exact, expectedRevision: 9, afterPublication: { throw DIssue("sync") })
         }
         #expect(try await store.saveChatState(exact, expectedRevision: 9) == 10)
         try await store.close()
@@ -2216,7 +2216,7 @@ struct ChatTests {
         let destination = backup.deletingPathExtension().appendingPathExtension("dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
         let copy = try await ProjectStore.open(at: destination)
-        let editor = ChatController(store: copy) { throw WorkflowIssue("Unexpected recovery inference") }
+        let editor = ChatController(store: copy) { throw DIssue("Unexpected recovery inference") }
         await editor.load()
         try #require(editor.state.sessions.map(\.id) == [sessionID])
         let session = try #require(editor.selectedSession)
@@ -2325,7 +2325,7 @@ struct ChatTests {
             var external = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
             external.name = "R51 concurrent writer"
             try ProjectFiles.manifestData(external).write(to: url, options: .atomic)
-            throw WorkflowIssue("R51 interrupted after answer publication")
+            throw DIssue("R51 interrupted after answer publication")
         }
         let (store, engine, chat): (ProjectStore, ChatFixtureEngine, ChatController)
         if let owner {
@@ -2544,7 +2544,7 @@ struct ChatTests {
             var external = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
             external.name = "Concurrent editor"
             try ProjectFiles.manifestData(external).write(to: url, options: .atomic)
-            throw WorkflowIssue("Injected publication failure")
+            throw DIssue("Injected publication failure")
         })
         let other = try chat.newSession(title: "Unrelated")
         let id = try chat.newSession()
@@ -2630,7 +2630,7 @@ struct ChatTests {
         let backup = folder.appendingPathComponent("saved.dbackup")
         if scenario != .normal {
             let manifest = await owner.snapshot()
-            let failure = WorkflowIssue("manifest ENOSPC")
+            let failure = DIssue("manifest ENOSPC")
             if scenario == .interrupted {
                 await #expect(throws: failure) {
                     try await owner.checkManifestInterruption(manifest, beforeWrite: { throw failure })
@@ -2775,13 +2775,13 @@ struct ChatTests {
         filled.sessions.append(ChatSession(title: "History"))
         try fillChatStorageForTest(&filled, after: filled.revision, paddingSession: 1, leaving: 8192)
         _ = try await store.saveChatState(filled, expectedRevision: filled.revision)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await chat.load()
         let before = chat.state
         try #require(chat.selectedSession?.draft == "")
         func rejectsSize(_ edit: () throws -> Void) throws {
             do { try edit(); Issue.record("Accepted an edit that cannot be saved") }
-            catch let issue as WorkflowIssue { #expect(issue.code == "project.failure.chatRecordSizeLimit") }
+            catch let issue as DIssue { #expect(issue.code == "project.failure.chatRecordSizeLimit") }
         }
         try rejectsSize { try chat.writeSummary(text: text, sessionID: id) }
         try #require(chat.state == before)
@@ -2822,12 +2822,12 @@ struct ChatTests {
         filled.sessions.append(ChatSession(title: "History"))
         try fillChatStorageForTest(&filled, after: filled.revision, paddingSession: 1)
         _ = try await store.saveChatState(filled, expectedRevision: chat.state.revision)
-        let reopened = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let reopened = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await reopened.load()
         do {
             try await reopened.send(sessionID: id)
             Issue.record("Admitted an unsavable request")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         #expect(reopened.selectedSession?.draft == "Please keep this draft")
@@ -2854,32 +2854,32 @@ struct ChatTests {
         let saved = try await store.saveChatState(filled, expectedRevision: revision)
         let chat = ChatController(store: store) {
             Issue.record("Dispatched despite full chat state")
-            throw WorkflowIssue("Unexpected dispatch")
+            throw DIssue("Unexpected dispatch")
         }
         await chat.load()
         let before = chat.state
         do {
             try chat.newSession()
             Issue.record("Created a session despite the byte limit")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         do {
             try chat.forkSession(id)
             Issue.record("Forked despite the byte limit")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         do {
             try await chat.send(sessionID: id)
             Issue.record("Admitted an unsavable request")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "project.failure.chatRecordSizeLimit")
         }
         #expect(chat.state == before && !chat.hasUnwrittenChanges)
         #expect(chat.selectedSession?.draft == "记" && chat.selectedSession?.attempts.isEmpty == true)
         try chat.updateDraft("记x", sessionID: id)
-        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        await #expect(throws: DIssue.self) { try await chat.flush() }
         #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(chat.selectedSession?.draft == "记x" && chat.hasUnwrittenChanges)
         let disk = try await store.chatState()
@@ -2904,7 +2904,7 @@ struct ChatTests {
         let id = state.sessions[0].id
         state.selectedSessionID = id
         try await store.saveChatState(state, expectedRevision: 0)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await chat.load()
         let original = chat.state
         let backup = store.rootURL.deletingLastPathComponent().appendingPathComponent("ordinary.dbackup")
@@ -2940,7 +2940,7 @@ struct ChatTests {
         state.sessions[1].messages = [message]
         state.sessions[1].selectedLeafID = message.id
         try await store.saveChatState(state, expectedRevision: 0)
-        let seed = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let seed = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await seed.load()
         // Equal-length edits keep both the stale and the tampered receipts at the byte ceiling.
         let changed = "changed after verification"
@@ -2950,10 +2950,10 @@ struct ChatTests {
         var full = seed.state
         try fillChatStorageForTest(&full, after: seed.state.revision, paddingSession: 2)
         try await store.saveChatState(full, expectedRevision: seed.state.revision)
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected dispatch") }
         await chat.load()
-        #expect(throws: WorkflowIssue.self) { try chat.newSession() }
-        #expect(throws: WorkflowIssue.self) { try chat.forkSession(last) }
+        #expect(throws: DIssue.self) { try chat.newSession() }
+        #expect(throws: DIssue.self) { try chat.forkSession(last) }
         #expect(chat.state.selectedSessionID == last && chat.state.sessions.count == 512)
         #expect(try await store.chatState().sessions[0].contextChoices?.deletedAt != nil)
         let root = store.rootURL.deletingLastPathComponent()
@@ -2962,7 +2962,7 @@ struct ChatTests {
         try chat.updateDraft(changed, sessionID: last)
         try await chat.flush()
         #expect(try ProjectStore.chatWrite(chat.state, after: chat.state.revision).byteCount == full.storageLimitBytes)
-        await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(original) }
+        await #expect(throws: DIssue.self) { try await chat.retireArchivedSession(original) }
         // A matching revision alone is insufficient if the archive changed after export.
         let damaged = root.appendingPathComponent("damaged.dbackup")
         let stale = try #require(try await chat.exportSessionPackage(sessionID: last, to: damaged))
@@ -2982,7 +2982,7 @@ struct ChatTests {
         let ticket = try #require(try await chat.exportSessionPackage(sessionID: last, to: archive))
         #expect(try await store.chatState().sessions.count == 512)
         try await chat.retireArchivedSession(ticket)
-        await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(ticket) }
+        await #expect(throws: DIssue.self) { try await chat.retireArchivedSession(ticket) }
         #expect(try await store.chatState().sessions.count == 511)
         let created = try chat.newSession()
         // The empty replacement costs fewer bytes than the archived draft and attachment.
@@ -2991,7 +2991,7 @@ struct ChatTests {
         try fillChatStorageForTest(&refilled, after: chat.state.revision, paddingSession: index)
         try chat.updateDraft(refilled.sessions[index].draft, sessionID: created)
         try await chat.flush()
-        #expect(throws: WorkflowIssue.self) { try chat.forkSession(state.sessions[1].id) }
+        #expect(throws: DIssue.self) { try chat.forkSession(state.sessions[1].id) }
         // Explicitly archive the padding session to free enough space for the fork.
         let spareID = state.sessions[2].id
         let spare = try #require(try await chat.exportSessionPackage(sessionID: spareID,
@@ -3014,9 +3014,9 @@ struct ChatTests {
         #expect(branch.originSessionID == origin && branch.originLeafID == message.id)
         #expect(branch.messages == [message])
         #expect(try await reopened.workflowText(attachment.reference) == attachment.textSnapshot)
-        let reopenedChat = ChatController(store: reopened) { throw WorkflowIssue("Unexpected dispatch") }
+        let reopenedChat = ChatController(store: reopened) { throw DIssue("Unexpected dispatch") }
         await reopenedChat.load()
-        #expect(throws: WorkflowIssue.self) { try reopenedChat.setDeleted(false, sessionID: last) }
+        #expect(throws: DIssue.self) { try reopenedChat.setDeleted(false, sessionID: last) }
         let softDeleted = state.sessions[0].id
         try reopenedChat.setDeleted(false, sessionID: softDeleted)
         try await reopenedChat.flush()
@@ -3048,7 +3048,7 @@ struct ChatTests {
         candidate.sessions[0].title = "durable candidate"
         await #expect(throws: (any Error).self) {
             _ = try await store.saveChatState(candidate, expectedRevision: before.revision,
-                                              afterPublication: { throw WorkflowIssue("controlled post-publication failure") })
+                                              afterPublication: { throw DIssue("controlled post-publication failure") })
         }
         let revision = try await store.saveChatState(candidate, expectedRevision: before.revision)
         #expect(revision == before.revision + 1)
@@ -3056,7 +3056,7 @@ struct ChatTests {
         changed.sessions[0].title = "another candidate"
         await #expect(throws: (any Error).self) {
             _ = try await store.saveChatState(changed, expectedRevision: revision,
-                afterPublication: { throw WorkflowIssue("controlled second failure") })
+                afterPublication: { throw DIssue("controlled second failure") })
         }
         // A different in-memory value must be saved, not acknowledged as identical.
         let next = try await store.saveChatState(candidate, expectedRevision: revision)
@@ -3096,7 +3096,7 @@ extension ChatTests {
         #expect(try await store.chatState().storageLimitBytes == limit)
         let draft = String(repeating: "keep", count: 500)
         try chat.updateDraft(draft, sessionID: id)
-        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        await #expect(throws: DIssue.self) { try await chat.flush() }
         #expect(chat.storageLimitRequiresDecision)
         #expect(try chat.storageUsage().isAtLimit)
         #expect(chat.selectedSession?.draft == draft)

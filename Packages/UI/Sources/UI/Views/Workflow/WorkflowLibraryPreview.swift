@@ -73,12 +73,12 @@ actor WorkflowLibraryPreviewCache {
         let token = content.token
         var result = Preview()
         if token.kind == .image {
-            guard let source = CGImageSourceCreateWithData(content.data as CFData, nil) else { throw WorkflowIssue("图像无法读取。", code: "viewer.imageUnreadable") }
+            guard let source = CGImageSourceCreateWithData(content.data as CFData, nil) else { throw DIssue("图像无法读取。", code: "viewer.imageUnreadable") }
             result.image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
                 kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary)
-            guard result.image != nil else { throw WorkflowIssue("图像预览无法解码。", code: "viewer.imagePreviewDecode") }
+            guard result.image != nil else { throw DIssue("图像预览无法解码。", code: "viewer.imagePreviewDecode") }
         } else if token.kind == .video {
             try await acquirePoster(UUID()); defer { releasePoster() }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("D-Poster-" + UUID().uuidString)
@@ -111,7 +111,7 @@ actor WorkflowLibraryPreviewCache {
             let url = directory.appendingPathComponent(token.mediaType == "audio/x-caf" ? "preview.caf" : "preview.wav")
             try content.data.write(to: url, options: .withoutOverwriting)
             let inspection = try AudioMediaInspector.inspect(at: url, policy: .workflowOriginal)
-            guard inspection.contentSHA256 == token.sha256 else { throw WorkflowIssue("Audio preview identity changed.", code: "viewer.audioIdentityChanged") }
+            guard inspection.contentSHA256 == token.sha256 else { throw DIssue("Audio preview identity changed.", code: "viewer.audioIdentityChanged") }
             result.waveform = inspection.waveform
             result.duration = Double(inspection.format.frameCount) / inspection.format.sampleRate
         } else if let text = content.text { result.characters = text.count; result.excerpt = String(text.prefix(300)).replacingOccurrences(of: "\n", with: " ") }
@@ -135,7 +135,7 @@ struct WorkflowLibraryPreview: View {
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
-    @State private var failure: WorkflowIssue?
+    @State private var failure: DIssue?
     @State private var retry = 0
     private var version: String? {
         if let exactVersion { return entry.id + "/" + exactVersion }

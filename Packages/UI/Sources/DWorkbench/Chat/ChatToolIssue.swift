@@ -4,7 +4,7 @@ import Foundation
 public enum ChatToolIssue {
     public static func arguments(_ error: Error) -> [String: String]? {
         if let value = error as? StructuredTextError { return value.arguments }
-        return WorkflowIssue.presentation(for: error)?.arguments
+        return DIssue.presentation(for: error)?.arguments
     }
     public static func code(_ error: Error) -> String? {
         if let value = error as? StructuredTextError { return value.code }
@@ -78,6 +78,6 @@ public enum ChatToolIssue {
             }
         }
         if error is CancellationError { return "workflow.stepStatus.cancelled" }
-        return WorkflowIssue.presentation(for: error)?.code
+        return DIssue.presentation(for: error)?.code
     }
 }

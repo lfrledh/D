@@ -79,7 +79,7 @@ struct NodeQualityRealTests {
             _ = try await store.saveWorkflow(graphs: [.init(name: "Standalone model capability", nodes: [node])],
                                              runs: [], expectedRevision: initial.revision)
             let services = WorkflowServices(store: store, session: session, defaultIdentity: { _ in identity }, resolveModel: { requested, selected in
-                guard requested == kind, selected == identity else { throw WorkflowIssue("Unexpected model binding") }
+                guard requested == kind, selected == identity else { throw DIssue("Unexpected model binding") }
                 return .init(identity: identity, reference: reference, backendID: backend)
             })
             let subject = WorkflowController(services: services); controller = subject
@@ -104,7 +104,7 @@ struct NodeQualityRealTests {
                 try #require(request.model == reference && record.parents.isEmpty && request.id == call.step.id)
                 let media = try await store.workflowMedia(ref)
                 if kind == .video {
-                    guard case .video(let input) = request.input else { throw WorkflowIssue("Wrong video request") }
+                    guard case .video(let input) = request.input else { throw DIssue("Wrong video request") }
                     let expected = VideoRequest(
                         prompt: "A small red toy car slowly rolling across a wooden desk, fixed camera, natural daylight, simple background.",
                         negativePrompt: "blurry, overexposed, distorted, low quality, watermark",
@@ -115,7 +115,7 @@ struct NodeQualityRealTests {
                     let inspected = try await VideoMediaInspector.inspect(at: media.0, expected: input)
                     try #require(inspected.frameCount == 17 && inspected.byteCount > 0)
                 } else {
-                    guard case .audio(let input) = request.input else { throw WorkflowIssue("Wrong music request") }
+                    guard case .audio(let input) = request.input else { throw DIssue("Wrong music request") }
                     let sequence = try #require(input.noteSequence)
                     try #require(sequence.notes == nil && sequence.durationFrames == 100 && input.seed == 42)
                     let inspected = try AudioMediaInspector.inspect(at: media.0, policy: .generated)

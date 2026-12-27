@@ -85,10 +85,10 @@ struct RCChatPageTests {
             #expect(state.sessions[0].webOptions == nil)
             #expect(state.sessions[0].messages.isEmpty)
             #expect(state.sessions[2] == initial.sessions[2])
-            #expect(throws: WorkflowIssue.self) { try state.sessions[0].path(to: nil) }
+            #expect(throws: DIssue.self) { try state.sessions[0].path(to: nil) }
             let index = try Data(contentsOf: file)
             #expect(try await opened.chatStorageUsage().usedBytes == index.count + ref.size + tailBytes.count)
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 try ChatLedger.includeHistory(for: index, in: root) { _, _ in Issue.record("Incomplete backup") }
             }
 
@@ -151,7 +151,7 @@ struct RCChatPageTests {
             let loaded = try ChatLedger.decode(bytes, in: root)
             #expect(loaded.state.sessions[0].isUnreadable)
             #expect(try ChatLedger.make(loaded.state).bytes == bytes)
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 try ChatLedger.includeHistory(for: bytes, in: root) { _, _ in Issue.record("Unsupported page") }
             }
             var next = try ChatLedger.make(loaded.state, previous: loaded)
@@ -174,15 +174,15 @@ struct RCChatPageTests {
             #expect(try ChatLedger.make(current.state).bytes == original.bytes)
             let expectedUsage = try original.usage()
             #expect(try current.usage() == expectedUsage)
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.make(current.state, inline: true) }
+            #expect(throws: DIssue.self) { try ChatLedger.make(current.state, inline: true) }
 
             var edited = current.state
             edited.sessions[0].draft = "overwrite"
-            #expect(throws: WorkflowIssue.self) { try edited.validate() }
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.make(edited, previous: current) }
+            #expect(throws: DIssue.self) { try edited.validate() }
+            #expect(throws: DIssue.self) { try ChatLedger.make(edited, previous: current) }
             edited.sessions[0] = ChatSession(id: source.sessions[0].id)
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.make(edited, previous: current) }
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.make(ChatState(), previous: current) }
+            #expect(throws: DIssue.self) { try ChatLedger.make(edited, previous: current) }
+            #expect(throws: DIssue.self) { try ChatLedger.make(ChatState(), previous: current) }
 
             var deleted = current.state
             deleted.sessions[0].contextChoices?.deletedAt = Date(timeIntervalSince1970: 42)
@@ -199,7 +199,7 @@ struct RCChatPageTests {
             // Reproducing the missing content is not authority to recreate its page.
             var collision = next
             collision.sessions.append(Self.conversation("clone", messages: source.sessions[0].messages))
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 var rejected = try ChatLedger.make(collision, previous: restored)
                 try rejected.stage(in: root, prior: restored)
             }
@@ -249,12 +249,12 @@ struct RCChatPageTests {
             try reject { $0.pages[0][1] = .init(sha: ref.sha, size: 0) }
             try reject { $0.pages[0][0] = .init(sha: ref.sha, size: Int.max) }
             let unknown = Data(#"{"unknown":true,"#.utf8) + original.bytes.dropFirst()
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.decode(unknown, in: root) }
+            #expect(throws: DIssue.self) { try ChatLedger.decode(unknown, in: root) }
             let embedded = try ChatLedger.make(state, inline: true)
             var bad = try JSONDecoder().decode(ChatLedger.Index.self, from: embedded.bytes)
             bad.inline?[ref.sha] = Data()
             let bytes = try ChatLedger.encoder().encode(bad)
-            #expect(throws: WorkflowIssue.self) { try ChatLedger.decode(bytes, in: root) }
+            #expect(throws: DIssue.self) { try ChatLedger.decode(bytes, in: root) }
             let cancelled = Task {
                 withUnsafeCurrentTask { $0?.cancel() }
                 return try ChatLedger.decode(original.bytes, in: root)

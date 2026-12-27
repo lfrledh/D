@@ -33,7 +33,7 @@ final class FixtureWheel: NSEvent {
 private actor AddendumNoEngine: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        calls += 1; throw WorkflowIssue("Presentation must not run inference")
+        calls += 1; throw DIssue("Presentation must not run inference")
     }
 }
 @MainActor private final class AddendumInnerScroll: NSScrollView {
@@ -113,7 +113,7 @@ struct WorkbenchAddendumTests {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("overlay.dproject"), name: "Overlay fixture")
         let engine = AddendumNoEngine()
         let runtime = WorkbenchSession(engine: engine, backendID: "never", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let services = WorkflowServices(store: store, session: runtime, resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") })
+        let services = WorkflowServices(store: store, session: runtime, resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") })
         let controller = WorkflowController(services: services); await controller.load(); controller.addExample("template")
         if layout >= 2, let first = controller.graph?.nodes.first {
             controller.moveNode(id: first.id, x: -12000, y: 8500)
@@ -300,7 +300,7 @@ extension WorkbenchAddendumTests {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("drop.dproject"), name: "Drop fixture")
         let engine = AddendumNoEngine()
         let runtime = WorkbenchSession(engine: engine, backendID: "never", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let controller = WorkflowController(services: .init(store: store, session: runtime, resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+        let controller = WorkflowController(services: .init(store: store, session: runtime, resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addExample("template")
         var nodes = try #require(controller.graph?.nodes); try #require(nodes.count == 4)
         func configurePositions() {

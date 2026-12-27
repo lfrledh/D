@@ -9,7 +9,7 @@ import Testing
 @MainActor @Suite(.serialized) struct CloseoutInterfaceTests {
     private final class Clicks { var closed = 0 }
     private func note(_ controller: WorkflowController, graph: UUID, result: QuickCanvasResult, node: UUID? = nil,
-                      failure: WorkflowIssue? = nil, clicks: Clicks = Clicks()) -> QuickCanvasNotice {
+                      failure: DIssue? = nil, clicks: Clicks = Clicks()) -> QuickCanvasNotice {
         .init(owner: ObjectIdentifier(controller), graph: graph, result: result, node: node, failure: failure,
               action: {}, close: { clicks.closed += 1 })
     }
@@ -19,7 +19,7 @@ import Testing
         let runtime = WorkbenchSession(engine: Baseline02NoInferenceEngine(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No inference") }, resolveImage: { throw WorkflowIssue("No inference") }))
+            resolveText: { throw DIssue("No inference") }, resolveImage: { throw DIssue("No inference") }))
         await controller.load()
         controller.addExample("template")
         await controller.save()
@@ -37,7 +37,7 @@ import Testing
         #expect(!QuickCanvasNotice.remains(created, graph: other, onCanvas: true))
         #expect(!QuickCanvasNotice.remains(created, graph: graph, onCanvas: false))
         for kept in [note(controller, graph: graph, result: .asset, node: node), note(controller, graph: graph, result: .modelChanged, node: node),
-                     note(controller, graph: graph, result: .recipe(graph), failure: WorkflowIssue("Disk is full"))] {
+                     note(controller, graph: graph, result: .recipe(graph), failure: DIssue("Disk is full"))] {
             #expect(!kept.retires(planOpen: true, running: true), "A note with an action waits for the person")
             #expect(QuickCanvasNotice.remains(kept, graph: other, onCanvas: true) && QuickCanvasNotice.remains(kept, graph: graph, onCanvas: false))
         }

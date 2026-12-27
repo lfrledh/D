@@ -115,7 +115,7 @@ enum ModelWanPreparation {
             // this layer must not infer deletion ownership from allowed tensor names.
             var remaining = stat()
             if fstatat(parent.descriptor, stageName, &remaining, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT { throw error }
-            throw ModelLibraryError.storage("Wan 准备未完成：\(error.localizedDescription)。本次暂存保留在 \(stageURL.path)；原件未修改。", presentationCode: "model.failure.wanPreparationIncomplete", arguments: WorkflowIssue.causeArguments(for: error).merging(["path": stageURL.path]) { _, value in value })
+            throw ModelLibraryError.storage("Wan 准备未完成：\(error.localizedDescription)。本次暂存保留在 \(stageURL.path)；原件未修改。", presentationCode: "model.failure.wanPreparationIncomplete", arguments: DIssue.causeArguments(for: error).merging(["path": stageURL.path]) { _, value in value })
         }
     }
 }

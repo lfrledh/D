@@ -17,7 +17,7 @@ import DWorkbench
 
 /// Typed metadata failures retain language-independent identity until presentation.
 @MainActor func sharedLibraryErrorText(_ error: any Error, language: UILanguageStore?) -> String {
-    let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+    let issue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
     return workflowText(language, issue.code ?? "workflow.stepStatus.failed", arguments: issue.arguments ?? [:])
 }
 

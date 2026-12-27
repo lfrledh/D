@@ -98,7 +98,7 @@ struct NodeLanguageMusicCancellationTests {
                 defaultIdentity: { kind in kind == .music ? musicIdentity : "" },
                 resolveModel: { kind, selected in
                     guard kind == .music, selected == musicIdentity else {
-                        throw WorkflowIssue(
+                        throw DIssue(
                             "Unexpected non-music binding in cancellation check: \(kind.rawValue):\(selected)"
                         )
                     }
@@ -361,7 +361,7 @@ struct NodeLanguageMusicCancellationTests {
             try #require(request.id != cancellationObservation.activeRunID)
             try #require(request.model == musicReference)
             guard case .audio(let audioRequest) = request.input else {
-                throw WorkflowIssue("Recovered music output did not retain its audio request.")
+                throw DIssue("Recovered music output did not retain its audio request.")
             }
             try #require(audioRequest.operation == .generate)
             try #require(audioRequest.prompt == completedPromptText)
@@ -562,13 +562,13 @@ struct NodeLanguageMusicCancellationTests {
             if controller.isRunning {
                 observedControllerRunning = true
             } else if observedControllerRunning {
-                throw WorkflowIssue(
+                throw DIssue(
                     "Music execution completed before runtime .generating was observed; cancellation evidence is insufficient."
                 )
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw WorkflowIssue(
+        throw DIssue(
             "Runtime .generating was not observed within 180 seconds; cancellation evidence is unavailable."
         )
     }

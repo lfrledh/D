@@ -23,7 +23,7 @@ final class WorkbenchBootstrap {
             text.contains("/") || text.contains("\\") ? "<path omitted>" : text
         }
         let domain = withoutPath(system.domain)
-        let presentation = withoutPath(WorkflowIssue.presentation(for: error)?.code ?? "none")
+        let presentation = withoutPath(DIssue.presentation(for: error)?.code ?? "none")
         let detail = withoutPath(error.localizedDescription)
         lifecycleLog.error("phase=\(phase, privacy: .public) domain=\(domain, privacy: .public) code=\(system.code) presentation=\(presentation, privacy: .public) detail=\(detail, privacy: .private)")
     }
@@ -53,7 +53,7 @@ final class WorkbenchBootstrap {
                     catch { }
                 }
                 guard matches.count == 1, let match = matches.first else {
-                    throw WorkflowIssue("Execution package has no unique validator.", code: "app.model.validatorNotUnique")
+                    throw DIssue("Execution package has no unique validator.", code: "app.model.validatorNotUnique")
                 }
                 return match
             }
@@ -67,14 +67,14 @@ final class WorkbenchBootstrap {
     private(set) var libraryModel: ModelLibraryModel?
     private(set) var nodeTags: ModelNodeTagStore?
     private(set) var sharedLibrary: SharedLibraryStore?
-    private(set) var sharedLibraryIssue: WorkflowIssue?
+    private(set) var sharedLibraryIssue: DIssue?
     private(set) var languageStore = UILanguageStore()
-    private(set) var startupError: WorkflowIssue?
+    private(set) var startupError: DIssue?
     private(set) var canCopyProjectAfterLibraryFailure = false
     private(set) var copyingStartupProject = false
     private(set) var startupCopyMessage: String?
-    private(set) var audioEngineIssues: [WorkflowIssue] = []
-    private(set) var videoEngineIssues: [WorkflowIssue] = []
+    private(set) var audioEngineIssues: [DIssue] = []
+    private(set) var videoEngineIssues: [DIssue] = []
     private(set) var isTerminating = false
     private var library: ModelLibrary?
     private var loading = false
@@ -250,7 +250,7 @@ final class WorkbenchBootstrap {
                 tips?.start()
             }
             do { sharedLibrary = try SharedLibraryStore(fileURL: libraryDirectory.deletingLastPathComponent().appendingPathComponent("shared-library.json")) }
-            catch { sharedLibraryIssue = WorkflowIssue("资料整理记录无法读取，已保留原件：" + error.localizedDescription, code: "metadata.failure.startup", arguments: WorkflowIssue.causeArguments(for: error)) }
+            catch { sharedLibraryIssue = DIssue("资料整理记录无法读取，已保留原件：" + error.localizedDescription, code: "metadata.failure.startup", arguments: DIssue.causeArguments(for: error)) }
             let accessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("AudioProcessAccess", isDirectory: true)
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()
@@ -261,7 +261,7 @@ final class WorkbenchBootstrap {
             let accessSetup = NSLock()
             @MainActor func scan(_ family: BundledAudioEngine.Family, _ directory: URL,
                       _ code: String = "app.engine.audioUnavailable") async throws
-                -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
+                -> (engine: BundledAudioEngine?, issue: DIssue?) {
                 try Task.checkCancellation()
                 let job = Task.detached(priority: .userInitiated) {
                     let resolution: Result<BundledAudioEngine?, Error>
@@ -353,7 +353,7 @@ final class WorkbenchBootstrap {
                 else { quickStore = try await ProjectStore.create(at: quickURL, name: languageStore.text("refinement.shell.quickMode", fallback: "Quick Generation"), creationNames: .init(text: { [languageStore] in languageStore.text($0, fallback: $1) })) }
             } catch {
                 // A damaged automatic record never becomes an empty replacement or blocks existing named projects.
-                startupError = .init(error.localizedDescription, code: "app.startup.quickUnavailable", arguments: WorkflowIssue.causeArguments(for: error))
+                startupError = .init(error.localizedDescription, code: "app.startup.quickUnavailable", arguments: DIssue.causeArguments(for: error))
                 self.library = library
                 let observer = ModelLibraryModel(library: library, language: languageStore); self.libraryModel = observer
                 let decisions = lowMemoryDecisions
@@ -371,7 +371,7 @@ final class WorkbenchBootstrap {
                     audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
                 observer.inventoryProvider = { [weak self] in try self?.model?.projectSession.modelInventoryConfigurations() ?? [] }
                 observer.explicitRegistration = { [weak self] url, kind in
-                    guard let owner = self?.model?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
+                    guard let owner = self?.model?.projectSession else { throw DIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
                     _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
                 }
                 observer.start()
@@ -401,7 +401,7 @@ final class WorkbenchBootstrap {
                 return !self.isTerminating && quickModel.projectSession.currentStore === quickStore
                     && !quickModel.projectSession.isChangingProject
             }) { [weak quickModel] in
-                guard let quickModel else { throw WorkflowIssue("Quick workspace closed.", code: "state.failure.workspaceClosed") }
+                guard let quickModel else { throw DIssue("Quick workspace closed.", code: "state.failure.workspaceClosed") }
                 return try quickModel.projectSession.makeExplicitOperationServices()
             }
             quick.creationText = { [weak quickModel] key, fallback in quickModel?.projectSession.creationText(key, fallback) ?? fallback }
@@ -421,7 +421,7 @@ final class WorkbenchBootstrap {
                 return values.filter { seen.insert($0.id).inserted }
             }
             observer.explicitRegistration = { [weak quickModel] url, kind in
-                guard let owner = quickModel?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
+                guard let owner = quickModel?.projectSession else { throw DIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
                 _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
             }
             let validator = Self.downloadPreparedValidator(shared)
@@ -461,7 +461,7 @@ final class WorkbenchBootstrap {
             #else
             canCopyProjectAfterLibraryFailure = openingLibrary
             #endif
-            startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
+            startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: DIssue.causeArguments(for: error))
         }
     }
 
@@ -519,7 +519,7 @@ final class WorkbenchBootstrap {
             NSLog("D_REVIEW_READY phase=%@ session=%@ pid=%d", phase, review.session.uuidString, ProcessInfo.processInfo.processIdentifier)
         } catch {
             // Services are already admitted. Never misreport a receipt error as an isolation rejection.
-            startupError = .init(error.localizedDescription, code: "app.review.receiptFailed", arguments: WorkflowIssue.causeArguments(for: error))
+            startupError = .init(error.localizedDescription, code: "app.review.receiptFailed", arguments: DIssue.causeArguments(for: error))
             Self.logFailure("reviewReceipt", error)
         }
     }
@@ -528,13 +528,13 @@ final class WorkbenchBootstrap {
     /// Audio deployment failure must leave projects and other modalities available.
     nonisolated static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
                                    prepareAccess: () throws -> Void)
-        -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
+        -> (engine: BundledAudioEngine?, issue: DIssue?) {
         do {
             guard let engine = try resolve() else { return (nil, nil) }
             try prepareAccess()
             return (engine, nil)
         } catch {
-            return (nil, .init(error.localizedDescription, code: failureCode, arguments: WorkflowIssue.causeArguments(for: error)))
+            return (nil, .init(error.localizedDescription, code: failureCode, arguments: DIssue.causeArguments(for: error)))
         }
     }
 
@@ -691,7 +691,7 @@ final class WorkbenchBootstrap {
                 else { await quick.waitForCompletion() }
             }
             try await quick?.prepareForTermination()
-            guard quick?.pendingSaveRunID == nil else { throw WorkflowIssue("Quick results remain unsaved.", code: "app.quit.quickPendingSave") }
+            guard quick?.pendingSaveRunID == nil else { throw DIssue("Quick results remain unsaved.", code: "app.quit.quickPendingSave") }
             guard model?.hasPendingEditor != true, quickModel?.hasPendingEditor != true else {
                 isTerminating = false; return false
             }

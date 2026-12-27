@@ -46,7 +46,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         for (data, suffix) in inputs {
             do { _ = try ChatPresetImportDraft(data); Issue.record("Invalid file accepted") }
             catch {
-                let issue = try #require(error as? WorkflowIssue)
+                let issue = try #require(error as? DIssue)
                 #expect(issue.code == "chat.presetFile." + suffix)
                 try language.select("en")
                 #expect(workflowText(language, try #require(issue.code)).contains("chat preset"))
@@ -61,7 +61,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
                      #"{"version":1,"presets":[{}]}"#] {
             do { _ = try ChatPresetImportDraft(Data(text.utf8)); Issue.record("Malformed file accepted") }
             catch {
-                let issue = try #require(error as? WorkflowIssue)
+                let issue = try #require(error as? DIssue)
                 #expect(issue.code == "chat.presetFile.invalidStructure")
                 let original = issue.localizedDescription
                 #expect(!original.isEmpty && !original.contains("Unable to read this chat preset file"))
@@ -78,7 +78,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         var presets = try #require(object["presets"] as? [[String: Any]])
         presets[0]["name"] = "  "; object["presets"] = presets
         do { _ = try ChatPresetFile.decode(JSONSerialization.data(withJSONObject: object)); Issue.record("Blank name accepted") }
-        catch { #expect((error as? WorkflowIssue)?.code == "chat.presetFile.blankName") }
+        catch { #expect((error as? DIssue)?.code == "chat.presetFile.blankName") }
         blank.prompt = "Unchanged identity"
         #expect(try ChatPresetFile.decode(ChatPresetFile.encode([blank])) == [blank])
     }
@@ -327,7 +327,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         await chat.waitForCompletion()
         let source = try #require(chat.selectedSession?.attempts.first)
         try chat.setArchived(true, sessionID: id)
-        await #expect(throws: WorkflowIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
+        await #expect(throws: DIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))
@@ -337,7 +337,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         }
         try chat.setArchived(false, sessionID: id)
         try chat.setDeleted(true, sessionID: id)
-        await #expect(throws: WorkflowIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
+        await #expect(throws: DIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))
@@ -347,7 +347,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         await engine.setHeld(true)
         try await chat.regenerate(source.userMessageID, sessionID: id)
         #expect(chat.isRunning)
-        await #expect(throws: WorkflowIssue("已有聊天推理或待保存结果。", code: "chat.error.chatBusy")) {
+        await #expect(throws: DIssue("已有聊天推理或待保存结果。", code: "chat.error.chatBusy")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))

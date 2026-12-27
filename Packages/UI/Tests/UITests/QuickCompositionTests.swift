@@ -18,12 +18,12 @@ struct QuickCompositionTests {
         let saved = WorkflowController.CollectionReceipt.saved(target, destination: destination, reused: false)
         let success = try #require(QuickCollectionStatus(saved, language: language))
         #expect(success.action == .view && success.message.contains(target.name))
-        let issue = WorkflowIssue("private diagnostic", code: "workflow.issue.collectionCopyRetained")
+        let issue = DIssue("private diagnostic", code: "workflow.issue.collectionCopyRetained")
         let failed = try #require(QuickCollectionStatus(.failed(target, issue), language: language))
         #expect(failed.action == .retry && failed.issue == issue)
         #expect(failed.message.contains(target.name) && failed.message.contains(workbenchIssueSummary(issue, language: language)))
         #expect(!failed.message.contains(issue.reason))
-        let missing = WorkflowIssue("closed", code: "quick.collect.reopen")
+        let missing = DIssue("closed", code: "quick.collect.reopen")
         let viewFailure = try #require(QuickCollectionStatus(saved, viewIssue: missing, language: language))
         #expect(viewFailure.action == .view && viewFailure.message.contains(target.name))
         #expect(viewFailure.message.contains(workbenchIssueSummary(missing, language: language)))
@@ -35,7 +35,7 @@ struct QuickCompositionTests {
             .appendingPathComponent("quick-composition-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Test.dproject"), name: "Test")
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No inference permitted") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No inference permitted") }
         await quick.load()
         quick.select(operationID: "d.model.language", modelID: "fixture:composition")
         let id = try #require(quick.draft?.id)
@@ -104,7 +104,7 @@ struct QuickCompositionTests {
         try await quick.flush()
         try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference permitted") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("No inference permitted") }
         await restored.load()
         #expect(restored.draft?.node.parameters["task"]?.string == original + "中")
         try await reopened.close()

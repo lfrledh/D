@@ -30,7 +30,7 @@ struct ChatImportControllerTests {
         #expect(chat.state.sessions.first(where: { $0.id == prior }) == original.sessions.first)
         var bad = chat.state
         bad.sessions[bad.sessions.count - 1].importLossDetails = [.init(location: "external", reason: "untrusted", messageIndex: Int.max)]
-        #expect(throws: WorkflowIssue.self) { try bad.validate() }
+        #expect(throws: DIssue.self) { try bad.validate() }
         let plan = try ChatContextPlan.build(path: imported.path(to: imported.selectedLeafID), attempts: [], prompt: "Continue", attachments: [], system: imported.systemPrompt)
         #expect(plan.messagesJSON.contains("not executable") && plan.messagesJSON.contains("Original system"))
         let html = try ChatInterchange.exportHTML(session: imported, leafID: #require(imported.selectedLeafID))
@@ -149,7 +149,7 @@ struct ChatImportControllerTests {
         _ = try chat.newSession()
         #expect(chat.selectedSession?.title == "新对话")
         try await chat.flush()
-        let reopened = ChatController(store: store) { throw WorkflowIssue("No model request") }
+        let reopened = ChatController(store: store) { throw DIssue("No model request") }
         await reopened.load()
         #expect(reopened.state.sessions.first { $0.id == first }?.title == "我的标题 My title")
     }
@@ -159,7 +159,7 @@ struct ChatImportControllerTests {
             .appendingPathComponent("ChatImport-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Import.dproject"), name: "Import fixture")
-        let chat = ChatController(store: store) { throw WorkflowIssue("Import must never load a model") }
+        let chat = ChatController(store: store) { throw DIssue("Import must never load a model") }
         await chat.load(); return (store, chat)
     }
 }

@@ -2,6 +2,7 @@ import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
+@testable import DMedia
 
 @Suite("Pitch interpretation")
 struct PitchInterpretationTests {

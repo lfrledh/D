@@ -29,9 +29,9 @@ struct ProjectStoreTests {
                 let bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
                 try bytes.write(to: file)
                 if file == chat {
-                    await #expect(throws: WorkflowIssue.self) { _ = try await store.chatState() }
+                    await #expect(throws: DIssue.self) { _ = try await store.chatState() }
                 } else {
-                    await #expect(throws: WorkflowIssue.self) { _ = try await store.quickCreationState() }
+                    await #expect(throws: DIssue.self) { _ = try await store.quickCreationState() }
                 }
                 #expect(try Data(contentsOf: file) == bytes)
             }

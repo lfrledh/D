@@ -110,7 +110,7 @@ struct ChatSearchWiringTests {
         let destination = backup.deletingLastPathComponent().appendingPathComponent("Restored.dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
         let restored = try await ProjectStore.open(at: destination)
-        let reopened = ChatController(store: restored) { throw WorkflowIssue("Restore must not run a model") }
+        let reopened = ChatController(store: restored) { throw DIssue("Restore must not run a model") }
         await reopened.load()
         #expect(reopened.searchResults(activityID: id, sessionID: a) == nil)
         let recovered = try #require(reopened.state.sessions.first { $0.id == a })
@@ -244,7 +244,7 @@ struct ChatSearchWiringTests {
             let root = store.rootURL
             try await store.close()
             let reopenedStore = try await ProjectStore.open(at: root)
-            let reopened = ChatController(store: reopenedStore) { throw WorkflowIssue("Reopen must not infer") }
+            let reopened = ChatController(store: reopenedStore) { throw DIssue("Reopen must not infer") }
             await reopened.load()
             #expect(reopened.selectedSession?.attempts.last?.automaticSearch == attempt.automaticSearch)
             #expect(reopened.selectedSession?.toolActivities?.first { $0.id == failedTool.id } == failedTool)
@@ -365,7 +365,7 @@ struct ChatSearchWiringTests {
             let url = store.rootURL
             try await store.close()
             let reopened = try await ProjectStore.open(at: url)
-            let owner = ChatController(store: reopened) { throw WorkflowIssue("Cold read must not execute") }
+            let owner = ChatController(store: reopened) { throw DIssue("Cold read must not execute") }
             await owner.load()
             let loaded = try #require(owner.selectedSession)
             for derived in loaded.attempts.dropFirst() {
@@ -478,7 +478,7 @@ struct ChatSearchWiringTests {
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: parent.appendingPathComponent("Search.dproject"), name: "Search fixture")
         let chat = ChatController(store: store, searchClient: .init(transport: transport), pageClient: .init(transport: transport),
-                                  searchCredential: credential) { throw WorkflowIssue("Explicit search must not run a model") }
+                                  searchCredential: credential) { throw DIssue("Explicit search must not run a model") }
         await chat.load(); return (store, chat)
     }
 }

@@ -30,7 +30,7 @@ extension HistoryRetirementTests {
         }
         guard done.wait(timeout: .now() + 5) == .success else {
             Issue.record("Late editor did not run")
-            throw WorkflowIssue("Timeout")
+            throw DIssue("Timeout")
         }
     }
 
@@ -92,7 +92,7 @@ extension HistoryRetirementTests {
     @Test func r5ChatUnconfirmedPublicationRestoresOnlyOverOwnBytes() async throws {
         let (store, chat, backup, receipt) = try await chatFixture()
         let original = chat.state
-        await expectFailure(at: .published, inject: { throw WorkflowIssue("sync") }) {
+        await expectFailure(at: .published, inject: { throw DIssue("sync") }) {
             try await chat.retireArchivedSession(receipt)
         }
         #expect(try await store.chatState().sessions.count == 511)
@@ -107,7 +107,7 @@ extension HistoryRetirementTests {
     @Test func r5QuickUnconfirmedPublicationRestoresOnlyOverOwnBytes() async throws {
         let (store, quick, backup, id) = try await quickFixture()
         let original = quick.state
-        await expectFailure(at: .published, inject: { throw WorkflowIssue("sync") }) {
+        await expectFailure(at: .published, inject: { throw DIssue("sync") }) {
             try await quick.archiveRun(id, to: backup) { true }
         }
         #expect(try await store.quickCreationState().runs.isEmpty)

@@ -27,7 +27,7 @@ public enum TextSourcesError: Error, Sendable, Equatable, LocalizedError {
         }
     }
 
-    var presentation: WorkflowIssue {
+    var presentation: DIssue {
         switch self {
         case .invalid(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.sources.invalid", arguments: arguments)
         case .limit(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.sources.limit", arguments: arguments)

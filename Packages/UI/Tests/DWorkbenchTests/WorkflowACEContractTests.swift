@@ -11,7 +11,7 @@ struct WorkflowACEContractTests {
             sha256: String(repeating: "a", count: 64), frameCount: 96_000, sampleRate: 48_000, channels: 2)
         let source = AudioSourceReference(url: URL(fileURLWithPath: "/fixture/source.wav"),
             sha256: String(repeating: "b", count: 64), frameCount: 480_001, sampleRate: 48_000, channels: 2)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowACEOperation.request(node: node, prompt: "piano", lyrics: "不能丢弃", reference: style, source: nil)
         }
         node.parameters["vocal"] = .text("lyrics")
@@ -30,7 +30,7 @@ struct WorkflowACEContractTests {
         #expect(request.durationSeconds == Double(source.frameCount) / 48_000)
         #expect(request.editRegion == .init(startFrame: 48_001, endFrame: 96_001))
         #expect(request.ace?.bpm == 93 && request.ace?.timeSignature == .three)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try WorkflowACEOperation.request(node: node, prompt: "piano", lyrics: "歌词", reference: style, source: nil)
         }
     }

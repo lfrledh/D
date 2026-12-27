@@ -40,7 +40,7 @@ struct QuickCanvasNotice {
     let graph: UUID
     let result: QuickCanvasResult
     let node: UUID?
-    let failure: WorkflowIssue?
+    let failure: DIssue?
     let action: @MainActor () -> Void
     let close: @MainActor () -> Void
 

@@ -352,7 +352,7 @@ import UniformTypeIdentifiers
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: .init(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load()
         let before = await store.snapshot()
         let invalid = root.appendingPathComponent("Invalid.mp4")
@@ -422,6 +422,6 @@ private actor ImportNoInferenceEngine: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
-        throw WorkflowIssue("Import must not run inference")
+        throw DIssue("Import must not run inference")
     }
 }

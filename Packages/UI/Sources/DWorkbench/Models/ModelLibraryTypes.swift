@@ -370,10 +370,10 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var queueError: String? = nil
     public var queueErrorCode: String? = nil
     public var queueErrorArguments: [String: String]? = nil
-    public var aceRecoveryIssue: WorkflowIssue? = nil
+    public var aceRecoveryIssue: DIssue? = nil
     public var aceRecoveryRecord: ModelACERecoveryRecord? = nil
     public var aceRecoveryModelIDs: Set<ModelID> = []
-    public var aceFinalizationIssues: [ModelID: WorkflowIssue] = [:]
+    public var aceFinalizationIssues: [ModelID: DIssue] = [:]
 }
 
 /// The exact library-wide journal shown by the recovery banner.
@@ -435,7 +435,7 @@ public enum ModelLibraryError: Error, LocalizedError, Sendable {
     case storage(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     case insufficientSpace(required: UInt64, available: UInt64)
     /// Presentation metadata does not change the typed failure or its raw diagnostic.
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         let code: String
         let arguments: [String: String]
         switch self {
@@ -455,7 +455,7 @@ public enum ModelLibraryError: Error, LocalizedError, Sendable {
         case .insufficientSpace(let required, let available):
             code = "model.failure.insufficientSpaceBytes"; arguments = ["required": String(required), "available": String(available)]
         }
-        return WorkflowIssue(errorDescription ?? "", code: code, arguments: arguments)
+        return DIssue(errorDescription ?? "", code: code, arguments: arguments)
     }
     public var errorDescription: String? {
         switch self {
@@ -717,7 +717,7 @@ extension ModelLibrarySnapshot {
 extension ModelRecord {
     mutating func retainFailure(_ failure: any Error) {
         error = failure.localizedDescription
-        let issue = WorkflowIssue.presentation(for: failure)
+        let issue = DIssue.presentation(for: failure)
         errorCode = issue?.code ?? "modelManagement.operationFailed"
         errorArguments = issue?.arguments
         spaceFailure = ModelSpaceFailure(error: failure)

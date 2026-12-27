@@ -31,7 +31,7 @@ struct SharedLibraryTagPresentation {
     var tagPresentation = SharedLibraryTagPresentation()
     private(set) var items: [WorkflowAssetReference: SharedLibraryItem] = [:]
     private(set) var identity: Identity?
-    private(set) var failure: WorkflowIssue?
+    private(set) var failure: DIssue?
     private(set) var isLoading = false
     private var generation: UUID?
     func invalidate() { generation = nil; identity = nil; items = [:]; failure = nil; isLoading = false }

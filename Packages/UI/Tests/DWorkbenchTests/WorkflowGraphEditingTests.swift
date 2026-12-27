@@ -16,7 +16,7 @@ struct WorkflowGraphEditingTests {
         #expect(result.id == root.id); #expect(result.revision != root.revision)
         #expect(try WorkflowGraphEditing.body(in: result, path: path).nodes[0].title == "中文 👩🏽‍🎨")
         #expect(try WorkflowGraphEditing.body(in: result, path: [.init(nodeID: branch.id, slot: "otherwise")]) == no)
-        #expect(throws: WorkflowIssue.self) { try WorkflowGraphEditing.body(in: root, path: [.init(nodeID: UUID(), slot: "then")]) }
-        #expect(throws: WorkflowIssue.self) { try WorkflowGraphEditing.replacingBody(in: root, path: path, with: .init()) }
+        #expect(throws: DIssue.self) { try WorkflowGraphEditing.body(in: root, path: [.init(nodeID: UUID(), slot: "then")]) }
+        #expect(throws: DIssue.self) { try WorkflowGraphEditing.replacingBody(in: root, path: path, with: .init()) }
     }
 }

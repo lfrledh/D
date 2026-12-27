@@ -57,12 +57,12 @@ struct ProjectFilesMessage {
             case .externalModification: return .init(key: "files.error.projectChanged", diagnostic: diagnostic)
             case .alreadyExists: return .init(key: "files.exists", diagnostic: diagnostic)
             default:
-                if let presentation = WorkflowIssue.presentation(for: error), let code = presentation.code {
+                if let presentation = DIssue.presentation(for: error), let code = presentation.code {
                     return .init(key: code, arguments: presentation.arguments ?? [:], diagnostic: diagnostic)
                 }
             }
         }
-        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
+        if let issue = DIssue.presentation(for: error), let code = issue.code {
             return .init(key: code, arguments: issue.arguments ?? [:], diagnostic: diagnostic)
         }
         let issue = AssetFileOperationFailure.classify(error)
@@ -72,7 +72,7 @@ struct ProjectFilesMessage {
     // Diagnostic values describe identity and failure facts, never a translated sentence.
     private static func details(_ error: any Error) -> String {
         var fields: [String: String] = [:]
-        if let issue = WorkflowIssue.presentation(for: error) {
+        if let issue = DIssue.presentation(for: error) {
             fields = issue.arguments ?? [:]; fields["code"] = issue.code
         } else if let failure = error as? AssetFileOperationFailure {
             fields = failure.presentationArguments

@@ -55,7 +55,7 @@ private final class SessionRecordingDevice: AudioRecordingDevice {
         self.completion = completion
         return true
     }
-    func stop(error: WorkflowIssue?) -> AudioRecordingResult {
+    func stop(error: DIssue?) -> AudioRecordingResult {
         stopCount += 1
         if corruptOnStop, let descriptor = try? capture.duplicateDescriptor() {
             defer { Darwin.close(descriptor) }
@@ -94,7 +94,7 @@ private final class SessionAudioFactory: AudioTransportDeviceFactory {
         permissionContinuation?.resume(returning: value)
         permissionContinuation = nil
     }
-    func makePlayback(url: URL, expected: DWorkbench.AudioFormatInfo) throws -> any AudioPlaybackDevice {
+    func makePlayback(url: URL, expected: DDocuments.AudioFormatInfo) throws -> any AudioPlaybackDevice {
         let device = SessionPlaybackDevice()
         playbacks.append(device)
         return device
@@ -520,7 +520,7 @@ struct ProjectAudioSessionTests {
         do {
             try await subject.saveDocumentEdits(documentID: documentID, navigationEpoch: subject.navigationEpoch)
             Issue.record("Unsubmitted audio input must retain its save gate")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "audio.navigation.unsubmitted")
         }
         #expect(!(await subject.requestClose()))

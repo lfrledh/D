@@ -37,7 +37,7 @@ private final class NoHardwareAudioFactory: AudioTransportDeviceFactory {
         return false
     }
 
-    func makePlayback(url: URL, expected: AudioFormatInfo) throws -> any AudioPlaybackDevice {
+    func makePlayback(url: URL, expected: DDocuments.AudioFormatInfo) throws -> any AudioPlaybackDevice {
         AssemblyPlaybackDevice()
     }
 
@@ -339,7 +339,7 @@ struct AudioWorkbenchAssemblyTests {
         let code = try #require(model.projectSession.errorCode)
         #expect(code == "workbench.native.microphoneUnavailable")
         let language = UILanguageStore(preferredLanguages: [locale])
-        let issue = WorkflowIssue(try #require(model.errorMessage), code: code,
+        let issue = DIssue(try #require(model.errorMessage), code: code,
                                   arguments: model.projectSession.errorArguments)
         let summary = workbenchIssueSummary(issue, language: language)
         #expect(summary == language.text(code, fallback: "—"))

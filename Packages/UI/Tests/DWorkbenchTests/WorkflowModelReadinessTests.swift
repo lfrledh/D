@@ -11,7 +11,7 @@ private actor ReadinessEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         submissions += 1
         lastModel = request.model
-        throw WorkflowIssue("Readiness checks must not generate")
+        throw DIssue("Readiness checks must not generate")
     }
 }
 
@@ -28,7 +28,7 @@ private actor ReadinessValidator {
             suspendNext = false
             let fail = failSuspended
             await withCheckedContinuation { pending.append($0) }
-            if fail { throw WorkflowIssue("old inspection failed after a new installation was selected") }
+            if fail { throw DIssue("old inspection failed after a new installation was selected") }
         }
     }
     var waiting: Bool { !pending.isEmpty }
@@ -50,9 +50,9 @@ struct WorkflowModelReadinessTests {
             let operation = "d.image.generate"
             let recipe = WorkflowImageRecipe(preflight: { node, _ in
                 if node.parameters["loadingStrategy"] == .text("ssdLayered") {
-                    throw WorkflowIssue("Fixture rejects layered loading")
+                    throw DIssue("Fixture rejects layered loading")
                 }
-            }, ordered: { _, _, _, _ in throw WorkflowIssue("Must not generate") })
+            }, ordered: { _, _, _, _ in throw DIssue("Must not generate") })
             let validator = ReadinessValidator()
             let adapter = WorkflowModelAdapter(kind: .image, modelRevision: other.revision,
                 operationID: operation, title: other.title, backendID: "fixture.other",
@@ -157,7 +157,7 @@ struct WorkflowModelReadinessTests {
                 }
                 _ = commit?()
                 Issue.record("Oversize binding passed installation selection")
-            } catch let issue as WorkflowIssue {
+            } catch let issue as DIssue {
                 #expect(issue.code == "project.failure.quickRecordSizeLimit")
             }
             #expect(checked)
@@ -234,7 +234,7 @@ struct WorkflowModelReadinessTests {
             try fixture.bytes.write(to: second.appendingPathComponent("weights.bin"))
             let oldID = try #require(try WorkflowModelBookmarks(settings: fixture.settings).installation(for: fixture.identity))
             let owner = await fixture.owner(at: "registration-owner")
-            await #expect(throws: WorkflowIssue.self) { try await owner.registerExplicitModel(at: second, kind: .image, preserveExistingBinding: true) }
+            await #expect(throws: DIssue.self) { try await owner.registerExplicitModel(at: second, kind: .image, preserveExistingBinding: true) }
             #expect(owner.workflowInstallationID(for: fixture.identity) == oldID)
             #expect(try await fixture.library.resolve(oldID).directory.path == fixture.model.path)
             #expect(await fixture.library.snapshot().records.count == 2, "A newly registered copy is retained without rebinding the old target")
@@ -270,7 +270,7 @@ struct WorkflowModelReadinessTests {
                 do {
                     _ = try await owner.selectWorkflowInstallation(id: newID) { _ in
                         validationCalled = true
-                        guard targetCurrent else { throw WorkflowIssue("fixture target changed") }
+                        guard targetCurrent else { throw DIssue("fixture target changed") }
                     }
                     Issue.record("Late selection should have been rejected")
                 } catch { #expect(error.localizedDescription == "fixture target changed") }
@@ -990,7 +990,7 @@ extension WorkflowModelReadinessTests {
                 do {
                     _ = try await service.executeCall(.init(node: capturedNode, stepID: UUID(), inputs: [:], graphID: graph.id))
                 } catch {
-                    cause = WorkflowIssue.presentation(for: error)?.arguments?["causeCode"]
+                    cause = DIssue.presentation(for: error)?.arguments?["causeCode"]
                 }
                 await service.finish()
                 if let expected { #expect(cause == expected) }
@@ -1035,7 +1035,7 @@ extension WorkflowModelReadinessTests {
             try #require(current.installation == second)
             // The graph, operation, preference and target have not changed.
             _ = try canvas.validateAutomaticModel(current, for: target)
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 _ = try canvas.validateAutomaticModel(captured, for: target)
             }
             #expect(await fixture.engine.submissions == 0)

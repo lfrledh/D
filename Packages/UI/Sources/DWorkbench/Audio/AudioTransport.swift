@@ -11,16 +11,16 @@ public enum AudioTransportState: Sendable, Equatable {
 struct AudioRecordingResult: Sendable, Equatable {
     let url: URL?
     let error: String?
-    let presentation: WorkflowIssue?
-    init(url: URL?, error: String?, presentation: WorkflowIssue? = nil) {
+    let presentation: DIssue?
+    init(url: URL?, error: String?, presentation: DIssue? = nil) {
         self.url = url; self.error = error; self.presentation = presentation
     }
-    init(url: URL?, issue: WorkflowIssue?) {
+    init(url: URL?, issue: DIssue?) {
         self.init(url: url, error: issue?.reason, presentation: issue)
     }
-    var issue: WorkflowIssue? {
+    var issue: DIssue? {
         if let presentation { return presentation }
-        return error.map { WorkflowIssue($0, code: "workflow.stepStatus.failed") }
+        return error.map { DIssue($0, code: "workflow.stepStatus.failed") }
     }
 }
 
@@ -44,12 +44,12 @@ struct AudioRecordingResult: Sendable, Equatable {
     func start(
         completion: @escaping @MainActor @Sendable (AudioRecordingResult) -> Void
     ) throws -> Bool
-    func stop(error: WorkflowIssue?) -> AudioRecordingResult
+    func stop(error: DIssue?) -> AudioRecordingResult
 }
 
 @MainActor protocol AudioTransportDeviceFactory: AnyObject {
     func requestRecordPermission() async -> Bool
-    func makePlayback(url: URL, expected: AudioFormatInfo) throws -> any AudioPlaybackDevice
+    func makePlayback(url: URL, expected: DDocuments.AudioFormatInfo) throws -> any AudioPlaybackDevice
     func makeRecording(capture: AudioCaptureFile) throws -> any AudioRecordingDevice
 }
 
@@ -80,7 +80,7 @@ public final class AudioTransport: NSObject {
     private let deviceFactory: any AudioTransportDeviceFactory
     private var playback: (any AudioPlaybackDevice)?
     private var recording: (any AudioRecordingDevice)?
-    private var playbackFormat: AudioFormatInfo?
+    private var playbackFormat: DDocuments.AudioFormatInfo?
     private var playbackRange: AudioFrameRange?
     private var playbackEpoch: UInt64 = 0
     private var recordingEpoch: UInt64 = 0
@@ -102,7 +102,7 @@ public final class AudioTransport: NSObject {
 
     public func preparePlayback(
         url: URL,
-        format: AudioFormatInfo,
+        format: DDocuments.AudioFormatInfo,
         range: AudioFrameRange? = nil,
         policy: AudioInspectionPolicy = .original
     ) throws {
@@ -263,7 +263,7 @@ public final class AudioTransport: NSObject {
             let message = "没有麦克风使用许可"
             state = .failed
             let issue = AudioMediaError.unavailable(message, presentationCode: "media.audio.microphonePermissionMissing")
-            presentIssue(WorkflowIssue(message, code: "media.audio.microphonePermissionMissing"))
+            presentIssue(DIssue(message, code: "media.audio.microphonePermissionMissing"))
             throw issue
         }
 
@@ -280,7 +280,7 @@ public final class AudioTransport: NSObject {
             guard recordingEpoch == epoch, state == .requestingPermission else { return }
             let candidate = try deviceFactory.makeRecording(capture: capture)
             guard recordingEpoch == epoch, state == .requestingPermission else {
-                _ = candidate.stop(error: WorkflowIssue("录音请求已取消", code: "media.audio.recordingCancelled"))
+                _ = candidate.stop(error: DIssue("录音请求已取消", code: "media.audio.recordingCancelled"))
                 return
             }
 
@@ -298,7 +298,7 @@ public final class AudioTransport: NSObject {
                 self.completeRecording(current, epoch: epoch, result: result)
             }
             guard started else {
-                let result = candidate.stop(error: WorkflowIssue("录音设备未能以 48 kHz 单声道 float32 PCM 启动", code: "media.audio.recordingPCMStartFailed"))
+                let result = candidate.stop(error: DIssue("录音设备未能以 48 kHz 单声道 float32 PCM 启动", code: "media.audio.recordingPCMStartFailed"))
                 completeRecording(candidate, epoch: epoch, result: result)
                 throw AudioMediaError.unavailable(result.error ?? "录音设备未能启动", presentationCode: result.issue?.code ?? "media.audio.recordingPCMStartFailed", arguments: result.issue?.arguments ?? [:])
             }
@@ -369,15 +369,15 @@ public final class AudioTransport: NSObject {
     /// Surfaces a rejected operation while preserving any active playback or recording ownership.
     public func present(_ error: Error) { presentIssue(audioIssue(error)) }
 
-    private func presentIssue(_ issue: WorkflowIssue?) {
+    private func presentIssue(_ issue: DIssue?) {
         errorMessage = issue?.reason
         errorCode = issue?.code
         errorArguments = issue?.arguments ?? [:]
     }
 
-    private func recordingResultIssue(_ result: AudioRecordingResult) -> WorkflowIssue? {
+    private func recordingResultIssue(_ result: AudioRecordingResult) -> DIssue? {
         result.issue ?? (result.url == nil
-            ? WorkflowIssue("录音设备关闭时未返回保留文件", code: "media.audio.recordingFileNotReturned") : nil)
+            ? DIssue("录音设备关闭时未返回保留文件", code: "media.audio.recordingFileNotReturned") : nil)
     }
 
     private func finishPlayback(
@@ -389,7 +389,7 @@ public final class AudioTransport: NSObject {
         stopProgressTimer()
         positionFrame = endFrame
         if let error {
-            presentIssue(WorkflowIssue(error, code: "media.audio.playbackFailed"))
+            presentIssue(DIssue(error, code: "media.audio.playbackFailed"))
             state = .failed
         } else if state == .playing {
             state = .paused
@@ -460,7 +460,7 @@ public final class AudioTransport: NSObject {
 
     private func validatePlayback(
         url: URL,
-        format: AudioFormatInfo,
+        format: DDocuments.AudioFormatInfo,
         range: AudioFrameRange?,
         policy: AudioInspectionPolicy
     ) throws {
@@ -552,7 +552,7 @@ enum NativePCMFileValidator {
         container: AudioContainer,
         streamDescription actual: AudioStreamBasicDescription,
         frameCount: Int64,
-        expected: AudioFormatInfo
+        expected: DDocuments.AudioFormatInfo
     ) throws {
         let isFloat = actual.mFormatFlags & kAudioFormatFlagIsFloat != 0
         let isSignedInteger = actual.mFormatFlags & kAudioFormatFlagIsSignedInteger != 0
@@ -577,7 +577,7 @@ private final class AVFoundationAudioDeviceFactory: AudioTransportDeviceFactory 
 
     func makePlayback(
         url: URL,
-        expected: AudioFormatInfo
+        expected: DDocuments.AudioFormatInfo
     ) throws -> any AudioPlaybackDevice {
         try AVFoundationPlaybackDevice(url: url, expected: expected)
     }
@@ -599,7 +599,7 @@ private final class AVFoundationPlaybackDevice: AudioPlaybackDevice {
     private var segmentEnd: Int64 = 0
     private var pausedFrame: Int64 = 0
 
-    init(url: URL, expected: AudioFormatInfo) throws {
+    init(url: URL, expected: DDocuments.AudioFormatInfo) throws {
         let native = try NativeAudioFileDescription(url: url)
         let file = try AVAudioFile(forReading: url)
         try NativePCMFileValidator.validate(

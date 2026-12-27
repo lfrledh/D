@@ -59,7 +59,7 @@ extension QuickCreationState {
         do {
             _ = try checkedPublication()
             return true
-        } catch let issue as WorkflowIssue where issue.code == "project.failure.quickRecordSizeLimit" {
+        } catch let issue as DIssue where issue.code == "project.failure.quickRecordSizeLimit" {
             return false
         }
     }

@@ -11,7 +11,7 @@ private actor LocalizationNoInferenceEngine: InferenceEngine {
 
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
-        throw WorkflowIssue("Localization hosting must not execute inference")
+        throw DIssue("Localization hosting must not execute inference")
     }
 }
 
@@ -29,8 +29,8 @@ struct WorkflowLocalizationTests {
         let runtime = WorkbenchSession(engine: engine, backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("Copy fixture does not resolve a model") },
-            resolveImage: { throw WorkflowIssue("Copy fixture does not resolve a model") }))
+            resolveText: { throw DIssue("Copy fixture does not resolve a model") },
+            resolveImage: { throw DIssue("Copy fixture does not resolve a model") }))
         let language = UILanguageStore(preferredLanguages: ["en"])
         controller.creationText = { key, fallback in language.text(key, fallback: fallback) }
         await controller.load()
@@ -306,8 +306,8 @@ struct WorkflowLocalizationTests {
         let services = WorkflowServices(
             store: projectStore,
             session: runtime,
-            resolveText: { throw WorkflowIssue("Localization hosting must not resolve a model") },
-            resolveImage: { throw WorkflowIssue("Localization hosting must not resolve a model") }
+            resolveText: { throw DIssue("Localization hosting must not resolve a model") },
+            resolveImage: { throw DIssue("Localization hosting must not resolve a model") }
         )
         let controller = WorkflowController(services: services)
         await controller.load()

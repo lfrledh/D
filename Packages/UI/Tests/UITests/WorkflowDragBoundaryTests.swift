@@ -48,7 +48,7 @@ struct WorkflowDragBoundaryTests {
         let folder = SharedLibraryBrowserScope.folder(UUID())
         let foreign = WorkflowLibrarySource.asset(.init(projectID: UUID(), assetID: asset,
             kind: .image, sha256: String(repeating: "b", count: 64)))
-        #expect(throws: WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
+        #expect(throws: DIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
             try SharedLibraryBrowserLogic.collectionPayload([.library(owner: owner, sources: [source, foreign])], owner: owner, into: folder)
         }
         for value in transfers.suffix(2) {
@@ -56,7 +56,7 @@ struct WorkflowDragBoundaryTests {
             #expect(payload.owner == owner && payload.items.count == 1)
             for other in [WorkflowAssetLibraryOwner(projectID: UUID(), instanceID: instance),
                           WorkflowAssetLibraryOwner(projectID: project, instanceID: UUID())] {
-                #expect(throws: WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
+                #expect(throws: DIssue("invalidDrop", code: "baseline02.library.invalidDrop")) {
                     try SharedLibraryBrowserLogic.collectionPayload([value], owner: other, into: folder)
                 }
             }

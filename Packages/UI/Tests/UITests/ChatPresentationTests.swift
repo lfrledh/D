@@ -9,7 +9,7 @@ import XCTest
 
 private actor ChatPresentationNoInference: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("Presentation fixture must not run inference")
+        throw DIssue("Presentation fixture must not run inference")
     }
 }
 
@@ -496,7 +496,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
 
     @Test func quickPitchHasNoEmptyPromptPlateAndUsesSharedCenter() async throws {
         let (_, model, store, root) = try await fixture(ChatState())
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Layout must not infer") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Layout must not infer") }
         await quick.load()
         quick.select(operationID: "d.music.pitch", modelID: "fixture:exact-pitch")
         let draftID = quick.draft?.id
@@ -528,7 +528,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         var state = ChatState(); let session = ChatSession(title: "Shared sidebar fixture")
         state.sessions = [session]; state.selectedSessionID = session.id
         let (_, model, store, root) = try await fixture(state)
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No inference permitted") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No inference permitted") }
         await quick.load()
         let sidebars = WorkbenchSidebarState(); sidebars.trailing = true
         let host = NSHostingView(rootView: QuickGenerationView(quick: quick, model: model,
@@ -561,7 +561,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         var state = ChatState(); let session = ChatSession(title: "Layout owner")
         state.sessions = [session]; state.selectedSessionID = session.id
         let (chat, model, store, root) = try await fixture(state, withWorkflowOwner: true)
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Layout must not infer") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Layout must not infer") }
         await quick.load()
         let controller = try #require(model.projectSession.workflow)
         let graphs = controller.graphs
@@ -2320,7 +2320,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
                 try await Task.sleep(for: .milliseconds(10))
             }
             guard distanceToBottom() <= 28 else {
-                throw WorkflowIssue("Replay fixture did not follow its completed sibling to the bottom: \(distanceToBottom())")
+                throw DIssue("Replay fixture did not follow its completed sibling to the bottom: \(distanceToBottom())")
             }
             print("D_DYNAMIC_BOTTOM", "replay followed completed sibling", distanceToBottom())
             XCTAssertEqual(chat.selectedSession?.messages.count, 7)
@@ -2644,7 +2644,7 @@ extension ChatPresentationTests {
 
     @Test func imageBoxBlankSpaceStartsTyping() async throws {
         let (_, model, store, root) = try await fixture(ChatState())
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Focus must not infer") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Focus must not infer") }
         await quick.load()
         quick.selectCategory(.image)
         if quick.draft == nil { quick.select(operationID: "d.image.generate", modelID: "fixture:image") }
@@ -2670,7 +2670,7 @@ extension ChatPresentationTests {
 
     @Test func invalidSeedNoticeStaysBelowTheDescription() async throws {
         let (_, model, store, root) = try await fixture(ChatState())
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Layout must not infer") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Layout must not infer") }
         await quick.load()
         quick.selectCategory(.image)
         if quick.draft == nil { quick.select(operationID: "d.image.generate", modelID: "fixture:image") }

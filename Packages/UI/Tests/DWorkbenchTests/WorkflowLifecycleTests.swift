@@ -42,7 +42,7 @@ extension WorkflowLifecycleTests {
         var resolutions = 0
         let services = WorkflowServices(store: store, session: session) { _, _ in
             resolutions += 1
-            throw WorkflowIssue("Offline fixture", code: "state.failure.installedModelRequiredForNode")
+            throw DIssue("Offline fixture", code: "state.failure.installedModelRequiredForNode")
         }
         var node = try #require(WorkflowRegistry.standard.operation(operation)).definition.makeNode()
         let id = "image:" + modelRevision
@@ -67,11 +67,11 @@ extension WorkflowLifecycleTests {
         do {
             try await services.checkPlannedModel(node, kind: .image, hasReference: false)
             Issue.record("Missing installation accepted during preflight")
-        } catch let issue as WorkflowIssue { #expect(issue.code == expected) }
+        } catch let issue as DIssue { #expect(issue.code == expected) }
         do {
             _ = try await services.prepare(WorkflowGraph(nodes: [node]), nodes: [node.id])
             Issue.record("Missing installation accepted during preparation")
-        } catch let issue as WorkflowIssue { #expect(issue.code == expected) }
+        } catch let issue as DIssue { #expect(issue.code == expected) }
         #expect(resolutions == (offered ? 2 : 0))
         #expect(await engine.requests.isEmpty)
         controller.copySelected()
@@ -283,7 +283,7 @@ extension WorkflowLifecycleTests {
             do {
                 try await c.publishGraphTool(name: invalidName, registration: registration, expectedGraphID: graph.id, expectedRevision: graph.revision)
                 Issue.record("Invalid name was published")
-            } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools.invalidName") }
+            } catch { #expect((error as? DIssue)?.code == "workflow.language.tools.invalidName") }
             #expect(c.graph == graph && c.tools.isEmpty)
             #expect(try await store.workflowState().archive == archiveBeforeName)
         }
@@ -295,7 +295,7 @@ extension WorkflowLifecycleTests {
         c.openToolCopy(reference)
         let copy = try #require(c.graph)
         #expect(copy.toolSource == reference && copy.name == "Named tool · 编辑副本")
-        c.beforeHistorySave = { throw WorkflowIssue("publication failure") }
+        c.beforeHistorySave = { throw DIssue("publication failure") }
         await #expect(throws: (any Error).self) {
             try await c.publishGraphTool(name: "Named tool", registration: registration, expectedGraphID: copy.id, expectedRevision: copy.revision)
         }
@@ -521,7 +521,7 @@ extension WorkflowLifecycleTests {
         let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: reopened, session: session, resolveModel: { _, _ in
-            throw WorkflowIssue("Deciding a historical wait must not resolve a model")
+            throw DIssue("Deciding a historical wait must not resolve a model")
         })
         let recovered = WorkflowController(services: services); await recovered.load()
         #expect(recovered.runs.first == source)
@@ -696,7 +696,7 @@ extension WorkflowLifecycleTests {
             $0.address.path.contains { if case .item = $0 { true } else { false } } && c.canRerunCall($0)
         })
         var fail = true
-        c.beforeHistorySave = { if fail { throw WorkflowIssue("controlled derived history failure") } }
+        c.beforeHistorySave = { if fail { throw DIssue("controlled derived history failure") } }
         await c.rerunCall(.init(address: call.address, stepID: call.step.id))
         try #require(c.hasPendingSaves)
         let pendingID = try #require(c.runs.last?.id)
@@ -754,14 +754,14 @@ private actor WorkflowFixtureEngine: InferenceEngine {
             outputs = [.textDelta("清晨的花园 👩🏽‍🎨 e\u{301}")]; result = .init(metadata: ["fixture":"CPU", "stopReason":textStop])
         case .image(let input):
             let images = requests.filter { if case .image = $0.input { true } else { false } }
-            if failSecondImage && images.count == 2 { throw WorkflowIssue("controlled candidate failure") }
+            if failSecondImage && images.count == 2 { throw DIssue("controlled candidate failure") }
             let folder = directory.appendingPathComponent(request.id.uuidString + "-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("image.png")
             try workflowFixturePNG(width: input.width, height: input.height).write(to: url)
             let artifact = ArtifactReference(url: url, mediaType: "image/png")
             outputs = [.artifact(artifact)]; result = .init(artifacts: [artifact], metadata: ["fixture":"CPU"])
-        default: throw WorkflowIssue("fixture unsupported")
+        default: throw DIssue("fixture unsupported")
         }
         var record = InferenceExecutionRecord(request: request,
             backend: .init(id: backendID, version: "fixture", capabilities: [request.input.capability]), budget: 50)
@@ -839,22 +839,22 @@ struct WorkflowLifecycleTests {
         do {
             _ = try c.toolPublicationContext(expectedSelection: [output], expectedGraphID: before.id, expectedRevision: UUID())
             Issue.record("Changed revision was accepted")
-        } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools.selectionChanged") }
+        } catch { #expect((error as? DIssue)?.code == "workflow.language.tools.selectionChanged") }
         c.selectedGraphID = nil
         do {
             _ = try c.toolPublicationContext(expectedSelection: [output], expectedGraphID: before.id, expectedRevision: before.revision)
             Issue.record("Noneditable workflow was accepted")
-        } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools.notEditable") }
+        } catch { #expect((error as? DIssue)?.code == "workflow.language.tools.notEditable") }
         c.selectedGraphID = before.id; c.selectedNodeIDs = [output]
         for invalidName in ["", "  ", String(repeating: "x", count: 257), String(repeating: "字", count: 86)] {
             do {
                 try await c.publishSelection(name: invalidName, registration: registration, inputs: inputs, outputs: outputs, expectedSelection: [output], expectedGraphID: before.id, expectedRevision: before.revision)
                 Issue.record("Invalid selection name was published")
-            } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools.invalidName") }
+            } catch { #expect((error as? DIssue)?.code == "workflow.language.tools.invalidName") }
             #expect(c.graph == before && c.tools.isEmpty && c.selectedNodeIDs == [output])
             #expect(try await store.workflowState().archive == archiveBeforeName)
         }
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await c.publishSelection(name: "Stale", registration: registration, inputs: inputs, outputs: outputs,
                                          expectedSelection: [], expectedGraphID: before.id, expectedRevision: before.revision)
         }
@@ -863,8 +863,8 @@ struct WorkflowLifecycleTests {
             do {
                 _ = try c.toolPublicationContext(expectedSelection: [output], expectedGraphID: before.id, expectedRevision: before.revision)
                 Issue.record("Concurrent publication was accepted during saving")
-            } catch { #expect((error as? WorkflowIssue)?.code == "workflow.language.tools.saving") }
-            throw WorkflowIssue("controlled publication failure")
+            } catch { #expect((error as? DIssue)?.code == "workflow.language.tools.saving") }
+            throw DIssue("controlled publication failure")
         }
         do { try await c.publishSelection(name: "Tool", registration: registration, inputs: inputs, outputs: outputs, expectedSelection: [output], expectedGraphID: before.id, expectedRevision: before.revision); Issue.record("Expected save failure") }
         catch { #expect(error.localizedDescription.contains("controlled publication failure")) }
@@ -1095,7 +1095,7 @@ struct WorkflowLifecycleTests {
         // case, then block the next history write (failure or receipt) in both cases.
         c.beforeHistorySave = { [unowned c] in
             guard let step = c.runs.last?.steps.last, step.node.id == target, step.inputsBound == true else { return }
-            guard step.status == .running else { throw WorkflowIssue("Interrupted export history write") }
+            guard step.status == .running else { throw DIssue("Interrupted export history write") }
             if !published { c.clearDestination() }
         }
         await c.resume(runID: run.id)
@@ -1130,7 +1130,7 @@ struct WorkflowLifecycleTests {
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let recovered = WorkflowController(services: WorkflowServices(store: reopened, session: session) { _, _ in
-            throw WorkflowIssue("Export recovery must not acquire a model")
+            throw DIssue("Export recovery must not acquire a model")
         })
         await recovered.load()
         let interrupted = try #require(recovered.runs.last)
@@ -1198,7 +1198,7 @@ struct WorkflowLifecycleTests {
             _ = try await service.export(.data(.text("saved")), context: context)
             Issue.record("Missing checkpoint authorized a new export")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
+            #expect(DIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
         let receipt = try await store.exportWorkflowDatum(.text("saved"), format: "auto",
@@ -1245,7 +1245,7 @@ struct WorkflowLifecycleTests {
             shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
         let other = WorkflowController(services: WorkflowServices(store: reopened, session: session,
             defaultIdentity: { $0 == .text ? "text:fixture" : "image:fixture" }) { _, _ in
-                throw WorkflowIssue("Export-only run must not acquire a model")
+                throw DIssue("Export-only run must not acquire a model")
             })
         await other.load(); other.setDestination(b)
         await other.run(target: target, only: true)
@@ -1289,10 +1289,10 @@ struct WorkflowLifecycleTests {
             defer { service.clearPlanBindings() }
             return try await service.export(.data(.text("sample")), context: .init(node: export, stepID: step, inputs: [:], recoveringBoundStep: bound))
         }
-        await #expect(throws: WorkflowIssue.self) { _ = try await retry(UUID()) }
+        await #expect(throws: DIssue.self) { _ = try await retry(UUID()) }
         controller.setDestination(b)
-        await #expect(throws: WorkflowIssue.self) { _ = try await retry(step) }
-        await #expect(throws: WorkflowIssue.self) { _ = try await retry(step, legacy: true, bound: false) }
+        await #expect(throws: DIssue.self) { _ = try await retry(step) }
+        await #expect(throws: DIssue.self) { _ = try await retry(step, legacy: true, bound: false) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
         controller.setDestination(a)
         let wrote = try await retry(step)
@@ -1317,7 +1317,7 @@ struct WorkflowLifecycleTests {
         #expect(confirmed == first)
         let b = root.appendingPathComponent("alternate")
         try FileManager.default.createDirectory(at: b, withIntermediateDirectories: false)
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await store.exportWorkflowDatum(.text("original"), format: "json", name: "retry", exportID: id, directory: b, verifyOnly: true)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
@@ -1440,7 +1440,7 @@ struct WorkflowLifecycleTests {
             _ = try await controller.createBatchStage(selection: .through(n.id), pins: [], repetitions: 2,
                 expectedGraphID: g.id, expectedRevision: g.revision)
             Issue.record("A full archive admitted another batch")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "workflow.issue.batchStartUnavailable")
         }
         #expect(controller.batchStages == previousStages && controller.runs.count == ProjectStorageBudget.workflowRuns)
@@ -1459,7 +1459,7 @@ struct WorkflowLifecycleTests {
         await c.run(target: target, only: false)
         #expect(await engine.requests.count == 1)
         var fail = true
-        c.beforeHistorySave = { if fail { throw WorkflowIssue("initial history unavailable") } }
+        c.beforeHistorySave = { if fail { throw DIssue("initial history unavailable") } }
         await c.run(target: target, only: true)
         #expect(c.runs.last?.status == .interrupted)
         #expect(c.runs.last?.planCheckpoint?.state == .interrupted)
@@ -1561,7 +1561,7 @@ struct WorkflowLifecycleTests {
         let submit = WorkflowSubmitGate(); await engine.suspend(using: submit)
         c.addExample("text"); let target = try #require(c.graph?.nodes[1].id)
         c.beforeHistorySave = {
-            if failHistory && c.runs.last?.status == .cancelled { throw WorkflowIssue("cancel history unavailable") }
+            if failHistory && c.runs.last?.status == .cancelled { throw DIssue("cancel history unavailable") }
         }
         let work = Task { await c.run(target: target, only: false) }
         for _ in 0..<2000 {
@@ -1709,7 +1709,7 @@ struct WorkflowLifecycleTests {
         let document = try TextDraftDocument(text: "原文 e\u{301}")
         let editor = ProjectTextController(document: document, engine: engine, backendID: "fixture.text",
             recordRewrite: { candidate in
-                if failure.fails { throw WorkflowIssue("controlled unavailable output") }
+                if failure.fails { throw DIssue("controlled unavailable output") }
                 _ = try await store.publishWorkflowAsset(data: Data(candidate.replacement.utf8), mediaType: "text/plain",
                     name: "candidate", operationID: "d.text.rewrite", request: candidate.request,
                     details: try candidate.executionDetails(), assetID: candidate.runID)
@@ -1896,7 +1896,7 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let other = WorkflowController(services: WorkflowServices(store: reopened, session: session) { _, _ in throw WorkflowIssue("no model") })
+        let other = WorkflowController(services: WorkflowServices(store: reopened, session: session) { _, _ in throw DIssue("no model") })
         await other.load()
         let slice = try WorkflowScopePlanner.select(graph: #require(other.graph), selection: .through(target), tools: other.tools, registry: other.registry)
         let error = await other.previewIssue(in: slice, allowReuse: true)
@@ -1967,7 +1967,7 @@ struct WorkflowLifecycleTests {
         await #expect(throws: (any Error).self) {
             _ = try await store.publishWorkflowAsset(data: text, mediaType: "text/plain", metadata: .init(), name: "原文", parents: [],
                 operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: id,
-                checkpoint: { if case .beforeManifest = $0 { throw WorkflowIssue("simulated disk full") } })
+                checkpoint: { if case .beforeManifest = $0 { throw DIssue("simulated disk full") } })
         }
         #expect(try Data(contentsOf: store.rootURL.appendingPathComponent("project.json")) == oldBytes)
         #expect(await store.snapshot().assets.isEmpty)
@@ -2014,7 +2014,7 @@ struct WorkflowLifecycleTests {
             do {
                 _ = try await reopened.chatSessionBackupPlan(sessionID: selected.id, expectedChatRevision: revision)
                 Issue.record("An unreadable workflow must not become an empty dependency archive")
-            } catch let issue as WorkflowIssue {
+            } catch let issue as DIssue {
                 #expect(issue.code == "chat.issue.backupWorkflowUnavailable")
                 #expect(issue.reason == state.readOnlyReason)
             }
@@ -2022,7 +2022,7 @@ struct WorkflowLifecycleTests {
             let runtime = WorkbenchSession(engine: engine, backendID: "fixture",
                 status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
             let readonly = WorkflowController(services: WorkflowServices(store: reopened, session: runtime,
-                resolveModel: { _, _ in throw WorkflowIssue("Readonly must not run") }))
+                resolveModel: { _, _ in throw DIssue("Readonly must not run") }))
             await readonly.load()
             #expect(readonly.readOnlyReason != nil && !readonly.canEditCanvas)
             let assets = await reopened.snapshot().assets
@@ -2065,7 +2065,7 @@ struct WorkflowLifecycleTests {
         try #require(c.batchStages[0].attempts.map(\.state) == [.waiting, .queued])
         let parent = c.runs[0], queued = c.runs[1]
         let gate = WorkflowSaveSwitch()
-        c.beforeHistorySave = { if gate.fails { throw WorkflowIssue("stop queue save failed") } }
+        c.beforeHistorySave = { if gate.fails { throw DIssue("stop queue save failed") } }
         await c.stopBatchQueue(stage)
         #expect(c.hasPendingSaves && c.batchStages[0].state == .cancelled)
         #expect(c.runs[0] == parent && c.runs[1].planCheckpoint?.records == queued.planCheckpoint?.records)
@@ -2097,7 +2097,7 @@ struct WorkflowLifecycleTests {
         let gate = WorkflowSaveSwitch()
         c.beforeHistorySave = {
             if gate.fails && c.runs.last?.steps.contains(where: { $0.node.id == first.id && $0.status == .completed }) == true {
-                throw WorkflowIssue("save-only downstream counterexample")
+                throw DIssue("save-only downstream counterexample")
             }
         }
         await c.run(target: second.id, only: false)
@@ -2134,7 +2134,7 @@ struct WorkflowLifecycleTests {
         await c.load()
         let id = try #require(c.runs.first?.id), before = c.callRecords(runID: id)
         let gate = WorkflowSaveSwitch()
-        c.beforeHistorySave = { if gate.fails { throw WorkflowIssue("paused stop save failed") } }
+        c.beforeHistorySave = { if gate.fails { throw DIssue("paused stop save failed") } }
         await c.stopPausedRun(runID: id)
         #expect(c.pendingPausedStopRunID == id && c.hasPendingSaves)
         #expect(c.runs.first?.planCheckpoint?.state == .cancelled && c.runs.first?.status == .cancelled)
@@ -2157,7 +2157,7 @@ struct WorkflowLifecycleTests {
         c.addExample("text"); let rewrite = try #require(c.graph?.nodes[1].id)
         var fail = true
         c.beforeHistorySave = {
-            if fail && c.runs.last?.steps.last(where: { $0.node.operationID == "d.text.rewrite" })?.status == .completed { throw WorkflowIssue("history volume unavailable") }
+            if fail && c.runs.last?.steps.last(where: { $0.node.operationID == "d.text.rewrite" })?.status == .completed { throw DIssue("history volume unavailable") }
         }
         await c.run(target: rewrite, only: false)
         #expect(c.runs.last?.status == .saving); #expect(c.runs.last?.steps.last?.status == .completed)
@@ -2180,7 +2180,7 @@ struct WorkflowLifecycleTests {
         let original = try #require(generated.outputs["output"]?.candidates)
         #expect(original.filter { $0.asset != nil }.count == 2)
         var fail = true
-        c.beforeHistorySave = { if fail { throw WorkflowIssue("retry manifest failure") } }
+        c.beforeHistorySave = { if fail { throw DIssue("retry manifest failure") } }
         await c.retryFailedCandidates(stepID: generated.id)
         #expect(c.runs.last?.steps.last?.outputs["output"]?.candidates == original)
         #expect(await engine.requests.count == 4)
@@ -2319,7 +2319,7 @@ struct WorkflowLifecycleTests {
                 execute: { context, services in
                     let input = try #require(context.inputs["input"]?.asset)
                     let value = try await services.readText(input)
-                    guard value.count <= maximum else { throw WorkflowIssue("fixture capacity") }
+                    guard value.count <= maximum else { throw DIssue("fixture capacity") }
                     return .outputs(["output": .asset(try await services.publishText(id + ":" + value, parents: [input], context: context))])
                 })
         }
@@ -2336,7 +2336,7 @@ struct WorkflowLifecycleTests {
         #expect(try await c.services.readText(output) == "fixture.program.second:hello")
         let record = try #require(try await store.workflowState().archive?.assets.first { $0.reference == output })
         #expect(record.operationID == second.definition.id && record.parents == [parent])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             _ = try await first.execute(.init(node: first.definition.makeNode(), stepID: UUID(), inputs: input), c.services)
         }
         #expect(try await store.workflowState().archive?.assets.count == 2)
@@ -2387,7 +2387,7 @@ extension WorkflowLifecycleTests {
         var defaultID = "text:B"
         let services = WorkflowServices(store: store, session: session, defaultIdentity: { _ in defaultID }) { kind, id in
             #expect(kind == .text); resolved.append(id)
-            guard ["text:A", "text:B"].contains(id) else { throw WorkflowIssue("missing") }
+            guard ["text:A", "text:B"].contains(id) else { throw DIssue("missing") }
             return .init(identity: id, reference: .init(directory: root, revision: id), backendID: "fixture." + id,
                          release: { released.append(id) })
         }
@@ -2504,7 +2504,7 @@ extension WorkflowLifecycleTests {
         #expect(automatic.isAutomatic && automatic.identity == "text:fixture")
         let stale = WorkflowModelResolution(identity: automatic.identity, installation: ModelID(),
             source: automatic.source, blocker: nil)
-        #expect(throws: WorkflowIssue.self) { _ = try c.validateAutomaticModel(stale, for: target) }
+        #expect(throws: DIssue.self) { _ = try c.validateAutomaticModel(stale, for: target) }
         #expect(c.graph?.nodes[1] == node && c.isCurrent(target))
         c.bindModel(try c.validateAutomaticModel(automatic, for: target), to: target)
         let manual = try #require(c.graph?.nodes[1])
@@ -2573,7 +2573,7 @@ extension WorkflowLifecycleTests {
         let fixed = try #require(c.modelSelectionTarget())
         #expect(!fixed.canChangeModel && !fixed.canFollowDefault)
         let original = c.graph
-        #expect(throws: WorkflowIssue.self) { try fixed.validateSelection("text:other") }
+        #expect(throws: DIssue.self) { try fixed.validateSelection("text:other") }
         c.bindModel("text:other", to: fixed)
         c.followDefault(fixed)
         #expect(c.graph == original)
@@ -2882,7 +2882,7 @@ struct WorkflowLanguageServicesTests {
         var acquired = 0
         let service = WorkflowServices(store: store, session: session, registry: try .init(operations: [operation])) { _, identity in
             acquired += 1
-            guard acquired == 1 else { throw WorkflowIssue("Model volume is unavailable on retry") }
+            guard acquired == 1 else { throw DIssue("Model volume is unavailable on retry") }
             return .init(identity: identity, reference: .init(directory: store.rootURL), backendID: "text")
         }
         let moved = store.rootURL.appendingPathExtension("temporarily-unavailable")
@@ -2944,7 +2944,7 @@ struct WorkflowLanguageServicesTests {
         let store = try await ProjectStore.create(at: root(), name: "export formats")
         let engine = WorkflowFixtureEngine(directory: store.artifactDirectory)
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let service = WorkflowServices(store: store, session: session) { _, _ in throw WorkflowIssue("No model needed") }
+        let service = WorkflowServices(store: store, session: session) { _, _ in throw DIssue("No model needed") }
         service.destination = store.rootURL.deletingLastPathComponent()
         let ref = try await store.publishWorkflowAsset(data: workflowFixturePNG(), mediaType: "image/png", metadata: .init(width: 16, height: 12), name: "image", operationID: "fixture").record.reference
         var node = try #require(WorkflowRegistry.standard.operation("d.value.export")).definition.makeNode()
@@ -2966,7 +2966,7 @@ struct WorkflowLanguageServicesTests {
         let engine = WorkflowFixtureEngine(directory: store.artifactDirectory)
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let service = WorkflowServices(store: store, session: session) { _, _ in throw WorkflowIssue("No model needed") }
+        let service = WorkflowServices(store: store, session: session) { _, _ in throw DIssue("No model needed") }
         let node = WorkflowNode(operationID: "d.music.render", title: "corrupt")
         do {
             _ = try await service.publishMedia(Data("bad wave".utf8), mediaType: "audio/wav", parents: [],
@@ -3066,7 +3066,7 @@ extension WorkflowLifecycleTests {
             try await Task.sleep(for: .milliseconds(1))
         }
         Issue.record("Publication did not reach its controlled boundary")
-        throw WorkflowIssue("Timed out waiting for publication")
+        throw DIssue("Timed out waiting for publication")
     }
 
     @Test(arguments: ["switch", "delete", "close", "cancel", "busy", "failure"])
@@ -3075,7 +3075,7 @@ extension WorkflowLifecycleTests {
         c.addExample("text")
         let target = try #require(c.canvasInsertionTarget())
         let gate = WorkflowSubmitGate()
-        c.afterTextPublication = { await gate.wait(); if change == "failure" { throw WorkflowIssue("controlled handoff failure") } }
+        c.afterTextPublication = { await gate.wait(); if change == "failure" { throw DIssue("controlled handoff failure") } }
         let operation = Task { await c.publishText("immutable publication", origin: "repair-fixture", target: target) }
         try await waitForRepairGate(gate)
         let ref = try #require(try await store.workflowState().archive?.assets.last?.reference)
@@ -3320,7 +3320,7 @@ extension WorkflowLifecycleTests {
     @Test func publicationHistorySaveFailureRetainsAssetAndRetryDoesNotRepublish() async throws {
         let (_, store, _, c) = try await fixture()
         c.addExample("text")
-        c.beforeHistorySave = { throw WorkflowIssue("controlled history write failure") }
+        c.beforeHistorySave = { throw DIssue("controlled history write failure") }
         await c.publishText("saved independently", origin: "fixture")
         let ref = try #require(c.graph?.nodes.last?.assetReference)
         #expect(c.hasPendingSaves && c.errorMessage?.contains("已保存") == true)
@@ -3534,7 +3534,7 @@ extension WorkflowLifecycleTests {
             c.selectedNodeIDs = [target.nodeID]
             c.deleteSelected() // A real target invalidation, not a rejected cross-model edit.
         }
-        #expect(throws: WorkflowIssue.self) { try owner.checkWorkflowModelRegistration(target: target, controller: c) }
+        #expect(throws: DIssue.self) { try owner.checkWorkflowModelRegistration(target: target, controller: c) }
         let graphBefore = c.graph
         await probe.gate.open(); await registration.value
         #expect(c.graph == graphBefore)
@@ -3543,7 +3543,7 @@ extension WorkflowLifecycleTests {
         #expect(owner.explicitModelChoices.contains { $0.id == "text:pending-registered" })
         await executionGate.open(); await execution?.value
         #expect(await owner.requestClose())
-        #expect(throws: WorkflowIssue.self) { try owner.checkWorkflowModelRegistration(target: target, controller: c) }
+        #expect(throws: DIssue.self) { try owner.checkWorkflowModelRegistration(target: target, controller: c) }
     }
 }
 
@@ -3610,7 +3610,7 @@ extension WorkflowLifecycleTests {
             probe.resolutions += 1
             #expect(kind == .image && identity == "image:frozen")
             if let resolveGate { await resolveGate.wait() }
-            guard probe.modelAvailable else { throw WorkflowIssue("controlled image model unavailable") }
+            guard probe.modelAvailable else { throw DIssue("controlled image model unavailable") }
             return .init(identity: identity, reference: .init(directory: root, revision: "fixture", installationID: probe.executable),
                 backendID: "fixture.image", installationID: probe.selected,
                 imageRecipe: .klein(capability: .scalableKlein4B), release: { probe.releases += 1 })
@@ -3650,7 +3650,7 @@ extension WorkflowLifecycleTests {
                 (failurePoint == "ledger" && c.batchStages.first?.attempts.first?.state == .completed)
             if reachedFailurePoint && !didFailHistory {
                 didFailHistory = true
-                throw WorkflowIssue("save-only \(failurePoint) history failure")
+                throw DIssue("save-only \(failurePoint) history failure")
             }
         }
         await c.retryBatchSaving(stage)
@@ -3776,7 +3776,7 @@ extension WorkflowLifecycleTests {
         #expect(coldRecord.request == frozenRequest && coldRecord.stepID == saved.attemptID)
         #expect(frozenRequest.id == saved.attemptID && coldRecord.operationID == step.node.operationID)
         #expect(coldRecord.parents == step.inputs.values.flatMap { $0.datum?.assetReferences ?? [] })
-        guard case .image(let imageRequest) = frozenRequest.input else { throw WorkflowIssue("Expected frozen image request") }
+        guard case .image(let imageRequest) = frozenRequest.input else { throw DIssue("Expected frozen image request") }
         #expect(imageRequest.prompt == step.node.parameters["promptText"]?.string)
         #expect(imageRequest.seed == UInt64(pending.seed))
         #expect(imageRequest.width == step.node.parameters["width"]?.integer && imageRequest.height == step.node.parameters["height"]?.integer)
@@ -3848,7 +3848,7 @@ extension WorkflowLifecycleTests {
         let coldRecord = try #require(try await reopened.workflowState().archive?.assets.first { $0.reference == ref })
         let coldAsset = try #require(await reopened.snapshot().assets.first { $0.id == ref.assetID })
         #expect(coldRecord == liveRecord && coldAsset.metadata.imageContentSHA256 == hash)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("Cold saved-result inspection must not acquire a model") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("Cold saved-result inspection must not acquire a model") }
         await restored.load()
         #expect(restored.state.runs.last == savedRun && restored.pendingSaveRunID == nil)
         await restored.retrySave(); try await restored.prepareForTermination()
@@ -3889,7 +3889,7 @@ extension WorkflowLifecycleTests {
         defer { try? f.restoreDestination() }
         await f.engine.configure(action: {
             let submitted = await f.engine.requests.count
-            if submitted == 1 { throw WorkflowIssue("ordinary earlier candidate failure") }
+            if submitted == 1 { throw DIssue("ordinary earlier candidate failure") }
             if submitted == 2 { try FileManager.default.moveItem(at: f.destination.rootURL, to: f.moved) }
         })
         await c.run(target: f.nodeID, only: false)
@@ -4195,7 +4195,7 @@ extension WorkflowLifecycleTests {
         }
         let plan = try await c.collectedQuickWorkflow(for: copy, from: f.destination, target: target, isCurrent: { true })
         #expect(plan.nodes[0].parameters["text"] == .text("Moon garden") && c.graphs.isEmpty)
-        c.beforeHistorySave = { throw WorkflowIssue("Controlled recipe save failure") }
+        c.beforeHistorySave = { throw DIssue("Controlled recipe save failure") }
         await #expect(throws: (any Error).self) {
             try await c.addCollectedQuickWorkflow(for: copy, from: f.destination, target: target, isCurrent: { true })
         }
@@ -4258,7 +4258,7 @@ extension WorkflowLifecycleTests {
             // Return a real factory error, not a failed test assertion about a missing run.
             if serviceAttempts == 1 {
                 #expect(current.state.runs.isEmpty && saving.isEmpty && current.activeRunID == nil)
-                throw WorkflowIssue("controlled first image failure")
+                throw DIssue("controlled first image failure")
             }
             let run = try #require(current.state.runs.last)
             #expect(run.attemptIndex == serviceAttempts)
@@ -4398,7 +4398,7 @@ extension WorkflowLifecycleTests {
     func ordinaryImageOutcomesKeepExistingControllerSemantics(mode: String) async throws {
         let f = try await imageRepairFixture(count: 1); let c = f.controller
         if mode == "failure" {
-            await f.engine.configure(action: { throw WorkflowIssue("ordinary image fixture failure") })
+            await f.engine.configure(action: { throw DIssue("ordinary image fixture failure") })
         } else if mode == "cancel" { await f.engine.configure(action: { await c.cancel() }) }
         await c.run(target: f.nodeID, only: false)
         let step = try #require(c.runs.last?.steps.last)
@@ -4435,7 +4435,7 @@ extension WorkflowLifecycleTests {
             c.beforeHistorySave = {
                 if once.fails {
                     once.fails = false
-                    throw WorkflowIssue("audit one history write failure")
+                    throw DIssue("audit one history write failure")
                 }
             }
         }, failure: failure)
@@ -4501,7 +4501,7 @@ extension WorkflowLifecycleTests {
         // failed computation; neither may turn into a model acquisition.
         for failFinalWrite in [false, true] {
             c.beforeHistorySave = {
-                if !failFinalWrite || c.runs.last?.status == .failed { throw WorkflowIssue("DHA repeated history write", code: "workflow.status.pendingSave") }
+                if !failFinalWrite || c.runs.last?.status == .failed { throw DIssue("DHA repeated history write", code: "workflow.status.pendingSave") }
             }
             await c.resume(runID: run.id)
             let retry = try #require(c.runs.last)
@@ -4557,7 +4557,7 @@ extension WorkflowLifecycleTests {
         await c.load()
         let failure: InferenceFailure = cleanup ? .resourceCleanupUnconfirmed("DHA nested cleanup") : .inputIntegrityChanged("DHA nested integrity")
         await f.engine.configure(action: {
-            c.beforeHistorySave = { throw WorkflowIssue("DHA nested history write") }
+            c.beforeHistorySave = { throw DIssue("DHA nested history write") }
         }, failure: failure)
         await c.run(target: invoke.id, only: false)
         let saving = try #require(c.runs.last), checkpoint = try #require(saving.planCheckpoint)
@@ -4654,7 +4654,7 @@ extension WorkflowLifecycleTests {
         }
         try await c.saveExplicitEdits()
         #expect(c.savePresentation == "unsaved", "Saving the preceding version does not save the edit made while its transaction was pending")
-        c.beforeHistorySave = { throw WorkflowIssue("controlled save status failure") }
+        c.beforeHistorySave = { throw DIssue("controlled save status failure") }
         await #expect(throws: (any Error).self) { try await c.saveExplicitEdits() }
         #expect(c.savePresentation == "failed")
         c.beforeHistorySave = {}
@@ -4731,7 +4731,7 @@ extension WorkflowLifecycleTests {
         let scope = WorkflowContainerScope(stageID: stage, path: [.node(a.id)])
         let snapshot = try c.containerSnapshot(scope)
         let choices = snapshot.calls.map { WorkflowContainerChoice(call: .init(address: $0.address, stepID: $0.id), selectedIDs: ["value"]) }
-        c.beforeHistorySave = { throw WorkflowIssue("controlled container save failure") }
+        c.beforeHistorySave = { throw DIssue("controlled container save failure") }
         await #expect(throws: (any Error).self) { try await c.submitContainer(snapshot, choices: choices) }
         let pending = try #require(c.containerSubmissions.first)
         let frozen = c.runs
@@ -4872,7 +4872,7 @@ extension WorkflowLifecycleTests {
         #expect(c.collectionRequests.count == 1)
         let request = try #require(c.collectionRequests.first)
         let frozen = c.runs
-        await c.processCollectionRequests { _ in throw WorkflowIssue("controlled folder save failure") }
+        await c.processCollectionRequests { _ in throw DIssue("controlled folder save failure") }
         #expect(c.collectionRequests[0].error != nil && !c.collectionRequests[0].completed)
         #expect(c.assetCollection?.included.count == 1 && c.runs == frozen)
         let pending = try #require(try await store.workflowState().archive)
@@ -5284,10 +5284,10 @@ extension WorkflowLifecycleTests {
         let (_, store, engine, _) = try await fixture()
         let definition = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition
         let registry = try WorkflowRegistry(operations: [.init(definition: definition, execute: { _, _ in
-            throw WorkflowIssue("original fixture failure", code: "container.issue.inputType")
+            throw DIssue("original fixture failure", code: "container.issue.inputType")
         })])
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let services = WorkflowServices(store: store, session: session, registry: registry, resolveModel: { _, _ in throw WorkflowIssue("No model in this fixture") })
+        let services = WorkflowServices(store: store, session: session, registry: registry, resolveModel: { _, _ in throw DIssue("No model in this fixture") })
         let controller = WorkflowController(services: services, registry: registry)
         await controller.load(); controller.addBlankGraph(); controller.addNode(operationID: "d.value.input")
         let node = try #require(controller.graph?.nodes.last)
@@ -5597,7 +5597,7 @@ extension WorkflowLifecycleTests {
             try Data("\(getpid()) \(action)".utf8).write(to: base.appendingPathComponent("checkpoint"), options: .withoutOverwriting)
             try await Task.sleep(for: .seconds(10))
             try await cache.store.close()
-            throw WorkflowIssue("Child was not interrupted")
+            throw DIssue("Child was not interrupted")
         }
         if action == "recoverTemp" { try await ChatTemporaryStorage.recoverAbandoned(in: base) }
         let store: ProjectStore
@@ -5614,8 +5614,8 @@ extension WorkflowLifecycleTests {
             shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text",
             imageCapability: .scalableKlein4B)
         let c = WorkflowController(services: WorkflowServices(store: store, session: session,
-            defaultIdentity: { _ in "unavailable" }, resolveText: { throw WorkflowIssue("unexpected") },
-            resolveImage: { throw WorkflowIssue("unexpected") }))
+            defaultIdentity: { _ in "unavailable" }, resolveText: { throw DIssue("unexpected") },
+            resolveImage: { throw DIssue("unexpected") }))
         await c.load()
         let loaded = clock.now
         let prior = c.runs.count
@@ -5651,7 +5651,7 @@ extension WorkflowLifecycleTests {
             }
             if verify {
                 try FileManager.default.createDirectory(at: b, withIntermediateDirectories: false)
-                await #expect(throws: WorkflowIssue.self) { _ = try await export(b) }
+                await #expect(throws: DIssue.self) { _ = try await export(b) }
                 try #require(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
                 let receipt = try await export(a)
                 try #require(receipt.id == token && !receipt.names.isEmpty)
@@ -5660,7 +5660,7 @@ extension WorkflowLifecycleTests {
                 _ = try await export(a)
                 try Data("\(getpid()) \(action)".utf8).write(to: base.appendingPathComponent("checkpoint"), options: .withoutOverwriting)
                 try await Task.sleep(for: .seconds(10))
-                throw WorkflowIssue("Child was not interrupted")
+                throw DIssue("Child was not interrupted")
             }
         case "archive":
             let at = base.appendingPathComponent("saved.dbackup")
@@ -5699,10 +5699,10 @@ extension WorkflowLifecycleTests {
                     guard String(describing: point) == action else { return }
                     try Data("\(getpid()) \(action)".utf8).write(to: marker, options: .withoutOverwriting)
                     Thread.sleep(forTimeInterval: 10)
-                    throw WorkflowIssue("Child was not interrupted")
+                    throw DIssue("Child was not interrupted")
                 })
             Issue.record("Checkpoint not reached")
-        default: throw WorkflowIssue("Unexpected child action")
+        default: throw DIssue("Unexpected child action")
         }
         let before = clock.now
         try await c.close()
@@ -5757,7 +5757,7 @@ extension WorkflowLifecycleTests {
             let session = WorkbenchSession(engine: engine, backendID: "fixture.image", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
                 shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text", imageCapability: .scalableKlein4B)
             let services = WorkflowServices(store: store, session: session, defaultIdentity: { _ in "unavailable" },
-                resolveText: { throw WorkflowIssue("unexpected") }, resolveImage: { throw WorkflowIssue("unexpected") })
+                resolveText: { throw DIssue("unexpected") }, resolveImage: { throw DIssue("unexpected") })
             let c = WorkflowController(services: services)
             await c.load()
             let read = start.duration(to: clock.now)

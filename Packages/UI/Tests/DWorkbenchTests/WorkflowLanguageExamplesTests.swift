@@ -412,7 +412,7 @@ struct WorkflowLanguageExamplesTests {
 
     private func registeredNode(_ operationID: String, title: String) throws -> WorkflowNode {
         guard let operation = WorkflowRegistry.standard.operation(operationID) else {
-            throw WorkflowIssue("Missing registered operation \(operationID)")
+            throw DIssue("Missing registered operation \(operationID)")
         }
         var node = operation.definition.makeNode()
         node.title = title
@@ -428,7 +428,7 @@ struct WorkflowLanguageExamplesTests {
         let registry = WorkflowRegistry.standard
         let executor = WorkflowPlanExecutor(registry: registry, executeCall: { context in
             guard let operation = registry.operation(context.node.operationID) else {
-                throw WorkflowIssue("测试遇到未注册操作。")
+                throw DIssue("测试遇到未注册操作。")
             }
             return try await operation.execute(context, services)
         }, save: { _ in })
@@ -444,7 +444,7 @@ struct WorkflowLanguageExamplesTests {
         let registry = WorkflowRegistry.standard
         let executor = WorkflowPlanExecutor(registry: registry, executeCall: { context in
             guard let operation = registry.operation(context.node.operationID) else {
-                throw WorkflowIssue("测试遇到未注册操作。")
+                throw DIssue("测试遇到未注册操作。")
             }
             return try await operation.execute(context, services)
         }, save: { _ in })
@@ -476,7 +476,7 @@ private extension WorkflowGraph {
 
     private func unexpected<T>(_ name: String) throws -> T {
         callCount += 1
-        throw WorkflowIssue("E01 unexpectedly called \(name).")
+        throw DIssue("E01 unexpectedly called \(name).")
     }
 
     func readText(_ reference: WorkflowAssetReference) async throws -> String { try unexpected("readText") }
@@ -520,7 +520,7 @@ private extension WorkflowGraph {
         context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
         languageCallCount += 1
-        guard languageAvailable else { throw WorkflowIssue("Text backend must not be consulted on the false branch.") }
+        guard languageAvailable else { throw DIssue("Text backend must not be consulted on the false branch.") }
         let text: String
         if context.node.parameters["outputMode"] == .text("json") {
             text = """
@@ -551,7 +551,7 @@ private extension WorkflowGraph {
     }
 
     func readText(_ reference: WorkflowAssetReference) async throws -> String {
-        guard let text = textByAsset[reference.assetID] else { throw WorkflowIssue("Unknown fake text asset.") }
+        guard let text = textByAsset[reference.assetID] else { throw DIssue("Unknown fake text asset.") }
         return text
     }
 
@@ -569,7 +569,7 @@ private extension WorkflowGraph {
     }
 
     func verifyAsset(_ reference: WorkflowAssetReference) async throws {
-        throw WorkflowIssue("Unexpected verifyAsset in music example fixture.")
+        throw DIssue("Unexpected verifyAsset in music example fixture.")
     }
 
     func publishText(
@@ -577,7 +577,7 @@ private extension WorkflowGraph {
         parents: [WorkflowAssetReference],
         context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Unexpected publishText in music example fixture.")
+        throw DIssue("Unexpected publishText in music example fixture.")
     }
 
     func rewriteText(
@@ -585,7 +585,7 @@ private extension WorkflowGraph {
         parents: [WorkflowAssetReference],
         context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Unexpected rewriteText in music example fixture.")
+        throw DIssue("Unexpected rewriteText in music example fixture.")
     }
 
     func generateImages(
@@ -593,21 +593,21 @@ private extension WorkflowGraph {
         reference: WorkflowAssetReference?,
         context: WorkflowExecutionContext
     ) async throws -> [WorkflowCandidate] {
-        throw WorkflowIssue("Unexpected generateImages in music example fixture.")
+        throw DIssue("Unexpected generateImages in music example fixture.")
     }
 
     func transformImage(
         _ reference: WorkflowAssetReference,
         context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Unexpected transformImage in music example fixture.")
+        throw DIssue("Unexpected transformImage in music example fixture.")
     }
 
     func export(
         _ value: WorkflowValue,
         context: WorkflowExecutionContext
     ) async throws -> WorkflowExportReceipt {
-        throw WorkflowIssue("Unexpected export in music example fixture.")
+        throw DIssue("Unexpected export in music example fixture.")
     }
 
     private func makeReference(kind: WorkflowDataKind) -> WorkflowAssetReference {

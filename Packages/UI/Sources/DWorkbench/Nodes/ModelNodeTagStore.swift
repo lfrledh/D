@@ -7,13 +7,13 @@ public enum ModelNodeTagStoreError: Error, Equatable, LocalizedError, Sendable {
     case tooManyTags(maximum: Int)
     case tagTooLong(tag: String, maximumCharacters: Int)
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         switch self {
-        case .corruptRecord: WorkflowIssue(localizedDescription, code: "model.tags.corruptRecord")
-        case .emptyTag: WorkflowIssue(localizedDescription, code: "model.tags.emptyTag")
-        case .duplicateTag(let tag): WorkflowIssue(localizedDescription, code: "model.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
-        case .tooManyTags(let maximum): WorkflowIssue(localizedDescription, code: "model.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
-        case .tagTooLong(let tag, let maximumCharacters): WorkflowIssue(localizedDescription, code: "model.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
+        case .corruptRecord: DIssue(localizedDescription, code: "model.tags.corruptRecord")
+        case .emptyTag: DIssue(localizedDescription, code: "model.tags.emptyTag")
+        case .duplicateTag(let tag): DIssue(localizedDescription, code: "model.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
+        case .tooManyTags(let maximum): DIssue(localizedDescription, code: "model.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
+        case .tagTooLong(let tag, let maximumCharacters): DIssue(localizedDescription, code: "model.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
         }
     }
 

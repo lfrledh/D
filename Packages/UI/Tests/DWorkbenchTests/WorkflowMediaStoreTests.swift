@@ -44,7 +44,7 @@ struct WorkflowMediaStoreTests {
             from: Data(contentsOf: URL(fileURLWithPath: try #require(env["D_TEST_REAL_IMAGE_REQUEST"]))))
         let result = try JSONDecoder().decode(InferenceResult.self,
             from: Data(contentsOf: URL(fileURLWithPath: try #require(env["D_TEST_REAL_IMAGE_RESULT"]))))
-        guard case .image(let image) = request.input else { throw WorkflowIssue("Expected the original image request") }
+        guard case .image(let image) = request.input else { throw DIssue("Expected the original image request") }
         try #require(result.artifacts.count == 1)
         let source = try #require(result.artifacts.first)
         try #require(source.mediaType == "image/png")
@@ -82,7 +82,7 @@ struct WorkflowMediaStoreTests {
         #expect(item["modelRevision"] as? String == request.model.revision)
         #expect(item["seedDecimal"] as? String == String(image.seed))
         let exportedInput = try JSONDecoder().decode(InferenceInput.self, from: JSONSerialization.data(withJSONObject: try #require(item["input"])))
-        guard case .image(let exportedImage) = exportedInput else { throw WorkflowIssue("Expected a public image recipe") }
+        guard case .image(let exportedImage) = exportedInput else { throw DIssue("Expected a public image recipe") }
         #expect(exportedImage.prompt == "[withheld]" && exportedImage.executionProfile == image.executionProfile)
         #expect(try exportedImage.resolvedReferences().isEmpty)
         try await reopened.close()
@@ -210,7 +210,7 @@ struct WorkflowMediaStoreTests {
         do {
             _ = try await store.publishWorkflowAsset(data: bytes, mediaType: "audio/wav", metadata: .init(), name: "tone",
                 parents: [], operationID: "d.music.render", stepID: nil, request: nil, details: [:], assetID: id,
-                checkpoint: { stage in if stage == .assetDurable { throw WorkflowIssue("fixture: disk unavailable") } })
+                checkpoint: { stage in if stage == .assetDurable { throw DIssue("fixture: disk unavailable") } })
             Issue.record("Expected injected save failure")
         } catch {}
         #expect(await store.snapshot().assets.isEmpty)

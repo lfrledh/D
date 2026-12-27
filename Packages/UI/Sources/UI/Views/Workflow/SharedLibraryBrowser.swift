@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// One visible receipt follows the existing project-owned request; it never drains
 /// or retries work. A replaced owner cannot publish a stale success destination.
 struct SharedLibraryCollectionFeedback {
-    enum Status: Equatable { case pending, completed, failed(WorkflowIssue), obsolete }
+    enum Status: Equatable { case pending, completed, failed(DIssue), obsolete }
     let requestID: String
     let context: WorkflowLibraryContext
     private(set) var durablyCompleted = false
@@ -118,7 +118,7 @@ public final class SharedLibraryBrowserState {
     public var draftText: String
     public var collectedOnly = true
     // A compact header reports failures in its corresponding browser.
-    fileprivate var issue: WorkflowIssue?
+    fileprivate var issue: DIssue?
     var assetSort: SharedLibraryAssetSort = .source
     public var operationPath: [String] = []
     var modelModality: CreatorMode?
@@ -350,11 +350,11 @@ struct SharedLibraryBrowserRenameDrafts {
         return Set(entries.map { $0.item.key })
     }
 
-    static let invalidDrop = WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")
+    static let invalidDrop = DIssue("invalidDrop", code: "baseline02.library.invalidDrop")
 
     static func collectionPayload(_ values: [WorkflowCanvasTransfer], owner: WorkflowAssetLibraryOwner?,
                                   into target: SharedLibraryBrowserScope)
-        throws(WorkflowIssue) -> (owner: WorkflowAssetLibraryOwner, items: [WorkflowLibraryDropItem]) {
+        throws(DIssue) -> (owner: WorkflowAssetLibraryOwner, items: [WorkflowLibraryDropItem]) {
         guard values.count == 1, let payload = values[0].libraryPayload, payload.owner == owner else {
             throw invalidDrop
         }
@@ -457,16 +457,16 @@ struct SharedLibraryBrowserRenameDrafts {
     }
 
     @MainActor static func insertionFailure(for entry: SharedLibraryBrowserEntry,
-                                         controller: WorkflowController?) -> WorkflowIssue? {
+                                         controller: WorkflowController?) -> DIssue? {
         guard let controller else { return nil } // Existing explicit Add opens the target first.
         if !controller.canEditCanvas {
-            return WorkflowIssue("Canvas unavailable", code: "metadata.panel.canvasUnavailable")
+            return DIssue("Canvas unavailable", code: "metadata.panel.canvasUnavailable")
         }
         guard case .operation(let id, let modelID) = entry.selection, let modelID else { return nil }
         guard let definition = controller.registry.operation(id)?.definition, definition.modelKind != nil,
               (controller.modelChoices.contains(where: { $0.id == modelID && $0.kind == definition.modelKind })
                 || WorkflowModelRoutes.draftChoice(operationID: id, modelID: modelID)?.kind == definition.modelKind) else {
-            return WorkflowIssue("Model identity changed", code: "metadata.panel.modelIdentityBeforeAdd")
+            return DIssue("Model identity changed", code: "metadata.panel.modelIdentityBeforeAdd")
         }
         return nil
     }
@@ -622,7 +622,7 @@ public struct SharedLibraryBrowser: View {
     @State private var collectedLocation: WorkflowLibraryContext?
     @State private var collectionFeedback: SharedLibraryCollectionFeedback?
     @State private var collectionNoticeIntent: UUID?
-    private var errorMessage: WorkflowIssue? {
+    private var errorMessage: DIssue? {
         get { state.issue }
         nonmutating set { state.issue = newValue }
     }
@@ -819,12 +819,12 @@ public struct SharedLibraryBrowser: View {
                                 _ = try await command.perform { (file.url, .copy) }
                             } catch {
                                 guard !Task.isCancelled, command.isCurrent(), scope == capturedScope, contentVisible else { return }
-                                errorMessage = WorkflowIssue(presenting: error, fallbackCode: "rc.image.unreadable")
+                                errorMessage = DIssue(presenting: error, fallbackCode: "rc.image.unreadable")
                             }
                         }
                         return true
                     }
-                } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "rc.image.unreadable"); return false }
+                } catch { errorMessage = DIssue(presenting: error, fallbackCode: "rc.image.unreadable"); return false }
             }
             let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
             Task { @MainActor in
@@ -846,7 +846,7 @@ public struct SharedLibraryBrowser: View {
                     guard !Task.isCancelled, contentVisible, scope == capturedScope,
                           insertionController?.assetLibraryOwner == capturedOwner,
                           command?.isCurrent() != false else { return }
-                    errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                    errorMessage = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
                 }
             }
             return true
@@ -1630,7 +1630,7 @@ public struct SharedLibraryBrowser: View {
                 guard insertionController === controller, controller.assetLibraryOwner == owner,
                       controller.canEditLibraryMetadata else { throw SharedLibraryError.staleAnnotation }
                 if redo { try await controller.redoCollection() } else { try await controller.undoCollection() }
-            } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            } catch { errorMessage = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
     }
     private func editFolderMembership(_ values: [SharedLibraryBrowserEntry], validations: [() throws -> Void], folder: UUID, adding: Bool) {
@@ -1931,7 +1931,7 @@ public struct SharedLibraryBrowser: View {
                         let sameInstance = matches.filter { $0.metadataSnapshot?.instanceID == snapshot.instanceID }
                         if let target = sameInstance.first ?? (matches.count == 1 ? matches.first : nil) {
                             focusedKey = target.id; compactDetailKey = compact ? target.id : nil
-                        } else { errorMessage = WorkflowIssue("sourceMissing", code: "metadata.panel.sourceMissing") }
+                        } else { errorMessage = DIssue("sourceMissing", code: "metadata.panel.sourceMissing") }
                     })
             } else if let runtime = entry.runtimeValue, let identity = runtime.annotationIdentity {
                 RuntimeValueMetadataPanel(value: runtime, identity: identity, title: entry.item.title, library: store, validate: tagValidation(entry), showsName: false)
@@ -2009,13 +2009,13 @@ public struct SharedLibraryBrowser: View {
     }
     private func openSaveQuery() {
         guard workflowContext == nil else {
-            errorMessage = WorkflowIssue("relatedSaveScope", code: "metadata.panel.workspace.relatedSaveScope")
+            errorMessage = DIssue("relatedSaveScope", code: "metadata.panel.workspace.relatedSaveScope")
             return
         }
         do {
             let captured = try SharedLibraryBrowserLogic.queryForSaving(query, scope: scope, store: store)
             saveQueryRequest = .init(query: captured, scopeTitle: scopeTitle, tagTitles: Dictionary(uniqueKeysWithValues: captured.allTagIDs.union(captured.anyTagIDs).map { ($0, state.tagPresentation.title($0, tags: store.metadata.tags, missing: metadataText(language, "deletedTagCondition"))) }))
-        } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        } catch { errorMessage = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
     private func filterGroup<Value: Hashable>(
@@ -2373,12 +2373,12 @@ public struct SharedLibraryBrowser: View {
             if let issue = error as? SharedLibraryBrowserIssue {
                 switch issue {
                 case .folderCannotBeSaved:
-                    errorMessage = WorkflowIssue("folderNotSaved", code: "baseline02.library.folderNotSaved")
+                    errorMessage = DIssue("folderNotSaved", code: "baseline02.library.folderNotSaved")
                 case .conflictingKindScope:
-                    errorMessage = WorkflowIssue("conflictingScope", code: "baseline02.library.conflictingScope")
+                    errorMessage = DIssue("conflictingScope", code: "baseline02.library.conflictingScope")
                 }
             } else {
-                errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                errorMessage = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
             return false
         }
@@ -2398,13 +2398,13 @@ public struct SharedLibraryBrowser: View {
             errorMessage = nil
             return true
         }
-        catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed"); return false }
+        catch { errorMessage = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed"); return false }
     }
     private func dispatchFunction(_ action: SharedLibraryBrowserAction, entry: SharedLibraryBrowserEntry, function: String) {
         guard !pickerViewOnly(entry), modelFunctions(entry).contains(where: { $0.id == function }),
               let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries),
               SharedLibraryBrowserLogic.allows(action, entry: current) else {
-            errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry"); return
+            errorMessage = DIssue("staleEntry", code: "baseline02.library.staleEntry"); return
         }
         if case .add = action {
             if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }; onAdd(current)
@@ -2414,7 +2414,7 @@ public struct SharedLibraryBrowser: View {
         guard let current = SharedLibraryBrowserLogic.currentEntry(
             key: key, entries: entries, action: action
         ) else {
-            errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry")
+            errorMessage = DIssue("staleEntry", code: "baseline02.library.staleEntry")
             return
         }
         switch action {
@@ -2438,8 +2438,8 @@ public struct SharedLibraryBrowser: View {
             if case .folder = target { errorMessage = error }
             return false
         }
-        if case .saved = target { errorMessage = WorkflowIssue("container.savedDrop", code: "container.savedDrop"); return true }
-        if case .tag = target { errorMessage = WorkflowIssue("container.tagDrop", code: "container.tagDrop"); return true }
+        if case .saved = target { errorMessage = DIssue("container.savedDrop", code: "container.savedDrop"); return true }
+        if case .tag = target { errorMessage = DIssue("container.tagDrop", code: "container.tagDrop"); return true }
         let folder: UUID? = { if case .folder(let id) = target { return id }; return nil }()
         if folder != nil, errorMessage == SharedLibraryBrowserLogic.invalidDrop { errorMessage = nil }
         let requestID = UUID()
@@ -2456,7 +2456,7 @@ public struct SharedLibraryBrowser: View {
                     try store.applyCollectionOrganization(request, runs: controller.runs)
                 }
                 if collectionNoticeIntent == requestID { refreshCollectionFeedback() }
-            } catch { if collectionNoticeIntent == requestID, insertionController === controller, controller.assetLibraryOwner == payload.owner { collectionNotice = error.localizedDescription; collectionNoticeCode = (error as? WorkflowIssue)?.code ?? "container.issue.collectionSavePending"; collectedLocation = nil } }
+            } catch { if collectionNoticeIntent == requestID, insertionController === controller, controller.assetLibraryOwner == payload.owner { collectionNotice = error.localizedDescription; collectionNoticeCode = (error as? DIssue)?.code ?? "container.issue.collectionSavePending"; collectedLocation = nil } }
         }
         return true
     }
@@ -2499,7 +2499,7 @@ public struct SharedLibraryBrowser: View {
         if onCollect != nil, let controller, let owner = controller.assetLibraryOwner, current.item.kind == .asset {
             let selected = dragEntries(for: key)
             guard !selectedKeys.contains(key) || selected.count == validSelection.count else {
-                errorMessage = WorkflowIssue("container.hiddenSelection", code: "container.hiddenSelection")
+                errorMessage = DIssue("container.hiddenSelection", code: "container.hiddenSelection")
                 return NSItemProvider()
             }
             guard !selected.isEmpty, selected.count <= 64, selected.allSatisfy({ $0.item.assetFacts?.projectID == owner.projectID && $0.item.assetFacts?.instanceID == owner.instanceID }) else { return NSItemProvider() }
@@ -2509,9 +2509,9 @@ public struct SharedLibraryBrowser: View {
                 for entry in selected {
                     if let source = entry.collectionSource { items.append(.source(source)) }
                     else if let readPreview { items.append(.original(try await readPreview(entry).token)) }
-                    else { throw WorkflowIssue(workflowText(language, "container.stale"), code: "container.stale") }
+                    else { throw DIssue(workflowText(language, "container.stale"), code: "container.stale") }
                 }
-                guard controller.assetLibraryOwner == owner else { throw WorkflowIssue(workflowText(language, "container.stale"), code: "container.stale") }
+                guard controller.assetLibraryOwner == owner else { throw DIssue(workflowText(language, "container.stale"), code: "container.stale") }
                 return try WorkflowCanvasTransfer.libraryItems(owner: owner, items: items).encoded()
             }
             let provider = NSItemProvider()

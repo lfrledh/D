@@ -140,7 +140,7 @@ struct SharedLibraryPropertiesTests {
         _ = try await store.updateAsset(id: asset.id, isFavorite: true, expected: baseline)
         let updated = try await store.updateAsset(id: asset.id, note: "new note", expected: baseline)
         #expect(updated.assets.first?.isFavorite == true && updated.assets.first?.note == "new note")
-        await #expect(throws: WorkflowIssue.self) { try await store.updateAsset(id: asset.id, note: "stale", expected: baseline) }
+        await #expect(throws: DIssue.self) { try await store.updateAsset(id: asset.id, note: "stale", expected: baseline) }
         #expect(try await store.workflowData(published.record.reference) == Data("original content".utf8))
         #expect(try await store.assetMetadataSnapshot(id: asset.id).record == snapshot.record)
         try await store.close()

@@ -618,8 +618,8 @@ extension ModelLibraryPresentationTests {
         var current = true, bound: [ModelID] = []
         let operation = try #require(entry.workflowProfileID), identity = try #require(entry.workflowIdentity)
         let bind: @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void = { id, authorized in
-            guard current, authorized() else { throw WorkflowIssue("stale target") }
-            if scenario == "bind-failed" { throw WorkflowIssue("isolated adapter validation failure") }
+            guard current, authorized() else { throw DIssue("stale target") }
+            if scenario == "bind-failed" { throw DIssue("isolated adapter validation failure") }
             let lease = try await library.acquire(id); await library.release(lease)
             bound.append(id)
         }
@@ -742,7 +742,7 @@ extension ModelLibraryPresentationTests {
         await model.prepareNode(operationID: try #require(entry.workflowProfileID), identity: try #require(entry.workflowIdentity), isCurrent: { true }) { _, authorized in
             entered = true
             if duringBinding { await gate.wait() }
-            guard authorized() else { throw WorkflowIssue("Preparation authorization revoked") }
+            guard authorized() else { throw DIssue("Preparation authorization revoked") }
             bound = true
         }
         await transport.open()
@@ -803,7 +803,7 @@ extension ModelLibraryPresentationTests {
         await model.prepareNode(operationID: operation, identity: identity, isCurrent: { controller.isCurrent(target) }) { id, authorized in
             _ = try await owner.selectWorkflowInstallation(id: id) { choice in
                 try owner.checkWorkflowModelSelection(target: target, controller: controller)
-                guard authorized(), choice.id == identity else { throw WorkflowIssue("Changed exact target") }
+                guard authorized(), choice.id == identity else { throw DIssue("Changed exact target") }
             }
         }
         await transport.open()
@@ -842,7 +842,7 @@ extension ModelLibraryPresentationTests {
 private actor PreparationNoInference: InferenceEngine {
     private(set) var submissions = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        submissions += 1; throw WorkflowIssue("Fixture must not infer")
+        submissions += 1; throw DIssue("Fixture must not infer")
     }
 }
 
@@ -873,7 +873,7 @@ extension ModelLibraryPresentationTests {
         let denied: Bool
         func download(_ range: ModelByteRange, to descriptor: Int32) async throws {
             if denied {
-                throw WorkflowIssue("Synthetic HTTP refusal", code: "model.failure.sourceAccessDenied",
+                throw DIssue("Synthetic HTTP refusal", code: "model.failure.sourceAccessDenied",
                                     arguments: ["status": "403"])
             }
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
@@ -1413,7 +1413,7 @@ extension ModelLibraryPresentationTests {
         for _ in 0..<100 where pending == nil { await Task.yield() }
         let continuation = try #require(pending)
         model.presentManagement(); model.errorMessage = "New view diagnostic"
-        continuation.resume(throwing: WorkflowIssue("Old selection failed"))
+        continuation.resume(throwing: DIssue("Old selection failed"))
         await selecting.value
         #expect(bound.isEmpty && model.errorMessage == "New view diagnostic")
         model.requestAcquisition() // Ordinary catalog selection starts without a preselected ID.
@@ -1667,7 +1667,7 @@ extension ModelLibraryPresentationTests {
 extension ModelLibraryPresentationTests {
     @Test func nestedModelFailureChangesLanguageWithoutLosingCauseArguments() {
         let failure = ModelLibraryError.storage("保存状态文件：raw errno", presentationCode: "model.fileFailure.saveState", arguments: ["systemCode": "28"])
-        let arguments = WorkflowIssue.causeArguments(for: failure)
+        let arguments = DIssue.causeArguments(for: failure)
         let en = UILanguageStore(preferredLanguages: ["en"]), zh = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let english = workflowText(en, "model.failure.queueStateSaveFailed", arguments: arguments)
         let chinese = workflowText(zh, "model.failure.queueStateSaveFailed", arguments: arguments)
@@ -1874,7 +1874,7 @@ extension ModelLibraryPresentationTests {
         let arguments = ["originalDiagnostic": secret, "path": secret, "cause": secret,
                          "cause.originalDiagnostic": secret, "causeCode": secret, "status": "403"]
         model.requestAcquisition()
-        model.report(WorkflowIssue(secret, code: "model.failure.sourceAccessDenied", arguments: arguments), context: secret)
+        model.report(DIssue(secret, code: "model.failure.sourceAccessDenied", arguments: arguments), context: secret)
         let auth = try #require(model.recovery)
         #expect(auth.actions.map(\.id) == [.chooseCredential] && auth.recommended)
         #expect(auth.arguments == ["status": "403"])
@@ -1895,7 +1895,7 @@ extension ModelLibraryPresentationTests {
             ("model.failure.libraryUsedByAnotherApp", .model)
         ]
         for (key, context) in cases {
-            let failure = try #require(ModelLibraryModel.failure(WorkflowIssue(secret, code: key, arguments: arguments), context: context))
+            let failure = try #require(ModelLibraryModel.failure(DIssue(secret, code: key, arguments: arguments), context: context))
             #expect(failure.key == key && failure.actions.isEmpty)
             #expect(!failure.diagnostic.contains(secret) && !failure.arguments.values.contains(secret))
             for locale in ["en", "zh-Hans"] {

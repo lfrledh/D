@@ -127,9 +127,9 @@ import DWorkbench
     }
     @Test func closeSavePreservesTypedCauseAndArgumentsUntilRetrySucceeds() async throws {
         let errors: [any Error] = [ProjectStoreError.io("controlled ENOSPC", presentationCode: "project.failure.systemError", arguments: ["systemCode": "28"]),
-                      WorkflowIssue("controlled named failure", code: "project.failure.unsafePath", arguments: ["path": "sample.png"])]
+                      DIssue("controlled named failure", code: "project.failure.unsafePath", arguments: ["path": "sample.png"])]
         for error in errors {
-            let issue = try #require(WorkflowIssue.presentation(for: error))
+            let issue = try #require(DIssue.presentation(for: error))
             let gate = WorkbenchChildCloseGate(); var closes = 0
             gate.commit = { closes += 1 }
             gate.update(dirty: true, busy: false, save: { throw error })

@@ -122,7 +122,7 @@ public final class ModelLibraryModel {
         guard acquisitionRequest?.id == requestID, errorMessage == nil else { return }
         if useTarget, let target = request.target {
             do {
-                guard target.isCurrent() else { throw WorkflowIssue(managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                guard target.isCurrent() else { throw DIssue(managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                 try await target.bind(resource.record.id) { [weak self] in self?.acquisitionRequest?.id == requestID && target.isCurrent() }
             } catch { report(error, context: managementText("operationFailed")); return }
             guard acquisitionRequest?.id == requestID else { return }
@@ -397,7 +397,7 @@ public final class ModelLibraryModel {
         let system = error as NSError
         if system.domain == NSCocoaErrorDomain && system.code == CocoaError.userCancelled.rawValue ||
             system.domain == NSURLErrorDomain && system.code == NSURLErrorCancelled { return nil }
-        let issue = WorkflowIssue.presentation(for: error)
+        let issue = DIssue.presentation(for: error)
         let value: Recovery
         if let credential = error as? ModelCredentialIssue {
             let key: String = switch credential {
@@ -695,7 +695,7 @@ public final class ModelLibraryModel {
 
     @ObservationIgnored public let library: ModelLibrary
     // Available before the first snapshot and independent of dismissible command errors.
-    var indexIssue: WorkflowIssue? { library.indexFailure?.presentation }
+    var indexIssue: DIssue? { library.indexFailure?.presentation }
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var observation: Task<Void, Never>?
@@ -927,7 +927,7 @@ public final class ModelLibraryModel {
     }
 
     public func connectDownloadToken(_ token: String, saveToKeychain: Bool) async throws {
-        guard canChangeDownloadCredential else { throw WorkflowIssue(managementText("credentialBusy", "请等待当前模型操作完成后设置访问令牌。"), code: "modelManagement.credentialBusy") }
+        guard canChangeDownloadCredential else { throw DIssue(managementText("credentialBusy", "请等待当前模型操作完成后设置访问令牌。"), code: "modelManagement.credentialBusy") }
         globalOperation = .choosingCredential
         defer { globalOperation = nil }
         do { try await library.connectDownloadToken(token, saveToKeychain: saveToKeychain) }
@@ -1332,7 +1332,7 @@ public final class ModelLibraryModel {
                   (resource.record.storage == .external || resource.record.state == .preparationRequired), resource.control.role != .execution,
                   ![.deleted, .deleting].contains(resource.control.fileState),
                   let directory = resource.record.directory else {
-                throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
+                throw DIssue("Model file record changed.", code: "modelManagement.recordChanged")
             }
             let record = resource.record
             let choices = try await inspectCandidates(at: directory, catalogID: record.catalogID,
@@ -1345,7 +1345,7 @@ public final class ModelLibraryModel {
                   retained.record.catalogID == record.catalogID, retained.record.revision == record.revision,
                   retained.record.directory?.standardizedFileURL.path == directory.standardizedFileURL.path,
                   ![.deleted, .deleting].contains(retained.control.fileState), choices.count == 1 else {
-                throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
+                throw DIssue("Model file record changed.", code: "modelManagement.recordChanged")
             }
             localFileChoices = choices; localFileSelection = choices[0]
         } catch {
@@ -1672,12 +1672,12 @@ extension ModelLibraryModel {
         do {
             await refresh()
             guard isCurrent(), let entry = Self.nodeDownloadEntry(operationID: operationID, identity: identity, catalog: catalog) else {
-                throw WorkflowIssue(nodeText("unavailable", "此配置没有内置下载，或目标已改变。已有文件和节点保留。"), code: "workflow.node.prepare.unavailable")
+                throw DIssue(nodeText("unavailable", "此配置没有内置下载，或目标已改变。已有文件和节点保留。"), code: "workflow.node.prepare.unavailable")
             }
             if rootURL == nil { await chooseRoot() }
             guard isCurrent(), rootURL != nil else { return false }
             guard !isChoosingLocation, globalOperation == nil else {
-                throw WorkflowIssue(nodeText("busy", "请等待当前模型库操作完成后重试。"), code: "workflow.node.prepare.busy")
+                throw DIssue(nodeText("busy", "请等待当前模型库操作完成后重试。"), code: "workflow.node.prepare.busy")
             }
             // Initialization can suspend in refresh or directory authorization.
             // Until the exact copy is known, any explicit revocation invalidates
@@ -1695,7 +1695,7 @@ extension ModelLibraryModel {
             }
             let resource = tasks.first?.resourceID ?? (candidates.count == 1 ? candidates.first?.id : nil)
             guard let resource, candidates.contains(where: { $0.id == resource }) else {
-                throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
+                throw DIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
             }
             guard lifetime == observationGeneration, nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
             if let task = tasks.first, current.connectedRootID == root, pendingReturns[task.id] == nil {
@@ -1739,12 +1739,12 @@ extension ModelLibraryModel {
                 guard let resource = current.resources.first(where: { $0.id == request.resource }),
                       resource.record.catalogID == request.entry.id, resource.record.revision == request.entry.revision,
                       resource.control.fileState != .deleted && resource.control.fileState != .deleting else {
-                    throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
+                    throw DIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
                 }
                 let download = current.downloads.last { $0.resourceID == request.resource }
                 if download?.state == .cancelled { finished = true; continue }
                 if let download, download.state == .failed {
-                    throw WorkflowIssue(download.error ?? nodeText("stopped", "下载已停止；节点与已下载文件保留。请明确重试。"), code: download.errorCode ?? "workflow.node.prepare.stopped", arguments: download.errorArguments ?? [:])
+                    throw DIssue(download.error ?? nodeText("stopped", "下载已停止；节点与已下载文件保留。请明确重试。"), code: download.errorCode ?? "workflow.node.prepare.stopped", arguments: download.errorArguments ?? [:])
                 }
                 guard resource.control.automaticRegistrationRevoked != true else { finished = true; continue }
                 guard resource.control.fileState == .verified else { continue }
@@ -1752,7 +1752,7 @@ extension ModelLibraryModel {
                     if let download, download.hasPreparationConsent,
                        resource.control.downloadOwner?.matches(download) == true {
                         if let error = download.postActionError {
-                            throw WorkflowIssue(error, code: download.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download.postActionErrorArguments ?? [:])
+                            throw DIssue(error, code: download.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download.postActionErrorArguments ?? [:])
                         }
                         guard preparedDownloadResource(for: download) != nil else { continue }
                         preparationNoticeKey = "modelManagement.local.registeredPendingAdmission"
@@ -1764,7 +1764,7 @@ extension ModelLibraryModel {
                 guard resource.record.state == .installed else { continue }
                 guard nodePreparations[identity]?.token == request.token else { continue }
                 if resource.record.registrationState != .registered {
-                    if let error = download?.postActionError { throw WorkflowIssue(error, code: download?.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download?.postActionErrorArguments ?? [:]) }
+                    if let error = download?.postActionError { throw DIssue(error, code: download?.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download?.postActionErrorArguments ?? [:]) }
                     // Explicit authorization from this request also covers an
                     // already-running files-only task after its exact copy finishes.
                     try await library.registerResource(request.resource)

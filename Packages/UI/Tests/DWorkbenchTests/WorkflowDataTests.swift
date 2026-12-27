@@ -13,10 +13,10 @@ struct WorkflowDataTests {
         #expect(try value.value(at: ["文字"]).text == "你好e\u{301}👨‍👩‍👧‍👦")
     }
     @Test func rejectsUnitsMalformedRecordsAndDuplicateItems() {
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.number(25, unit: "frames").validate(as: .number(unit: "seconds")) }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.number(.infinity, unit: nil).validate() }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.record(schema: [.init("required", .text)], fields: [:]).validate() }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.list(element: .text, items: [.init(id: "x", value: .text("a")), .init(id: "x", value: .text("b"))]).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.number(25, unit: "frames").validate(as: .number(unit: "seconds")) }
+        #expect(throws: DIssue.self) { try WorkflowDatum.number(.infinity, unit: nil).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.record(schema: [.init("required", .text)], fields: [:]).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.list(element: .text, items: [.init(id: "x", value: .text("a")), .init(id: "x", value: .text("b"))]).validate() }
     }
     @Test func emptyMissingAndFailureRemainDifferent() throws {
         let empty = WorkflowDatum.list(element: .text, items: [])
@@ -24,17 +24,17 @@ struct WorkflowDataTests {
         let failure = WorkflowDatum.result(.init(status: .failed, expected: .list(.text), issues: ["unavailable"]))
         try empty.validate(); try none.validate(); try failure.validate()
         #expect(empty != none && none != failure && empty != failure)
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.result(.init(status: .failed, expected: .text, value: .text("bad"))).validate() }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.result(.init(status: .success, expected: .text)).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.result(.init(status: .failed, expected: .text, value: .text("bad"))).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.result(.init(status: .success, expected: .text)).validate() }
     }
     @Test func predicatesAreTypedAndBounded() throws {
         let value = WorkflowDatum.record(schema: [.init("n", .number(unit: "beats"))], fields: ["n": .number(4, unit: "beats")])
         #expect(try WorkflowDataRule(path: ["n"], comparison: .greater, value: .number(2, unit: "beats")).matches(value))
         #expect(try !WorkflowDataRule(path: ["missing"]).matches(value))
-        #expect(throws: WorkflowIssue.self) { try WorkflowDataRule(path: ["n"], comparison: .equals, value: .number(4, unit: "seconds")).matches(value) }
+        #expect(throws: DIssue.self) { try WorkflowDataRule(path: ["n"], comparison: .equals, value: .number(4, unit: "seconds")).matches(value) }
         var nested = WorkflowDatum.text("leaf")
         for _ in 0..<30 { nested = .list(element: nested.schema, items: [.init(value: nested)]) }
-        #expect(throws: WorkflowIssue.self) { try nested.validate() }
+        #expect(throws: DIssue.self) { try nested.validate() }
     }
 }
 
@@ -58,11 +58,11 @@ extension WorkflowDataTests {
     }
     @Test func inputPortSurvivesFailureProjectionAndColdRead() throws {
         for port in ["primary", "reference"] {
-            let issue = WorkflowIssue("retained raw", port: port, code: "workflow.issue.fieldMissing", arguments: ["part": "value"])
-            let projection = try #require(WorkflowIssue.presentation(for: issue))
+            let issue = DIssue("retained raw", port: port, code: "workflow.issue.fieldMissing", arguments: ["part": "value"])
+            let projection = try #require(DIssue.presentation(for: issue))
             #expect(projection.port == port && projection.reason == issue.reason)
             #expect(projection.arguments == ["part": "value", "port": port])
-            #expect(try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(projection)) == projection)
+            #expect(try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(projection)) == projection)
         }
     }
 }

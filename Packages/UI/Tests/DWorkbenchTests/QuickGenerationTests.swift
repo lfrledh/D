@@ -45,7 +45,7 @@ struct QuickGenerationTests {
         #expect(quick.draft?.fieldText["width"] == "83x")
         #expect(!quick.canStart && quick.state.runs.isEmpty)
         try await quick.flush()
-        let reopened = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        let reopened = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await reopened.load()
         #expect(reopened.draft == quick.draft && reopened.state.drafts.contains(prior))
         #expect(reopened.state.runs.isEmpty)
@@ -111,7 +111,7 @@ struct QuickGenerationTests {
         #expect(removed.executionProfile == saved.imageSettings.executionProfile)
         var unknown = saved
         unknown.imageSettings = .init(executionProfile: .init(identifier: "unknown", revision: 71))
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try QuickProjectDraftTransfer.image(unknown, capability: .scalableKlein4B,
                 modelID: "image:fixture", title: "Original", reference: nil)
         }
@@ -134,7 +134,7 @@ struct QuickGenerationTests {
         }
         legacy.drafts[index].fieldText["maximumOutputTokens"] = "256"
         try await store.saveQuickCreationState(legacy, expectedRevision: legacy.revision)
-        let editor = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        let editor = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await editor.load()
         let original = try #require(editor.draft)
         let recommended = try #require(WorkflowQwenSampling.recommended(operationID: original.node.operationID, thinking: true))
@@ -146,7 +146,7 @@ struct QuickGenerationTests {
 
         #expect(editor.replaceSampling(oldValues, fieldText: oldText, draftID: original.id, nodeID: original.node.id))
         try await editor.flush()
-        let reopened = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        let reopened = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await reopened.load()
         #expect(reopened.draft == original)
         #expect(reopened.state.runs == legacy.runs)
@@ -167,7 +167,7 @@ struct QuickGenerationTests {
     @Test func inputActivityBlocksCloseAndLateCommitAfterOwnerStopsAdmitting() async throws {
         let (store, _, _, canvas) = try await fixture()
         var allowed = true
-        let quick = QuickGenerationController(store: store, allowsSubmission: { allowed }) { throw WorkflowIssue("Never generate") }
+        let quick = QuickGenerationController(store: store, allowsSubmission: { allowed }) { throw DIssue("Never generate") }
         await quick.load(); quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "fixture")
         let draft = try #require(quick.draft)
         let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
@@ -202,7 +202,7 @@ struct QuickGenerationTests {
     @Test func admittedImportCanFinishWhileCloseWaitsOrUserKeepsProjectOpen() async throws {
         let (store, _, _, canvas) = try await fixture()
         var admitsNew = true
-        let quick = QuickGenerationController(store: store, allowsSubmission: { admitsNew }) { throw WorkflowIssue("Never generate") }
+        let quick = QuickGenerationController(store: store, allowsSubmission: { admitsNew }) { throw DIssue("Never generate") }
         await quick.load(); quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "fixture")
         let draft = try #require(quick.draft)
         let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
@@ -300,7 +300,7 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
 
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("No inference") }
         await restored.load()
         #expect(restored.draft == pending)
         let before = restored.state
@@ -412,7 +412,7 @@ struct QuickGenerationTests {
         let quick = QuickGenerationController(store: store) {
             guard let quickSelection else { return services() }
             return WorkflowServices(store: store, session: session, operationSelection: quickSelection) { _, _ in
-                throw WorkflowIssue("No inference")
+                throw DIssue("No inference")
             }
         }
         let canvas = WorkflowController(services: services()); await canvas.load()
@@ -453,7 +453,7 @@ struct QuickGenerationTests {
         try await canvas.close()
         try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let result = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        let result = QuickGenerationController(store: reopened) { throw DIssue("No inference") }
         await result.load()
         try #require(result.state.runs.last?.outputs["image"] == .asset(ref))
         let token = try await reopened.readOnlyAsset(id: ref.assetID, reference: ref).token
@@ -465,7 +465,7 @@ struct QuickGenerationTests {
             try await reopened.exportReadOnlyCopy(token, to: target)
             Issue.record("Overwrote a competing file")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
+            #expect(DIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
         }
         #expect(try Data(contentsOf: target) == collided)
         #expect(try target.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == before.contentModificationDate)
@@ -503,7 +503,7 @@ struct QuickGenerationTests {
         #expect(await engine.requests.isEmpty)
         try await canvas.close(); try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("must not execute") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("must not execute") }
         await restored.load()
         #expect(restored.state == saved)
         #expect(restored.draft?.node.parameters["loadingStrategy"] == .text("ssdLayered"))
@@ -526,20 +526,20 @@ struct QuickGenerationTests {
             operationID: "d.asset.import").record.reference
         let text = try await store.publishWorkflowAsset(data: Data("wrong kind".utf8), mediaType: "text/plain", name: "retained text",
             operationID: "d.asset.import").record.reference
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.commitImportedAssets([image, text], port: port, draftID: captured.id,
                                            expectedNode: captured.node, expectedInputs: captured.inputs)
         }
         #expect(quick.draft?.inputs[port.id] == nil)
         quick.setInput(port.id, value: .asset(image), draftID: captured.id)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.commitImportedAssets([image], port: port, draftID: captured.id,
                                            expectedNode: captured.node, expectedInputs: captured.inputs)
         }
         #expect(quick.draft?.inputs[port.id] == .asset(image))
         quick.select(operationID: "d.model.language", modelID: "text:other")
         let other = quick.draft
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.commitImportedAssets([image], port: port, draftID: captured.id,
                                            expectedNode: captured.node, expectedInputs: [port.id: .asset(image)])
         }
@@ -568,8 +568,8 @@ struct QuickGenerationTests {
             quick.setInput(port.id, value: value, draftID: draftID)
             let captured = try #require(quick.draft)
             #expect(quick.inputIssue?.contains(reason) == true && !quick.canStart)
-            #expect(throws: WorkflowIssue.self) { try quick.inputAssetItems(port: port, draftID: draftID) }
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) { try quick.inputAssetItems(port: port, draftID: draftID) }
+            #expect(throws: DIssue.self) {
                 try quick.commitImportedAssets([image], port: port, draftID: draftID,
                                                expectedNode: captured.node, expectedInputs: captured.inputs)
             }
@@ -597,19 +597,19 @@ struct QuickGenerationTests {
         quick.setInput(port.id, value: .data(.list(element: .asset(.image), items: [])), draftID: captured.id)
         let invalid = try #require(quick.draft)
         quick.setParameter("task", value: .text("changed"), draftID: captured.id)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.clearInputAssetList(port: port, draftID: captured.id,
                                           expectedNode: invalid.node, expectedInputs: invalid.inputs)
         }
         #expect(quick.draft?.inputs[port.id] == invalid.inputs[port.id])
         let changedNode = try #require(quick.draft)
         quick.setInput("content", value: .data(.text("changed content")), draftID: captured.id)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.clearInputAssetList(port: port, draftID: captured.id,
                                           expectedNode: changedNode.node, expectedInputs: changedNode.inputs)
         }
         quick.select(operationID: "d.model.language", modelID: "text:other")
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try quick.clearInputAssetList(port: port, draftID: captured.id,
                                           expectedNode: invalid.node, expectedInputs: invalid.inputs)
         }
@@ -981,7 +981,7 @@ struct QuickGenerationTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
             validateModel: { _ in }, textBackendID: "fixture.text")
         let reopened = WorkflowController(services: WorkflowServices(store: store, session: session) { _, _ in
-            throw WorkflowIssue("Unexpected inference")
+            throw DIssue("Unexpected inference")
         })
         await reopened.load()
         let before = try #require(try await store.workflowState().archive)
@@ -1025,7 +1025,7 @@ struct QuickGenerationTests {
         let origin = await source.snapshot(), target = await destination.snapshot()
         let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
             sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
-        let forged = WorkflowController.CollectionReceipt.failed(action, WorkflowIssue("Unknown"), copyRetained: true)
+        let forged = WorkflowController.CollectionReceipt.failed(action, DIssue("Unknown"), copyRetained: true)
         if case .saved = await forged.retryCollection(in: canvas, from: source, isCurrent: { true }) {
             Issue.record("Unregistered operation created a new copy")
         }
@@ -1577,7 +1577,7 @@ struct QuickGenerationTests {
         object["futureMeaning"] = "must survive"
         let unknown = try JSONSerialization.data(withJSONObject: object)
         try unknown.write(to: file)
-        let readOnly = QuickGenerationController(store: store, makeServices: { throw WorkflowIssue("must not run") })
+        let readOnly = QuickGenerationController(store: store, makeServices: { throw DIssue("must not run") })
         await readOnly.load()
         #expect(!readOnly.isLoaded)
         try await readOnly.prepareForTermination()
@@ -1649,7 +1649,7 @@ struct QuickGenerationTests {
         else { _ = try await store.quickCreationState() }
         // A deliberate new controller load may adopt external bytes, without granting
         // that authorization to the old controller or the legacy Store caller.
-        let newest = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let newest = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await newest.load()
         #expect(newest.isLoaded && newest.state == external)
         await #expect(throws: ProjectStoreError.externalModification) { try await quick.flush() }
@@ -1681,8 +1681,8 @@ struct QuickGenerationTests {
             .appendingPathComponent("NoEdits-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: folder.appendingPathComponent("New.dproject"), name: "New")
-        let first = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
-        let stale = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let first = QuickGenerationController(store: store) { throw DIssue("No execution") }
+        let stale = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await first.load(); await stale.load()
         try #require(first.isLoaded && stale.isLoaded)
         let file = store.rootURL.appendingPathComponent("quick-creation.json")
@@ -1702,7 +1702,7 @@ struct QuickGenerationTests {
         let bytes = try Data(contentsOf: file)
         let identity = try file.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         for _ in 0..<20 {
-            let other = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+            let other = QuickGenerationController(store: store) { throw DIssue("No execution") }
             await other.load()
             try #require(other.isLoaded)
             try await other.prepareForTermination()
@@ -1710,7 +1710,7 @@ struct QuickGenerationTests {
         #expect(try Data(contentsOf: file) == bytes)
         let finalIdentity = try file.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         #expect(try #require(identity).isEqual(finalIdentity))
-        let next = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let next = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await next.load()
         next.setParameter("task", value: .text("one change"), draftID: try #require(next.draft?.id))
         try await next.prepareForTermination()
@@ -1730,7 +1730,7 @@ struct QuickGenerationTests {
     @Test func twoLoadedControllersCannotSaveEachOthersRevision() async throws {
         let (store, _, first, canvas) = try await fixture()
         try await first.flush()
-        let second = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let second = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await second.load()
         first.setParameter("task", value: .text("first writer"), draftID: try #require(first.draft?.id))
         try await first.flush()
@@ -1784,7 +1784,7 @@ struct QuickGenerationTests {
         try await store.close()
 
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let next = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        let next = QuickGenerationController(store: reopened) { throw DIssue("No inference") }
         await next.load()
         try #require(next.select(operationID: old.node.operationID, modelID: "text:A"))
         #expect(next.draft?.id == replacement.id)
@@ -1907,7 +1907,7 @@ struct QuickGenerationTests {
         try await store.close()
 
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let next = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        let next = QuickGenerationController(store: reopened) { throw DIssue("No inference") }
         await next.load()
         #expect(next.draft == nil && next.visibleRuns.isEmpty)
         #expect(next.removedDraftRuns == [second, first])
@@ -2044,11 +2044,11 @@ struct QuickGenerationTests {
         let (store, engine, quick, canvas) = try await fixture()
         quick.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev")
         let empty = try #require(quick.draft)
-        #expect(throws: WorkflowIssue.self) { try quick.transferImagePrompt(" ", to: empty) }
+        #expect(throws: DIssue.self) { try quick.transferImagePrompt(" ", to: empty) }
         let first = try quick.transferImagePrompt("A", to: empty)
         #expect(first.draftID == empty.id && !first.created && first.savePending)
         let original = try #require(quick.draft)
-        #expect(throws: WorkflowIssue.self) { try quick.transferImagePrompt("stale", to: empty) }
+        #expect(throws: DIssue.self) { try quick.transferImagePrompt("stale", to: empty) }
         let receipt = try quick.transferImagePrompt("B", to: original)
         let copy = try #require(quick.draft)
         #expect(receipt.created && receipt.draftID != original.id && copy.id == receipt.draftID)
@@ -2157,7 +2157,7 @@ struct QuickGenerationTests {
         ledger.runs[0].issue?.append("a")
         #expect(try ledger.checkedPublication().count == limit)
         ledger.runs[0].issue?.append("a")
-        #expect(throws: WorkflowIssue.self) { try ledger.checkedPublication() }
+        #expect(throws: DIssue.self) { try ledger.checkedPublication() }
         try await canvas.close(); try await store.close()
     }
 
@@ -2171,7 +2171,7 @@ struct QuickGenerationTests {
                            outputs: [:], candidates: [], issue: "QA")
         }
         try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Unexpected submission") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Unexpected submission") }
         await quick.load()
         let before = quick.state
         try #require(before.runs.count == ProjectStorageBudget.quickRuns)
@@ -2192,7 +2192,7 @@ struct QuickGenerationTests {
         let rev = initial.state.revision
         var first = initial.state
         first.drafts[0].node.parameters["task"] = .text("published")
-        let failed = WorkflowIssue("injected")
+        let failed = DIssue("injected")
         await #expect(throws: failed) {
             _ = try await store.saveQuickCreationState(first, expectedRevision: rev,
                 token: initial.token, afterPublication: { throw failed })
@@ -2220,14 +2220,14 @@ struct QuickGenerationTests {
     @Test func publishedQuickRetryIsNotInheritedByLoadedControllers() async throws {
         let (store, _, quick, canvas) = try await fixture()
         try await quick.flush()
-        let other = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let other = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await other.load()
         let before = quick.state
         var attempted = before
         attempted.drafts[0].node.parameters["task"] = .text("own pending publication")
         await #expect(throws: (any Error).self) {
             _ = try await store.saveQuickCreationState(attempted, expectedRevision: before.revision,
-                afterPublication: { throw WorkflowIssue("controlled publication failure") })
+                afterPublication: { throw DIssue("controlled publication failure") })
         }
         let file = store.rootURL.appendingPathComponent("quick-creation.json")
         let published = try Data(contentsOf: file)
@@ -2255,7 +2255,7 @@ struct QuickGenerationTests {
         attempted.drafts[0].node.parameters["task"] = .text("token-owned publication")
         var competing = other.state
         competing.drafts[0].node.parameters["task"] = .text("other token must not overwrite")
-        let injected = WorkflowIssue("controlled token publication failure")
+        let injected = DIssue("controlled token publication failure")
         await #expect(throws: injected) {
             _ = try await store.saveQuickCreationState(attempted, expectedRevision: baseRevision,
                 token: publisher.token, afterPublication: { throw injected })
@@ -2277,7 +2277,7 @@ struct QuickGenerationTests {
             #expect(try Data(contentsOf: file) == published)
         }
         // Reading the new revision after a failed sync does not transfer the receipt.
-        let later = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let later = QuickGenerationController(store: store) { throw DIssue("No execution") }
         await later.load()
         try #require(later.isLoaded && later.state == expectedPublication)
         await #expect(throws: ProjectStoreError.externalModification) {
@@ -2336,7 +2336,7 @@ struct QuickGenerationTests {
         var state = QuickCreationState(); state.textPresentation = .single
         await #expect(throws: (any Error).self) {
             _ = try await store.saveQuickCreationState(state, expectedRevision: 0,
-                afterPublication: { throw WorkflowIssue("first publication failure") })
+                afterPublication: { throw DIssue("first publication failure") })
         }
         #expect(try await store.quickCreationState().revision == 1)
         _ = try await store.backupPlan()
@@ -2344,7 +2344,7 @@ struct QuickGenerationTests {
         let current = try await store.quickCreationState()
         await #expect(throws: (any Error).self) {
             _ = try await store.saveQuickCreationState(current, expectedRevision: current.revision,
-                afterPublication: { throw WorkflowIssue("another publication failure") })
+                afterPublication: { throw DIssue("another publication failure") })
         }
         var external = try await store.quickCreationState(); external.textPresentation = .chat
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -2394,7 +2394,7 @@ struct QuickGenerationTests {
         attempted.drafts[0].node.parameters["task"] = .text("own publication")
         await #expect(throws: (any Error).self) {
             _ = try await store.saveQuickCreationState(attempted, expectedRevision: before.revision,
-                afterPublication: { throw WorkflowIssue("controlled failure after atomic publication") })
+                afterPublication: { throw DIssue("controlled failure after atomic publication") })
         }
         let revised = try await store.saveQuickCreationState(attempted, expectedRevision: before.revision)
         #expect(revised == before.revision + 1)
@@ -2430,7 +2430,7 @@ struct QuickGenerationTests {
         let grouped = try await store.workflowAssets(forStepIDs: [interrupted, failed, attempt.attemptID])
         #expect(grouped == [failed: [first, last], interrupted: [other], attempt.attemptID: [candidate]])
 
-        let restored = QuickGenerationController(store: store) { throw WorkflowIssue("unexpected inference") }
+        let restored = QuickGenerationController(store: store) { throw DIssue("unexpected inference") }
         await restored.load()
         #expect(restored.isLoaded && restored.error == nil)
         let runs = try await store.quickCreationState().runs
@@ -2478,7 +2478,7 @@ struct QuickGenerationTests {
             bytes[0] ^= 1
             try bytes.write(to: workflow)
         }
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("unexpected inference") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("unexpected inference") }
         await restored.load()
         let code = future ? "workflow.readOnly.version" : "project.failure.workflowSnapshotDigestMismatch"
         #expect(restored.isLoaded == skip)
@@ -2507,7 +2507,7 @@ struct QuickGenerationTests {
             name: "candidate", operationID: draft.node.operationID, stepID: attempt.attemptID)
         try await canvas.close(); try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("reopen must never construct execution services") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("reopen must never construct execution services") }
         await restored.load()
         #expect(restored.isLoaded)
         let recovered = try #require(restored.state.runs.last)
@@ -2587,7 +2587,7 @@ struct QuickGenerationTests {
 extension QuickGenerationTests {
     @Test func parameterPromptsRemainValidAndConditionalSourceCannotDisappear() async throws {
         let (store, _, _, canvas) = try await fixture()
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await quick.load()
         for operation in [WorkflowModelRoutes.qwen35, "d.image.generate", "d.video.generate", WorkflowModelRoutes.ace] {
             quick.select(operationID: operation, modelID: "fixture")
@@ -2609,7 +2609,7 @@ extension QuickGenerationTests {
         let definition = try #require(WorkflowRegistry.standard.operation("d.model.language")?.definition)
         let draft = QuickDraft(id: "owned", node: definition.makeNode())
         var run = QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .failed, outputs: [:], candidates: [], issue: nil)
-        run.retainFailure(WorkflowIssue("raw诊断", code: "quick.failure.fieldNeedsInteger", arguments: ["field": "count"]))
+        run.retainFailure(DIssue("raw诊断", code: "quick.failure.fieldNeedsInteger", arguments: ["field": "count"]))
         let bytes = try JSONEncoder().encode(run)
         #expect(try JSONDecoder().decode(QuickRunRecord.self, from: bytes) == run)
         var legacy = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])

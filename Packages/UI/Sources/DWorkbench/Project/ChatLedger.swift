@@ -67,11 +67,11 @@ struct ChatLedger: Sendable {
     static func encoder() -> JSONEncoder {
         let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; return e
     }
-    static var corrupt: WorkflowIssue {
-        WorkflowIssue("Invalid chat archive.", code: "project.failure.chatRecordUnknownFieldsOrValues")
+    static var corrupt: DIssue {
+        DIssue("Invalid chat archive.", code: "project.failure.chatRecordUnknownFieldsOrValues")
     }
-    static var full: WorkflowIssue {
-        WorkflowIssue("Chat storage limit reached.", code: "project.failure.chatRecordSizeLimit")
+    static var full: DIssue {
+        DIssue("Chat storage limit reached.", code: "project.failure.chatRecordSizeLimit")
     }
 
     func usage() throws -> ChatStorageUsage {

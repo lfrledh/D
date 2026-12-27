@@ -10,9 +10,9 @@ import Testing
         let settings = try #require(UserDefaults(suiteName: name))
         defer { settings.removePersistentDomain(forName: name) }
         let language = UILanguageStore(settings: settings, preferredLanguages: ["en"])
-        let source = WorkflowIssue("私有原始诊断 / raw diagnostic", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "4097", "limit": "4096"])
+        let source = DIssue("私有原始诊断 / raw diagnostic", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "4097", "limit": "4096"])
         let bytes = try JSONEncoder().encode(source)
-        let restored = try JSONDecoder().decode(WorkflowIssue.self, from: bytes)
+        let restored = try JSONDecoder().decode(DIssue.self, from: bytes)
         for locale in ["en", "zh-Hans"] {
             try language.select(locale)
             let text = ChatErrorText.display(restored.reason, code: restored.code, arguments: restored.arguments ?? [:], language: language)
@@ -30,9 +30,9 @@ import Testing
     @Test func historicalRawTextIsPreservedButNeverUsedAsALookupKey() throws {
         let language = UILanguageStore(preferredLanguages: ["en"])
         for raw in ["部分回答须显式采用后才能进入上下文。", "Use the partial answer explicitly before continuing with it in the context.", "用户🧪 e\u{301} 私有路径 /unknown"] {
-            let original = WorkflowIssue(raw)
+            let original = DIssue(raw)
             let bytes = try JSONEncoder().encode(original)
-            let restored = try JSONDecoder().decode(WorkflowIssue.self, from: bytes)
+            let restored = try JSONDecoder().decode(DIssue.self, from: bytes)
             #expect(restored.reason.utf8.elementsEqual(raw.utf8))
             #expect(restored.code == nil)
             #expect(ChatErrorText.display(restored.reason, language: language) == workflowText(language, "workflow.stepStatus.failed"))

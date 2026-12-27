@@ -82,7 +82,7 @@ extension WorkflowController {
             try await services.checkPlannedModel(model, kind: kind, hasReference: run.draft.inputs["ref"] != nil, original: request)
         } catch {
             try checkTarget()
-            if (error as? WorkflowIssue)?.code == "workflow.issue.modelIdentityMismatch" {
+            if (error as? DIssue)?.code == "workflow.issue.modelIdentityMismatch" {
                 throw QuickRecipeFailure.installationChanged
             }
             throw error

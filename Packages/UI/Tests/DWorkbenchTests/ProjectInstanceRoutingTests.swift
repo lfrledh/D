@@ -5,7 +5,7 @@ import Testing
 
 private actor RoutingNoInferenceEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("This routing fixture does not execute inference.")
+        throw DIssue("This routing fixture does not execute inference.")
     }
 }
 

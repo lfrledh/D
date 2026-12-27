@@ -96,7 +96,7 @@ struct WorkflowAssetContainerTests {
     var unexpectedCalls = 0
     private func unexpected<T>() throws -> T {
         unexpectedCalls += 1
-        throw WorkflowIssue("Preview must not publish, infer or export.")
+        throw DIssue("Preview must not publish, infer or export.")
     }
     func verifyAsset(_ reference: WorkflowAssetReference) async throws { verified.append(reference) }
     func readText(_ reference: WorkflowAssetReference) async throws -> String { try unexpected() }

@@ -8,7 +8,7 @@ import Testing
 
 private actor FilePresentationNoInferenceEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("File presentation fixture does not execute inference.")
+        throw DIssue("File presentation fixture does not execute inference.")
     }
 }
 
@@ -309,7 +309,7 @@ struct ProjectFilesPresentationTests {
         let nodeID = try #require(controller.graph?.nodes.first?.id)
         controller.setParameter(nodeID: nodeID, key: "text", value: .text("new unsaved canvas edit"))
         let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("Models"))
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No inference in backup fixture") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No inference in backup fixture") }
         await quick.load()
         quick.select(operationID: "d.model.language", modelID: "test-model")
         let draftID = try #require(quick.draft?.id)
@@ -345,7 +345,7 @@ struct ProjectFilesPresentationTests {
         #expect(!FileManager.default.fileExists(atPath: cancelledURL.path))
 
         controller.setParameter(nodeID: nodeID, key: "text", value: .text("must not back up"))
-        controller.beforeHistorySave = { throw WorkflowIssue("controlled save failure") }
+        controller.beforeHistorySave = { throw DIssue("controlled save failure") }
         let failedURL = root.appendingPathComponent("Failed.dbackup")
         do {
             _ = try await ProjectFilesPresentation.createBackup(at: failedURL, store: store,

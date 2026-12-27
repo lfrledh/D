@@ -12,7 +12,7 @@ import Testing
             WorkflowImageProcessorError.invalidParameters("private raw detail", code: "image.processing.parameters.unknownFields", arguments: ["fields": "userField"]),
             WorkflowImageProcessorError.unsupportedOperation("d.private.identity"), PNGRecipeError.privacyConflict,
             PNGRecipeError.sizeLimitExceeded, PNGRecipeError.invalidRecipe]
-        let issues = try errors.map { try #require(WorkflowIssue.presentation(for: $0)) }
+        let issues = try errors.map { try #require(DIssue.presentation(for: $0)) }
         for locale in ["en", "zh-Hans"] {
             try language.select(locale)
             for issue in issues {
@@ -960,13 +960,13 @@ extension WorkbenchConsistencyTests {
 extension WorkbenchConsistencyTests {
     @Test func typedErrorDisplayPreservesIdentityArguments() throws {
         let name = "用户作品 / User work"
-        let source = WorkflowIssue("private raw", code: "metadata.error.duplicateName", arguments: ["name": name])
+        let source = DIssue("private raw", code: "metadata.error.duplicateName", arguments: ["name": name])
         for locale in ["en", "zh-Hans"] {
             let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
             let shown = sharedLibraryErrorText(source, language: language)
             #expect(shown.contains(name) && !shown.contains("private raw"))
         }
-        let external = WorkflowIssue(presenting: NSError(domain: NSPOSIXErrorDomain, code: 13), fallbackCode: "workflow.stepStatus.failed")
+        let external = DIssue(presenting: NSError(domain: NSPOSIXErrorDomain, code: 13), fallbackCode: "workflow.stepStatus.failed")
         #expect(external.arguments?["domain"] == NSPOSIXErrorDomain)
         #expect(external.arguments?["systemCode"] == "13")
     }

@@ -6,7 +6,7 @@ struct WorkflowValueExportTests {
     @Test func aggregateBudgetRejectsBeforeEncoding() throws {
         let large = WorkflowDatum.list(element: .text, items: (0..<20).map { .init(id: String($0), value: .text(String(repeating: "a", count: 1_048_576))) })
         try large.validate()
-        #expect(throws: WorkflowIssue.self) { try WorkflowValueExportBudget.validate(large) }
+        #expect(throws: DIssue.self) { try WorkflowValueExportBudget.validate(large) }
         try WorkflowValueExportBudget.validate(.text("中文 \u{0000} \" e\u{301}"))
     }
 

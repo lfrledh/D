@@ -126,7 +126,7 @@ struct VideoMediaInspectorTests {
                 _ = try await VideoMediaInspector.inspectImported(at: badPTS)
                 Issue.record("Nonuniform sample intervals cannot form a constant frame grid")
             } catch {
-                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let issue = try #require(DIssue.presentation(for: error))
                 #expect(issue.arguments?["videoImportVariableRate"] == "true")
             }
 
@@ -756,7 +756,7 @@ extension VideoMediaInspectorTests {
                 _ = try await VideoMediaInspector.inspectImported(at: file)
                 Issue.record("Missing video must fail before decoding")
             } catch {
-                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let issue = try #require(DIssue.presentation(for: error))
                 #expect(issue.code == "media.video.io.system")
                 #expect(issue.arguments?["systemCode"] == String(ENOENT))
             }
@@ -764,7 +764,7 @@ extension VideoMediaInspectorTests {
                 _ = try TextSourceReader.read(at: directory.appendingPathComponent("missing.txt"))
                 Issue.record("Missing text source must fail")
             } catch {
-                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let issue = try #require(DIssue.presentation(for: error))
                 #expect(issue.code == "media.sources.file.system")
                 #expect(issue.arguments?["systemCode"] == String(ENOENT))
             }
@@ -813,7 +813,7 @@ struct VideoPresentationGridTests {
                                 rawPTS: CMTimeAdd(pts, time(2)), rawDuration: frame, rawDTS: rawDTS)
                 Issue.record("Invalid sample accepted")
             } catch {
-                #expect(WorkflowIssue.presentation(for: error)?.code == code)
+                #expect(DIssue.presentation(for: error)?.code == code)
             }
         }
     }
@@ -843,13 +843,13 @@ struct VideoPresentationGridTests {
                             rawPTS: time(1), rawDuration: time(2), rawDTS: time(0))
             Issue.record("Variable duration must fail")
         } catch {
-            let issue = try #require(WorkflowIssue.presentation(for: error))
+            let issue = try #require(DIssue.presentation(for: error))
             #expect(issue.code == "media.video.invalid.h264SampleDurationDiscontinuous")
             #expect(issue.arguments?["videoImportVariableRate"] == "true")
             #expect(issue.arguments?["videoImportRotation"] != nil)
             #expect(issue.arguments?["videoImportStart"] == "1001/24000")
             #expect(issue.arguments?["videoImportCodec"] == "HEVC")
-            let restored = try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(issue))
+            let restored = try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(issue))
             #expect(restored == issue)
         }
     }

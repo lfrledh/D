@@ -36,7 +36,7 @@ struct QuickInputImportTests {
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let en = UILanguageStore(preferredLanguages: ["en"])
         let raw = "只接受本地文件URL。"
-        let failure = QuickInputImport.Failure(WorkflowIssue(raw, code: "quick.input.issue.localFileOnly"), label: "用户原名.png")
+        let failure = QuickInputImport.Failure(DIssue(raw, code: "quick.input.issue.localFileOnly"), label: "用户原名.png")
         let result = QuickInputImport.Result(published: 1, bound: 0, failures: [failure])
         #expect(result.display(zh)?.contains("用户原名.png") == true)
         #expect(result.display(en)?.contains("用户原名.png") == true)
@@ -45,7 +45,7 @@ struct QuickInputImportTests {
         #expect(result.message == "用户原名.png: 只接受本地文件 URL。")
         #expect(result.failures[0].raw == raw)
         #expect(result.published == 1 && result.bound == 0 && !result.cancelled)
-        let unknown = QuickInputImport.Failure(WorkflowIssue("backend原始诊断 0x37"))
+        let unknown = QuickInputImport.Failure(DIssue("backend原始诊断 0x37"))
         #expect(unknown.display(en) == en.text("workflow.stepStatus.failed", fallback: "missing"))
         #expect(unknown.raw == "backend原始诊断 0x37")
         let cancelled = QuickInputImport.Result(published: 1, cancelled: true)
@@ -60,7 +60,7 @@ struct QuickInputImportTests {
                             ("quick.input.issue.asset", ["id": "12345678"]),
                             ("quick.input.issue.assetNamed", ["name": "用户原名.png"]),
                             ("quick.input.issue.dropped", ["index": "3"])] {
-            var failure = QuickInputImport.Failure(WorkflowIssue("原始诊断", code: "quick.input.issue.localFileOnly"))
+            var failure = QuickInputImport.Failure(DIssue("原始诊断", code: "quick.input.issue.localFileOnly"))
             failure.label = .owned(key, args)
             #expect(failure.display(en).hasPrefix(en.text(key, fallback: "missing", arguments: args)))
             #expect(failure.display(zh).hasPrefix(zh.text(key, fallback: "missing", arguments: args)))
@@ -82,7 +82,7 @@ struct QuickInputImportTests {
 
     private func quick(at folder: URL, operation: String) async throws -> (ProjectStore, QuickGenerationController) {
         let store = try await ProjectStore.create(at: folder.appendingPathComponent("Quick.dproject"), name: "Quick input fixture")
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Import must not start generation") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("Import must not start generation") }
         await quick.load()
         quick.select(operationID: operation, modelID: "fixture:never-run")
         _ = try #require(quick.draft)
@@ -288,7 +288,7 @@ struct QuickInputImportTests {
         let result = await QuickInputImport.run([.managed(oldPayload)], quick: quick, draft: draft, port: port,
             resolveSharedAsset: { _, instance in
                 #expect(instance == nil); resolved = true
-                throw WorkflowIssue("Multiple instances; choose the exact source")
+                throw DIssue("Multiple instances; choose the exact source")
             })
         #expect(resolved && result.bound == 0 && result.failures.count == 1)
         #expect(quick.draft?.inputs == draft.inputs)

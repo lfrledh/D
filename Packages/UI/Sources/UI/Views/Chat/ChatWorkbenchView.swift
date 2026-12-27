@@ -225,8 +225,8 @@ enum ChatContextSessionList {
 @MainActor enum ChatContextCommands {
     static func open(_ hit: ChatSearchHit, in chat: ChatController) throws -> ChatSearchJump? {
         guard let session = chat.state.sessions.first(where: { $0.id == hit.sessionID }),
-              session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("对话已删除或不存在。", code: "chat.error.deletedConversation") }
-        guard ChatHistorySearch.isCurrent(hit, in: session) else { throw WorkflowIssue("搜索命中的内容已变化，请重新搜索。", code: "chat.error.searchChanged") }
+              session.contextChoices?.deletedAt == nil else { throw DIssue("对话已删除或不存在。", code: "chat.error.deletedConversation") }
+        guard ChatHistorySearch.isCurrent(hit, in: session) else { throw DIssue("搜索命中的内容已变化，请重新搜索。", code: "chat.error.searchChanged") }
         try chat.selectSession(session.id)
         guard let messageID = hit.messageID else { return nil }
         // An ancestor is already visible; changing the leaf would discard the rest of this path.
@@ -239,12 +239,12 @@ enum ChatContextSessionList {
     static func adopt(_ text: String, messageID: UUID, sessionID: UUID,
                       in chat: ChatController, origin: ChatTextRevision.Origin? = nil) throws {
         guard chat.state.selectedSessionID == sessionID else {
-            throw WorkflowIssue("请返回原对话后再采用此回答。", code: "chat.error.returnToAdopt")
+            throw DIssue("请返回原对话后再采用此回答。", code: "chat.error.returnToAdopt")
         }
         guard let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw WorkflowIssue("回答仍在运行、待保存或等待工具完成，不能采用。", code: "chat.error.answerNotReadyToAdopt")
+            throw DIssue("回答仍在运行、待保存或等待工具完成，不能采用。", code: "chat.error.answerNotReadyToAdopt")
         }
         _ = try chat.adoptAnswer(messageID, text: text, sessionID: sessionID, origin: origin)
     }
@@ -252,7 +252,7 @@ enum ChatContextSessionList {
     static func choices(_ session: ChatSession, mutate: (inout ChatContextChoices) -> Void,
                         in chat: ChatController) throws {
         guard let current = chat.state.sessions.first(where: { $0.id == session.id }) else {
-            throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation")
+            throw DIssue("对话不存在。", code: "chat.error.missingConversation")
         }
         var value = current.contextChoices ?? .init()
         mutate(&value)
@@ -271,7 +271,7 @@ enum ChatContextSessionList {
               let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw WorkflowIssue("请等待回答完成并返回原对话后再选择版本。", code: "chat.error.versionNotReady")
+            throw DIssue("请等待回答完成并返回原对话后再选择版本。", code: "chat.error.versionNotReady")
         }
         let previous = session.selectedAnswer(messageID: messageID)?.revisionID
         try chat.selectAnswerRevision(revisionID, messageID: messageID, sessionID: sessionID)
@@ -1086,12 +1086,12 @@ struct ChatWorkbenchView: View {
         case .knowledgeDirectory(let owner, let url, let inventory, let scoped):
             ChatKnowledgeDirectorySheet(inventory: inventory, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
                 importEntries: { entries in
-                    guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
+                    guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw DIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
                     await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
                     if let failure = importFailures[owner]?.first {
-                        throw WorkflowIssue(failure.raw, code: failure.code ?? "workflow.stepStatus.failed", arguments: failure.arguments)
+                        throw DIssue(failure.raw, code: failure.code ?? "workflow.stepStatus.failed", arguments: failure.arguments)
                     }
-                    if let issue = issues[owner] { throw WorkflowIssue(issue, code: issueCodes[owner] ?? "workflow.stepStatus.failed", arguments: issueArguments[owner] ?? [:]) }
+                    if let issue = issues[owner] { throw DIssue(issue, code: issueCodes[owner] ?? "workflow.stepStatus.failed", arguments: issueArguments[owner] ?? [:]) }
                 }, close: { sheets.detail = nil })
                 .onDisappear { if scoped { url.stopAccessingSecurityScopedResource() } }
         case .artifact(let content):
@@ -1108,7 +1108,7 @@ struct ChatWorkbenchView: View {
                     let envelope = try await chat.saveAnswerField(field, assetID: publication, name: workflowText(language, "chat.answerFieldSheet.assetName"), sourceName: workflowText(language, "chat.message.responseAssetName"))
                     try Task.checkCancellation()
                     if chat.isTemporary {
-                        guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw DIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
                         if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
                         else { try await onRetainTemporary(source, false, activity) }
                     } else {
@@ -1120,7 +1120,7 @@ struct ChatWorkbenchView: View {
             ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
                 onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
                     if chat.isTemporary {
-                        guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        guard let onRetainTemporary else { throw DIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
                         try await onRetainTemporary(reference, workflow, activity)
                     } else {
                         onAssetsChanged()
@@ -2023,8 +2023,8 @@ struct ChatWorkbenchView: View {
     private func changeMessageChoice(session: ChatSession,
                                      mutate: (inout ChatContextChoices) -> Void) {
         perform(sessionID: session.id) {
-            guard chat.state.selectedSessionID == session.id else { throw WorkflowIssue("请返回原对话后再修改消息。", code: "chat.error.returnToEdit") }
-            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请先恢复已删除的对话。", code: "chat.error.restoreConversation") }
+            guard chat.state.selectedSessionID == session.id else { throw DIssue("请返回原对话后再修改消息。", code: "chat.error.returnToEdit") }
+            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw DIssue("请先恢复已删除的对话。", code: "chat.error.restoreConversation") }
             try ChatContextCommands.choices(session, mutate: mutate, in: chat)
         }
     }
@@ -3188,7 +3188,7 @@ struct ChatWorkbenchView: View {
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled, current() else { return }
-                let issue = WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
+                let issue = DIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
                 report(issue.reason, for: owner, code: issue.code, arguments: issue.arguments ?? [:])
             }
         }
@@ -3587,7 +3587,7 @@ struct ChatWorkbenchView: View {
         guard await panel.begin() == .OK, let url = panel.url, owner === chat, store === chat.store else { return }
         let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            guard ["wav", "caf"].contains(url.pathExtension.lowercased()) else { throw WorkflowIssue(panel.message, code: "chat.audioImport") }
+            guard ["wav", "caf"].contains(url.pathExtension.lowercased()) else { throw DIssue(panel.message, code: "chat.audioImport") }
             guard let sessionID = try composerOwner(sessionID, creating: true) else { return }
             let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
             let asset = try await store.importWorkflowMediaFile(at: url)
@@ -3677,7 +3677,7 @@ struct ChatWorkbenchView: View {
             let manifest = await store.snapshot()
             let state = try await store.workflowState()
             try checkOwner()
-            guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "Asset record is unreadable.", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
+            guard let archive = state.archive else { throw DIssue(state.readOnlyReason ?? "Asset record is unreadable.", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
             var attachments: [(reference: WorkflowAssetReference, source: ProjectStore, name: String)] = []
             for selection in selections {
                 let source: ProjectStore
@@ -3685,26 +3685,26 @@ struct ChatWorkbenchView: View {
                     manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID)
                 if local { source = store }
                 else {
-                    guard let onResolveSharedAsset else { throw WorkflowIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
+                    guard let onResolveSharedAsset else { throw DIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
                     source = try await onResolveSharedAsset(selection.project, selection.instance)
                 }
                 let sourceManifest = await source.snapshot()
                 try checkOwner()
                 guard sourceManifest.id == selection.project,
                       selection.instance == nil || selection.instance == sourceManifest.effectiveInstanceID else {
-                    throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
+                    throw DIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
                 }
                 for member in selection.members {
                     itemName = String(member.id.uuidString.prefix(8))
                     guard let asset = sourceManifest.assets.first(where: { $0.id == member.id }) else {
-                        throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
+                        throw DIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
                     }
                     itemName = asset.name
                     let reference: WorkflowAssetReference
                     if local, case .current = member {
                         // Legacy local chat drops require an already registered version.
                         guard let record = archive.assets.first(where: { $0.reference.assetID == member.id }) else {
-                            throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
+                            throw DIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
                         }
                         reference = record.reference
                     } else { reference = try await member.resolve(in: source) }
@@ -3744,7 +3744,7 @@ struct ChatWorkbenchView: View {
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard info.isRegularFile == true else {
-                throw WorkflowIssue("The selected item cannot be read as a conversation file. Choose another file.",
+                throw DIssue("The selected item cannot be read as a conversation file. Choose another file.",
                                     code: "chat.import.invalidFile")
             }
             let file = try FileHandle(forReadingFrom: url)
@@ -3764,7 +3764,7 @@ struct ChatWorkbenchView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue("Preset file must be at most 2 MiB.", code: "chat.error.presetFileLimit") }
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw DIssue("Preset file must be at most 2 MiB.", code: "chat.error.presetFileLimit") }
             let data = try Data(contentsOf: url)
             let presets = try ChatPresetFile.decode(data)
             present(.presetImport(presets, data))
@@ -3896,7 +3896,7 @@ struct ChatWorkbenchView: View {
         let value: String
         do {
             if html {
-                guard let session = snapshot, let leaf = session.selectedLeafID else { throw WorkflowIssue("No selected conversation path.", code: "chat.error.noSelectedPath") }
+                guard let session = snapshot, let leaf = session.selectedLeafID else { throw DIssue("No selected conversation path.", code: "chat.error.noSelectedPath") }
                 value = try ChatInterchange.exportHTML(session: session, leafID: leaf, labels: labels)
             } else { value = try chat.exportSelectedPath(sessionID: sessionID, markdown: markdown, labels: labels) }
         }
@@ -3934,7 +3934,7 @@ struct ChatWorkbenchView: View {
                       session.selectedAnswer(messageID: messageID)?.revisionID == revision else { return }
             }
             if owner.isTemporary {
-                guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用；成果仍在临时会话。", code: "chat.error.retainTemporary") }
+                guard let onRetainTemporary else { throw DIssue("长期保存入口不可用；成果仍在临时会话。", code: "chat.error.retainTemporary") }
                 try await onRetainTemporary(asset, useInWorkflow, activity)
             } else {
                 onAssetsChanged()
@@ -4012,19 +4012,19 @@ struct ChatWorkbenchView: View {
                 switch edit.kind {
                 case .rename: try chat.rename(edit.sessionID, title: text)
                 case .message:
-                    guard let id = edit.messageID else { throw WorkflowIssue("消息不存在。", code: "chat.error.missingMessage") }
-                    guard chat.state.selectedSessionID == edit.sessionID else { throw WorkflowIssue("请返回原对话后再编辑消息。", code: "chat.error.returnToEditMessage") }
+                    guard let id = edit.messageID else { throw DIssue("消息不存在。", code: "chat.error.missingMessage") }
+                    guard chat.state.selectedSessionID == edit.sessionID else { throw DIssue("请返回原对话后再编辑消息。", code: "chat.error.returnToEditMessage") }
                     let replacement = try chat.editUserMessage(id, text: text, sessionID: edit.sessionID)
                     if pendingMessageFocus?.editID == edit.id {
                         pendingMessageFocus?.messageID = replacement
                         pendingMessageFocus?.leafID = replacement
                     }
                 case .answer:
-                    guard let id = edit.messageID else { throw WorkflowIssue("回答不存在。", code: "chat.error.missingAnswer") }
+                    guard let id = edit.messageID else { throw DIssue("回答不存在。", code: "chat.error.missingAnswer") }
                     try ChatContextCommands.adopt(text, messageID: id, sessionID: edit.sessionID, in: chat)
                 case .tags:
                     guard let session = chat.state.sessions.first(where: { $0.id == edit.sessionID }) else {
-                        throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation")
+                        throw DIssue("对话不存在。", code: "chat.error.missingConversation")
                     }
                     let tags = text.split(separator: "\n", omittingEmptySubsequences: false)
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

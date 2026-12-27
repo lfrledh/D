@@ -87,7 +87,7 @@ struct QuickAudioTests {
         state.runs = [run]
         _ = try await store.saveQuickCreationState(state, expectedRevision: state.revision)
         var calls = 0
-        let c = QuickGenerationController(store: store) { calls += 1; throw WorkflowIssue("must not execute") }
+        let c = QuickGenerationController(store: store) { calls += 1; throw DIssue("must not execute") }
         await c.load(); #expect(c.draft == pitch); #expect(!c.canStart); #expect(!c.canRetry(run))
         c.start(); c.retryAttempt(run.id); await c.waitForCompletion()
         #expect(calls == 0); #expect(c.state.runs == [run])
@@ -97,7 +97,7 @@ struct QuickAudioTests {
         #expect(c.visibleRuns.isEmpty)
         let allDrafts = c.state.drafts
         var stale = pitch; stale.node.title = "changed"
-        #expect(throws: WorkflowIssue.self) { try c.resumeAudioDraft(stale) }
+        #expect(throws: DIssue.self) { try c.resumeAudioDraft(stale) }
         #expect(c.draft?.id != pitch.id)
         try c.resumeAudioDraft(pitch)
         #expect(c.draft == pitch); #expect(c.visibleRuns == [run]); #expect(c.state.drafts == allDrafts)
@@ -111,7 +111,7 @@ struct QuickAudioTests {
     }
     @Test func modelSwitchKeepsSeparateDraftsAndNoHiddenDefaultPrompt() async throws {
         let store = try await store()
-        let c = QuickGenerationController(store: store) { throw WorkflowIssue("must not execute") }
+        let c = QuickGenerationController(store: store) { throw DIssue("must not execute") }
         await c.load(); c.select(operationID: "d.music.generate", modelID: "fixture:mrt")
         let mrt = try #require(c.draft?.id)
         #expect(c.draft?.node.parameters["promptText"] == .text("")); #expect(c.draft?.inputs.isEmpty == true)

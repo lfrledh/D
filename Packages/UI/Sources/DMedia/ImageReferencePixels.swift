@@ -1,3 +1,5 @@
+import DCore
+import DDocuments
 import CoreGraphics
 import CryptoKit
 import Foundation
@@ -8,8 +10,8 @@ import zlib
 public struct ImageReferenceFit: Sendable, Equatable {
     public let sourceWidth: Int
     public let sourceHeight: Int
-    let scaledWidth: Int
-    let scaledHeight: Int
+    package let scaledWidth: Int
+    package let scaledHeight: Int
     public let width: Int
     public let height: Int
 
@@ -17,7 +19,7 @@ public struct ImageReferenceFit: Sendable, Equatable {
     public var wasCropped: Bool { scaledWidth != width || scaledHeight != height }
     public var wasAdjusted: Bool { wasScaled || wasCropped }
 
-    static func plan(width: Int, height: Int, autoFit: Bool, quick: Bool) throws -> Self {
+    package static func plan(width: Int, height: Int, autoFit: Bool, quick: Bool) throws -> Self {
         let shorter = min(width, height), longer = max(width, height)
         guard shorter >= 256 else { throw ImageReferencePixelsError.tooSmall(width, height) }
         let scaledShorter = longer > 2_048 ? (shorter * 2_048 + longer / 2) / longer : shorter
@@ -33,7 +35,7 @@ public struct ImageReferenceFit: Sendable, Equatable {
 
     private static func prefix(_ index: Int) -> String { "image.reference.\(index)." }
 
-    static func record(_ fits: [Self]) -> [String: String] {
+    package static func record(_ fits: [Self]) -> [String: String] {
         guard !fits.isEmpty else { return [:] }
         var result = ["image.reference.count": String(fits.count)]
         for (offset, fit) in fits.enumerated() {
@@ -68,7 +70,7 @@ public struct ImageReferenceFit: Sendable, Equatable {
 }
 
 public struct ImageReferencePixels: Sendable {
-    static let maximumInputBytes = 64 * 1_024 * 1_024
+    package static let maximumInputBytes = 64 * 1_024 * 1_024
     private static let maximumPixelCount = 100_000_000
 
     public let width: Int
@@ -84,11 +86,11 @@ public struct ImageReferencePixels: Sendable {
         try prepare(data, mediaType: mediaType, autoFit: autoFit, quick: quick).pixels
     }
 
-    static func inspect(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool) throws -> ImageReferenceFit {
+    package static func inspect(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool) throws -> ImageReferenceFit {
         try admitted(data, mediaType: mediaType, autoFit: autoFit, quick: quick).fit
     }
 
-    static func prepare(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool)
+    package static func prepare(_ data: Data, mediaType: String, autoFit: Bool, quick: Bool)
         throws -> (pixels: Self, fit: ImageReferenceFit) {
         let (original, originalSource, fit) = try admitted(data, mediaType: mediaType, autoFit: autoFit,
                                                            quick: quick, collectPNGScanlines: true)
@@ -135,12 +137,12 @@ public struct ImageReferencePixels: Sendable {
         }
     }
 
-    static func checkPixelCount(width: Int, height: Int) throws {
+    package static func checkPixelCount(width: Int, height: Int) throws {
         guard width > 0, height > 0 else { throw ImageReferencePixelsError.invalid }
         guard width <= maximumPixelCount / height else { throw ImageReferencePixelsError.dimensionsTooLarge }
     }
 
-    static func mediaType(of data: Data) -> String? {
+    package static func mediaType(of data: Data) -> String? {
         if data.starts(with: ReferencePNG.signature) { return "image/png" }
         if data.starts(with: [0xff, 0xd8, 0xff]) { return "image/jpeg" }
         if data.count >= 12, data.count <= maximumInputBytes,
@@ -151,7 +153,7 @@ public struct ImageReferencePixels: Sendable {
     }
 
     /// Original assets retain their stored dimensions and are admitted without decoding pixels.
-    static func originalImageMetadata(_ data: Data, mediaType: String) throws -> MediaMetadata {
+    package static func originalImageMetadata(_ data: Data, mediaType: String) throws -> MediaMetadata {
         let (container, _, properties) = try imageSource(data, mediaType: mediaType, originalAttributes: true)
         return .init(width: container.width, height: container.height,
                      bitDepth: properties[kCGImagePropertyDepth as String] as? Int,
@@ -206,7 +208,7 @@ public struct ImageReferencePixels: Sendable {
 
     /// PNG/JPEG validation strips EXIF before ImageIO. Apply the saved orientation
     /// once, after scaling, including for PNG eXIf that ImageIO may not expose.
-    static func videoThumbnail(_ data: Data, mediaType: String, width: Int, height: Int,
+    package static func videoThumbnail(_ data: Data, mediaType: String, width: Int, height: Int,
                                maxPixelSize: Int) throws -> (image: CGImage, orientation: Int) {
         let (container, source, _) = try imageSource(data, mediaType: mediaType,
             collectPNGScanlines: true, originalAttributes: true)
@@ -247,7 +249,7 @@ public struct ImageReferencePixels: Sendable {
         return value
     }
 
-    static func orientationTransform(_ orientation: Int, image: CGImage) -> CGAffineTransform {
+    package static func orientationTransform(_ orientation: Int, image: CGImage) -> CGAffineTransform {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         // EXIF describes a top-left raster. CGContext's image coordinates start at the bottom left.
         return switch orientation {
@@ -346,7 +348,7 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
     case decodeFailed
     case formatMismatch
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         let code: String
         var arguments: [String: String] = [:]
         switch self {

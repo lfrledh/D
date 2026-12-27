@@ -71,7 +71,7 @@ public struct ChatAssistanceTokenBudgets: Codable, Sendable, Equatable {
 
     public func validate() throws {
         guard ChatAssistanceKind.allCases.allSatisfy({ value(for: $0) > 0 }) else {
-            throw WorkflowIssue("Assistance output token budgets must be positive.", code: "chat.error.assistancePositiveBudgets")
+            throw DIssue("Assistance output token budgets must be positive.", code: "chat.error.assistancePositiveBudgets")
         }
     }
 }
@@ -124,14 +124,14 @@ public struct ChatAssistanceOptions: Codable, Sendable, Equatable {
     public func validate() throws {
         try outputTokenBudgets.validate()
         guard summaryThresholdEstimatedTokens > 0 else {
-            throw WorkflowIssue("The estimated context token threshold must be positive.", code: "chat.error.positiveContextThreshold")
+            throw DIssue("The estimated context token threshold must be positive.", code: "chat.error.positiveContextThreshold")
         }
         if case .some(.project(let id)) = memoryTarget,
            id.uuidString == "00000000-0000-0000-0000-000000000000" {
-            throw WorkflowIssue("The memory target project ID is invalid.", code: "chat.error.invalidMemoryProject")
+            throw DIssue("The memory target project ID is invalid.", code: "chat.error.invalidMemoryProject")
         }
         guard memoryMode == .off || memoryTarget != nil else {
-            throw WorkflowIssue("Enabled memory assistance requires a target scope.", code: "chat.error.missingAssistanceMemoryScope")
+            throw DIssue("Enabled memory assistance requires a target scope.", code: "chat.error.missingAssistanceMemoryScope")
         }
     }
 
@@ -144,7 +144,7 @@ public struct ChatAssistanceOptions: Codable, Sendable, Equatable {
         guard requestMaximumOutputTokens > 0,
               requestMaximumOutputTokens <= capability.maximumOutputTokens,
               budget <= requestMaximumOutputTokens else {
-            throw WorkflowIssue("Assistance output token budget exceeds the selected text request or model capability.", code: "chat.error.assistanceRequestBudgetExceeded")
+            throw DIssue("Assistance output token budget exceeds the selected text request or model capability.", code: "chat.error.assistanceRequestBudgetExceeded")
         }
         return budget
     }
@@ -155,11 +155,11 @@ public struct ChatAssistanceOptions: Codable, Sendable, Equatable {
         try validate()
         guard requestMaximumOutputTokens > 0,
               requestMaximumOutputTokens <= capability.maximumOutputTokens else {
-            throw WorkflowIssue("The selected text request output limit is invalid.", code: "chat.error.invalidTextOutputLimit")
+            throw DIssue("The selected text request output limit is invalid.", code: "chat.error.invalidTextOutputLimit")
         }
         for kind in ChatAssistanceKind.allCases where isEnabled(kind) {
             guard outputTokenBudgets.value(for: kind) <= requestMaximumOutputTokens else {
-                throw WorkflowIssue("Enabled assistance output token budget exceeds the selected text request or model capability.", code: "chat.error.enabledAssistanceBudgetExceeded")
+                throw DIssue("Enabled assistance output token budget exceeds the selected text request or model capability.", code: "chat.error.enabledAssistanceBudgetExceeded")
             }
         }
     }
@@ -182,7 +182,7 @@ public enum ChatAssistanceResult: Codable, Sendable, Equatable {
     public static func parse(_ originalText: String, as kind: ChatAssistanceKind) throws -> Self {
         let parsed = try WorkflowStructuredText.parse(originalText, as: kind.outputSchema)
         guard let field = parsed.fields?[kind.rawValue] else {
-            throw WorkflowIssue("Assistance response is missing its required field.", code: "chat.error.assistanceRequiredFieldMissing")
+            throw DIssue("Assistance response is missing its required field.", code: "chat.error.assistanceRequiredFieldMissing")
         }
         let result: Self
         switch (kind, field) {
@@ -195,7 +195,7 @@ public enum ChatAssistanceResult: Codable, Sendable, Equatable {
             result = .followUps(items.map { $0.value.text! })
         case (.memory, .list(.text, let items)):
             result = .memory(items.map { $0.value.text! })
-        default: throw WorkflowIssue("Assistance response type does not match its kind.", code: "chat.error.assistanceResponseTypeMismatch")
+        default: throw DIssue("Assistance response type does not match its kind.", code: "chat.error.assistanceResponseTypeMismatch")
         }
         try result.validate()
         return result
@@ -206,28 +206,28 @@ public enum ChatAssistanceResult: Codable, Sendable, Equatable {
         case .summary(let text):
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   text.utf8.count <= 65_536 else {
-                throw WorkflowIssue("Assistance summary is blank or exceeds 65536 UTF-8 bytes.", code: "chat.error.invalidAssistanceSummary")
+                throw DIssue("Assistance summary is blank or exceeds 65536 UTF-8 bytes.", code: "chat.error.invalidAssistanceSummary")
             }
         case .title(let text):
             guard !text.isEmpty, text == text.trimmingCharacters(in: .whitespacesAndNewlines),
-                  text.utf8.count <= 512 else { throw WorkflowIssue("Assistance title is empty, untrimmed, or exceeds 512 UTF-8 bytes.", code: "chat.error.invalidAssistanceTitle") }
+                  text.utf8.count <= 512 else { throw DIssue("Assistance title is empty, untrimmed, or exceeds 512 UTF-8 bytes.", code: "chat.error.invalidAssistanceTitle") }
         case .tags(let values):
             guard values.count <= 24, Set(values).count == values.count,
                   values.allSatisfy({ !$0.isEmpty && $0.count <= 32 &&
                       $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }) else {
-                throw WorkflowIssue("Assistance tags are empty, duplicate, untrimmed, or exceed their limits.", code: "chat.error.invalidAssistanceTags")
+                throw DIssue("Assistance tags are empty, duplicate, untrimmed, or exceed their limits.", code: "chat.error.invalidAssistanceTags")
             }
         case .followUps(let values):
             guard values.count <= 8, values.allSatisfy({
                 !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 2_048
             }) else {
-                throw WorkflowIssue("Assistance questions are blank or exceed their limits.", code: "chat.error.invalidAssistanceQuestions")
+                throw DIssue("Assistance questions are blank or exceed their limits.", code: "chat.error.invalidAssistanceQuestions")
             }
         case .memory(let values):
             guard values.count <= 16, values.allSatisfy({
                 !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 16_384
             }) else {
-                throw WorkflowIssue("Assistance memory entries are blank or exceed their limits.", code: "chat.error.invalidAssistanceMemoryEntries")
+                throw DIssue("Assistance memory entries are blank or exceed their limits.", code: "chat.error.invalidAssistanceMemoryEntries")
             }
         }
     }
@@ -275,28 +275,28 @@ public struct ChatAssistanceRecord: Codable, Sendable, Equatable, Identifiable {
               (endedAt == nil || endedAt! >= createdAt),
               output == nil || (output!.kind == .text && output!.sha256.count == 64 &&
                                 output!.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })) else {
-            throw WorkflowIssue("Assistance source, output asset, time, or token budget is invalid.", code: "chat.error.invalidAssistanceRecord")
+            throw DIssue("Assistance source, output asset, time, or token budget is invalid.", code: "chat.error.invalidAssistanceRecord")
         }
         try result?.validate()
         guard result == nil || result?.kind == kind else {
-            throw WorkflowIssue("Assistance result does not match the requested kind.", code: "chat.error.assistanceResultKindMismatch")
+            throw DIssue("Assistance result does not match the requested kind.", code: "chat.error.assistanceResultKindMismatch")
         }
         switch status {
         case .pending, .running:
             guard endedAt == nil, output == nil, result == nil, issue == nil else {
-                throw WorkflowIssue("Unfinished assistance cannot contain a terminal result.", code: "chat.error.unfinishedAssistanceResult")
+                throw DIssue("Unfinished assistance cannot contain a terminal result.", code: "chat.error.unfinishedAssistanceResult")
             }
         case .completed:
             guard endedAt != nil, output != nil, result != nil, issue == nil else {
-                throw WorkflowIssue("Completed assistance requires a published text output and parsed result.", code: "chat.error.completedAssistanceOutputMissing")
+                throw DIssue("Completed assistance requires a published text output and parsed result.", code: "chat.error.completedAssistanceOutputMissing")
             }
         case .failed:
             guard endedAt != nil, result == nil, !(issue?.isEmpty ?? true) else {
-                throw WorkflowIssue("Failed assistance requires an issue and cannot contain a successful result.", code: "chat.error.failedAssistanceResult")
+                throw DIssue("Failed assistance requires an issue and cannot contain a successful result.", code: "chat.error.failedAssistanceResult")
             }
         case .cancelled, .stale:
             guard endedAt != nil, result == nil else {
-                throw WorkflowIssue("Cancelled or stale assistance cannot contain a parsed successful result.", code: "chat.error.cancelledAssistanceResult")
+                throw DIssue("Cancelled or stale assistance cannot contain a parsed successful result.", code: "chat.error.cancelledAssistanceResult")
             }
         }
     }
@@ -312,7 +312,7 @@ public struct ChatAssistanceRecord: Codable, Sendable, Equatable, Identifiable {
         guard requestMaximumOutputTokens > 0,
               requestMaximumOutputTokens <= capability.maximumOutputTokens,
               maximumOutputTokens <= requestMaximumOutputTokens else {
-            throw WorkflowIssue("Assistance record token budget exceeds the selected text request or model capability.", code: "chat.error.assistanceRecordBudgetExceeded")
+            throw DIssue("Assistance record token budget exceeds the selected text request or model capability.", code: "chat.error.assistanceRecordBudgetExceeded")
         }
     }
 }
@@ -357,15 +357,15 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
         try record.validate(); try options.validate(); try ChatState.validateNode(validationNode)
         if let entries = pendingMemoryEntries {
             guard record.status == .completed, record.kind == .memory, entries.count <= 16,
-                  Set(entries.map(\.id)).count == entries.count else { throw WorkflowIssue("记忆保存续作无效。", code: "chat.error.invalidMemorySaveContinuation") }
+                  Set(entries.map(\.id)).count == entries.count else { throw DIssue("记忆保存续作无效。", code: "chat.error.invalidMemorySaveContinuation") }
             for entry in entries {
                 try entry.validate()
                 guard entry.scope == options.memoryTarget, entry.source == .chat(record.source), !entry.enabled else {
-                    throw WorkflowIssue("记忆保存续作的来源或范围不符。", code: "chat.error.memorySaveSourceMismatch")
+                    throw DIssue("记忆保存续作的来源或范围不符。", code: "chat.error.memorySaveSourceMismatch")
                 }
             }
         }
         guard hasMatchingSnapshot,
-              validationNode.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens else { throw WorkflowIssue("辅助任务的冻结输入不一致。", code: "chat.error.assistanceFrozenInputMismatch") }
+              validationNode.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens else { throw DIssue("辅助任务的冻结输入不一致。", code: "chat.error.assistanceFrozenInputMismatch") }
     }
 }

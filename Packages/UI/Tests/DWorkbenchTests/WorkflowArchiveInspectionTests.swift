@@ -35,7 +35,7 @@ struct WorkflowArchiveInspectionTests {
         #expect(try WorkflowArchiveInspection.validateScopeHistory(runs, tools: []) == runs.count)
         var changed = runs
         changed[0].planCheckpoint?.records[0].step.outputs = ["output": .data(.text("篡改"))]
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.validateScopeHistory(changed, tools: []) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.validateScopeHistory(changed, tools: []) }
         #expect(try WorkflowArchiveInspection.validateScopeHistory(runs, tools: []) == runs.count)
     }
     @Test func inferredScopeRetainsFirstMatchingSelectionAndFullValidation() throws {
@@ -59,10 +59,10 @@ struct WorkflowArchiveInspectionTests {
         #expect(try WorkflowArchiveInspection.scopeSource(run(graph, target: output.id, only: false), tools: []).selection == .through(output.id))
         var forged = only
         forged.planCheckpoint?.plan.graphRevision = UUID()
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.scopeSource(forged, tools: []) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.scopeSource(forged, tools: []) }
         forged = only
         forged.planCheckpoint?.outputs = ["invented": .data(.text("not a published result"))]
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.scopeSource(forged, tools: []) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.scopeSource(forged, tools: []) }
     }
 
     @Test func inferredScopeRejectsChangedToolOrFrozenModelDefault() throws {
@@ -77,7 +77,7 @@ struct WorkflowArchiveInspectionTests {
         run.planCheckpoint = checkpoint
         _ = try WorkflowArchiveInspection.scopeSource(run, tools: [])
         run.planCheckpoint?.modelDefaults = ["text": "fixture-model-B"]
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.scopeSource(run, tools: []) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.scopeSource(run, tools: []) }
 
         var body = WorkflowGraph(nodes: [input])
         body.interface = .init(outputs: [.init(name: "output", nodeID: input.id, schema: .text)])
@@ -90,7 +90,7 @@ struct WorkflowArchiveInspectionTests {
         toolRun.planCheckpoint = toolCheckpoint
         _ = try WorkflowArchiveInspection.scopeSource(toolRun, tools: [tool])
         tool.graph.nodes[0].dataConfiguration?.value = .text("改动了固定版本")
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.scopeSource(toolRun, tools: [tool]) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.scopeSource(toolRun, tools: [tool]) }
     }
 
     @Test @MainActor func storeRebuildsCheckpointAndRejectsUnpublishedNestedReferences() async throws {
@@ -144,10 +144,10 @@ struct WorkflowArchiveInspectionTests {
         #expect(plan.steps.last?.node.parameters == oldParameters)
         var invalid = validation
         invalid.parameters.removeValue(forKey: "strict")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+        #expect(throws: DIssue.self) { try registry.validate(invalid) }
         invalid = validation
         invalid.parameters["expectedItemCount"] = .flag(true)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+        #expect(throws: DIssue.self) { try registry.validate(invalid) }
 
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("legacy-validation-" + UUID().uuidString + ".dproject")
@@ -263,18 +263,18 @@ struct WorkflowArchiveInspectionTests {
 
     @Test func emptyContainersDoNotBypassTypeValidation() throws {
         let bad = WorkflowDataSchema.record([.init("same", .text), .init("same", .boolean)])
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.list(element: bad, items: []).validate() }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.none(.enumeration([])).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.list(element: bad, items: []).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.none(.enumeration([])).validate() }
         try WorkflowDatum.none(.text).validate(as: .optional(.optional(.text)))
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.none(.boolean).validate(as: .optional(.optional(.text))) }
-        #expect(throws: WorkflowIssue.self) { try WorkflowDatum.result(.init(status: .failed, expected: bad)).validate() }
+        #expect(throws: DIssue.self) { try WorkflowDatum.none(.boolean).validate(as: .optional(.optional(.text))) }
+        #expect(throws: DIssue.self) { try WorkflowDatum.result(.init(status: .failed, expected: bad)).validate() }
     }
 
     @Test func newStructuresRequireNewArchiveVersion() throws {
         var graph = WorkflowGraph(name: "structure")
         graph.interface = .init()
         var archive = WorkflowArchive(graphs: [graph])
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.validateStructure(archive) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.validateStructure(archive) }
         archive.version = 2
         try WorkflowArchiveInspection.validateStructure(archive)
         #expect(ProjectManifest.readableSchemaVersions.contains(16))
@@ -297,7 +297,7 @@ struct WorkflowArchiveInspectionTests {
         step.node.dataConfiguration = .init(value: .text("frozen"))
         archive.runs[0].steps = [step]
         #expect(archive.requiresLanguageVersion)
-        #expect(throws: WorkflowIssue.self) { try WorkflowArchiveInspection.validateStructure(archive) }
+        #expect(throws: DIssue.self) { try WorkflowArchiveInspection.validateStructure(archive) }
     }
 
     @Test func schema16MigrationBacksUpManifestWithoutChangingSnapshot() async throws {

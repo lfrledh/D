@@ -135,7 +135,7 @@ struct QuickFilePromiseDropTests {
         do {
             _ = try directory.stage(file)
             Issue.record("Oversize source was copied")
-        } catch let issue as WorkflowIssue {
+        } catch let issue as DIssue {
             #expect(issue.code == "rc.image.bytes" && issue.arguments?["limit"] == "64 MiB")
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.root.path) == ["Incoming"])

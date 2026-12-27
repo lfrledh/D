@@ -12,7 +12,7 @@ struct ChatProjectAttachmentChoice: Identifiable {
     static func load(from store: ProjectStore) async throws -> [Self] {
         let manifest = await store.snapshot()
         let state = try await store.workflowState()
-        guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "Project assets unavailable", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
+        guard let archive = state.archive else { throw DIssue(state.readOnlyReason ?? "Project assets unavailable", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
         return manifest.assets.compactMap { asset in
             guard let record = archive.assets.first(where: { $0.reference.assetID == asset.id }),
                   [.text, .image, .video, .document].contains(record.reference.kind) else { return nil }
@@ -27,7 +27,7 @@ struct ChatProjectAttachmentChoice: Identifiable {
         let manifest = await source.snapshot()
         guard manifest.effectiveInstanceID == instanceID, manifest.id == reference.projectID,
               chat.state.selectedSessionID == sessionID else {
-            throw WorkflowIssue("Return to the original conversation and project.", code: "chat.error.returnToOriginalProjectConversation")
+            throw DIssue("Return to the original conversation and project.", code: "chat.error.returnToOriginalProjectConversation")
         }
         try Task.checkCancellation()
         _ = try await chat.addSharedAttachment(reference, from: source, name: name, sessionID: sessionID)
@@ -57,7 +57,7 @@ struct ChatLibraryAttachmentButton: View {
                 task = Task { @MainActor in
                     defer { task = nil }
                     do {
-                        guard isCurrent() else { throw WorkflowIssue("Return to the original conversation.", code: "chat.error.returnToOriginalConversation") }
+                        guard isCurrent() else { throw DIssue("Return to the original conversation.", code: "chat.error.returnToOriginalConversation") }
                         try await choice.adopt(in: chat, sessionID: sessionID, from: source)
                         try Task.checkCancellation()
                         onAdopted()

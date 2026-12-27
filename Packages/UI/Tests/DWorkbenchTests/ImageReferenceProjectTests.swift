@@ -224,7 +224,7 @@ struct ImageReferenceProjectTests {
             #expect(try await destination.workflowData(copied) == original)
             try await destination.preflightWorkflowImageReferences([copied], autoFit: true, quick: false)
             let generatedID = UUID()
-            await #expect(throws: WorkflowIssue.self) {
+            await #expect(throws: DIssue.self) {
                 try await store.publishWorkflowAsset(data: original, mediaType: "image/jpeg",
                     metadata: .init(width: 9000, height: 4000), name: "Oversized generated image",
                     operationID: "d.image.generate", assetID: generatedID)

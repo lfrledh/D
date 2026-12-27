@@ -11,7 +11,7 @@ struct ChatPythonWiringTests {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Original.dproject"), name: "Python")
         let package = ProcessInfo.processInfo.environment["D_CHAT_PYTHON_TEST_PACKAGE"].map { URL(fileURLWithPath: $0) }
         let chat = ChatController(store: store, pythonClient: .init(packageURL: package)) {
-            throw WorkflowIssue("Python must not run a model")
+            throw DIssue("Python must not run a model")
         }
         await chat.load()
         return (store, chat)

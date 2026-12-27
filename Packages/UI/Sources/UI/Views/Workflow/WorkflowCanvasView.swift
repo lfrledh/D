@@ -2195,12 +2195,12 @@ public struct WorkflowCanvasView: View {
                 workspaceDraft?.checkedBatch = batch
             }
         }
-        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")); workspaceDraft=nil; activityVisible=true; recordsDetail=false; runSettingsVisible=false }
+        catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")); workspaceDraft=nil; activityVisible=true; recordsDetail=false; runSettingsVisible=false }
     }
     private func openValue(_ value:WorkflowValue,_ call:WorkflowCallReference,_ title:String, port: String? = nil, side: WorkflowViewerValueSide = .output) {
         guard let viewerModel,viewerModel.projectSession.workflow === controller else { return }
         do { try viewerModel.viewers.open(.init(title:title,subtitle:controller.runs.first { $0.id == call.address.runID }.map { WorkflowHumanPresentation.run($0,in:controller.runs,stages:controller.batchStages,language:languageStore) } ?? "",value:value,call:call,port:port,side:side,usesCallTitle: true),model:viewerModel,language:languageStore) }
-        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+        catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
     }
     private func openCall(_ run:WorkflowRun,record:WorkflowPlanCallRecord) {
         let port=record.step.outputs.keys.sorted().first
@@ -2245,7 +2245,7 @@ struct WorkflowInspectorModel {
 func workflowModelPreferenceRows(owner: ProjectSession, operation: String, quick: Bool,
                                  selection: WorkflowModelResolution?, language: UILanguageStore?,
                                  isCurrent: @escaping @MainActor () -> Bool,
-                                 report: @escaping @MainActor (WorkflowIssue) -> Void) -> WorkbenchMenuRows {
+                                 report: @escaping @MainActor (DIssue) -> Void) -> WorkbenchMenuRows {
     if let store = owner.currentStore, owner.modelLibrary != nil, !owner.isTemporaryChatWorkspace,
        let definition = WorkflowRegistry.standard.operation(operation)?.definition, definition.modelKind != nil {
         let saved = owner.workflowModelPreference(operation: operation, quick: quick)
@@ -2956,14 +2956,14 @@ private struct WorkflowNodeInspector: View {
                 if let installation = selection.installation {
                     // Use the same exact-copy validation and bookmark as the library chooser.
                     guard let owner else {
-                        throw WorkflowIssue(workflowText(languageStore, "state.failure.modelLibraryUnavailable"),
+                        throw DIssue(workflowText(languageStore, "state.failure.modelLibraryUnavailable"),
                                             code: "state.failure.modelLibraryUnavailable")
                     }
                     _ = try await owner.selectWorkflowInstallation(id: installation) { choice in
                         try owner.checkWorkflowModelSelection(target: target, controller: controller)
                         let current = try controller.validateAutomaticModel(selection, for: target)
                         guard choice.id == current, choice.kind == target.kind else {
-                            throw WorkflowIssue(workflowText(languageStore, "workflow.issue.modelIdentityMismatch"),
+                            throw DIssue(workflowText(languageStore, "workflow.issue.modelIdentityMismatch"),
                                                 code: "workflow.issue.modelIdentityMismatch")
                         }
                     }
@@ -3498,7 +3498,7 @@ private struct WorkflowStepValues: View {
     private(set) var identity: Identity?
     private(set) var data: Data?
     private(set) var sourceMetadata: String?
-    private(set) var failure: WorkflowIssue?
+    private(set) var failure: DIssue?
     private var request: UUID?
 
     func invalidate() {
@@ -3594,7 +3594,7 @@ struct WorkflowAssetPreview: View {
                             if let openViewerAsset { openViewerAsset(reference) }
                             else if let viewerModel,viewerModel.projectSession.workflow === controller {
                                 do { try viewerModel.viewers.open(.init(title:controller.availableAssets.first { $0.id == reference.assetID }?.name ?? WorkbenchBuildInfo.displayName,subtitle:viewerModel.manifest?.name ?? "",value:.asset(reference)),model:viewerModel,language:languageStore) }
-                                catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                                catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                             } else { inspectImage=image }
                         } label: {
                             Image(nsImage: image).resizable().scaledToFit()
@@ -3822,7 +3822,7 @@ struct WorkflowWaitingDecision: View {
                 let data = try await preview(reference)
                 try Task.checkCancellation()
                 guard let text = String(data: data, encoding: .utf8) else {
-                    throw WorkflowIssue(workflowText(
+                    throw DIssue(workflowText(
                         languageStore,
                         "workflow.decision.invalidText",
                         fallback: "确认文字不是有效 UTF-8。"

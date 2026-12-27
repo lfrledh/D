@@ -87,7 +87,7 @@ import SwiftUI
                                     let stage = try await controller.createNextBatchStage(parentRunIDs: ids, repetitions: count, seedStrategy: seedStrategy)
                                     showPlan = false; selected = []
                                     await controller.runBatchStage(stage)
-                                } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                                } catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                             }
                         }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                             .disabled(selected.isEmpty || selected.count > 256 / repetitions || controller.isRunning || controller.hasPendingSaves)
@@ -160,7 +160,7 @@ import SwiftUI
                         do {
                             if controller.hasPendingSaves { _ = try await controller.retryContainerSaving(intent.scope); return }
                             if let next = try await controller.continueContainerSubmission(intent) { await controller.runBatchStage(next) }
-                        } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                        } catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
                 }.disabled(controller.isRunning || (!controller.hasPendingSaves && WorkflowContainerPresentation.continuationEnded(intent, stages: controller.batchStages)))
                     .help(workflowText(language, controller.hasPendingSaves ? "metadata.panel.workspace.saveOnly.help" : "container.continueSaved.help"))
@@ -169,7 +169,7 @@ import SwiftUI
                 WorkbenchActionRow(text("newAttempt"), icon: "arrow.clockwise", opens: false) {
                     Task {
                         do { let id = try await controller.retryBatchAttempt(run.id); await controller.runBatchStage(id) }
-                        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                        catch { controller.reportIssue(error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
                 }.disabled(controller.isRunning || controller.hasPendingSaves).help(text("newAttempt.help"))
             }

@@ -83,7 +83,7 @@ public final class ProjectSession {
     public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:] } }
     public private(set) var errorCode: String?
     public private(set) var errorArguments: [String: String] = [:]
-    public func reportIssue(_ issue: WorkflowIssue) {
+    public func reportIssue(_ issue: DIssue) {
         errorMessage = issue.reason; errorCode = issue.code; errorArguments = issue.arguments ?? [:]
     }
     public private(set) var isChangingProject = false
@@ -104,7 +104,7 @@ public final class ProjectSession {
     }
     #endif
     public private(set) var isOpeningWorkflow = false
-    public private(set) var workflowOpenIssue: WorkflowIssue?
+    public private(set) var workflowOpenIssue: DIssue?
     public private(set) var text: ProjectTextController?
     public private(set) var pitchResult: PitchAnalysisResult?
     public private(set) var pitchResultAssetID: UUID?
@@ -176,7 +176,7 @@ public final class ProjectSession {
                 let cancelled = error is CancellationError
                 await removeActive(id); phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id); liveStates.removeValue(forKey: id)
                 pitchStatus = cancelled ? "识别已取消，原声保持不变。" : "识别未开始：" + error.localizedDescription
-                pitchStatusCode = cancelled ? "state.pitch.cancelled" : "state.pitch.notStarted"; pitchStatusArguments = cancelled ? [:] : WorkflowIssue.causeArguments(for: error)
+                pitchStatusCode = cancelled ? "state.pitch.cancelled" : "state.pitch.notStarted"; pitchStatusArguments = cancelled ? [:] : DIssue.causeArguments(for: error)
                 if !cancelled { report(error, context: "音高分析未提交，原声保持不变", contextCode: "state.context.pitchNotSubmitted") }
             }
         }
@@ -205,7 +205,7 @@ public final class ProjectSession {
             guard documentID == activeDocumentID else { return }
             pitchResult = nil; pitchResultAssetID = id
             pitchStatus = "已保存分析暂不可读取：" + error.localizedDescription
-            pitchStatusCode = "state.pitch.savedUnavailable"; pitchStatusArguments = WorkflowIssue.causeArguments(for: error)
+            pitchStatusCode = "state.pitch.savedUnavailable"; pitchStatusArguments = DIssue.causeArguments(for: error)
         }
     }
 
@@ -221,7 +221,7 @@ public final class ProjectSession {
             await refreshPitchAnalysis()
         } catch {
             guard self.store === store, documentID == activeDocumentID else { return }
-            pitchStatus = error.localizedDescription; pitchStatusCode = WorkflowIssue.presentation(for: error)?.code ?? "workflow.stepStatus.failed"; pitchStatusArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]; report(error, context: "候选决定未保存，可重试", contextCode: "state.context.candidateDecisionNotSaved")
+            pitchStatus = error.localizedDescription; pitchStatusCode = DIssue.presentation(for: error)?.code ?? "workflow.stepStatus.failed"; pitchStatusArguments = DIssue.presentation(for: error)?.arguments ?? [:]; report(error, context: "候选决定未保存，可重试", contextCode: "state.context.candidateDecisionNotSaved")
         }
     }
 
@@ -236,7 +236,7 @@ public final class ProjectSession {
             pitchStatus = "分析JSON已导出。"; pitchStatusCode = "state.pitch.exported"
         } catch {
             guard self.store === store, documentID == activeDocumentID else { return }
-            pitchStatus = error.localizedDescription; pitchStatusCode = WorkflowIssue.presentation(for: error)?.code ?? "workflow.stepStatus.failed"; pitchStatusArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]; report(error, context: "分析未导出；已有文件保持不变", contextCode: "state.context.analysisNotExported")
+            pitchStatus = error.localizedDescription; pitchStatusCode = DIssue.presentation(for: error)?.code ?? "workflow.stepStatus.failed"; pitchStatusArguments = DIssue.presentation(for: error)?.arguments ?? [:]; report(error, context: "分析未导出；已有文件保持不变", contextCode: "state.context.analysisNotExported")
         }
     }
 
@@ -460,7 +460,7 @@ public final class ProjectSession {
     public func clearError() { errorMessage = nil }
     public func presentDocumentError(_ error: any Error) {
         errorMessage = error.localizedDescription
-        errorCode = WorkflowIssue.presentation(for: error)?.code; errorArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
+        errorCode = DIssue.presentation(for: error)?.code; errorArguments = DIssue.presentation(for: error)?.arguments ?? [:]
     }
 
     private var draft: ProjectDraft { ProjectDraft(prompt: prompt, randomSeed: randomSeed, seedText: seedText,
@@ -746,14 +746,14 @@ public final class ProjectSession {
         // workflow attached to closed file descriptors and an obsolete runtime.
         guard workflow == nil, workflowOpenTask == nil, workflowCapture == nil, projectQuick == nil, chat == nil else {
             await access.release(lease)
-            reportIssue(WorkflowIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
+            reportIssue(DIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
             return nil
         }
         guard !isRegisteringTextModel, text?.hasPendingCandidate != true,
               await prepareOwnedAudioNavigation(), await drainForClose() else {
             audio?.resumeAdmissions()
             await access.release(lease)
-            reportIssue(WorkflowIssue("请先完成模型校验并处理文字候选，再重新定位项目。", code: "state.notice.relocatePendingModelOrText"))
+            reportIssue(DIssue("请先完成模型校验并处理文字候选，再重新定位项目。", code: "state.notice.relocatePendingModelOrText"))
             return nil
         }
         stopVideoPreview()
@@ -847,7 +847,7 @@ public final class ProjectSession {
         manifest = await candidate.snapshot()
         if !isTemporaryChatWorkspace, let owner = createdSession.artifactStore, owner !== candidate {
             do { manifest = try await candidate.recoverSharedRuntimeArtifacts(from: owner, names: creationNames) }
-            catch { reportIssue(WorkflowIssue("共享计算产物尚未恢复，原文件保留：" + error.localizedDescription, code: "state.notice.sharedResultRecoveryPending", arguments: WorkflowIssue.causeArguments(for: error))) }
+            catch { reportIssue(DIssue("共享计算产物尚未恢复，原文件保留：" + error.localizedDescription, code: "state.notice.sharedResultRecoveryPending", arguments: DIssue.causeArguments(for: error))) }
         }
         let restoredChat = makeChatController(store: candidate)
         await restoredChat.load()
@@ -862,7 +862,7 @@ public final class ProjectSession {
                 return self.store === candidate && !self.closePending && !self.isChangingProject
             }) { [weak self] in
                 guard let self, self.store === candidate else {
-                    throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
+                    throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
                 }
                 return try self.makeExplicitOperationServices(allowDrainingQuick: self.projectQuick?.isRunning == true)
             }
@@ -964,7 +964,7 @@ public final class ProjectSession {
     @ObservationIgnored private var changingTemporaryChat = false
     public func startTemporaryChat(in cacheParent: URL) async throws -> ProjectSession {
         if let temporaryChatSession { return temporaryChatSession }
-        guard !changingTemporaryChat, !closePending, !isChangingProject, let session, let store else { throw WorkflowIssue("工作区尚未就绪。", code: "state.failure.workspaceNotReady") }
+        guard !changingTemporaryChat, !closePending, !isChangingProject, let session, let store else { throw DIssue("工作区尚未就绪。", code: "state.failure.workspaceNotReady") }
         changingTemporaryChat = true; defer { changingTemporaryChat = false }
         let owned = try await ChatTemporaryStorage.create(in: cacheParent, name: creationText("chat.creation.temporaryWorkspace", "Temporary chat"), creationNames: creationNames)
         // Borrow the current execution owner; never construct a second model engine.
@@ -977,21 +977,21 @@ public final class ProjectSession {
         child.temporaryChatStorage = owned
         temporaryChatSession = child // Retain cleanup ownership even if activation fails.
         try await child.activateInternalWorkspace(owned.store)
-        guard let chat = child.chat, chat.isLoaded else { throw WorkflowIssue(child.chat?.error ?? "临时会话未打开。", code: child.chat?.errorCode ?? "project.failure.temporaryChatNotOpen", arguments: child.chat?.errorArguments ?? [:]) }
+        guard let chat = child.chat, chat.isLoaded else { throw DIssue(child.chat?.error ?? "临时会话未打开。", code: child.chat?.errorCode ?? "project.failure.temporaryChatNotOpen", arguments: child.chat?.errorArguments ?? [:]) }
         _ = try chat.newSession(title: creationText("refinement.shell.temporary", "Temporary chat"))
         child.refreshWorkflowModels()
         return child
     }
     public enum TemporaryChatCloseResult: Sendable, Equatable { case notOpen, cleared, closedWithCache }
     @discardableResult public func endTemporaryChat() async throws -> TemporaryChatCloseResult {
-        guard !changingTemporaryChat else { throw WorkflowIssue("临时会话正在切换。", code: "state.failure.temporarySessionSwitching") }
+        guard !changingTemporaryChat else { throw DIssue("临时会话正在切换。", code: "state.failure.temporarySessionSwitching") }
         guard let child = temporaryChatSession else { return .notOpen }
         changingTemporaryChat = true; defer { changingTemporaryChat = false }
         child.closePending = true; child.isChangingProject = true
         defer { child.closePending = false; child.isChangingProject = false }
-        guard await child.prepareOwnedAudioNavigation() else { throw WorkflowIssue("录音尚未结束；临时材料仍保留。", code: "state.failure.recordingNotFinished") }
+        guard await child.prepareOwnedAudioNavigation() else { throw DIssue("录音尚未结束；临时材料仍保留。", code: "state.failure.recordingNotFinished") }
         try await child.chat?.discardTemporary()
-        guard await child.closeDrainedProject() else { throw WorkflowIssue(child.errorMessage ?? "临时工作区尚未关闭。", code: child.errorCode ?? "state.failure.workspaceNotClosed", arguments: child.errorArguments) }
+        guard await child.closeDrainedProject() else { throw DIssue(child.errorMessage ?? "临时工作区尚未关闭。", code: child.errorCode ?? "state.failure.workspaceNotClosed", arguments: child.errorArguments) }
         let cleared = (try? child.temporaryChatStorage?.discardClosedStore()) == true
         child.temporaryChatStorage = nil
         temporaryChatSession = nil
@@ -1004,7 +1004,7 @@ public final class ProjectSession {
             guard let self else { return false }
             return self.store === candidate && !self.closePending && !self.isChangingProject
         }, ownsPersonalMemory: isInternalWorkspace && !isTemporaryChatWorkspace, isTemporary: isTemporaryChatWorkspace, personalMemoryProvider: { [weak self] in self?.personalChatOwner?() }) { [weak self] in
-            guard let self, self.store === candidate else { throw WorkflowIssue("聊天所属项目已关闭或切换。", code: "state.failure.chatProjectClosedOrChanged") }
+            guard let self, self.store === candidate else { throw DIssue("聊天所属项目已关闭或切换。", code: "state.failure.chatProjectClosedOrChanged") }
             return try self.makeExplicitOperationServices(allowDrainingQuick: self.chat?.isRunning == true)
         }
         controller.creationText = { [weak self] key, fallback in self?.creationText(key, fallback) ?? fallback }
@@ -1017,7 +1017,7 @@ public final class ProjectSession {
             guard let self else { return false }
             return self.store === candidate && !self.closePending && !self.isChangingProject
         }) { [weak self] in
-            guard let self, self.store === candidate else { throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged") }
+            guard let self, self.store === candidate else { throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged") }
             return try self.makeExplicitOperationServices(allowDrainingQuick: self.projectQuick?.isRunning == true)
         }
         controller.creationText = { [weak self] key, fallback in self?.creationText(key, fallback) ?? fallback }
@@ -1041,7 +1041,7 @@ public final class ProjectSession {
     /// the project, runtime and admission owner open. Failures propagate to its gate.
     public func saveDocumentEdits(documentID: UUID, navigationEpoch expectedEpoch: UInt64) async throws {
         guard let owner = store, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              !isChangingProject, !closePending else { throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged") }
+              !isChangingProject, !closePending else { throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged") }
         if let issue = audio?.navigationBlockIssue { throw issue }
         let textOwner = text
         try await textOwner?.flush()
@@ -1055,7 +1055,7 @@ public final class ProjectSession {
         guard let owner = store, let document = activeDocument, document.id == documentID,
               navigationEpoch == expectedEpoch, !isBusy, !isChangingProject, !closePending,
               document.kind == .image || document.kind == .video else {
-            throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
+            throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         let capturedImage = draft, capturedVideo = activeDocument?.videoCreation, editVersion = draftEditVersion
         let kind: WorkflowModelKind = document.kind == .image ? .image : .video
@@ -1064,7 +1064,7 @@ public final class ProjectSession {
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
               draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
-            throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
+            throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         try rememberCurrentWorkflowModels()
         let copy: QuickDraft
@@ -1075,20 +1075,20 @@ public final class ProjectSession {
             copy = try QuickProjectDraftTransfer.image(capturedImage, capability: capability,
                 modelID: modelIdentity, title: document.name, reference: reference)
         } else {
-            guard let capturedVideo else { throw WorkflowIssue("快速记录尚未读取。", code: "state.failure.quickRecordNotLoaded") }
+            guard let capturedVideo else { throw DIssue("快速记录尚未读取。", code: "state.failure.quickRecordNotLoaded") }
             copy = try QuickProjectDraftTransfer.video(capturedVideo, modelID: modelIdentity, title: document.name)
         }
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
               draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
-            throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
+            throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         await enableProjectQuick()
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
               draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity,
               let quick = projectQuick, quick.store === owner else {
-            throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
+            throw DIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         let appendedID = try quick.appendProjectDraft(copy)
         // Only this exact append can be opened for Retry Save. Loading an older
@@ -1112,14 +1112,14 @@ public final class ProjectSession {
         }
     }
     private func makeExplicitOperationServices(allowDrainingQuick: Bool) throws -> WorkflowServices {
-        guard let store, let session, !closePending || allowDrainingQuick else { throw WorkflowIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared") }
+        guard let store, let session, !closePending || allowDrainingQuick else { throw DIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared") }
         try rememberCurrentWorkflowModels()
         return WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] in self?.defaultWorkflowModel($0) ?? "" },
             operationSelection: selectionProvider(store),
             installationBookmark: { [weak self] in self?.workflowInstallationID(for: $0) },
             resolveModel: { [weak self] kind, identity in
-                guard let self, self.store === store else { throw WorkflowIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
+                guard let self, self.store === store else { throw DIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
             })
     }
@@ -1155,7 +1155,7 @@ public final class ProjectSession {
         // The caller can use the existing canvas or inspect the existing failure.
         guard workflow == nil, retrying || workflowOpenIssue == nil else { return nil }
         guard let store, let session else {
-            workflowOpenIssue = WorkflowIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared")
+            workflowOpenIssue = DIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared")
             return nil
         }
         let services = WorkflowServices(store: store, session: session, creationText: creationText,
@@ -1163,7 +1163,7 @@ public final class ProjectSession {
             operationSelection: selectionProvider(store),
             installationBookmark: { [weak self] in self?.workflowInstallationID(for: $0) },
             resolveModel: { [weak self] kind, identity in
-                guard let self, self.store === store else { throw WorkflowIssue("项目已切换。", code: "state.failure.projectChanged") }
+                guard let self, self.store === store else { throw DIssue("项目已切换。", code: "state.failure.projectChanged") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
             })
         let controller = WorkflowController(services: services)
@@ -1187,12 +1187,12 @@ public final class ProjectSession {
                     self.isOpeningWorkflow = false
                 }
             }
-            let issue: WorkflowIssue?
+            let issue: DIssue?
             do {
                 try await self.readWorkflowController(controller)
                 issue = nil
             } catch {
-                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(
+                issue = DIssue.presentation(for: error) ?? DIssue(
                     error.localizedDescription, code: "workflow.readOnly.loadFailed",
                     arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
             }
@@ -1211,16 +1211,16 @@ public final class ProjectSession {
         if let issue = workflowLoadIssue(from: controller) { throw issue }
     }
 
-    private func workflowLoadIssue(from controller: WorkflowController) -> WorkflowIssue? {
+    private func workflowLoadIssue(from controller: WorkflowController) -> DIssue? {
         // A failed read calls reportIssue. The supported read-only branches
         // return without reporting an error on this new controller.
         guard let message = controller.errorMessage else { return nil }
-        return WorkflowIssue(message, code: controller.errorCode ?? controller.readOnlyCode,
+        return DIssue(message, code: controller.errorCode ?? controller.readOnlyCode,
             arguments: controller.errorArguments ?? controller.readOnlyArguments ?? [:])
     }
 
     private func finishWorkflowOpen(_ id: UUID, store: ProjectStore, controller: WorkflowController,
-                                    issue: WorkflowIssue?) async {
+                                    issue: DIssue?) async {
         var failure = issue
         var initializedManifest: ProjectManifest?
         while workflowOpenTask?.id == id, self.store === store, !Task.isCancelled {
@@ -1505,13 +1505,13 @@ public final class ProjectSession {
     }
     @discardableResult public func forgetWorkflowDestination() async -> Bool {
         func failed() -> Bool {
-            reportIssue(WorkflowIssue("Could not forget the saved export folder.", code: "state.failure.forgetExportFailed"))
+            reportIssue(DIssue("Could not forget the saved export folder.", code: "state.failure.forgetExportFailed"))
             return false
         }
         guard let key = openedExportKey, let controller = workflow, controller.services.store === store,
               !isChangingProject, !closePending else { return failed() }
         guard !isBusy else {
-            reportIssue(WorkflowIssue("Wait until the current operation is complete.", code: "workflow.issue.cancelOrRecoverSave"))
+            reportIssue(DIssue("Wait until the current operation is complete.", code: "workflow.issue.cancelOrRecoverSave"))
             return false
         }
         destinationIntent = UUID()
@@ -1648,15 +1648,15 @@ public final class ProjectSession {
         }
     }
     private func resolveWorkflowModel(_ kind: WorkflowModelKind, identity: String, session: WorkbenchSession) async throws -> WorkflowModelBinding {
-        guard !identity.isEmpty else { throw WorkflowIssue("请为此节点选择已安装模型。", code: "state.failure.installedModelRequiredForNode") }
+        guard !identity.isEmpty else { throw DIssue("请为此节点选择已安装模型。", code: "state.failure.installedModelRequiredForNode") }
         if let installation = try WorkflowModelBookmarks(settings: settings).installation(for: identity) {
-            guard let library = modelLibrary else { throw WorkflowIssue("模型库当前不可用；未改用其他目录。", code: "state.failure.modelLibraryUnavailable") }
+            guard let library = modelLibrary else { throw DIssue("模型库当前不可用；未改用其他目录。", code: "state.failure.modelLibraryUnavailable") }
             return try await resolveInstalledWorkflowModel(installation, kind: kind, identity: identity, session: session, library: library)
         }
         if let library = modelLibrary,
            !(try WorkflowModelBookmarks(settings: settings).entries()).contains(where: { $0.identity == identity && $0.kind == kind }) {
             let matches = await library.snapshot().runnableResources(identity: identity)
-            guard matches.count <= 1 else { throw WorkflowIssue("Multiple file records exist for this model.", code: "modelManagement.multipleFiles") }
+            guard matches.count <= 1 else { throw DIssue("Multiple file records exist for this model.", code: "modelManagement.multipleFiles") }
             if let resource = matches.first {
                 let binding = try await resolveInstalledWorkflowModel(resource.record.id, kind: kind, identity: identity, session: session, library: library)
                 do { try await binding.validateLegacyReference(false); return binding }
@@ -1665,7 +1665,7 @@ public final class ProjectSession {
         }
         if let adapter = session.modelAdapters.first(where: { $0.kind == kind && $0.identity == identity }) {
             guard let entry = try WorkflowModelBookmarks(settings: settings).entries().first(where: { $0.identity == identity && $0.kind == kind }) else {
-                throw WorkflowIssue("此模型的本地目录尚未登记。", code: "state.failure.localModelDirectoryNotRegistered")
+                throw DIssue("此模型的本地目录尚未登记。", code: "state.failure.localModelDirectoryNotRegistered")
             }
             let lease = try await access.restore(entry.bookmark)
             do {
@@ -1674,7 +1674,7 @@ public final class ProjectSession {
                 guard reference.revision == adapter.modelRevision,
                       reference.directory.isFileURL,
                       reference.directory.standardizedFileURL == lease.url.standardizedFileURL,
-                      CompiledTextRegistration.identity(identity)?.accepts(adapter) != false else { throw WorkflowIssue("模型固定版本与所选身份不符。", code: "state.failure.fixedModelVersionIdentityMismatch") }
+                      CompiledTextRegistration.identity(identity)?.accepts(adapter) != false else { throw DIssue("模型固定版本与所选身份不符。", code: "state.failure.fixedModelVersionIdentityMismatch") }
                 let access = self.access
                 return .init(identity: identity, reference: reference, backendID: adapter.backendID,
                     operationID: adapter.operationID, textCapability: adapter.textCapability, imageRecipe: adapter.imageRecipe,
@@ -1684,7 +1684,7 @@ public final class ProjectSession {
         if kind == .pitch, session.pitchModel != nil {
             guard let ref = session.pitchModel, let backend = session.pitchBackendID,
                   identity == "pitch:" + (ref.revision ?? ref.directory.lastPathComponent) else {
-                throw WorkflowIssue("指定音高识别资源未准备，不能改用其他模型。", code: "state.failure.exactPitchResourceNotPrepared")
+                throw DIssue("指定音高识别资源未准备，不能改用其他模型。", code: "state.failure.exactPitchResourceNotPrepared")
             }
             return .init(identity: identity, reference: ref, backendID: backend)
         }
@@ -1693,13 +1693,13 @@ public final class ProjectSession {
             // Installation IDs stay private. Do not silently select among ambiguous copies.
             let installation = try WorkflowModelBookmarks(settings: settings).installation(for: identity)
             let selected = records.first { $0.id == installation }
-            guard let record = selected ?? (installation == nil && records.count == 1 ? records.first : nil) else { throw WorkflowIssue("指定图像模型缺失或有多个副本，请明确选择。", code: "state.failure.imageModelMissingOrAmbiguous") }
+            guard let record = selected ?? (installation == nil && records.count == 1 ? records.first : nil) else { throw DIssue("指定图像模型缺失或有多个副本，请明确选择。", code: "state.failure.imageModelMissingOrAmbiguous") }
             return try await resolveInstalledWorkflowModel(record.id, kind: kind, identity: identity,
                                                            session: session, library: library)
         }
         let entries = try WorkflowModelBookmarks(settings: settings).entries()
         guard let entry = entries.first(where: { $0.identity == identity && $0.kind == kind }) else {
-            throw WorkflowIssue("指定模型未登记或授权不可用；不会改用当前模型。", code: "state.failure.exactModelRegistrationOrAccessUnavailable")
+            throw DIssue("指定模型未登记或授权不可用；不会改用当前模型。", code: "state.failure.exactModelRegistrationOrAccessUnavailable")
         }
         let lease = try await access.restore(entry.bookmark)
         do {
@@ -1707,17 +1707,17 @@ public final class ProjectSession {
             let backend: String
             var videoRecipe: WorkflowVideoRecipe?
             if kind == .text {
-                guard let validator = session.validateTextModel, let id = session.textBackendID else { throw WorkflowIssue("文字实现未安装。", code: "state.failure.textImplementationNotInstalled") }
+                guard let validator = session.validateTextModel, let id = session.textBackendID else { throw DIssue("文字实现未安装。", code: "state.failure.textImplementationNotInstalled") }
                 reference = try await validator(lease.url); backend = id
             } else if kind == .music {
-                guard let validate = session.validateMusicModel, let id = session.musicBackendID else { throw WorkflowIssue("MRT2 实现未安装。", code: "state.failure.mrt2ImplementationNotInstalled") }
+                guard let validate = session.validateMusicModel, let id = session.musicBackendID else { throw DIssue("MRT2 实现未安装。", code: "state.failure.mrt2ImplementationNotInstalled") }
                 reference = try await validate(lease.url); backend = id
             } else if kind == .video {
                 if let adapter = session.videoAdapters.first(where: { "video:" + $0.modelIdentity == identity }) {
                     reference = try await adapter.validateModel(lease.url); backend = adapter.backendID
                     videoRecipe = WorkflowVideoRecipe(profile: adapter.profile)
                 } else {
-                    guard let validate = session.validateVideoModel, let id = session.videoBackendID else { throw WorkflowIssue("指定视频实现未安装。", code: "state.failure.videoImplementationNotInstalled") }
+                    guard let validate = session.validateVideoModel, let id = session.videoBackendID else { throw DIssue("指定视频实现未安装。", code: "state.failure.videoImplementationNotInstalled") }
                     reference = try await validate(lease.url); backend = id
                 }
             } else {
@@ -1725,7 +1725,7 @@ public final class ProjectSession {
                 reference = .init(directory: lease.url); backend = session.backendID
             }
             try await modelLibrary?.checkKnownResourceRegistration(reference)
-            guard kind.rawValue + ":" + (reference.revision ?? lease.url.lastPathComponent) == identity else { throw WorkflowIssue("模型文件与冻结身份不符。", code: "state.failure.modelFilesFrozenIdentityMismatch") }
+            guard kind.rawValue + ":" + (reference.revision ?? lease.url.lastPathComponent) == identity else { throw DIssue("模型文件与冻结身份不符。", code: "state.failure.modelFilesFrozenIdentityMismatch") }
             let access = self.access
             return .init(identity: identity, reference: reference, backendID: backend,
                 imageRecipe: kind == .image ? .klein(capability: session.imageCapability) : nil,
@@ -1742,25 +1742,25 @@ public final class ProjectSession {
         do {
             let isFixedPitch = kind == .pitch && ModelCatalog.isPitch(entry)
                 && lease.reference.revision == ModelCatalog.pitchSourceRevision && identity == ModelCatalog.pitchIdentity
-            guard isFixedPitch || identity == kind.rawValue + ":" + (lease.reference.revision ?? "") else { throw WorkflowIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch") }
+            guard isFixedPitch || identity == kind.rawValue + ":" + (lease.reference.revision ?? "") else { throw DIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch") }
             let reference: ModelReference
             let backendID: String
             var operationID: String?, textCapability: TextExecutionCapability?, imageRecipe: WorkflowImageRecipe?, videoRecipe: WorkflowVideoRecipe?
             if let adapter = session.modelAdapters.first(where: { $0.identity == identity && $0.kind == kind }) {
                 if let text = CompiledTextRegistration.identity(identity) {
                     guard text.matches(entry), text.accepts(adapter) else {
-                        throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                        throw DIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
                     }
                 }
                 if kind == .image {
                     guard entry.workflowIdentity == identity, entry.workflowProfileID == adapter.operationID else {
-                        throw WorkflowIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch")
+                        throw DIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch")
                     }
                 }
                 reference = try await adapter.validateModel(lease.reference.directory)
                 guard reference.directory.isFileURL,
                       reference.directory.standardizedFileURL.path == lease.reference.directory.standardizedFileURL.path else {
-                    throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch")
+                    throw DIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch")
                 }
                 backendID = adapter.backendID; operationID = adapter.operationID
                 textCapability = adapter.textCapability; imageRecipe = adapter.imageRecipe
@@ -1785,12 +1785,12 @@ public final class ProjectSession {
             } else if kind == .video, entry.workflowProfileID == "d.video.generate",
                       let validate = session.validateVideoModel, let backend = session.videoBackendID {
                 reference = try await validate(lease.reference.directory); backendID = backend; operationID = "d.video.generate"
-            } else { throw WorkflowIssue("已取得模型文件，但此应用尚未准备对应的执行引擎。", code: "state.failure.modelExecutionEngineNotPrepared") }
+            } else { throw DIssue("已取得模型文件，但此应用尚未准备对应的执行引擎。", code: "state.failure.modelExecutionEngineNotPrepared") }
             guard reference.directory.isFileURL,
                   reference.directory.standardizedFileURL.path == lease.reference.directory.standardizedFileURL.path,
                   reference.installationID == nil || reference.installationID == lease.modelID.rawValue,
                   isFixedPitch ? reference.revision == PitchAnalysisRequest.modelSHA256
-                    : reference.revision == lease.reference.revision else { throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
+                    : reference.revision == lease.reference.revision else { throw DIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
             // Keep the user's selection separate from a derived execution copy.
             let pinned = ModelReference(directory: lease.reference.directory, revision: reference.revision,
                                         installationID: lease.modelID.rawValue)
@@ -1813,7 +1813,7 @@ public final class ProjectSession {
     public func selectWorkflowInstallation(id: ModelID,
         validateTarget: @MainActor (WorkflowModelChoice) throws -> Void = { _ in }) async throws -> WorkflowModelChoice {
         guard let library = modelLibrary, let session, let owner = store, !isChangingProject, !closePending else {
-            throw WorkflowIssue("请先打开项目，再选择模型。", code: "state.failure.openProjectBeforeModelSelection")
+            throw DIssue("请先打开项目，再选择模型。", code: "state.failure.openProjectBeforeModelSelection")
         }
         let selection = UUID(); workflowInstallationSelection = selection
         try Task.checkCancellation()
@@ -1824,7 +1824,7 @@ public final class ProjectSession {
         if execution?.role == .execution { kind = .video }
         else if let operation = entry.workflowProfileID,
                 let known = WorkflowRegistry.standard.operation(operation)?.definition.modelKind { kind = known }
-        else { throw WorkflowIssue("模型文件仍需准备，尚不能绑定执行操作。", code: "state.failure.modelFilesRequirePreparation") }
+        else { throw DIssue("模型文件仍需准备，尚不能绑定执行操作。", code: "state.failure.modelFilesRequirePreparation") }
         let identity = kind == .pitch && ModelCatalog.isPitch(entry) ? ModelCatalog.pitchIdentity
             : kind.rawValue + ":" + (execution?.executionRevision ?? entry.revision)
         let binding = try await resolveInstalledWorkflowModel(id, kind: kind, identity: identity, session: session, library: library)
@@ -1835,9 +1835,9 @@ public final class ProjectSession {
         // A newer removal/unavailability observation can arrive while snapshot()
         // returns across the actor boundary. Do not resurrect that installation.
         guard installationSnapshot.revision >= modelAvailabilityRevision else { throw CancellationError() }
-        guard store === owner, !isChangingProject, !closePending else { throw WorkflowIssue("校验期间项目已切换，未改变模型选择。", code: "state.failure.projectChangedDuringModelValidation") }
+        guard store === owner, !isChangingProject, !closePending else { throw DIssue("校验期间项目已切换，未改变模型选择。", code: "state.failure.projectChangedDuringModelValidation") }
         guard installationSnapshot.records.contains(where: { $0.id == id && $0.registrationState == .registered && $0.state == .installed && $0.availability == .available }) else {
-            throw WorkflowIssue("校验期间模型安装已改变，请重新选择。", code: "state.failure.installationChangedDuringValidation")
+            throw DIssue("校验期间模型安装已改变，请重新选择。", code: "state.failure.installationChangedDuringValidation")
         }
         let choice = WorkflowModelChoice(id: identity, kind: kind, displayName: entry.title)
         // Recheck the caller's captured node/draft before mutating the shared
@@ -1863,12 +1863,12 @@ public final class ProjectSession {
     }
     public func prepareWorkflowVideo(id: ModelID, in parent: URL) async throws -> WorkflowModelChoice {
         guard let library = modelLibrary, let owner = store, session != nil, !isChangingProject, !closePending else {
-            throw WorkflowIssue("请先打开项目，再准备模型。", code: "state.failure.openProjectBeforeModelPreparation")
+            throw DIssue("请先打开项目，再准备模型。", code: "state.failure.openProjectBeforeModelPreparation")
         }
         let prepared = try await library.prepareVideo(id, in: parent)
         try Task.checkCancellation()
         guard store === owner, !isChangingProject, !closePending else {
-            throw WorkflowIssue("项目已切换；执行包已保留在 \(prepared.path)，未改变新项目。", code: "state.failure.projectChangedPreparedPackageRetained", arguments: ["path": String(describing: prepared.path)])
+            throw DIssue("项目已切换；执行包已保留在 \(prepared.path)，未改变新项目。", code: "state.failure.projectChangedPreparedPackageRetained", arguments: ["path": String(describing: prepared.path)])
         }
         return try await registerExplicitModel(at: prepared, kind: .video)
     }
@@ -1882,7 +1882,7 @@ public final class ProjectSession {
         func checkBinding(_ identity: String) throws {
             try Task.checkCancellation()
             guard WorkbenchModelAvailability.offers(configurationIdentity: identity) else {
-                throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+                throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
             }
             guard preserveExistingBinding || beforeReplacing != nil else { return }
             let bookmarks = WorkflowModelBookmarks(settings: settings)
@@ -1897,10 +1897,10 @@ public final class ProjectSession {
                     try beforeReplacing(identity)
                     return
                 }
-                throw WorkflowIssue("This exact configuration already has a binding. The existing selection is preserved. Use the fixed catalog to register another resource copy, then select it explicitly.", code: "state.failure.exactConfigurationAlreadyBound")
+                throw DIssue("This exact configuration already has a binding. The existing selection is preserved. Use the fixed catalog to register another resource copy, then select it explicitly.", code: "state.failure.exactConfigurationAlreadyBound")
             }
         }
-        guard let session, let owner = store, !isChangingProject, !closePending else { throw WorkflowIssue("工作区未就绪。", code: "state.failure.workspaceNotReadyBrief") }
+        guard let session, let owner = store, !isChangingProject, !closePending else { throw DIssue("工作区未就绪。", code: "state.failure.workspaceNotReadyBrief") }
         let candidates = session.modelAdapters.filter {
             $0.kind == kind && WorkbenchModelAvailability.offers(configurationIdentity: $0.identity)
         }
@@ -1912,14 +1912,14 @@ public final class ProjectSession {
                     try Task.checkCancellation()
                     do {
                         let reference = try await adapter.validateModel(lease.url)
-                        guard reference.revision == adapter.modelRevision else { throw WorkflowIssue("模型校验返回了错误身份。", code: "state.failure.modelValidationIdentityMismatch") }
+                        guard reference.revision == adapter.modelRevision else { throw DIssue("模型校验返回了错误身份。", code: "state.failure.modelValidationIdentityMismatch") }
                         matches.append((adapter, reference))
                     } catch is CancellationError { throw CancellationError() }
                     catch { /* A non-matching fixed manifest is not an execution fallback. */ }
                 }
-                guard matches.count <= 1 else { throw WorkflowIssue("模型目录匹配多个身份，不能猜测。", code: "state.failure.modelDirectoryIdentityAmbiguous") }
+                guard matches.count <= 1 else { throw DIssue("模型目录匹配多个身份，不能猜测。", code: "state.failure.modelDirectoryIdentityAmbiguous") }
                 if let (adapter, _) = matches.first {
-                    guard store === owner, !closePending else { throw WorkflowIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
+                    guard store === owner, !closePending else { throw DIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
                     try checkBinding(adapter.identity)
                     try WorkflowModelBookmarks(settings: settings).remember(identity: adapter.identity, kind: kind,
                         name: adapter.title, bookmark: lease.bookmark)
@@ -1941,7 +1941,7 @@ public final class ProjectSession {
             let lease = try await library.acquire(id)
             identity = "image:" + (lease.reference.revision ?? id.description)
             await library.release(lease)
-            guard store === owner, !closePending else { throw WorkflowIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
+            guard store === owner, !closePending else { throw DIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
             try checkBinding(identity)
             try WorkflowModelBookmarks(settings: settings).rememberInstallation(identity: identity, id: id)
         } else {
@@ -1950,10 +1950,10 @@ public final class ProjectSession {
                 let revision: String?
                 switch kind {
                 case .text:
-                    guard let validate = session.validateTextModel else { throw WorkflowIssue("文字实现未安装。", code: "state.failure.textImplementationNotInstalled") }
+                    guard let validate = session.validateTextModel else { throw DIssue("文字实现未安装。", code: "state.failure.textImplementationNotInstalled") }
                     revision = try await validate(lease.url).revision
                 case .music:
-                    guard let validate = session.validateMusicModel else { throw WorkflowIssue("MRT2 实现未安装。", code: "state.failure.mrt2ImplementationNotInstalled") }
+                    guard let validate = session.validateMusicModel else { throw DIssue("MRT2 实现未安装。", code: "state.failure.mrt2ImplementationNotInstalled") }
                     revision = try await validate(lease.url).revision
                 case .video:
                     if FileManager.default.fileExists(atPath: lease.url.appendingPathComponent("D-VIDEO-PACK.json").path) {
@@ -1967,19 +1967,19 @@ public final class ProjectSession {
                             catch { /* Nonmatching fixed recipe only; no execution fallback. */ }
                         }
                         guard matches.count == 1, let (adapter, value) = matches.first else {
-                            throw WorkflowIssue("视频资源包未匹配唯一的已安装实现；请检查模型版本与配方。", code: "state.failure.videoResourceImplementationAmbiguous")
+                            throw DIssue("视频资源包未匹配唯一的已安装实现；请检查模型版本与配方。", code: "state.failure.videoResourceImplementationAmbiguous")
                         }
                         revision = value.revision
                         displayName = WorkflowVideoRecipe(profile: adapter.profile).displayName
                     } else {
-                        guard let validate = session.validateVideoModel else { throw WorkflowIssue("T2V 实现未安装。", code: "state.failure.t2vImplementationNotInstalled") }
+                        guard let validate = session.validateVideoModel else { throw DIssue("T2V 实现未安装。", code: "state.failure.t2vImplementationNotInstalled") }
                         revision = try await validate(lease.url).revision
                     }
-                case .pitch: throw WorkflowIssue("所选目录未通过 SwiftF0 固定版本校验，未改变模型选择。", code: "state.failure.swiftF0DirectoryValidationFailed")
+                case .pitch: throw DIssue("所选目录未通过 SwiftF0 固定版本校验，未改变模型选择。", code: "state.failure.swiftF0DirectoryValidationFailed")
                 case .image: try await session.validateModel(lease.url); revision = nil
                 }
                 try Task.checkCancellation()
-                guard store === owner, !isChangingProject, !closePending else { throw WorkflowIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
+                guard store === owner, !isChangingProject, !closePending else { throw DIssue("工作区已切换。", code: "state.failure.workspaceChanged") }
                 identity = kind.rawValue + ":" + (revision ?? lease.url.lastPathComponent)
                 try checkBinding(identity)
                 try WorkflowModelBookmarks(settings: settings).remember(identity: identity, kind: kind,
@@ -2000,21 +2000,21 @@ public final class ProjectSession {
     /// keeps its existing idle requirement; selecting a registered model does not.
     public func checkWorkflowModelRegistration(target: WorkflowModelSelectionTarget, controller: WorkflowController) throws {
         guard workflow === controller, !isChangingProject, !closePending else {
-            throw WorkflowIssue("项目已关闭或切换，模型未绑定到其他项目。", code: "state.failure.projectChangedModelNotRebound")
+            throw DIssue("项目已关闭或切换，模型未绑定到其他项目。", code: "state.failure.projectChangedModelNotRebound")
         }
         guard !isBusy else {
-            throw WorkflowIssue("当前任务正在运行或保存，请结束后再登记模型目录；已登记模型仍可用于编辑副本。", code: "state.failure.finishTaskBeforeModelRegistration")
+            throw DIssue("当前任务正在运行或保存，请结束后再登记模型目录；已登记模型仍可用于编辑副本。", code: "state.failure.finishTaskBeforeModelRegistration")
         }
         guard controller.allowsSelection(target) else {
-            throw WorkflowIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
+            throw DIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
         }
     }
     public func checkWorkflowModelSelection(target: WorkflowModelSelectionTarget, controller: WorkflowController) throws {
         guard workflow === controller, !isChangingProject, !closePending else {
-            throw WorkflowIssue("项目已关闭或切换，模型未绑定到其他项目。", code: "state.failure.projectChangedModelNotRebound")
+            throw DIssue("项目已关闭或切换，模型未绑定到其他项目。", code: "state.failure.projectChangedModelNotRebound")
         }
         guard controller.allowsSelection(target) else {
-            throw WorkflowIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
+            throw DIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
         }
     }
     public func registerWorkflowModel(at url: URL, target: WorkflowModelSelectionTarget, controller: WorkflowController) async {
@@ -2032,9 +2032,9 @@ public final class ProjectSession {
             // Keep feedback with the controller that owned the panel, never the
             // newly opened project. A successfully registered resource is retained.
             if registered {
-                controller.reportIssue(WorkflowIssue("模型已登记，但节点未绑定：\(error.localizedDescription) 请稍后从已登记模型中选择。",
-                    code: "state.model.addedNotBound", arguments: WorkflowIssue.causeArguments(for: error)))
-            } else { controller.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+                controller.reportIssue(DIssue("模型已登记，但节点未绑定：\(error.localizedDescription) 请稍后从已登记模型中选择。",
+                    code: "state.model.addedNotBound", arguments: DIssue.causeArguments(for: error)))
+            } else { controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
         }
     }
     public func bindSelectedWorkflowModel() {
@@ -2072,7 +2072,7 @@ public final class ProjectSession {
     public private(set) var explicitModelIssues: [String: String] = [:]
     public private(set) var explicitModelIssueCodes: [String: String] = [:]
     public private(set) var explicitModelIssueArguments: [String: [String: String]] = [:]
-    private func modelIssue(_ issue: WorkflowIssue?, identity: String) {
+    private func modelIssue(_ issue: DIssue?, identity: String) {
         explicitModelIssues[identity] = issue?.reason
         explicitModelIssueCodes[identity] = issue?.code
         explicitModelIssueArguments[identity] = issue?.arguments
@@ -2196,7 +2196,7 @@ public final class ProjectSession {
                 } ?? false
                 let state: SharedLibraryReadiness = !supported ? .unsupported : (ready.count == 1 ? .unknown : (ready.isEmpty ? .unprepared : .unavailable))
                 if explicitModelReadiness[identity] != state { explicitModelReadiness[identity] = state }
-                modelIssue(ready.count > 1 ? WorkflowIssue("Multiple file records exist for this model.", code: "state.model.multipleFiles") : nil, identity: identity)
+                modelIssue(ready.count > 1 ? DIssue("Multiple file records exist for this model.", code: "state.model.multipleFiles") : nil, identity: identity)
                 modelReadinessRequests[identity] = nil
                 explicitModelChecking.remove(identity)
                 if supported, ready.count == 1, !deferringChecks.contains(identity), previous != nil || demands.contains(identity) {
@@ -2226,15 +2226,15 @@ public final class ProjectSession {
                 explicitModelReadiness[identity] = installed ? .unknown : (record?.state == .preparationRequired ? .unprepared : .unavailable)
                 if installed { modelIssue(nil, identity: identity) }
                 else if let record, let raw = record.error {
-                    modelIssue(WorkflowIssue(raw, code: record.errorCode, arguments: record.errorArguments ?? [:]), identity: identity)
+                    modelIssue(DIssue(raw, code: record.errorCode, arguments: record.errorArguments ?? [:]), identity: identity)
                 } else {
                     let preparing = record?.state == .preparationRequired
-                    modelIssue(WorkflowIssue(preparing ? "模型原始文件已校验，仍需准备执行引擎。" : "模型安装已不可用，请在模型库检查。",
+                    modelIssue(DIssue(preparing ? "模型原始文件已校验，仍需准备执行引擎。" : "模型安装已不可用，请在模型库检查。",
                         code: preparing ? "state.model.preparationRequired" : "state.model.installationUnavailable"), identity: identity)
                 }
                 if installed, !deferringChecks.contains(identity) { Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) } }
             }
-        } catch { workflow?.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+        } catch { workflow?.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
     private func workflowBindingMatches(_ choice: WorkflowModelChoice, installation: ModelID?, bookmark: Data?) -> Bool {
         do {
@@ -2426,7 +2426,7 @@ public final class ProjectSession {
             guard !Task.isCancelled, store === capturedStore, modelReadinessGeneration == generation else { return }
             guard WorkbenchModelAvailability.offers(configurationIdentity: choice.id) else {
                 explicitModelReadiness[choice.id] = .unavailable
-                modelIssue(WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion"), identity: choice.id)
+                modelIssue(DIssue("This model is unavailable.", code: "model.availability.notInThisVersion"), identity: choice.id)
                 continue
             }
             let request = UUID()
@@ -2458,9 +2458,9 @@ public final class ProjectSession {
                     let snapshot = await library.checkAvailability(ids: [installation])
                     guard snapshot.revision >= modelAvailabilityRevision,
                           let record = snapshot.records.first(where: { $0.id == installation }) else {
-                        throw WorkflowIssue("模型安装记录已改变或移除。", code: "state.failure.modelInstallationChangedOrRemoved")
+                        throw DIssue("模型安装记录已改变或移除。", code: "state.failure.modelInstallationChangedOrRemoved")
                     }
-                    guard record.registrationState == .registered else { throw WorkflowIssue("模型登记已解除，请在模型与下载中重新登记。", code: "state.failure.modelRegistrationRemoved") }
+                    guard record.registrationState == .registered else { throw DIssue("模型登记已解除，请在模型与下载中重新登记。", code: "state.failure.modelRegistrationRemoved") }
                     rawNeedsPreparation = record.state == .preparationRequired
                     let stamps = try WorkflowModelReadiness.stamps(for: record, in: snapshot)
                     let key = WorkflowModelReadiness.Key(library: ObjectIdentifier(library),
@@ -2474,7 +2474,7 @@ public final class ProjectSession {
                     if !cached || identities == nil {
                         explicitModelChecking.insert(choice.id)
                         explicitModelReadiness[choice.id] = .unknown
-                        modelIssue(WorkflowIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
+                        modelIssue(DIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
                     }
                     try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
                         let binding = try await self.resolveWorkflowModel(choice.kind, identity: choice.id, session: session)
@@ -2490,7 +2490,7 @@ public final class ProjectSession {
                           currentRecord.registrationState == .registered,
                           (try? WorkflowModelReadiness.stamps(for: currentRecord, in: current)) == stamps else {
                         WorkflowModelReadiness.invalidate(key, matching: stamps)
-                        throw WorkflowIssue("核验期间模型文件或安装状态已改变。", code: "state.failure.modelFilesOrInstallationChangedDuringVerification")
+                        throw DIssue("核验期间模型文件或安装状态已改变。", code: "state.failure.modelFilesOrInstallationChangedDuringVerification")
                     }
                     modelAvailabilityRevision = max(modelAvailabilityRevision, current.revision)
                 } else if let entry = try bookmarks.entries().first(where: {
@@ -2513,7 +2513,7 @@ public final class ProjectSession {
                     if !cached || identities == nil {
                         explicitModelChecking.insert(choice.id)
                         explicitModelReadiness[choice.id] = .unknown
-                        modelIssue(WorkflowIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
+                        modelIssue(DIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
                     }
                     try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
                         let binding = try await self.resolveWorkflowModel(choice.kind, identity: choice.id, session: session)
@@ -2522,7 +2522,7 @@ public final class ProjectSession {
                     guard modelReadinessRequests[choice.id] == request else { return }
                     guard workflowBindingMatches(choice, installation: nil, bookmark: entry.bookmark) else {
                         WorkflowModelReadiness.invalidate(key, matching: stamps)
-                        throw WorkflowIssue("核验期间模型授权已改变。", code: "state.failure.modelAccessChangedDuringVerification")
+                        throw DIssue("核验期间模型授权已改变。", code: "state.failure.modelAccessChangedDuringVerification")
                     }
                     let current = try await access.restore(entry.bookmark)
                     let currentStamps: [WorkflowModelReadiness.FileStamp]
@@ -2534,12 +2534,12 @@ public final class ProjectSession {
                     await access.release(current)
                     guard currentStamps == stamps else {
                         WorkflowModelReadiness.invalidate(key, matching: stamps)
-                        throw WorkflowIssue("核验期间模型文件已改变。", code: "state.failure.modelFilesChangedDuringVerification")
+                        throw DIssue("核验期间模型文件已改变。", code: "state.failure.modelFilesChangedDuringVerification")
                     }
                 } else if let library = modelLibrary, let resource = await library.snapshot().uniqueRunnableResource(identity: choice.id) {
                     let id = resource.record.id
                     let checked = await library.checkAvailability(ids: [id])
-                    guard let record = checked.records.first(where: { $0.id == id }) else { throw WorkflowIssue("Model record changed.", code: "modelManagement.recordChanged") }
+                    guard let record = checked.records.first(where: { $0.id == id }) else { throw DIssue("Model record changed.", code: "modelManagement.recordChanged") }
                     let stamps = try WorkflowModelReadiness.stamps(for: record, in: checked)
                     let key = WorkflowModelReadiness.Key(library: ObjectIdentifier(library), installation: id, identity: choice.id)
                     explicitModelChecking.insert(choice.id)
@@ -2552,14 +2552,14 @@ public final class ProjectSession {
                           let current = latest.records.first(where: { $0.id == id }),
                           (try? WorkflowModelReadiness.stamps(for: current, in: latest)) == stamps else {
                         WorkflowModelReadiness.invalidate(key, matching: stamps)
-                        throw WorkflowIssue("Model files changed during validation.", code: "modelManagement.recordChanged")
+                        throw DIssue("Model files changed during validation.", code: "modelManagement.recordChanged")
                     }
                 } else {
                     guard modelReadinessRequests[choice.id] == request,
                           workflowBindingMatches(choice, installation: installation, bookmark: checkedBookmark) else { return }
                     explicitModelChecking.insert(choice.id)
                     explicitModelReadiness[choice.id] = .unknown
-                    modelIssue(WorkflowIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
+                    modelIssue(DIssue("正在核验模型文件与执行适配。", code: "state.model.checkingFiles"), identity: choice.id)
                     try await WorkflowModelReadiness.checkUncached {
                         let binding = try await self.resolveWorkflowModel(choice.kind, identity: choice.id, session: session)
                         await binding.release()
@@ -2576,7 +2576,7 @@ public final class ProjectSession {
                       workflowBindingMatches(choice, installation: checkedInstallation, bookmark: checkedBookmark),
                       store === capturedStore, modelReadinessGeneration == generation else { return }
                 explicitModelReadiness[choice.id] = rawNeedsPreparation ? .unprepared : .unavailable
-                modelIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed"), identity: choice.id)
+                modelIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed"), identity: choice.id)
             }
         }
     }
@@ -2585,8 +2585,8 @@ public final class ProjectSession {
         workflow?.imageModelDescription = modelStatus
         do { try rememberCurrentWorkflowModels() }
         catch {
-            workflow?.reportIssue(WorkflowIssue("流程模型记录不可用。\n\(error.localizedDescription)",
-                code: "state.context.workflowModelRecordsUnavailable", arguments: WorkflowIssue.causeArguments(for: error)))
+            workflow?.reportIssue(DIssue("流程模型记录不可用。\n\(error.localizedDescription)",
+                code: "state.context.workflowModelRecordsUnavailable", arguments: DIssue.causeArguments(for: error)))
             return
         }
         do {
@@ -2618,12 +2618,12 @@ public final class ProjectSession {
             }
             if explicitModelChoices != choices { explicitModelChoices = choices }
             if workflow?.modelChoices != choices { workflow?.modelChoices = choices }
-        } catch { workflow?.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+        } catch { workflow?.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
 
     public func publishTextToWorkflow(target suppliedTarget: WorkflowCanvasInsertionTarget? = nil,
                                       controller expectedController: WorkflowController? = nil) async {
-        guard let text, let store, !isChangingProject, !closePending else { reportIssue(WorkflowIssue("请先在文字编辑器打开或创建文稿。", code: "state.notice.textEditorRequired")); return }
+        guard let text, let store, !isChangingProject, !closePending else { reportIssue(DIssue("请先在文字编辑器打开或创建文稿。", code: "state.notice.textEditorRequired")); return }
         // Capture both ends before suspension. A native action can supply the
         // scope it captured synchronously, before scheduling its Task.
         let document = text.editor.document
@@ -2631,7 +2631,7 @@ public final class ProjectSession {
         let initialTarget = suppliedTarget ?? initialController?.canvasInsertionTarget()
         if let initialController {
             guard workflow === initialController, initialController.services.store === store, initialTarget != nil else {
-                reportIssue(WorkflowIssue("目标流程已改变或当前不可编辑，文稿未发布。", code: "state.notice.textPublishTargetChanged")); return
+                reportIssue(DIssue("目标流程已改变或当前不可编辑，文稿未发布。", code: "state.notice.textPublishTargetChanged")); return
             }
         }
         await openWorkflow()
@@ -2647,13 +2647,13 @@ public final class ProjectSession {
         guard !isBusy, !isChangingProject, !closePending, let store, reference.kind == .text else { return }
         do {
             let data = try await store.workflowData(reference)
-            guard let value = String(data: data, encoding: .utf8) else { throw WorkflowIssue("资产不是 UTF-8 文字。", code: "state.failure.assetNotUTF8Text") }
-            guard self.store === store, !isChangingProject, !closePending else { throw WorkflowIssue("项目已切换；未向另一项目创建文稿。", code: "state.failure.projectChangedDocumentNotCreated") }
+            guard let value = String(data: data, encoding: .utf8) else { throw DIssue("资产不是 UTF-8 文字。", code: "state.failure.assetNotUTF8Text") }
+            guard self.store === store, !isChangingProject, !closePending else { throw DIssue("项目已切换；未向另一项目创建文稿。", code: "state.failure.projectChangedDocumentNotCreated") }
             // Explicitly create a fresh editable draft; never replace the currently open user's text.
             let previousDocumentID = text?.editor.document.id
             await createTextDocument(name: creationText("project.creation.workflowDocument", "Document from Workflow"))
             guard self.store === store, let text, text.editor.document.id != previousDocumentID else {
-                throw WorkflowIssue("未能创建新文稿；未替换当前文稿。", code: "state.failure.newDocumentCreationFailed")
+                throw DIssue("未能创建新文稿；未替换当前文稿。", code: "state.failure.newDocumentCreationFailed")
             }
             editText(value, documentID: text.editor.document.id)
             try await flushDraft(to: store)
@@ -2801,7 +2801,7 @@ public final class ProjectSession {
         let seed: UInt64
         if randomSeed { seed = UInt64.random(in: .min ... .max) }
         else if let parsed = UInt64(seedText.trimmingCharacters(in: .whitespacesAndNewlines)) { seed = parsed }
-        else { reportIssue(WorkflowIssue("Seed 必须是 0 到 18446744073709551615 之间的整数。", code: "state.notice.seedOutOfRange")); return }
+        else { reportIssue(DIssue("Seed 必须是 0 到 18446744073709551615 之间的整数。", code: "state.notice.seedOutOfRange")); return }
         let id = UUID()
         let input: ImageRequest
         do { input = try imageSettings.request(prompt: prompt, seed: seed, capability: imageCapability) }
@@ -2962,7 +2962,7 @@ public final class ProjectSession {
         case .cancelled:
             applyManifest(try await store.updateJob(id: id, state: .cancelled))
         case .failed(let failure):
-            let presentation = WorkflowIssue.presentation(for: failure)
+            let presentation = DIssue.presentation(for: failure)
             applyManifest(try await store.updateJob(id: id, state: .failed, error: failure.localizedDescription,
                 errorCode: presentation?.code, errorArguments: presentation?.arguments))
             report(failure, context: "生成失败", contextCode: "state.context.generationFailed")
@@ -3126,7 +3126,7 @@ public final class ProjectSession {
     public func startAudioRecording(name: String) async -> Bool {
         guard workflowCapture == nil, chatCapture == nil else { return false }
         guard audioRecordingEnabled else {
-            reportIssue(WorkflowIssue("无法开始录音。\n当前项目会话未启用录音能力。", code: "state.notice.recordingUnavailable"))
+            reportIssue(DIssue("无法开始录音。\n当前项目会话未启用录音能力。", code: "state.notice.recordingUnavailable"))
             return false
         }
         guard navigationReady(), let store, let audio, !isChangingProject, !closePending else { return false }
@@ -3148,7 +3148,7 @@ public final class ProjectSession {
             guard chat === controller, self.store === store, chatCapture?.id == id else { return }
             let identity = await audio.startRecordingWithIdentity(name: recordingName)
             guard chatCapture?.id == id else { return }
-            guard let identity else { throw WorkflowIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments) }
+            guard let identity else { throw DIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments) }
             chatCapture?.identity = identity
         } catch {
             if chatCapture?.id == id { chatCapture = nil; chatRecordingSessionID = nil }
@@ -3202,7 +3202,7 @@ public final class ProjectSession {
             workflowCapture?.identity = identity
         } catch {
             if workflowCapture?.id == id { workflowCapture = nil; workflowRecordingNodeID = nil }
-            controller.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed"))
+            controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed"))
         }
     }
 
@@ -3220,7 +3220,7 @@ public final class ProjectSession {
                 if capture.admitted { _ = await capture.audio.finishRecording() }
                 if workflowCapture?.id == capture.id { workflowCapture = nil; workflowRecordingNodeID = nil }
             }
-        } catch { capture.controller.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+        } catch { capture.controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
 
     public func prepareWorkflowPreview(_ reference: WorkflowAssetReference, controller: WorkflowController, requestID: UUID) async -> URL? {
@@ -3250,12 +3250,12 @@ public final class ProjectSession {
                 videoPreviewURL = url
             } else { throw AudioMediaError.unavailable("此资产不是音视频", presentationCode: "media.audio.unavailable.assetIsNotAudiovisual") }
             return url
-        } catch { if workflowPreviewRequestID == requestID, !(error is CancellationError) { controller.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }; return nil }
+        } catch { if workflowPreviewRequestID == requestID, !(error is CancellationError) { controller.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }; return nil }
     }
 
     public func playWorkflowAudio(_ reference: WorkflowAssetReference, requestID: UUID) {
         guard workflowPreviewRequestID == requestID, workflowPreviewReference == reference, reference.kind == .audio, !isBusy else { return }
-        do { try audioCreationTransport.play() } catch { workflow?.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
+        do { try audioCreationTransport.play() } catch { workflow?.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
     public func pauseWorkflowAudio(_ reference: WorkflowAssetReference, requestID: UUID) {
         guard workflowPreviewRequestID == requestID, workflowPreviewReference == reference,
@@ -3470,16 +3470,16 @@ public final class ProjectSession {
     public func saveAssetAnnotations(owner: ProjectStore, expected: ProjectAssetEditBaseline,
                                      name: String? = nil, note: String? = nil, isFavorite: Bool? = nil) async throws {
         guard canEditLibraryMetadata, store === owner, manifest?.id == expected.projectID,
-              manifest?.effectiveInstanceID == expected.instanceID else { throw WorkflowIssue("作品所属实例已改变，草稿未提交。", code: "state.failure.assetInstanceChangedDraftNotSubmitted") }
+              manifest?.effectiveInstanceID == expected.instanceID else { throw DIssue("作品所属实例已改变，草稿未提交。", code: "state.failure.assetInstanceChangedDraftNotSubmitted") }
         let write = queueMetadataWrite { [weak self] in
             guard await MainActor.run(body: { self?.store === owner && self?.manifest?.effectiveInstanceID == expected.instanceID }) else {
-                throw WorkflowIssue("作品所属实例已改变，草稿未提交。", code: "state.failure.assetInstanceChangedDraftNotSubmitted")
+                throw DIssue("作品所属实例已改变，草稿未提交。", code: "state.failure.assetInstanceChangedDraftNotSubmitted")
             }
             return try await owner.updateAsset(id: expected.assetID, name: name, note: note, isFavorite: isFavorite, expected: expected)
         }
         let updated = try await write.value
         guard store === owner, manifest?.effectiveInstanceID == expected.instanceID else {
-            throw WorkflowIssue("注释已写入原实例；当前实例已改变，请重新查看原作品。", code: "state.failure.annotationsSavedToOriginalInstance")
+            throw DIssue("注释已写入原实例；当前实例已改变，请重新查看原作品。", code: "state.failure.annotationsSavedToOriginalInstance")
         }
         applyManifest(updated)
         await workflow?.refreshAvailableAssets(instanceID: expected.instanceID)
@@ -3511,15 +3511,15 @@ public final class ProjectSession {
         forkCompatibilityIssue(for: assetID)?.reason
     }
 
-    public func forkCompatibilityIssue(for assetID: UUID) -> WorkflowIssue? {
+    public func forkCompatibilityIssue(for assetID: UUID) -> DIssue? {
         guard let asset = manifest?.assets.first(where: { $0.id == assetID }),
               let job = manifest?.jobs.first(where: { $0.id == asset.jobID }),
               case .image(let image) = job.request.input else {
-            return WorkflowIssue("此作品缺少可复用的图像生成条件。", code: "workbench.native.fork.missing")
+            return DIssue("此作品缺少可复用的图像生成条件。", code: "workbench.native.fork.missing")
         }
         guard (try? imageCapability.validate(image)) != nil,
               let revision = job.request.model.revision, revision == selectedModelRevision else {
-            return WorkflowIssue("原作品的模型版本或参数与当前模型不同，或无法确认。继续将保留提示词、Seed和尺寸条件；不兼容项需要明确调整，不能保证得到相同图片。", code: "workbench.native.fork.mismatch")
+            return DIssue("原作品的模型版本或参数与当前模型不同，或无法确认。继续将保留提示词、Seed和尺寸条件；不兼容项需要明确调整，不能保证得到相同图片。", code: "workbench.native.fork.mismatch")
         }
         return nil
     }
@@ -3531,7 +3531,7 @@ public final class ProjectSession {
               let job = manifest?.jobs.first(where: { $0.id == asset.jobID }),
               case .image(let image) = job.request.input else { return }
         guard image.steps == imageCapability.steps, image.guidanceScale == imageCapability.guidanceScale else {
-            reportIssue(WorkflowIssue("原作品使用 \(image.steps) 步、guidance \(image.guidanceScale)，当前实现使用 \(imageCapability.steps) 步、guidance \(imageCapability.guidanceScale)。暂不能直接复用这组条件；原作品保持不变。", code: "state.notice.recipeStepsMismatch", arguments: ["steps": String(image.steps), "guidance": String(image.guidanceScale), "currentSteps": String(imageCapability.steps), "currentGuidance": String(imageCapability.guidanceScale)]))
+            reportIssue(DIssue("原作品使用 \(image.steps) 步、guidance \(image.guidanceScale)，当前实现使用 \(imageCapability.steps) 步、guidance \(imageCapability.guidanceScale)。暂不能直接复用这组条件；原作品保持不变。", code: "state.notice.recipeStepsMismatch", arguments: ["steps": String(image.steps), "guidance": String(image.guidanceScale), "currentSteps": String(imageCapability.steps), "currentGuidance": String(imageCapability.guidanceScale)]))
             return
         }
         if let warning = forkCompatibilityIssue(for: assetID), !acknowledgeCurrentModel {
@@ -3647,24 +3647,24 @@ public final class ProjectSession {
     /// A manual backup deliberately includes the live canvas draft from this exact project instance.
     public func saveWorkflowForBackup(store captured: ProjectStore, instanceID: UUID) async throws {
         guard store === captured, manifest?.effectiveInstanceID == instanceID,
-              !isChangingProject, !closePending else { throw WorkflowIssue("项目已切换；备份未创建。", code: "state.failure.projectChangedBackupNotCreated") }
+              !isChangingProject, !closePending else { throw DIssue("项目已切换；备份未创建。", code: "state.failure.projectChangedBackupNotCreated") }
         if let workflow {
             guard workflow.services.store === captured, workflow.projectInstanceID == instanceID else {
-                throw WorkflowIssue("流程所属项目已改变；备份未创建。", code: "state.failure.workflowProjectChangedBackupNotCreated")
+                throw DIssue("流程所属项目已改变；备份未创建。", code: "state.failure.workflowProjectChangedBackupNotCreated")
             }
             try await workflow.saveExplicitEdits()
         }
         if let projectQuick {
-            guard projectQuick.store === captured else { throw WorkflowIssue("快速草稿所属项目已改变。", code: "state.failure.quickDraftProjectChanged") }
+            guard projectQuick.store === captured else { throw DIssue("快速草稿所属项目已改变。", code: "state.failure.quickDraftProjectChanged") }
             try await projectQuick.flush()
         }
         if let chat {
-            guard chat.store === captured else { throw WorkflowIssue("聊天所属项目已改变。", code: "state.failure.chatProjectChanged") }
+            guard chat.store === captured else { throw DIssue("聊天所属项目已改变。", code: "state.failure.chatProjectChanged") }
             try await chat.prepareForBackup()
         }
         try Task.checkCancellation()
         guard store === captured, manifest?.effectiveInstanceID == instanceID,
-              !isChangingProject, !closePending else { throw WorkflowIssue("项目已切换；备份未创建。", code: "state.failure.projectChangedBackupNotCreated") }
+              !isChangingProject, !closePending else { throw DIssue("项目已切换；备份未创建。", code: "state.failure.projectChangedBackupNotCreated") }
     }
 
     public func closeProject() async { _ = await requestClose() }
@@ -3712,11 +3712,11 @@ public final class ProjectSession {
         confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         guard !closePending else { return false }
         if isRegisteringTextModel { return false }
-        if chat?.pendingSaveAttemptID != nil { reportIssue(WorkflowIssue("聊天仍有待保存结果，请恢复保存后关闭。", code: "state.notice.chatSaveBeforeClose")); return false }
-        if projectQuick?.pendingSaveRunID != nil { reportIssue(WorkflowIssue("本项目快速生成仍有待保存结果，请恢复保存后关闭。", code: "state.notice.quickSaveBeforeClose")); return false }
-        if workflow?.hasPendingSaves == true { reportIssue(WorkflowIssue("流程仍有待保存结果，请恢复保存后关闭。", code: "state.notice.workflowSaveBeforeClose")); return false }
+        if chat?.pendingSaveAttemptID != nil { reportIssue(DIssue("聊天仍有待保存结果，请恢复保存后关闭。", code: "state.notice.chatSaveBeforeClose")); return false }
+        if projectQuick?.pendingSaveRunID != nil { reportIssue(DIssue("本项目快速生成仍有待保存结果，请恢复保存后关闭。", code: "state.notice.quickSaveBeforeClose")); return false }
+        if workflow?.hasPendingSaves == true { reportIssue(DIssue("流程仍有待保存结果，请恢复保存后关闭。", code: "state.notice.workflowSaveBeforeClose")); return false }
         if text?.hasPendingCandidate == true {
-            reportIssue(WorkflowIssue("请先接受或拒绝文字候选，再关闭项目。正文可以随时保存。", code: "state.notice.textDecisionBeforeClose"))
+            reportIssue(DIssue("请先接受或拒绝文字候选，再关闭项目。正文可以随时保存。", code: "state.notice.textDecisionBeforeClose"))
             return false
         }
         closePending = true
@@ -3766,7 +3766,7 @@ public final class ProjectSession {
             || chat?.saveIssue != nil
             || projectQuick?.saveIssue != nil || workflow?.hasPendingSaves == true) {
             audio?.resumeAdmissions()
-            reportIssue(WorkflowIssue("请先恢复保存，避免重复计算。", code: "workflow.controller.recoverSaveBeforeCompute"))
+            reportIssue(DIssue("请先恢复保存，避免重复计算。", code: "workflow.controller.recoverSaveBeforeCompute"))
             return false
         }
         return await closeDrainedProject(discardEdits: discardEdits)
@@ -3831,7 +3831,7 @@ public final class ProjectSession {
     private func closeDrainedProject(discardEdits: Bool = false) async -> Bool {
         stopVideoPreview()
         if text?.hasPendingCandidate == true {
-            reportIssue(WorkflowIssue("请先接受或拒绝文字候选，再关闭项目。", code: "state.notice.textDecisionBeforeCloseBrief"))
+            reportIssue(DIssue("请先接受或拒绝文字候选，再关闭项目。", code: "state.notice.textDecisionBeforeCloseBrief"))
             return false
         }
         guard let store else {
@@ -3951,7 +3951,7 @@ public final class ProjectSession {
 
     private func navigationReady() -> Bool {
         guard !isTextWorking, !isRegisteringTextModel, text?.hasPendingCandidate != true else {
-            reportIssue(WorkflowIssue("请先取消并等待改写结束，或接受／拒绝文字候选，再切换文档。", code: "state.notice.textDecisionBeforeSwitch"))
+            reportIssue(DIssue("请先取消并等待改写结束，或接受／拒绝文字候选，再切换文档。", code: "state.notice.textDecisionBeforeSwitch"))
             return false
         }
         if let issue = audio?.navigationBlockIssue {
@@ -4034,9 +4034,9 @@ public final class ProjectSession {
 
     private func report(_ error: Error, context: String, contextCode: String? = nil, code: String? = nil) {
         errorMessage = "\(context)。\n\(error.localizedDescription)"
-        let presentation = WorkflowIssue.presentation(for: error)
+        let presentation = DIssue.presentation(for: error)
         errorCode = code ?? contextCode ?? presentation?.code
-        errorArguments = contextCode != nil || code != nil ? WorkflowIssue.causeArguments(for: error) : presentation?.arguments ?? [:]
+        errorArguments = contextCode != nil || code != nil ? DIssue.causeArguments(for: error) : presentation?.arguments ?? [:]
     }
 }
 

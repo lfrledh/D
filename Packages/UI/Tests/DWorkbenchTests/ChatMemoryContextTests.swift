@@ -39,7 +39,7 @@ struct ChatMemoryContextTests {
         let source = try ChatContextSource.capture(session: original, coveredMessageIDs: [messageID],
                                                    limits: .init(maxSourceBytes: 362))
         #expect(source.sha256 == "f4af554d34d0fa17f425691506c07dfa48fa02b518b9bc00c97b9d638404f8c0")
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try ChatContextSource.capture(session: original, coveredMessageIDs: [messageID],
                                           limits: .init(maxSourceBytes: 361))
         }
@@ -48,7 +48,7 @@ struct ChatMemoryContextTests {
                                         pathMessageIDs: extended, coveredMessageIDs: [messageID])
         try tooLong.validate(limits: .init(maxCoveredMessages: extended.count))
         try tooLong.validate()
-        #expect(throws: WorkflowIssue.self) { try tooLong.validate(limits: .init(maxCoveredMessages: 1024)) }
+        #expect(throws: DIssue.self) { try tooLong.validate(limits: .init(maxCoveredMessages: 1024)) }
     }
 
     @Test func manyRevisionsAreCheckedByIdentity() throws {
@@ -61,7 +61,7 @@ struct ChatMemoryContextTests {
         try choices.validate(messages: original.messages)
         #expect(choices.adopted[replyID] == selected.text)
         choices.revisions.append(selected)
-        #expect(throws: WorkflowIssue.self) { try choices.validate(messages: original.messages) }
+        #expect(throws: DIssue.self) { try choices.validate(messages: original.messages) }
     }
 
     @Test func longAdoptedAnswerStillBindsTheExactRevisionAndSource() throws {
@@ -81,10 +81,10 @@ struct ChatMemoryContextTests {
         let second = ChatTextRevision(messageID: reply.id, text: "edited")
         choices.revisions.append(second)
         choices.adoptedRevisionIDs.append(second.id)
-        #expect(throws: WorkflowIssue.self) { try choices.validate(messages: original.messages) }
+        #expect(throws: DIssue.self) { try choices.validate(messages: original.messages) }
         choices.adoptedRevisionIDs = [second.id]
         original.contextChoices = choices
-        #expect(throws: WorkflowIssue.self) { try source.validate(current: original) }
+        #expect(throws: DIssue.self) { try source.validate(current: original) }
     }
 
     @Test func summaryRoundTripAndExactSourceChanges() throws {

@@ -56,7 +56,7 @@ struct ChatKnowledgeWiringTests {
         try await wait(engine, count: 1)
         try chat.updateDraft(String(repeating: "x", count: 1_048_576), sessionID: id)
         await engine.release()
-        await #expect(throws: WorkflowIssue.self) { try await work.value }
+        await #expect(throws: DIssue.self) { try await work.value }
         let record = try #require(chat.selectedSession?.knowledgeReranks?.last)
         #expect(record.status == .completed && record.order == order.map(\.id))
         #expect(record.output != nil && chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
@@ -150,7 +150,7 @@ struct ChatKnowledgeWiringTests {
             if await engine.requests.count >= count { return }
             try await Task.sleep(for: .milliseconds(10))
         }
-        throw WorkflowIssue("No bounded fixture request arrived")
+        throw DIssue("No bounded fixture request arrived")
     }
     private func fixture(owner: ChatController? = nil, ownsPersonal: Bool = false, nearLimit: Bool = false) async throws -> (ProjectStore, KnowledgeOrderingEngine, ChatController, UUID, [ChatKnowledgeExcerpt]) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("Knowledge-" + UUID().uuidString)

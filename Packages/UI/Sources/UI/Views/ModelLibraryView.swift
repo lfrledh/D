@@ -3,7 +3,7 @@ import DWorkbench
 import SwiftUI
 
 private struct ModelIndexNotice: View {
-    let issue: WorkflowIssue
+    let issue: DIssue
     @Environment(\.dLanguageStore) private var language
 
     var body: some View {

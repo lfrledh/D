@@ -8,13 +8,13 @@ import Testing
 
 private actor RecoveryNoEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) throws -> InferenceRun {
-        throw WorkflowIssue("Recovery must not use a model")
+        throw DIssue("Recovery must not use a model")
     }
 }
 
 @MainActor private final class RecoveryNoDevice: AudioTransportDeviceFactory {
     func requestRecordPermission() async -> Bool { true }
-    func makePlayback(url: URL, expected: AudioFormatInfo) throws -> any AudioPlaybackDevice {
+    func makePlayback(url: URL, expected: DDocuments.AudioFormatInfo) throws -> any AudioPlaybackDevice {
         throw AudioMediaError.unavailable("No playback in recovery test")
     }
     func makeRecording(capture: AudioCaptureFile) throws -> any AudioRecordingDevice {

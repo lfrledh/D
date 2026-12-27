@@ -131,7 +131,7 @@ extension WorkflowClosurePresentationTests {
         try language.select("en"); let english = target.displayTitle(language)
         try language.select("zh-Hans"); let translated = target.displayTitle(language)
         #expect(english != translated && target.result == immutable && target.operationID == "d.text.template")
-        let facade = WorkbenchModel(projectSession: ProjectSession(sessionFactory: { _ in throw WorkflowIssue("unused") }), language: language)
+        let facade = WorkbenchModel(projectSession: ProjectSession(sessionFactory: { _ in throw DIssue("unused") }), language: language)
         #expect(facade.language === language)
     }
 
@@ -150,7 +150,7 @@ extension WorkflowClosurePresentationTests {
         }
         #expect(sharedLibraryErrorText(SharedLibraryError.duplicateName(raw), language: language).utf8.suffix(raw.utf8.count).elementsEqual(raw.utf8))
         // Unknown diagnostics are retained on the cause and kept separate from the public summary.
-        let unknown = WorkflowIssue(raw)
+        let unknown = DIssue(raw)
         let corrupt = SharedLibraryError.corruptedMetadata(raw)
         #expect(sharedLibraryErrorText(unknown, language: language) == "Failed")
         #expect(sharedLibraryErrorText(corrupt, language: language) == "Library metadata needs recovery.")

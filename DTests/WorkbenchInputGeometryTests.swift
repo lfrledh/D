@@ -78,7 +78,7 @@ struct WorkbenchInputGeometryTests {
         let suite = "D.Geometry." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }
-        let model = WorkbenchModel(sessionFactory: { _ in throw WorkflowIssue("No inference in geometry test") }, settings: settings)
+        let model = WorkbenchModel(sessionFactory: { _ in throw DIssue("No inference in geometry test") }, settings: settings)
         let (window, editor) = fixture(), (otherWindow, other) = fixture()
         defer { window.contentView = nil; otherWindow.contentView = nil; window.close(); otherWindow.close() }
         let previous = GeometryWindowDelegate()

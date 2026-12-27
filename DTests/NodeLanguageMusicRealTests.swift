@@ -139,7 +139,7 @@ struct NodeLanguageMusicRealTests {
             }, resolveModel: { kind, identity in
                 if kind == .music && identity == musicID { return .init(identity: identity, reference: musicReference, backendID: musicBackend) }
                 if kind == .pitch && identity == pitchID { return .init(identity: identity, reference: pitchReference, backendID: pitchBackend) }
-                throw WorkflowIssue("E03 default must not request a text model or another binding.")
+                throw DIssue("E03 default must not request a text model or another binding.")
             })
             let bundle = try WorkflowLanguageExamples.make(.music)
             let revision = try #require(try await store.workflowState().archive?.revision)
@@ -185,7 +185,7 @@ struct NodeLanguageMusicRealTests {
             try #require(secondMusic.count == 3)
             let aNotes = try #require(firstMusic.first?.noteSequence?.notes)
             let bInput = try #require(secondMusic.first?.request?.input)
-            guard case .audio(let bAudio) = bInput else { throw WorkflowIssue("Expected actual audio request.") }
+            guard case .audio(let bAudio) = bInput else { throw DIssue("Expected actual audio request.") }
             let bNotes = try #require(bAudio.noteSequence?.notes)
             try #require(aNotes != bNotes)
             let aMelody = try #require(firstRun.planCheckpoint?.records.first { $0.step.node.operationID == "d.music.align" }?.step.outputs["output"]?.datum)
@@ -209,7 +209,7 @@ struct NodeLanguageMusicRealTests {
                 try #require(try actualChords.datum() == expectedHarmony)
                 let request = try #require(record.request)
                 try #require(request.id == call.step.id && call.step.outputs["output"]?.asset == record.reference)
-                guard case .audio(let input) = request.input else { throw WorkflowIssue("Expected conditioned music.") }
+                guard case .audio(let input) = request.input else { throw DIssue("Expected conditioned music.") }
                 try verifyCondition(try #require(input.noteSequence), notes: actualNotes, chords: actualChords)
                 try #require(record.metadata["conditionSHA256"]?.count == 64)
                 let (url, asset) = try await store.workflowMedia(record.reference)
@@ -272,10 +272,10 @@ struct NodeLanguageMusicRealTests {
     }
     private func candidateReferences(_ run: WorkflowRun) throws -> [WorkflowAssetReference] {
         let output = try #require(run.planCheckpoint?.records.first { $0.address.path.count == 1 && $0.step.node.operationID == "d.value.return" }?.step.outputs["output"]?.datum)
-        guard case .record(_, let fields) = output, case .list(_, let candidates)? = fields["candidates"] else { throw WorkflowIssue("E03 final delivery is not a candidate record.") }
+        guard case .record(_, let fields) = output, case .list(_, let candidates)? = fields["candidates"] else { throw DIssue("E03 final delivery is not a candidate record.") }
         try #require(candidates.map(\.id) == ["candidate-1", "candidate-2", "candidate-3"])
         return try candidates.map { item in
-            guard case .result(let result) = item.value, result.status == .success, case .asset(let ref)? = result.value else { throw WorkflowIssue("E03 retained a failed or skipped candidate.") }
+            guard case .result(let result) = item.value, result.status == .success, case .asset(let ref)? = result.value else { throw DIssue("E03 retained a failed or skipped candidate.") }
             return ref
         }
     }

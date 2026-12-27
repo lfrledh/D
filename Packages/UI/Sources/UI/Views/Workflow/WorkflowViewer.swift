@@ -41,7 +41,7 @@ struct WorkflowViewerCallIdentity:Hashable {
     private(set) var text: String?
     private(set) var image: CGImage?
     private(set) var mediaURL: URL?
-    private(set) var audioFormat: DWorkbench.AudioFormatInfo?
+    private(set) var audioFormat: DDocuments.AudioFormatInfo?
     private(set) var metadata: ProjectAssetMetadataSnapshot?
     private(set) var consumers: [WorkflowConsumerMatch] = []
     private(set) var concept: String?
@@ -50,11 +50,11 @@ struct WorkflowViewerCallIdentity:Hashable {
     private(set) var failure: String?
     private(set) var failureCode: String?
     private(set) var failureArguments: [String: String] = [:]
-    private(set) var commandIssue: WorkflowIssue?
+    private(set) var commandIssue: DIssue?
     func performViewerCommand(_ command: () throws -> Void) {
         commandIssue = nil
         do { try command() }
-        catch { commandIssue = error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        catch { commandIssue = error as? DIssue ?? DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
     private(set) var loading = false
     private(set) var suspended = false
@@ -87,7 +87,7 @@ struct WorkflowViewerCallIdentity:Hashable {
         self.readSnapshot=readSnapshot ?? { try await store.assetMetadataSnapshot(id:$0.assetID,reference:$0) }
         self.readText=readText ?? { try await store.workflowText($0) }
         self.writeAnnotations=writeAnnotations ?? { [weak owner] expected,name,note,favorite in
-            guard let owner else { throw WorkflowIssue("Metadata owner closed", code: "metadata.failure.metadataOwnerClosed") }
+            guard let owner else { throw DIssue("Metadata owner closed", code: "metadata.failure.metadataOwnerClosed") }
             try await owner.saveAssetAnnotations(owner:store,expected:expected,name:name,note:note,isFavorite:favorite)
         }
     }
@@ -171,7 +171,7 @@ struct WorkflowViewerCallIdentity:Hashable {
             case .audio:
                 let (url,asset)=try await store.workflowMedia(reference)
                 let policy=try await store.workflowAudioPlaybackPolicy(reference);guard current(request) else { return }
-                guard let format=asset.metadata.audio?.format else { throw WorkflowIssue("Audio format is unavailable", code: "viewer.audioFormatUnavailable") }
+                guard let format=asset.metadata.audio?.format else { throw DIssue("Audio format is unavailable", code: "viewer.audioFormatUnavailable") }
                 try audio.preparePlayback(url:url,format:format,policy:policy);audioFormat=format
             default:
                 let bytes = try await store.workflowData(reference);guard current(request) else { return }
@@ -190,13 +190,13 @@ struct WorkflowViewerCallIdentity:Hashable {
         } catch {
             guard current(request) else { return }
             text=nil;image=nil;mediaURL=nil;audioFormat=nil;metadata=nil;provenance=nil
-            video.stopAndClear();audio.shutdown();failure=error.localizedDescription;failureCode=WorkflowIssue.presentation(for:error)?.code ?? "workflow.stepStatus.failed";failureArguments=WorkflowIssue.presentation(for:error)?.arguments ?? [:];loading=false
+            video.stopAndClear();audio.shutdown();failure=error.localizedDescription;failureCode=DIssue.presentation(for:error)?.code ?? "workflow.stepStatus.failed";failureArguments=DIssue.presentation(for:error)?.arguments ?? [:];loading=false
         }
     }
     private func readContent(_ content: ProjectReadOnlyContent, request: UUID) async throws {
         switch content.token.kind {
         case .text:
-            guard let value = content.text else { throw WorkflowIssue("文字不是完整 UTF-8。", code: "workflow.preview.invalidText") }; text = value
+            guard let value = content.text else { throw DIssue("文字不是完整 UTF-8。", code: "workflow.preview.invalidText") }; text = value
         case .image:
             let image = try await WorkflowReadOnlyImageDecoder.shared.decode(content.data)
             guard current(request) else { return }; self.image = image
@@ -212,7 +212,7 @@ struct WorkflowViewerCallIdentity:Hashable {
             else {
                 let policy = try await store.readOnlyAudioPolicy(content.token)
                 guard current(request) else { return }
-                guard let format = content.metadata.asset.metadata.audio?.format else { throw WorkflowIssue("音频规格未登记。", code: "workflow.viewer.audioFormatMissing") }
+                guard let format = content.metadata.asset.metadata.audio?.format else { throw DIssue("音频规格未登记。", code: "workflow.viewer.audioFormatMissing") }
                 try audio.preparePlayback(url: file, format: format, policy: policy); audioFormat = format
             }
         default:
@@ -232,7 +232,7 @@ struct WorkflowViewerCallIdentity:Hashable {
             + WorkflowValueCompatibility.consumers(value, decodedAsset: decodedAsset, language: nil)
     }
     func validateMetadata() throws {
-        guard ownerIsCurrent,let owner,owner.canEditLibraryMetadata,!suspended else { throw WorkflowIssue("Metadata owner changed", code: "metadata.failure.ownerChanged") }
+        guard ownerIsCurrent,let owner,owner.canEditLibraryMetadata,!suspended else { throw DIssue("Metadata owner changed", code: "metadata.failure.ownerChanged") }
     }
     func saveMetadata(_ expected:ProjectAssetEditBaseline,_ name:String?,_ note:String?,_ favorite:Bool?) async throws {
         try validateMetadata()
@@ -258,7 +258,7 @@ struct WorkflowViewerCallIdentity:Hashable {
 
     func audioAction(_ action:() throws -> Void) {
         guard canRead,!suspended else { suspend();return }
-        do { try action() } catch { failure=error.localizedDescription;failureCode=WorkflowIssue.presentation(for:error)?.code ?? "workflow.stepStatus.failed";failureArguments=WorkflowIssue.presentation(for:error)?.arguments ?? [:] }
+        do { try action() } catch { failure=error.localizedDescription;failureCode=DIssue.presentation(for:error)?.code ?? "workflow.stepStatus.failed";failureArguments=DIssue.presentation(for:error)?.arguments ?? [:] }
     }
     func stop() {
         generation=UUID();task?.cancel();task=nil;video.stopAndClear();audio.shutdown();loading=false
@@ -303,16 +303,16 @@ struct WorkflowViewerCallIdentity:Hashable {
     func open(_ target:WorkflowViewerTarget,model:WorkbenchModel,language:UILanguageStore?,newWindow:Bool=false,ownerWindow capturedWindow:NSWindow?=nil) throws {
         guard let ownerWindow = capturedWindow ?? NSApp.keyWindow, WorkbenchChildPanels.isOwner(ownerWindow),
               ownerWindow.attachedSheet == nil, NSApp.modalWindow == nil, !(ownerWindow is NSSavePanel) else {
-            throw WorkflowIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable")
+            throw DIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable")
         }
         let owner=model.projectSession
-        guard owner.canEditLibraryMetadata,let store=owner.currentStore, let project=owner.manifest?.id,let instance=owner.manifest?.effectiveInstanceID else { throw WorkflowIssue("Source instance unavailable", code: "workflow.viewer.sourceUnavailable") }
+        guard owner.canEditLibraryMetadata,let store=owner.currentStore, let project=owner.manifest?.id,let instance=owner.manifest?.effectiveInstanceID else { throw DIssue("Source instance unavailable", code: "workflow.viewer.sourceUnavailable") }
         reconcile()
         if !newWindow,let primary,let existing=windows[primary],existing.session.owner === owner,existing.ownerWindow === ownerWindow,
            existing.session.store === store,existing.session.canRead,!existing.session.editingAnnotations {
             existing.session.replace(target);existing.panel.setTitle(target.title);existing.panel.orderFront();return
         }
-        guard windows.count < Self.limit else { throw WorkflowIssue("Close a viewer before opening another (limit 4)", code: "workflow.viewer.windowLimit") }
+        guard windows.count < Self.limit else { throw DIssue("Close a viewer before opening another (limit 4)", code: "workflow.viewer.windowLimit") }
         let session=WorkflowViewerSession(owner:owner,store:store,projectID:project,instanceID:instance,target:target)
         session.library=library
         let content=WorkflowViewerContent(session:session,titleChanged: { [weak self, weak session] title in
@@ -329,7 +329,7 @@ struct WorkflowViewerCallIdentity:Hashable {
                 if let model { session?.beginAnnotationEditing(model: model) }
             }, end: { [weak session] in session?.endAnnotationEditing() }))
             .workbenchPresentation(state:model.chatDisplaySettings)
-        guard let window=Window(session:session, owner: ownerWindow, content:AnyView(content), preferences: model.chatDisplaySettings, language: language) else { throw WorkflowIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable") }
+        guard let window=Window(session:session, owner: ownerWindow, content:AnyView(content), preferences: model.chatDisplaySettings, language: language) else { throw DIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable") }
         windows[session.id]=window;if !newWindow { primary=session.id }
         window.didClose={ [weak self] in self?.windows[session.id]=nil;if self?.primary == session.id { self?.primary=nil } }
         session.load()
@@ -600,7 +600,7 @@ private actor WorkflowReadOnlyImageDecoder {
     func decode(_ data: Data) throws -> CGImage {
         try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw WorkflowIssue("图像无法解码。", code: "viewer.imageDecode") }
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw DIssue("图像无法解码。", code: "viewer.imageDecode") }
         return image
     }
 }

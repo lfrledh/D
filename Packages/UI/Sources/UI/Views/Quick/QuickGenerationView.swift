@@ -126,12 +126,12 @@ struct QuickCollectionStatus {
     enum Action: Equatable { case view, retry }
     let action: Action
     let message: String
-    let issue: WorkflowIssue?
+    let issue: DIssue?
 
-    @MainActor init?(_ receipt: WorkflowController.CollectionReceipt, viewIssue: WorkflowIssue? = nil,
+    @MainActor init?(_ receipt: WorkflowController.CollectionReceipt, viewIssue: DIssue? = nil,
                      language: UILanguageStore?) {
         let key: String
-        let cause: WorkflowIssue?
+        let cause: DIssue?
         switch receipt {
         case .saved:
             action = .view
@@ -163,7 +163,7 @@ struct QuickGenerationView: View {
     private struct ExportFeedback {
         let reference: WorkflowAssetReference
         let origin: ResultActionOrigin
-        let result: Result<URL, WorkflowIssue>
+        let result: Result<URL, DIssue>
     }
     @State private var exportFeedback: ExportFeedback?
     @State private var exportTicket: UUID?
@@ -236,8 +236,8 @@ struct QuickGenerationView: View {
         return last
     }
 
-    private func visibleIssue(suppressComplexAudio: Bool = false) -> WorkflowIssue? {
-        if let raw = inputIssue { return WorkflowIssue(raw, code: inputIssueCode, arguments: inputIssueArguments) }
+    private func visibleIssue(suppressComplexAudio: Bool = false) -> DIssue? {
+        if let raw = inputIssue { return DIssue(raw, code: inputIssueCode, arguments: inputIssueArguments) }
         if let raw = quick.inputIssue,
            !QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty), !(suppressComplexAudio && quick.category == .audio && quick.inputIssueCode == "quick.audio.complex") {
             var arguments = quick.inputIssueArguments
@@ -249,11 +249,11 @@ struct QuickGenerationView: View {
                     arguments["port"] = WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: true, language: language)
                 }
             }
-            return WorkflowIssue(raw, code: quick.inputIssueCode, arguments: arguments)
+            return DIssue(raw, code: quick.inputIssueCode, arguments: arguments)
         }
-        if let raw = quick.saveIssue { return WorkflowIssue(raw, code: quick.saveIssueCode, arguments: quick.saveIssueArguments) }
+        if let raw = quick.saveIssue { return DIssue(raw, code: quick.saveIssueCode, arguments: quick.saveIssueArguments) }
         if cancelledAttempt != nil { return nil }
-        return quick.error.map { WorkflowIssue($0, code: quick.errorCode, arguments: quick.errorArguments) }
+        return quick.error.map { DIssue($0, code: quick.errorCode, arguments: quick.errorArguments) }
     }
     @State private var inputNotice: String?
     @State private var inputAction: InputAction?
@@ -547,8 +547,8 @@ struct QuickGenerationView: View {
                 return
             }
             inputIssue = error.localizedDescription
-            inputIssueCode = WorkflowIssue.presentation(for: error)?.code
-            inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
+            inputIssueCode = DIssue.presentation(for: error)?.code
+            inputIssueArguments = DIssue.presentation(for: error)?.arguments ?? [:]
         }
     }
     private var modelBlockSymbol: String {
@@ -1077,8 +1077,8 @@ struct QuickGenerationView: View {
         } catch {
             guard controller === quick else { return }
             inputIssue = error.localizedDescription
-            inputIssueCode = WorkflowIssue.presentation(for: error)?.code
-            inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
+            inputIssueCode = DIssue.presentation(for: error)?.code
+            inputIssueArguments = DIssue.presentation(for: error)?.arguments ?? [:]
         }
     }
 
@@ -1116,7 +1116,7 @@ struct QuickGenerationView: View {
     private struct CollectionFeedback {
         let receipt: WorkflowController.CollectionReceipt
         let origin: ResultActionOrigin
-        var viewIssue: WorkflowIssue? = nil
+        var viewIssue: DIssue? = nil
         var reference: WorkflowAssetReference { receipt.target.source }
     }
 
@@ -1222,7 +1222,7 @@ struct QuickGenerationView: View {
         if let saved = collectedResult(reference), let onViewCollected {
             collectionFeedback = saved
             do { try onViewCollected(saved.receipt); collectionFeedback?.viewIssue = nil }
-            catch { collectionFeedback?.viewIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            catch { collectionFeedback?.viewIssue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         } else if collectedHere(reference) {
             guard let manifest = model.manifest, let asset = manifest.assets.first(where: { $0.id == reference.assetID }),
                   model.projectSession.canEditLibraryMetadata, let window = commandScope.window, window.isVisible else {
@@ -1234,7 +1234,7 @@ struct QuickGenerationView: View {
                 try model.viewers.open(.init(title: asset.name, subtitle: manifest.name, value: .asset(reference)),
                     model: model, language: language, ownerWindow: window)
             } catch {
-                let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                let issue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
                 inputIssue = issue.reason; inputIssueCode = issue.code; inputIssueArguments = issue.arguments ?? [:]
             }
         } else if let feedback = toolbarCollection, case .failed = feedback.receipt {
@@ -1284,7 +1284,7 @@ struct QuickGenerationView: View {
             try onViewCollected(feedback.receipt)
             collectionFeedback?.viewIssue = nil
         } catch {
-            collectionFeedback?.viewIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            collectionFeedback?.viewIssue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 
@@ -1409,8 +1409,8 @@ struct QuickGenerationView: View {
               let manifest = chosen === owner ? original : otherManifest else { return }
         let target = retry?.target ?? WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID,
             name: manifest.name, sourceInstanceID: original.effectiveInstanceID, source: reference, sourceRunID: runID)
-        let changed = WorkflowIssue(workflowText(language, "quick.collect.reopen"), code: "quick.collect.reopen")
-        func fail(_ issue: WorkflowIssue) {
+        let changed = DIssue(workflowText(language, "quick.collect.reopen"), code: "quick.collect.reopen")
+        func fail(_ issue: DIssue) {
             guard stillVisible() else { return }
             collectionFeedback = .init(receipt: .failed(target, issue, copyRetained: retained), origin: origin)
         }
@@ -1774,7 +1774,7 @@ struct QuickGenerationView: View {
             await applyInput(try QuickInputImport.clipboardItems(), port: port, draft: draft, ticket: ticket)
         } catch {
             if canShowInputFeedback(ticket, draft: draft, controller: controller, store: store) {
-                inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
+                inputIssue = error.localizedDescription; inputIssueCode = DIssue.presentation(for: error)?.code; inputIssueArguments = DIssue.presentation(for: error)?.arguments ?? [:]
             }
         }
     }
@@ -1796,7 +1796,7 @@ struct QuickGenerationView: View {
     }
     private func editInput(_ action: () throws -> Void) {
         do { try action(); inputIssue = nil; inputIssueCode = nil }
-        catch { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] }
+        catch { inputIssue = error.localizedDescription; inputIssueCode = DIssue.presentation(for: error)?.code; inputIssueArguments = DIssue.presentation(for: error)?.arguments ?? [:] }
     }
     private var exportMenuCommand: WorkbenchGenerationCommand? {
         guard contentVisible, [.image, .video, .audio].contains(quick.category), let reference = selectedMedia else { return nil }
@@ -1877,7 +1877,7 @@ struct QuickGenerationView: View {
                     break
                 } catch {
                     guard command.isCurrent(), let saved,
-                          WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists" else { throw error }
+                          DIssue.presentation(for: error)?.code == "project.failure.alreadyExists" else { throw error }
                     collision = saved
                     if attempt == 1 {
                         if saved.lastPathComponent == suggestion.filename { attempt = suggestion.ordinal ?? 1 }
@@ -1896,7 +1896,7 @@ struct QuickGenerationView: View {
             }
         } catch {
             guard command.isCurrent() else { return }
-            let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            let issue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             exportFeedback = ExportFeedback(reference: reference, origin: origin, result: .failure(issue))
         }
     }
@@ -2125,7 +2125,7 @@ struct QuickAssetPreview: View {
     }
     @State private var text: String?
     @State private var noticeKey: String?
-    @State private var issue: WorkflowIssue?
+    @State private var issue: DIssue?
     var body: some View {
         Group {
             if let image { Image(nsImage: image).resizable().scaledToFit() }
@@ -2167,7 +2167,7 @@ struct QuickAssetPreview: View {
                     else if reference.kind == .document { noticeKey = "quick.preview.document" }
                     else { text = String(data: data, encoding: .utf8); if text == nil { noticeKey = "quick.preview.unsupportedText" } }
                 }
-            } catch { if current() { issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed") } }
+            } catch { if current() { issue = DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed") } }
         }
         .onChange(of: covered) { _, hidden in if hidden { player?.pause() } }
         .onDisappear { requestGeneration = nil; player?.pause(); player = nil }

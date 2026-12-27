@@ -121,7 +121,7 @@ private actor VisualInputEngine: InferenceEngine {
     }
 
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        guard case .text(let text) = request.input else { throw WorkflowIssue("Expected text") }
+        guard case .text(let text) = request.input else { throw DIssue("Expected text") }
         try inspect(text)
         let image = try #require(text.allImages.first)
         return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {}, outcome: {

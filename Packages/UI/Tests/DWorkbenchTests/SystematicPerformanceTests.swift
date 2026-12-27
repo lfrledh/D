@@ -43,9 +43,9 @@ struct SystematicPerformanceTests {
         state = Self.history(8)
         let first = state.sessions[0].messages[0]
         state.sessions[0].messages[0] = replacingParent(first, with: UUID())
-        #expect(throws: WorkflowIssue.self) { try state.validate() }
+        #expect(throws: DIssue.self) { try state.validate() }
         state.sessions[0].messages[0] = replacingParent(first, with: first.id)
-        #expect(throws: WorkflowIssue.self) { try state.validate() }
+        #expect(throws: DIssue.self) { try state.validate() }
         state.sessions[0].messages[0] = replacingParent(first, with: state.sessions[0].messages.last!.id)
         do { try state.validate(); Issue.record("Cycle accepted") }
         catch { #expect(error.localizedDescription == "聊天分支引用或循环无效。") }

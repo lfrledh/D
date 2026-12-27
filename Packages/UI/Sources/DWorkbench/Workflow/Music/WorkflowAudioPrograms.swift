@@ -255,7 +255,7 @@ public enum WorkflowAudioPrograms {
                 }
             }
             if let failure = inputState.state.withLock({ $0.failure }) { throw failure }
-            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription, presentationCode: "media.audio.io.conversionCause", arguments: WorkflowIssue.causeArguments(for: conversionError)) }
+            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription, presentationCode: "media.audio.io.conversionCause", arguments: DIssue.causeArguments(for: conversionError)) }
             guard status != .error else {
                 throw AudioMediaError.invalidMedia("PCM 重采样失败", presentationCode: "media.audio.invalidMedia.pcmResamplingFailed")
             }

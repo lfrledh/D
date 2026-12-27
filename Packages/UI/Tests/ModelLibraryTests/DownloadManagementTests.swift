@@ -117,13 +117,13 @@ struct DownloadManagementTests {
             _ = try await library.enqueueDownloads([f.entry.id, retired.id], startIfIdle: false)
             Issue.record("Mixed batch unexpectedly created a retired-model download.")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
+            #expect(DIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
         }
         do {
             _ = try await library.registerExisting(at: f.source, catalogID: retired.id)
             Issue.record("Unexpected retired-model binding.")
         } catch {
-            #expect(WorkflowIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
+            #expect(DIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
         }
         let matches = try await library.inspectLocalCandidates(at: f.source, validatePrepared: nil)
         #expect(matches.map(\.catalogID) == [f.entry.id])
@@ -2475,7 +2475,7 @@ extension DownloadManagementTests {
         let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw), transfer = FixtureTransfer(f.contents)
         var owner: ModelLibrary? = try await self.library(f, transport: transfer, catalog: [raw])
         try await owner!.configureRoot(at: f.destination)
-        await owner!.configureDownloadPreparation { _ in throw WorkflowIssue("Fixture validation failure", code: "model.failure.preparedValidationUnavailable") }
+        await owner!.configureDownloadPreparation { _ in throw DIssue("Fixture validation failure", code: "model.failure.preparedValidationUnavailable") }
         _ = try await owner!.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
         let failed = try await wait(owner!) { $0.downloads.first?.postActionError != nil }
         let task = try #require(failed.downloads.first), child = try #require(failed.resources.first { $0.control.role == .execution })
@@ -2559,7 +2559,7 @@ extension DownloadManagementTests {
         let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw), transfer = FixtureTransfer(f.contents)
         let library = try await self.library(f, transport: transfer, catalog: [raw])
         try await library.configureRoot(at: f.destination)
-        await library.configureDownloadPreparation { _ in throw WorkflowIssue("Fixture failure", code: "model.failure.preparedValidationUnavailable") }
+        await library.configureDownloadPreparation { _ in throw DIssue("Fixture failure", code: "model.failure.preparedValidationUnavailable") }
         _ = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
         let failed = try await wait(library) { $0.downloads[0].postActionError != nil }
         let child = try #require(failed.resources.first { $0.control.role == .execution }), task = failed.downloads[0]

@@ -68,7 +68,7 @@ struct ChatOutputFormatPanel: View {
                     do {
                         let schema: WorkflowDataSchema?
                         if kind == .schema {
-                            guard schemaText.utf8.count <= 65_536 else { throw WorkflowIssue("Schema declaration exceeds 64 KiB.", code: "chat.error.schemaLimit") }
+                            guard schemaText.utf8.count <= 65_536 else { throw DIssue("Schema declaration exceeds 64 KiB.", code: "chat.error.schemaLimit") }
                             try WorkflowStructuredText.validateJSONSyntax(schemaText)
                             schema = try JSONDecoder().decode(WorkflowDataSchema.self, from: Data(schemaText.utf8))
                         } else { schema = nil }

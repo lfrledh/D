@@ -10,7 +10,7 @@ actor Baseline02NoInferenceEngine: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
-        throw WorkflowIssue("Hosting scroll must not execute inference")
+        throw DIssue("Hosting scroll must not execute inference")
     }
 }
 
@@ -149,7 +149,7 @@ struct WorkflowBaseline02Tests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No inference") }, resolveImage: { throw WorkflowIssue("No inference") })
+            resolveText: { throw DIssue("No inference") }, resolveImage: { throw DIssue("No inference") })
         let original = WorkflowController(services: services); await original.load()
         original.addBlankGraph()
         if mountCase == 2 { original.addLanguageExample(.data) } else { original.addExample("text") }
@@ -376,8 +376,8 @@ struct WorkflowBaseline02Tests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in scroll test") },
-            resolveImage: { throw WorkflowIssue("No model in scroll test") })
+            resolveText: { throw DIssue("No model in scroll test") },
+            resolveImage: { throw DIssue("No model in scroll test") })
         let controller = WorkflowController(services: services)
         await controller.load()
         controller.addExample("text")
@@ -510,8 +510,8 @@ struct WorkflowBaseline02Tests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in zoom test") },
-            resolveImage: { throw WorkflowIssue("No model in zoom test") })
+            resolveText: { throw DIssue("No model in zoom test") },
+            resolveImage: { throw DIssue("No model in zoom test") })
         let controller = WorkflowController(services: services)
         await controller.load()
         controller.addExample("text")
@@ -648,8 +648,8 @@ struct WorkflowBaseline02Tests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in scroll test") },
-            resolveImage: { throw WorkflowIssue("No model in scroll test") })
+            resolveText: { throw DIssue("No model in scroll test") },
+            resolveImage: { throw DIssue("No model in scroll test") })
         let controller = WorkflowController(services: services)
         await controller.load()
         controller.addExample("text")
@@ -819,7 +819,7 @@ struct WorkflowBaseline02Tests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No inference") }, resolveImage: { throw WorkflowIssue("No inference") })
+            resolveText: { throw DIssue("No inference") }, resolveImage: { throw DIssue("No inference") })
         let controller = WorkflowController(services: services); await controller.load(); controller.addExample("text")
         let graph = controller.graph, undo = controller.canUndo
         var fitStates: [Bool] = []
@@ -962,8 +962,8 @@ struct WorkflowBaseline02Tests {
         let target = WorkflowOperationDefinition(id: "fixture.target", title: "target", detail: "",
             inputs: [.init("input", "input", kinds: [.text])], outputs: [])
         let registry = try WorkflowRegistry(operations: [
-            .init(definition: source, execute: { _, _ in throw WorkflowIssue("test only") }),
-            .init(definition: target, execute: { _, _ in throw WorkflowIssue("test only") }),
+            .init(definition: source, execute: { _, _ in throw DIssue("test only") }),
+            .init(definition: target, execute: { _, _ in throw DIssue("test only") }),
         ])
         let a = source.makeNode(), b = target.makeNode(), c = source.makeNode()
         var graph = WorkflowGraph(nodes: [a, b, c])

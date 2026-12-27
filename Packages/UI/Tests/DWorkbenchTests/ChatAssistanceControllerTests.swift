@@ -68,7 +68,7 @@ struct ChatAssistanceControllerTests {
         let destination = backup.deletingLastPathComponent().appendingPathComponent("Restored.dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
         let restoredStore = try await ProjectStore.open(at: destination)
-        let restored = ChatController(store: restoredStore) { throw WorkflowIssue("No inference in restore") }
+        let restored = ChatController(store: restoredStore) { throw DIssue("No inference in restore") }
         await restored.load()
         #expect(restored.state == chat.state)
         #expect(try await restoredStore.workflowData(#require(execution.record.output)) == store.workflowData(#require(execution.record.output)))
@@ -192,9 +192,9 @@ struct ChatAssistanceControllerTests {
         try await personalStore.close(); try await store.close()
         let freshPersonalStore = try await ProjectStore.open(at: personalRoot)
         let freshProjectStore = try await ProjectStore.open(at: projectRoot)
-        let freshOwner = ChatController(store: freshPersonalStore, ownsPersonalMemory: true) { throw WorkflowIssue("No execution during recovery") }
+        let freshOwner = ChatController(store: freshPersonalStore, ownsPersonalMemory: true) { throw DIssue("No execution during recovery") }
         await freshOwner.load()
-        let fresh = ChatController(store: freshProjectStore, personalMemoryProvider: { freshOwner }) { throw WorkflowIssue("No execution during recovery") }
+        let fresh = ChatController(store: freshProjectStore, personalMemoryProvider: { freshOwner }) { throw DIssue("No execution during recovery") }
         await fresh.load()
         #expect(fresh.pendingAssistanceSaveID != nil)
         #expect(fresh.assistancePhaseSessionID == id && fresh.assistanceDisplayPhase == .savePending)
@@ -223,9 +223,9 @@ struct ChatAssistanceControllerTests {
         let personalRoot = personalStore.rootURL, projectRoot = store.rootURL
         try await personalStore.close(); try await store.close()
         let ps = try await ProjectStore.open(at: personalRoot), cs = try await ProjectStore.open(at: projectRoot)
-        let po = ChatController(store: ps, ownsPersonalMemory: true) { throw WorkflowIssue("No recovery inference") }
+        let po = ChatController(store: ps, ownsPersonalMemory: true) { throw DIssue("No recovery inference") }
         await po.load()
-        let recovered = ChatController(store: cs, personalMemoryProvider: { po }) { throw WorkflowIssue("No recovery inference") }
+        let recovered = ChatController(store: cs, personalMemoryProvider: { po }) { throw DIssue("No recovery inference") }
         await recovered.load()
         #expect(recovered.assistancePhaseSessionID == id && recovered.assistanceDisplayPhase == .savePending)
         if action == "forget" { try await po.writeMemory(old.forgotten()) }
@@ -273,6 +273,6 @@ struct ChatAssistanceControllerTests {
             if await engine.requests.filter({ $0.priority == .background }).count >= count { return }
             try await Task.sleep(for: .milliseconds(10))
         }
-        throw WorkflowIssue("Background request did not arrive.")
+        throw DIssue("Background request did not arrive.")
     }
 }

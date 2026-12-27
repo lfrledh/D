@@ -19,7 +19,7 @@ enum FrozenModelCatalog {
         } catch let error as ModelLibraryError {
             throw error
         } catch {
-            throw ModelLibraryError.invalidCatalog("固定模型目录资源无法读取或格式无效：\(error.localizedDescription)", presentationCode: "model.failure.catalogResourceInvalid", arguments: WorkflowIssue.causeArguments(for: error))
+            throw ModelLibraryError.invalidCatalog("固定模型目录资源无法读取或格式无效：\(error.localizedDescription)", presentationCode: "model.failure.catalogResourceInvalid", arguments: DIssue.causeArguments(for: error))
         }
     }
 

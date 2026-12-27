@@ -9,7 +9,7 @@ struct QuickCategoryTests {
             .appendingPathComponent("category-" + UUID().uuidString + ".dproject")
         let store = try await ProjectStore.create(at: base, name: "category")
         var calls = 0
-        let c = QuickGenerationController(store: store) { calls += 1; throw WorkflowIssue("not requested") }
+        let c = QuickGenerationController(store: store) { calls += 1; throw DIssue("not requested") }
         await c.load()
         c.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:fixture")
         let text = try #require(c.draft?.id)
@@ -30,7 +30,7 @@ struct QuickCategoryTests {
         try await c.flush(); let saved = c.state
         try await store.close()
         let reopened = try await ProjectStore.open(at: base)
-        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("no execution") }
+        let restored = QuickGenerationController(store: reopened) { throw DIssue("no execution") }
         await restored.load(); #expect(restored.state == saved); #expect(restored.category == .text)
         #expect(restored.textPresentation == .single)
         restored.selectTextPresentation(.chat)

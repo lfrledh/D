@@ -7,7 +7,7 @@ import Testing
 
 private actor LayoutNoInference: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("Layout fixtures must not execute")
+        throw DIssue("Layout fixtures must not execute")
     }
 }
 
@@ -30,7 +30,7 @@ private actor LayoutNoInference: InferenceEngine {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Batch.dproject"), name: "Synthetic paused batch")
         let session = WorkbenchSession(engine: LayoutNoInference(), backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let c = WorkflowController(services: WorkflowServices(store: store, session: session,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await c.load()
         var input = try #require(c.registry.operation("d.value.input")).definition.makeNode()
         input.dataConfiguration = .init(value: .text("frozen prefix"))
@@ -118,7 +118,7 @@ private actor LayoutNoInference: InferenceEngine {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Drag.dproject"), name: "Synthetic drag")
         let session = WorkbenchSession(engine: LayoutNoInference(), backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: session,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addBlankGraph(name: "Drag fixture")
         controller.addNode(operationID: "d.text.input", x: 240, y: 200)
         controller.addNode(operationID: "d.text.input", x: 620, y: 200)
@@ -252,7 +252,7 @@ private actor LayoutNoInference: InferenceEngine {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Models.dproject"), name: "Synthetic model specifications")
         let session = WorkbenchSession(engine: LayoutNoInference(), backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: session,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addBlankGraph(name: "Model fields")
         let profile = try #require(ExternalVideoExecutionProfile.allCases.first { $0.rawValue == "ltx-2.3-dev-q8-gemma3-q4-test-v1" })
         let operationID = WorkflowVideoRecipe(profile: profile).operationID
@@ -313,11 +313,11 @@ private actor LayoutNoInference: InferenceEngine {
                 outputs: (0..<count.1).map { .init("o\($0)", "非常长的输出名称 Long output \($0)", kinds: [.text]) })
         }
         let registry = try WorkflowRegistry(operations: definitions.map { definition in
-            .init(definition: definition, execute: { _,_ in throw WorkflowIssue("Never execute") })
+            .init(definition: definition, execute: { _,_ in throw DIssue("Never execute") })
         })
         let session = WorkbenchSession(engine: LayoutNoInference(), backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: session,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }), registry: registry)
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }), registry: registry)
         await controller.load()
         // UI-only definitions are never registered as product capabilities or
         // written through ProjectStore's standard production schema validator.

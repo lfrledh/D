@@ -209,7 +209,7 @@ struct WorkbenchFacadeTests {
     @Test func documentErrorKeepsSemanticReasonAndClearsItWithTheMessage() {
         let service = session(gate: PresentationOutcomeGate())
         let original = "原声备注或片段输入尚未提交。请保存，或明确放弃这些输入后再切换。"
-        service.presentDocumentError(WorkflowIssue(original, code: "audio.navigation.unsubmitted"))
+        service.presentDocumentError(DIssue(original, code: "audio.navigation.unsubmitted"))
         #expect(service.errorMessage == original)
         #expect(service.errorCode == "audio.navigation.unsubmitted")
         let english = UILanguageStore(preferredLanguages: ["en"])
@@ -232,7 +232,7 @@ struct WorkbenchFacadeTests {
         let recent = try #require(facade.recentProjects.first)
         #expect(await service.requestClose())
         try Data("{broken".utf8).write(to: project.appendingPathComponent(ProjectStore.manifestFilename))
-        var failures: [WorkflowIssue] = []
+        var failures: [DIssue] = []
         facade.errorMessage = "previous error"
         #expect(!(await facade.openRecentProject(id: "invalid", onFailure: { failures.append($0) })))
         #expect(failures.isEmpty)

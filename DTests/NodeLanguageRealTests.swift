@@ -30,7 +30,7 @@ struct NodeLanguageRealTests {
             let services = WorkflowServices(store: store, session: runtime, defaultIdentity: { kind in
                 kind == .text ? identity : ""
             }, resolveModel: { kind, selected in
-                guard kind == .text, selected == identity else { throw WorkflowIssue("Unexpected model binding in real text check.") }
+                guard kind == .text, selected == identity else { throw DIssue("Unexpected model binding in real text check.") }
                 return .init(identity: identity, reference: reference, backendID: backend)
             })
             let definition = try #require(WorkflowRegistry.standard.operation("d.model.language")).definition
@@ -131,7 +131,7 @@ struct NodeLanguageRealTests {
                 try #require(asset.reference == step.outputs["raw"]?.asset)
                 let request = try #require(asset.request)
                 try #require(request.id == step.id)
-                guard case .text(let text) = request.input else { throw WorkflowIssue("Expected persisted text request.") }
+                guard case .text(let text) = request.input else { throw DIssue("Expected persisted text request.") }
                 let task = try #require(step.node.parameters["task"]?.string)
                 let content = step.inputs["content"]?.datum?.text
                 try #require(text.prompt == task + (content.map { "\n\nContent:\n" + $0 } ?? ""))

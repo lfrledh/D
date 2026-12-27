@@ -132,7 +132,7 @@ struct ContainerProjectionIdentity: Equatable {
     var currentItem: String?
     var repetitions = 1
     var seedStrategy: WorkflowBatchSeedStrategy = .fixed
-    var error: WorkflowIssue?
+    var error: DIssue?
     var rejectAll = false
     var cache = WorkflowLibraryPreviewCache()
     var rows: [ContainerItem] = []
@@ -146,7 +146,7 @@ struct ContainerProjectionIdentity: Equatable {
         guard displayed.projectID == fresh.projectID, displayed.instanceID == fresh.instanceID,
               displayed.scope == fresh.scope, displayed.stage == fresh.stage, displayed.calls == fresh.calls,
               displayed.runs.map(ContainerProjectionIdentity.withoutDrafts) == fresh.runs.map(ContainerProjectionIdentity.withoutDrafts) else {
-            throw WorkflowIssue("The displayed container changed before submission.", code: "container.issue.targetChanged")
+            throw DIssue("The displayed container changed before submission.", code: "container.issue.targetChanged")
         }
         // Only another call's independent draft may have changed. Controller
         // still receives and independently validates a complete exact snapshot.
@@ -197,7 +197,7 @@ struct ContainerProjectionIdentity: Equatable {
     private var currentItem: String? { get { presentation.currentItem } nonmutating set { presentation.currentItem = newValue } }
     private var repetitions: Int { get { presentation.repetitions } nonmutating set { presentation.repetitions = newValue } }
     private var seedStrategy: WorkflowBatchSeedStrategy { get { presentation.seedStrategy } nonmutating set { presentation.seedStrategy = newValue } }
-    private var error: WorkflowIssue? { get { presentation.error } nonmutating set { presentation.error = newValue } }
+    private var error: DIssue? { get { presentation.error } nonmutating set { presentation.error = newValue } }
     private var rejectAll: Bool { get { presentation.rejectAll } nonmutating set { presentation.rejectAll = newValue } }
     private var cache: WorkflowLibraryPreviewCache { get { presentation.cache } nonmutating set { presentation.cache = newValue } }
     init(controller: WorkflowController, node: WorkflowNode, forcedStepID: UUID? = nil, scale: CGFloat = 1, height: CGFloat = 270, presentation: WorkflowContainerPresentation? = nil, expandedPresentation: Bool = false, compactNode: Bool = false, focusedReview: Bool = false) {
@@ -784,7 +784,7 @@ struct ContainerProjectionIdentity: Equatable {
                 do {
                     let value = try WorkflowAssetContainer.sourceValues([source], runs: controller.runs)[0]
                     return .init(id: source.key, itemID: source.key, value: value, record: nil, source: source, failure: nil, ordinal: index + 1)
-                } catch { return .init(id: source.key, itemID: source.key, value: nil, record: nil, source: nil, failure: error.localizedDescription, ordinal: index + 1, failureCode: WorkflowIssue.presentation(for: error)?.code ?? "container.issue.sourceUnavailable", failureArguments: WorkflowIssue.presentation(for: error)?.arguments) }
+                } catch { return .init(id: source.key, itemID: source.key, value: nil, record: nil, source: nil, failure: error.localizedDescription, ordinal: index + 1, failureCode: DIssue.presentation(for: error)?.code ?? "container.issue.sourceUnavailable", failureArguments: DIssue.presentation(for: error)?.arguments) }
             }
         }
         rows = projectedRows().map { source in
@@ -877,7 +877,7 @@ struct ContainerProjectionIdentity: Equatable {
     private func open(_ item: ContainerItem) {
         guard let model, let value = item.value, model.projectSession.workflow === controller else { return }
         do {
-            if case .runtime(let source) = item.source { guard try source.resolve(in: controller.runs) == value else { throw WorkflowIssue("Container source changed.", code: "container.stale") } }
+            if case .runtime(let source) = item.source { guard try source.resolve(in: controller.runs) == value else { throw DIssue("Container source changed.", code: "container.stale") } }
             try model.viewers.open(.init(title: name(item), subtitle: snapshot?.runs.first.map { WorkflowHumanPresentation.date($0.createdAt, language: language, seconds: true) } ?? "", value: value, call: { if case .runtime(let source) = item.source { return source.call }; return item.record.map { .init(address: $0.address, stepID: $0.id) } }(), runtimeSource: { if case .runtime(let source) = item.source { return source }; return nil }()), model: model, language: language)
         } catch { self.error = .init(presenting: error, fallbackCode: "container.issue.actionFailed") }
     }
@@ -898,7 +898,7 @@ private struct WorkflowContainerStructuredAssetInfo: View {
     @State private var concept: String?
     @State private var producerID: String?
     @State private var receivers: [WorkflowConsumerMatch] = []
-    @State private var failure: WorkflowIssue?
+    @State private var failure: DIssue?
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(concept.map { WorkflowValueCompatibility.conceptTitle($0, language: language) }
@@ -950,7 +950,7 @@ extension EnvironmentValues {
 @MainActor @Observable final class WorkflowContainerPlayback {
     let transport = AudioTransport(recordingEnabled: false)
     private(set) var reference: WorkflowAssetReference?
-    private(set) var format: AudioFormatInfo?
+    private(set) var format: DDocuments.AudioFormatInfo?
     private var generation = UUID()
     func toggle(_ ref: WorkflowAssetReference, controller: WorkflowController) async throws {
         if reference == ref {

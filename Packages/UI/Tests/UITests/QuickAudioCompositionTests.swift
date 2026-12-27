@@ -8,7 +8,7 @@ import Testing
     @Test func audioEditorKeepsIdentityMarkedTextAndUndoAcrossSaveLanguageAndResize() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("audio-editor-\(UUID()).dproject")
         let store = try await ProjectStore.create(at: root, name: "Audio editor fixture")
-        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        let quick = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await quick.load(); quick.select(operationID: "d.music.generate", modelID: "fixture:audio")
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         func input(compact: Bool) -> some View {
@@ -89,7 +89,7 @@ import Testing
                 }
                 if let view = object as? NSView { pending += view.subviews }
             }
-            throw WorkflowIssue("Missing actual candidate button: " + id + "; actual: " + observed.joined(separator: ","))
+            throw DIssue("Missing actual candidate button: " + id + "; actual: " + observed.joined(separator: ","))
         }
         func position(_ index: Int, _ count: Int) -> String {
             locale == "en" ? "Item \(index) of \(count)" : "第\(index)项，共\(count)项"

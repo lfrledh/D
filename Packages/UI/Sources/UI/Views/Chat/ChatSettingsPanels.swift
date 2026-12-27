@@ -35,8 +35,8 @@ private struct ChatStorageRows: View {
     @State private var editing = false
     @State private var draft = ""
     @State private var saving = false
-    @State private var readIssue: WorkflowIssue?
-    @State private var writeIssue: WorkflowIssue?
+    @State private var readIssue: DIssue?
+    @State private var writeIssue: DIssue?
 
     private enum Choice: Hashable { case unlimited, oneGB, fiveGB, custom }
     private static let gb = 1_000_000_000
@@ -95,7 +95,7 @@ private struct ChatStorageRows: View {
             readIssue = nil
         } catch {
             usage = nil
-            readIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            readIssue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 
@@ -121,7 +121,7 @@ private struct ChatStorageRows: View {
             do {
                 try await persist(bytes)
             } catch {
-                writeIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                writeIssue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
     }
@@ -129,13 +129,13 @@ private struct ChatStorageRows: View {
     private func persist(_ bytes: Int?) async throws {
         guard isAvailable() else {
             let key = "chat.organization.defaults.targetChanged"
-            throw WorkflowIssue(workflowText(language, key), code: key)
+            throw DIssue(workflowText(language, key), code: key)
         }
         defer { refresh() }
         // A rejected *candidate* cap must not look like an exhausted current cap.
         if let bytes, bytes < (try chat.storageUsage()).usedBytes {
             let key = "project.failure.chatRecordSizeLimit"
-            throw WorkflowIssue(workflowText(language, key), code: key)
+            throw DIssue(workflowText(language, key), code: key)
         }
         try await chat.setStorageLimit(bytes: bytes)
         editing = false
@@ -218,7 +218,7 @@ private struct ChatStorageRows: View {
         .workbenchCloseProtection(isDirty: hasCustomEdits, isSaving: saving, save: {
             guard let customBytes else {
                 let key = "workflow.language.form.invalidNumber"
-                throw WorkflowIssue(workflowText(language, key), code: key)
+                throw DIssue(workflowText(language, key), code: key)
             }
             try await persist(customBytes)
         })
@@ -286,7 +286,7 @@ struct ChatDefaultsSettingsPanel: View {
             }
         }.onAppear { if !loaded { draft = chat.defaultSystemPrompt; loaded = true } }
             .workbenchCloseProtection(isDirty: loaded && draft != chat.defaultSystemPrompt, save: {
-                guard isAvailable() else { throw WorkflowIssue(t("defaults.targetChanged", "The workspace changed. Reopen Settings from the intended workspace.", "设置目标已改变，请回到目标工作区后重新打开设置。"), code: "chat.organization.defaults.targetChanged") }
+                guard isAvailable() else { throw DIssue(t("defaults.targetChanged", "The workspace changed. Reopen Settings from the intended workspace.", "设置目标已改变，请回到目标工作区后重新打开设置。"), code: "chat.organization.defaults.targetChanged") }
                 try chat.setDefaultSystemPrompt(draft)
             })
     }
@@ -344,7 +344,7 @@ struct ChatPresetsManagementPanel: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。"), code: "chat.organization.presets.importLimit") }
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw DIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。"), code: "chat.organization.presets.importLimit") }
             let data = try Data(contentsOf: url)
             pending = try ChatPresetImportDraft(data); issue = nil; issueCode = nil
         } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
@@ -375,12 +375,12 @@ struct ChatPresetsManagementPanel: View {
     }
     func save(chat: ChatController, isAvailable: () -> Bool) async throws {
         guard isAvailable() else {
-            throw WorkflowIssue("The workspace changed.", code: "chat.organization.defaults.targetChanged")
+            throw DIssue("The workspace changed.", code: "chat.organization.defaults.targetChanged")
         }
         if !applied { try chat.importPresets(data); applied = true }
         try await chat.flush()
         guard isAvailable() else {
-            throw WorkflowIssue("The workspace changed.", code: "chat.organization.defaults.targetChanged")
+            throw DIssue("The workspace changed.", code: "chat.organization.defaults.targetChanged")
         }
     }
 }

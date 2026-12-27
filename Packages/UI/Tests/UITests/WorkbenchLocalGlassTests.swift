@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 
 private actor LocalGlassNoInference: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw WorkflowIssue("Local glass fixture never submits inference")
+        throw DIssue("Local glass fixture never submits inference")
     }
 }
 
@@ -1079,7 +1079,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let store = try await ProjectStore.create(at:root.appendingPathComponent("Test.dproject"),name:"Synthetic local glass")
         let suite = "D.LocalGlassTests."+UUID().uuidString
         let settings = try #require(UserDefaults(suiteName:suite)); defer { settings.removePersistentDomain(forName:suite) }
-        let model = WorkbenchModel(sessionFactory:{ _ in throw WorkflowIssue("No inference") },settings:settings,
+        let model = WorkbenchModel(sessionFactory:{ _ in throw DIssue("No inference") },settings:settings,
             appearanceDirectory:root.appendingPathComponent("Appearance"))
         let wallpaper = root.appendingPathComponent("source.png"); try png(pattern(),at:wallpaper)
         await model.chatDisplaySettings.importWallpaper(wallpaper)
@@ -1114,7 +1114,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         record.runs = [QuickRunRecord(id:UUID(),draft:draft,createdAt:Date(),status:.completed,
             outputs:["result":.asset(reference)],candidates:[],issue:nil)]
         _ = try await store.saveQuickCreationState(record,expectedRevision:record.revision)
-        let quick = QuickGenerationController(store:store) { throw WorkflowIssue("No inference") }
+        let quick = QuickGenerationController(store:store) { throw DIssue("No inference") }
         await quick.load()
         var audioPlaySize: CGSize?
         if category == .audio {
@@ -1197,7 +1197,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let runtime = WorkbenchSession(engine: LocalGlassNoInference(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: .init(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addExample("template")
         let graph = try #require(controller.graph)
         let undoBefore = controller.canUndo
@@ -1286,7 +1286,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let runtime = WorkbenchSession(engine: LocalGlassNoInference(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: .init(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addExample("template")
         for i in 4..<nodeCount { controller.addNode(operationID: "d.text.input", x: 20_000 + Double(i % 10) * 300, y: 20_000 + Double(i / 10) * 240) }
         let graph = try #require(controller.graph), beforeUndo = controller.canUndo
@@ -1371,7 +1371,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let runtime = WorkbenchSession(engine:LocalGlassNoInference(),backendID:"never",
             status:{ .init(activeRunID:nil,phase:nil,queuedRunIDs:[]) },shutdown:{},cleanup:{},validateModel:{ _ in })
         let controller = WorkflowController(services:.init(store:store,session:runtime,
-            resolveText:{ throw WorkflowIssue("No model") },resolveImage:{ throw WorkflowIssue("No model") }))
+            resolveText:{ throw DIssue("No model") },resolveImage:{ throw DIssue("No model") }))
         await controller.load(); controller.addExample("template")
         let graph = try #require(controller.graph)
         let state = ChatDisplayPreferencesState(appearanceDirectory:root.appendingPathComponent("Appearance"))

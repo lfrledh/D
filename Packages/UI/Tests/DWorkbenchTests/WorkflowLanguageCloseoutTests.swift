@@ -64,7 +64,7 @@ struct WorkflowLanguageCloseoutTests {
                 do {
                     try WorkflowRegistry.standard.validate(node)
                     Issue.record("Out-of-range reasoning budget was accepted")
-                } catch let issue as WorkflowIssue { #expect(issue.code == "workflow.issue.thinkingBudgetRange") }
+                } catch let issue as DIssue { #expect(issue.code == "workflow.issue.thinkingBudgetRange") }
             }
         }
         for (maximum, limit) in [(4096, 3072), (64, 48), (1, 0)] {
@@ -232,7 +232,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
                 Issue.record("Invalid rewrite proceeded to review")
             } catch let failure as WorkflowOutputValidationFailure {
                 #expect(try await store.workflowTextResponse(failure.raw) == response)
-                await #expect(throws: WorkflowIssue.self) { try await service.readInputText(failure.raw) }
+                await #expect(throws: DIssue.self) { try await service.readInputText(failure.raw) }
             }
         }
         #expect(await engine.calls == 1 + rejected.count)
@@ -339,7 +339,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try await ProjectStore.create(at: root.appendingPathComponent("QA.dproject"), name: "fixture")
         let other = try await ProjectStore.create(at: root.appendingPathComponent("Other.dproject"), name: "second")
-        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        let chat = ChatController(store: store) { throw DIssue("No inference") }
         await chat.load()
         let session = try chat.newSession()
         let value = TextResponse(rawText: "<think>private</think>final", reasoningText: "private", finalText: "final", finishReason: .stop)
@@ -352,13 +352,13 @@ private actor CloseoutResponseEngine: InferenceEngine {
         _ = try await chat.addAttachment(ref, name: "result", sessionID: session)
         #expect(chat.selectedSession?.attachments.last?.textSnapshot == "final")
         let share = try await other.publishWorkflowAsset(data: bytes, mediaType: WorkflowTextResponseFile.mediaType, name: "result", operationID: "fixture").record.reference
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await chat.addDroppedAttachments([(share, other, "shared")], sessionID: session, isCurrent: { true })
         }
         #expect(await store.snapshot().assets.count == 1)
         let child = try await other.publishWorkflowAsset(data: Data("final".utf8), mediaType: "text/plain",
             name: "plain derivative", parents: [share], operationID: "d.text.remove-blank-lines").record.reference
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await chat.addSharedAttachment(child, from: other, name: "derived", sessionID: session)
         }
         #expect(await store.snapshot().assets.count == 1)
@@ -379,7 +379,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
             details: ["textResponse.v1": String(decoding: JSONEncoder().encode(response), as: UTF8.self)]).record.reference
         let engine = CloseoutResponseEngine(response)
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
-        let service = WorkflowServices(store: store, session: session) { _, _ in throw WorkflowIssue("No loading") }
+        let service = WorkflowServices(store: store, session: session) { _, _ in throw DIssue("No loading") }
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         do { _ = try await WorkflowLanguageOperations.outputs(raw: ref, node: node, services: service); Issue.record("Tool preamble cannot become final text") }
         catch let error as WorkflowOutputValidationFailure { #expect(error.raw == ref) }
@@ -753,7 +753,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
                 let expected: WorkflowLanguageEnd.Cause = end == "cancel" ? .stopped : end == "integrity" ? .inputIntegrity : end == "cleanup" ? .cleanupUnconfirmed : .executionError
                 #expect(content.end?.cause == expected)
                 if content.end?.inspectionOnly == true {
-                    await #expect(throws: WorkflowIssue.self) { try await service.readText(raw) }
+                    await #expect(throws: DIssue.self) { try await service.readText(raw) }
                     #expect(try await store.workflowText(raw) == "你好🌍")
                 }
                 if case .failure(let error) = result {
@@ -783,7 +783,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         #expect(try WorkflowTextResponseFile.decode(old) == response)
         let unparsed = WorkflowLanguageContent(rawText: raw, end: .init(.stopped))
         #expect(try WorkflowTextResponseFile.decodeContent(WorkflowTextResponseFile.encode(unparsed)) == unparsed)
-        #expect(throws: WorkflowIssue.self) { try WorkflowTextResponseFile.decode(WorkflowTextResponseFile.encode(unparsed)) }
+        #expect(throws: DIssue.self) { try WorkflowTextResponseFile.decode(WorkflowTextResponseFile.encode(unparsed)) }
     }
 
     @Test func interruptedPublicationObstructionRetainsOwnerAndSaveRetryCannotRunAgain() async throws {
@@ -890,7 +890,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         #expect(quick.state.runs.last?.id == oldID && quick.state.runs.last?.languageEnd?.cause == .invalidOutput)
         #expect(quick.state.runs.last?.status == .failed && !services.hasPendingSaves)
         #expect(await engine.calls == 1)
-        let cold = QuickGenerationController(store: store) { throw WorkflowIssue("Cold read cannot infer") }; await cold.load()
+        let cold = QuickGenerationController(store: store) { throw DIssue("Cold read cannot infer") }; await cold.load()
         #expect(cold.state.runs.last?.languageEnd?.cause == .invalidOutput)
         #expect((try await store.workflowAssets(forStepID: oldID)).count == 1)
         try await quick.prepareForTermination(); try await store.close()

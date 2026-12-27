@@ -412,7 +412,7 @@ struct QuickAudioPlayer: View {
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
-    @State private var issue: WorkflowIssue?
+    @State private var issue: DIssue?
 
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
@@ -500,7 +500,7 @@ struct QuickAudioPlayer: View {
             try action()
             issue = nil
         } catch {
-            issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            issue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }

@@ -1,3 +1,5 @@
+import DCore
+import DDocuments
 import Darwin
 import Foundation
 import ImageIO
@@ -35,17 +37,17 @@ public enum ImportedStillImage {
         return sourceAndType(data.prefix(probeBytes)) != nil
     }
 
-    static let probeBytes = 64 * 1_024
-    static let unreadable = WorkflowIssue("rc.image.unreadable", code: "rc.image.unreadable")
+    package static let probeBytes = 64 * 1_024
+    package static let unreadable = DIssue("rc.image.unreadable", code: "rc.image.unreadable")
     public static let maximumBytes = ImageReferencePixels.maximumInputBytes
-    public static let byteLimit = WorkflowIssue("rc.image.bytes", code: "rc.image.bytes",
+    public static let byteLimit = DIssue("rc.image.bytes", code: "rc.image.bytes",
         arguments: ["limit": "\(ImageReferencePixels.maximumInputBytes / 1_048_576) MiB"])
-    private static let animated = WorkflowIssue("rc.image.animated", code: "rc.image.animated")
-    private static let dimensions = WorkflowIssue("rc.image.dimensions", code: "rc.image.dimensions")
+    private static let animated = DIssue("rc.image.animated", code: "rc.image.animated")
+    private static let dimensions = DIssue("rc.image.dimensions", code: "rc.image.dimensions")
     private static let sequenceBrands = ["avis", "hevc", "hevx", "msf1"]
 
     // Only for diagnosing a file whose content could not be identified.
-    static func hasImageExtension(_ url: URL) -> Bool {
+    package static func hasImageExtension(_ url: URL) -> Bool {
         UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
     }
 
@@ -98,7 +100,7 @@ public enum ImportedStillImage {
         return .init(data: data, mediaType: type, metadata: metadata, details: [:])
     }
 
-    static func prepare(_ data: Data) throws -> WorkflowImageProduct {
+    package static func prepare(_ data: Data) throws -> WorkflowImageProduct {
         try Task.checkCancellation()
         guard data.count <= ImageReferencePixels.maximumInputBytes else { throw byteLimit }
         // Some ImageIO readers expose only a still preview of a sequence.

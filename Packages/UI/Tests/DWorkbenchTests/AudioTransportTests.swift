@@ -87,7 +87,7 @@ private final class FakeRecordingDevice: AudioRecordingDevice {
         return startResult
     }
 
-    func stop(error: WorkflowIssue?) -> AudioRecordingResult {
+    func stop(error: DIssue?) -> AudioRecordingResult {
         guard !closed else {
             return AudioRecordingResult(
                 url: returnedURL,
@@ -136,7 +136,7 @@ private final class FakeAudioFactory: AudioTransportDeviceFactory {
 
     func makePlayback(
         url: URL,
-        expected: DWorkbench.AudioFormatInfo
+        expected: DDocuments.AudioFormatInfo
     ) throws -> any AudioPlaybackDevice {
         log.entries.append("prepare-playback")
         if failNextPlayback {
@@ -226,7 +226,7 @@ private func fixtureCapture(at url: URL) throws -> AudioCaptureFile {
 @Suite("Audio transport", .serialized)
 @MainActor
 struct AudioTransportTests {
-    private let format = DWorkbench.AudioFormatInfo(
+    private let format = DDocuments.AudioFormatInfo(
         container: .wav,
         sampleRate: 48_000,
         channelCount: 1,
@@ -397,7 +397,7 @@ struct AudioTransportTests {
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: UInt64(AudioLimits.maximumBytes + 1))
         try handle.close()
-        let generated = DWorkbench.AudioFormatInfo(
+        let generated = DDocuments.AudioFormatInfo(
             container: .wav, sampleRate: 44_100, channelCount: 2,
             frameCount: 121 * 44_100, bitDepth: 32, floatingPoint: true)
 
@@ -413,7 +413,7 @@ struct AudioTransportTests {
         try bounded.preparePlayback(url: url, format: generated, policy: .generated)
         #expect(generatedFactory.playbacks.count == 1)
 
-        let tooLong = DWorkbench.AudioFormatInfo(
+        let tooLong = DDocuments.AudioFormatInfo(
             container: .wav, sampleRate: 44_100, channelCount: 2,
             frameCount: 381 * 44_100, bitDepth: 32, floatingPoint: true)
         #expect(throws: AudioMediaError.self) {
@@ -425,7 +425,7 @@ struct AudioTransportTests {
     @Test
     func realReaderRejectsMetadataMismatchWithoutStartingOutput() throws {
         let url = try syntheticWAV(in: uniqueDirectory())
-        let wrong = DWorkbench.AudioFormatInfo(
+        let wrong = DDocuments.AudioFormatInfo(
             container: .wav,
             sampleRate: 44_100,
             channelCount: 1,
@@ -451,7 +451,7 @@ struct AudioTransportTests {
         try wavSubject.preparePlayback(url: renamedWAV, format: format)
         #expect(wavSubject.state == .recorded)
 
-        let conflictingCAF = DWorkbench.AudioFormatInfo(
+        let conflictingCAF = DDocuments.AudioFormatInfo(
             container: .caf,
             sampleRate: format.sampleRate,
             channelCount: format.channelCount,
@@ -511,7 +511,7 @@ struct AudioTransportTests {
     @Test
     func nativeReaderRejectsFractionalSampleRateMismatchBelowHalfAHertz() throws {
         let url = try syntheticWAV(in: uniqueDirectory())
-        let fractionallyWrong = DWorkbench.AudioFormatInfo(
+        let fractionallyWrong = DDocuments.AudioFormatInfo(
             container: .wav,
             sampleRate: 48_000.25,
             channelCount: 1,

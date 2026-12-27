@@ -52,7 +52,7 @@ import Foundation
     nonisolated static func requireOrdinaryProject(in root: Int32) throws {
         func check(_ fd: Int32) throws {
             if fgetxattr(fd, receiptName, nil, 0, 0, 0) >= 0 {
-                throw WorkflowIssue("Temporary chat cache.", code: "project.failure.temporarySessionExcludedFromBackup")
+                throw DIssue("Temporary chat cache.", code: "project.failure.temporarySessionExcludedFromBackup")
             }
             guard errno == ENOATTR || errno == ENOTSUP else { throw ProjectFiles.error() }
         }

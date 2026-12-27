@@ -25,7 +25,7 @@ private actor CanvasNoInferenceEngine: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1
         if let gate { await gate.wait() }
-        throw WorkflowIssue("Controlled hosting engine has no model")
+        throw DIssue("Controlled hosting engine has no model")
     }
 }
 
@@ -42,8 +42,8 @@ struct WorkflowCanvasHostingTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("Layout must not load models") },
-            resolveImage: { throw WorkflowIssue("Layout must not load models") })
+            resolveText: { throw DIssue("Layout must not load models") },
+            resolveImage: { throw DIssue("Layout must not load models") })
         let controller = WorkflowController(services: services); await controller.load()
         func measure() async throws {
             let graph = try #require(controller.graph)
@@ -157,7 +157,7 @@ struct WorkflowCanvasHostingTests {
         let services = WorkflowServices(store: store, session: runtime,
             defaultIdentity: { _ in "fixture" },
             resolveText: { .init(identity: "fixture", reference: .init(directory: root), backendID: "fixture.text") },
-            resolveImage: { throw WorkflowIssue("No image model") })
+            resolveImage: { throw DIssue("No image model") })
         let c = WorkflowController(services: services); await c.load(); c.addExample("template")
         let graph = try #require(c.graph)
         await c.run(target: try #require(graph.nodes.last?.id), only: false)
@@ -244,8 +244,8 @@ struct WorkflowCanvasHostingTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: .init(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No model in layout test") },
-            resolveImage: { throw WorkflowIssue("No model in layout test") }))
+            resolveText: { throw DIssue("No model in layout test") },
+            resolveImage: { throw DIssue("No model in layout test") }))
         await controller.load()
         var input = try #require(controller.registry.operation("d.value.input")).definition.makeNode()
         input.dataConfiguration = .init(value: .text("before"))
@@ -291,8 +291,8 @@ struct WorkflowCanvasHostingTests {
         let runtime = WorkbenchSession(engine: engine, backendID: "never", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in })
         let services = WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("Hosting must not resolve a model") },
-            resolveImage: { throw WorkflowIssue("Hosting must not resolve a model") })
+            resolveText: { throw DIssue("Hosting must not resolve a model") },
+            resolveImage: { throw DIssue("Hosting must not resolve a model") })
         let controller = WorkflowController(services: services); await controller.load(); controller.addExample("image")
         let before = controller.graphs
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
@@ -359,7 +359,7 @@ extension WorkflowCanvasHostingTests {
         let runtime = WorkbenchSession(engine: CanvasNoInferenceEngine(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            defaultIdentity: { _ in "" }, resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
+            defaultIdentity: { _ in "" }, resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load()
         let asset = try await store.publishWorkflowAsset(data: Data("original preview".utf8), mediaType: "text/plain",
             name: "Original", operationID: "d.text.publish", details: ["origin": "repair-fixture"])
@@ -376,11 +376,11 @@ extension WorkflowCanvasHostingTests {
         let old = Task {
             await state.load(identity: first, preview: {
                 if !outcome.hasPrefix("metadata-") { await gate.wait() }
-                if outcome == "failure" { throw WorkflowIssue("late failure") }
+                if outcome == "failure" { throw DIssue("late failure") }
                 return Data("late A".utf8)
             }, metadata: {
                 if outcome.hasPrefix("metadata-") { await gate.wait() }
-                if outcome == "metadata-failure" { throw WorkflowIssue("late metadata failure") }
+                if outcome == "metadata-failure" { throw DIssue("late metadata failure") }
                 return "late source A"
             })
         }
@@ -397,7 +397,7 @@ extension WorkflowCanvasHostingTests {
             #expect(state.sourceMetadata == "source B" && state.failure == nil)
         }
         // Current failures clear content and provenance together.
-        await state.load(identity: first, preview: { throw WorkflowIssue("current failure") }, metadata: { "must not appear" })
+        await state.load(identity: first, preview: { throw DIssue("current failure") }, metadata: { "must not appear" })
         #expect(state.data == nil && state.sourceMetadata == nil && state.failure?.reason.contains("current failure") == true)
         #expect(try await store.workflowText(ref) == "original preview")
         try await c.close(); try await store.close()
@@ -494,7 +494,7 @@ extension WorkflowCanvasHostingTests {
         c.setParameter(nodeID: target, key: "modelID", value: .text("image:frozen"))
         c.setParameter(nodeID: target, key: "promptText", value: .text("fixture"))
         c.setParameter(nodeID: target, key: "count", value: .integer(1))
-        await engine.configure { c.beforeHistorySave = { throw WorkflowIssue("DHA UI history write") } }
+        await engine.configure { c.beforeHistorySave = { throw DIssue("DHA UI history write") } }
         await c.run(target: target, only: false)
         let run = try #require(c.runs.last)
         try #require(run.status == .saving && run.steps.last?.status == .failed)
@@ -532,7 +532,7 @@ extension WorkflowCanvasHostingTests {
                 if let element = HostingControlClick.control(identifier, in: host) { return element }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            throw WorkflowIssue("Recovery fixture accessibility element was not mounted: " + identifier)
+            throw DIssue("Recovery fixture accessibility element was not mounted: " + identifier)
         }
         let probe = try await control("dha-hosting-probe")
         try #require(probe.performPress())

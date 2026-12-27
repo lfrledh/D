@@ -141,40 +141,40 @@ struct WorkflowMediaPresentationTests {
     }
 
     func readText(_ reference: WorkflowAssetReference) async throws -> String {
-        throw WorkflowIssue("Media presentation fixture must not read text assets.")
+        throw DIssue("Media presentation fixture must not read text assets.")
     }
 
     func verifyAsset(_ reference: WorkflowAssetReference) async throws {
-        throw WorkflowIssue("Media presentation fixture must not verify assets.")
+        throw DIssue("Media presentation fixture must not verify assets.")
     }
 
     func publishText(
         _ text: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Media presentation fixture must not publish text.")
+        throw DIssue("Media presentation fixture must not publish text.")
     }
 
     func rewriteText(
         _ text: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Media presentation fixture must not rewrite text.")
+        throw DIssue("Media presentation fixture must not rewrite text.")
     }
 
     func generateImages(
         prompt: String, reference: WorkflowAssetReference?, context: WorkflowExecutionContext
     ) async throws -> [WorkflowCandidate] {
-        throw WorkflowIssue("Media presentation fixture must not generate images.")
+        throw DIssue("Media presentation fixture must not generate images.")
     }
 
     func transformImage(
         _ reference: WorkflowAssetReference, context: WorkflowExecutionContext
     ) async throws -> WorkflowAssetReference {
-        throw WorkflowIssue("Media presentation fixture must not transform images.")
+        throw DIssue("Media presentation fixture must not transform images.")
     }
 
     func export(
         _ value: WorkflowValue, context: WorkflowExecutionContext
     ) async throws -> WorkflowExportReceipt {
-        throw WorkflowIssue("Media presentation fixture must not export.")
+        throw DIssue("Media presentation fixture must not export.")
     }
 }

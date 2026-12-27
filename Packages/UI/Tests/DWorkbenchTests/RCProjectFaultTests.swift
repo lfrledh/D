@@ -235,7 +235,7 @@ struct RCProjectFaultTests {
                 await #expect(throws: (any Error).self) { _ = try await opened.readOnlyAsset(id: result.asset.id) }
                 if fault == .future {
                     let data = try #require(bytes)
-                    #expect(throws: WorkflowIssue.self) { _ = try WorkflowTextResponseFile.decodeContent(data) }
+                    #expect(throws: DIssue.self) { _ = try WorkflowTextResponseFile.decodeContent(data) }
                 }
             }
             try await opened.close()
@@ -254,7 +254,7 @@ struct RCProjectFaultTests {
     }
 
     @MainActor private static func checkChatOwner(_ store: ProjectStore, personal: Bool, missing: Bool) async {
-        let owner = ChatController(store: store, ownsPersonalMemory: personal) { throw WorkflowIssue("Unexpected inference") }
+        let owner = ChatController(store: store, ownsPersonalMemory: personal) { throw DIssue("Unexpected inference") }
         await owner.load()
         #expect(owner.personalKnowledgeDocuments.isEmpty)
         #expect(owner.isLoaded == missing)
@@ -272,7 +272,7 @@ struct RCProjectFaultTests {
             return ledger.pages[position].map { "\($0.sha):\($0.size)" }
         }
         let original = try references()
-        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected inference") }
+        let chat = ChatController(store: store) { throw DIssue("Unexpected inference") }
         await chat.load()
         try #require(chat.isLoaded)
         let bad = try #require(chat.state.sessions.first { $0.id == damaged.id })

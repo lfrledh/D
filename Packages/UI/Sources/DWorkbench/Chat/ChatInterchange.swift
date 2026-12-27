@@ -13,7 +13,7 @@ public enum ChatInterchangeError: Error, LocalizedError, Sendable, Equatable {
         return nil
     }
 
-    public var presentation: WorkflowIssue {
+    public var presentation: DIssue {
         switch self {
         case .invalid(let reason, let code, let arguments):
             return .init(reason, code: code, arguments: arguments)

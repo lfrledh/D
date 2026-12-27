@@ -16,7 +16,7 @@ import Testing
         let runtime = WorkbenchSession(engine: Baseline02NoInferenceEngine(), backendID: "never",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
-            resolveText: { throw WorkflowIssue("No inference") }, resolveImage: { throw WorkflowIssue("No inference") }))
+            resolveText: { throw DIssue("No inference") }, resolveImage: { throw DIssue("No inference") }))
         await controller.load()
         let host = NSHostingView(rootView: WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
             onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in })

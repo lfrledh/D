@@ -44,7 +44,7 @@ struct WorkflowRegistryTests {
         #expect(frozen.steps.first { $0.id == original.id }?.node.parameters["modelID"] == .text("text:preferred"))
         #expect(frozen.steps.first { $0.node.operationID == "d.image.generate" }?.node.parameters["modelID"] == .text("image:preferred"))
         #expect(original.node.parameters["modelID"] == .text(""))
-        #expect(throws: WorkflowIssue.self) { try WorkflowPlanBinding.freeze(plan, defaults: ["op:unknown": "text:bad"]) }
+        #expect(throws: DIssue.self) { try WorkflowPlanBinding.freeze(plan, defaults: ["op:unknown": "text:bad"]) }
     }
 
     @Test func dagBranchMergePlansDeterministicallyAndDraftMayOmitRequiredInput() throws {
@@ -87,19 +87,19 @@ struct WorkflowRegistryTests {
             .init(sourceNode: a.id, targetNode: b.id),
             .init(sourceNode: b.id, targetNode: a.id),
         ])
-        #expect(throws: WorkflowIssue.self) { try registry.validate(cycle) }
+        #expect(throws: DIssue.self) { try registry.validate(cycle) }
 
         let doubleSource = WorkflowGraph(nodes: [a, b, c], connections: [
             .init(sourceNode: a.id, targetNode: c.id),
             .init(sourceNode: b.id, targetNode: c.id),
         ])
-        #expect(throws: WorkflowIssue.self) { try registry.validate(doubleSource) }
+        #expect(throws: DIssue.self) { try registry.validate(doubleSource) }
     }
 
     @Test func connectedOptionalInputCannotFallBackWhenNotReady() throws {
         let registry = WorkflowRegistry.standard
         let rewrite = try node("d.text.rewrite", in: registry)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try registry.validateInputs([:], node: rewrite, connectedPorts: ["input"])
         }
         try registry.validateInputs([:], node: rewrite, connectedPorts: [])
@@ -108,7 +108,7 @@ struct WorkflowRegistryTests {
     @Test func collectionsNeverCoerceToSingleValuesAndDynamicAssetKindIsChecked() throws {
         let registry = WorkflowRegistry.standard
         let confirm = try node("d.text.confirm", in: registry)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try registry.validateInputs(
                 ["input": .collection([.init(seed: "1")])], node: confirm, connectedPorts: ["input"]
             )
@@ -123,7 +123,7 @@ struct WorkflowRegistryTests {
             .init(sourceNode: boundReference.id, targetNode: resize.id),
         ])
         try registry.validate(graph)
-        #expect(throws: WorkflowIssue.self) {
+        #expect(throws: DIssue.self) {
             try registry.validateInputs(
                 ["input": .asset(textAsset)], node: resize, connectedPorts: ["input"]
             )
@@ -138,14 +138,14 @@ struct WorkflowRegistryTests {
         var missing = operation.definition.makeNode()
         missing.parameters["template"] = .text("Hello {{input}}")
         let missingContext = WorkflowExecutionContext(node: missing, stepID: UUID(), inputs: [:])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await operation.execute(missingContext, services)
         }
 
         var script = operation.definition.makeNode()
         script.parameters["template"] = .text("{{system('touch forbidden')}}")
         let scriptContext = WorkflowExecutionContext(node: script, stepID: UUID(), inputs: [:])
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await operation.execute(scriptContext, services)
         }
         #expect(services.publishCount == 0)
@@ -182,11 +182,11 @@ struct WorkflowRegistryTests {
         #expect(context.inputs == inputs)
 
         for invalid: WorkflowValue in [.data(.boolean(true)), .data(.record(schema: [], fields: [:])), .data(.list(element: .text, items: [.init(id: "one", value: .text("not scalar"))])), .collection([]), .asset(asset(kind: .image))] {
-            await #expect(throws: WorkflowIssue.self) {
+            await #expect(throws: DIssue.self) {
                 try await operation.execute(.init(node: node, stepID: UUID(), inputs: ["input": invalid, "other": .asset(saved)]), services)
             }
         }
-        await #expect(throws: WorkflowIssue.self) {
+        await #expect(throws: DIssue.self) {
             try await operation.execute(.init(node: node, stepID: UUID(), inputs: ["input": .data(.text(String(repeating: "x", count: 1_048_577))), "other": .asset(saved)]), services)
         }
         #expect(services.publishCount == 1)
@@ -240,7 +240,7 @@ struct WorkflowRegistryTests {
             #expect(saved == draft)
         }
         draft.parameters["modelID"] = .text("text:other")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
         #expect(WorkflowLanguageOperations.compiledOperations([a, registration("b", ordered: true)]).isEmpty)
     }
 
@@ -254,12 +254,12 @@ struct WorkflowRegistryTests {
                     "device", "precision", "rewrite", "unknown"] {
             var invalid = draft
             invalid.parameters[key] = .text("")
-            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+            #expect(throws: DIssue.self) { try registry.validate(invalid) }
         }
         for key in draft.parameters.keys {
             var incomplete = draft
             incomplete.parameters.removeValue(forKey: key)
-            #expect(throws: WorkflowIssue.self) { try registry.validate(incomplete) }
+            #expect(throws: DIssue.self) { try registry.validate(incomplete) }
         }
         let cases: [(String, WorkflowScalar)] = [
             ("maximumPromptTokens", .integer(0)), ("maximumPromptTokens", .integer(Int.max)),
@@ -273,10 +273,10 @@ struct WorkflowRegistryTests {
         for (key, value) in cases {
             var invalid = draft
             invalid.parameters[key] = value
-            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+            #expect(throws: DIssue.self) { try registry.validate(invalid) }
         }
         for port in ["images", "video"] {
-            #expect(throws: WorkflowIssue.self) {
+            #expect(throws: DIssue.self) {
                 try registry.validateInputs([:], node: draft, connectedPorts: [port])
             }
         }
@@ -286,10 +286,10 @@ struct WorkflowRegistryTests {
         try registry.validate(boundary)
         boundary.parameters["maximumPromptTokens"] = .integer(97)
         boundary.parameters["maximumOutputTokens"] = .integer(1)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(boundary) }
+        #expect(throws: DIssue.self) { try registry.validate(boundary) }
         boundary.parameters["maximumPromptTokens"] = .integer(1)
         boundary.parameters["maximumOutputTokens"] = .integer(49)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(boundary) }
+        #expect(throws: DIssue.self) { try registry.validate(boundary) }
     }
 
     @Test func compiledTextAllowsOnlyDeclaredOrderedText() throws {
@@ -301,7 +301,7 @@ struct WorkflowRegistryTests {
         draft.parameters["messagesJSON"] = .text(#"[{"role":"user","parts":[{"type":"text","text":"one"}]},{"role":"assistant","parts":[{"type":"text","text":"two"}]},{"role":"user","parts":[{"type":"text","text":"three"}]}]"#)
         try registry.validate(draft)
         draft.parameters["messagesJSON"] = .text(#"[{"role":"user","parts":[{"type":"image","index":0}]}]"#)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
     }
 
     @Test func compiledTextJSONUsesWorkflowParserAndKeepsRawOutput() async throws {
@@ -313,14 +313,14 @@ struct WorkflowRegistryTests {
         draft.parameters["loadingStrategy"] = .text("ssdLayered")
         var missingBudget = draft
         missingBudget.parameters.removeValue(forKey: "memoryBudgetGiB")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(missingBudget) }
+        #expect(throws: DIssue.self) { try registry.validate(missingBudget) }
         var unsupported = draft
         unsupported.parameters["messagesJSON"] = .text("[]")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(unsupported) }
+        #expect(throws: DIssue.self) { try registry.validate(unsupported) }
         draft.parameters["outputMode"] = .text("response")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
         draft.parameters["outputMode"] = .text("json")
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
         draft.dataConfiguration = .init(schema: .asset(.image))
         #expect(registry.definition(for: draft)?.outputs.map(\.id) == ["raw"])
         #expect(throws: StructuredTextError.self) { try registry.validate(draft) }
@@ -358,16 +358,16 @@ struct WorkflowRegistryTests {
         #expect(blank.parameters["modelID"] == .text("text:" + model.revision))
         try registry.validate(blank)
         // Existing large budgets must be rejected, never clamped to the new defaults.
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
         let projected = try #require(registry.definition(for: draft))
         #expect(projected.fields.first { $0.id == "loadingStrategy" }?.kind == .choice(["automatic", "resident"]))
         draft = projected.makeNode()
         draft.parameters["modelID"] = .text("text:" + model.revision)
         try registry.validate(draft)
         let disabled = try textRegistry([registration()])
-        #expect(throws: WorkflowIssue.self) { try disabled.validate(draft) }
+        #expect(throws: DIssue.self) { try disabled.validate(draft) }
         draft.parameters["maximumOutputTokens"] = .integer(33)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(throws: DIssue.self) { try registry.validate(draft) }
     }
 
     @Test func legacyQwenStillAcceptsResponseAndOmittedOptionalControls() throws {
@@ -383,7 +383,7 @@ struct WorkflowRegistryTests {
         let registry = WorkflowRegistry.standard
         var rewrite = try node("d.text.rewrite", in: registry)
         rewrite.parameters["topP"] = .decimal(0)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(rewrite) }
+        #expect(throws: DIssue.self) { try registry.validate(rewrite) }
         rewrite.parameters["topP"] = .decimal(0.000_001)
         try registry.validate(rewrite)
         rewrite.parameters["topP"] = .decimal(1)
@@ -414,11 +414,11 @@ struct WorkflowRegistryTests {
         let registry = WorkflowRegistry.standard
         let unknown = WorkflowNode(operationID: "d.unknown", title: "Unknown")
         #expect(registry.operation(unknown.operationID) == nil)
-        #expect(throws: WorkflowIssue.self) { try registry.validate(unknown) }
+        #expect(throws: DIssue.self) { try registry.validate(unknown) }
 
         var wrongVersion = try node("d.text.input", in: registry)
         wrongVersion.definitionVersion += 1
-        #expect(throws: WorkflowIssue.self) { try registry.validate(wrongVersion) }
+        #expect(throws: DIssue.self) { try registry.validate(wrongVersion) }
     }
 
     @Test func imageGenerationPreservesCountAndFullUInt64SeedAsACollection() async throws {
@@ -455,7 +455,7 @@ struct WorkflowRegistryTests {
             definition: .init(id: "fixture.second", title: "Second", detail: "", inputs: [], outputs: []),
             execute: { _, _ in .choose([]) }
         )
-        #expect(throws: WorkflowIssue.self) { try WorkflowRegistry(operations: [first, first]) }
+        #expect(throws: DIssue.self) { try WorkflowRegistry(operations: [first, first]) }
 
         let registry = try WorkflowRegistry(operations: [first, second])
         let selected = try #require(registry.operation("fixture.second"))
@@ -549,7 +549,7 @@ struct WorkflowRegistryTests {
     private(set) var languageTask: String?
     private(set) var languageContent: String?
     func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        guard languageResult != nil else { throw WorkflowIssue("Missing fixture result") }
+        guard languageResult != nil else { throw DIssue("Missing fixture result") }
         generatedNode = context.node
         languageTask = task
         languageContent = content
@@ -583,7 +583,7 @@ struct WorkflowRegistryTests {
         generatedNode = context.node
         guard case .integer(let count)? = context.node.parameters["count"],
               case .text(let seed)? = context.node.parameters["seed"] else {
-            throw WorkflowIssue("invalid generation fixture")
+            throw DIssue("invalid generation fixture")
         }
         return (0 ..< count).map { _ in WorkflowCandidate(asset: self.reference(kind: .image), seed: seed) }
     }
