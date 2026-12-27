@@ -42,7 +42,7 @@ private actor Probe: ModelEngine {
     init(block: Bool = false) { self.block = block }
     func change() { seal += "x" }
     func counts() -> [Int] { [executed.count, releases] }
-    func inspect(_ model: ModelReference, declaration: EngineDeclaration) -> EngineInspection {
+    func inspect(_ model: ModelReference, residency: EngineResidency, declaration: EngineDeclaration) -> EngineInspection {
         .init(seal: seal, retainedBytes: 6, requiredFreeBytes: 0, needsCopy: false)
     }
     func estimate(_ job: EngineJob, declaration: EngineDeclaration) -> [EngineEstimate] {
@@ -90,7 +90,7 @@ private struct Fixture {
     }
     func runtime(_ probe: Probe, _ decide: @escaping @Sendable (LowMemoryProposal) async -> LowMemoryDecision) throws -> InferenceRuntime {
         let adapter = try RegisteredEngine(id: spec.engine.id, versions: [spec.engine.id: 2], engine: probe,
-                                           models: [spec], languageKeys: keys)
+                                           models: [spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
         return try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: 192), decideLowMemory: decide)
     }
 }
@@ -132,6 +132,45 @@ private struct Fixture {
         await run.cancel()
         #expect(await run.outcome() == .cancelled)
         #expect(await probe.counts() == [1, 1])
+    }
+
+    @Test(arguments: [UInt64(64), 192])
+    func inheritHostBudget(_ budget: UInt64) async throws {
+        let value = try Fixture(.video)
+        let probe = Probe()
+        let adapter = try RegisteredEngine(id: value.spec.engine.id, versions: [value.spec.engine.id: 2], engine: probe,
+                                           models: [value.spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
+        let host = try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: budget),
+                                        decideLowMemory: { _ in .allowOnce })
+        let request = try InferenceRequest(model: value.model, input: value.request().input, loadingSelection: .automatic)
+        let run = try await host.submit(request, backendID: value.spec.engine.id)
+        let outcome = await run.outcome()
+        guard case .completed = outcome else { Issue.record("failed: \(outcome)"); return }
+        let job = await probe.last()
+        #expect(request.memoryBudgetBytes == nil)
+        #expect(job?.memoryBudgetBytes == budget)
+        #expect(job?.invocation.residency == (budget == 64 ? .low : .full))
+    }
+
+    @Test func rejectForgedRoleMetadata() throws {
+        let value = try Fixture(.text)
+        for message in [TextMessage(role: .tool, parts: [.text("orphan")], toolCallID: "missing"),
+                        TextMessage(role: .user, parts: [.text("question")], reasoningContent: "not assistant")] {
+            #expect(throws: InferenceFailure.self) {
+                try value.spec.invocation(for: .text, inputs: ["messages": [.message(message)]], parameters: [:],
+                                          outputDirectory: value.model.directory)
+            }
+        }
+    }
+
+    @Test func withdrawnDeclaresHistoryButIsNotOfferedForExecution() throws {
+        let spec = try definition(.speech, model: "former", engine: "engine") {
+            $0.replacingOccurrences(of: "\"offered\":true", with: "\"offered\":false")
+        }
+        try spec.validate(engines: ["engine": 2], keys: keys)
+        let adapter = try RegisteredEngine(id: "engine", versions: ["engine": 2], engine: Probe(),
+                                           models: [spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
+        #expect(adapter.descriptor.capabilities.isEmpty)
     }
 
     @Test func swappedAfterApprovalNeverRuns() async throws {

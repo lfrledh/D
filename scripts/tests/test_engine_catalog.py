@@ -1,0 +1,78 @@
+"""Audit the exact build check using private, tiny declarations only."""
+import copy
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+import uuid
+
+GATE = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-engine-catalog.py"))
+
+
+class EngineCatalogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.base = Path(cls.temp.name)
+        cls.compiler = cls.base / "catalog-check"
+        GATE["compile_check"](cls.compiler)
+
+    def setUp(self):
+        root = self.base / uuid.uuid4().hex
+        self.root = root
+        for locale in ("en", "zh-Hans"):
+            loc = root / "Packages/UI/Sources/UI/Resources/Localization" / (locale + ".json")
+            loc.parent.mkdir(parents=True, exist_ok=True)
+            loc.write_text('{"strings":{"help":"description"}}')
+        model = root / "Models" / uuid.uuid4().hex
+        engine = root / "Engines" / uuid.uuid4().hex
+        for folder in (model, engine):
+            folder.mkdir(parents=True)
+        (engine / "engine.json").write_text(json.dumps({
+            "id": engine.name, "version": 1, "mode": "native", "tasks": ["image.generate"], "converters": {}
+        }))
+        for name in ("SOURCE", "LICENSE"):
+            (model / name).write_text("fixture")
+        self.manifest = model / "model.json"
+        self.manifest.write_text(json.dumps({
+            "id": model.name, "repository": "local", "revision": "b" * 40,
+            "files": [{"path": "weights", "size": 3, "sha256": "c" * 64}],
+            "display": {"family": "probe", "name": "fixture", "precision": "test", "purposeKey": "help"},
+            "engine": {"id": engine.name, "minVersion": 1, "config": {}},
+            "tasks": [{"task": "image.generate", "inputs": {"prompt": {"required": True}},
+                       "parameters": [{"type": "integer", "group": "basic", "id": "steps", "default": 4,
+                                       "multipleOf": 2, "helpKey": "help"}], "output": {"format": "png"}}],
+            "verification": ["fixture"], "memory": {"fixed": 44}, "residency": ["full"],
+            "preparation": [], "offered": True
+        }))
+
+    def test_real_validator_not_just_json(self):
+        payload = GATE["collect"](self.root)
+        GATE["validate"](payload, self.compiler)
+        for field, bad in (("multipleOf", 3), ("multipelOf", 3), ("helpKey", "unknown"), ("type", "executable")):
+            edited = copy.deepcopy(payload)
+            edited["catalog"]["models"][0]["tasks"][0]["parameters"][0][field] = bad
+            self.reject(edited)
+        for key, value in (("engines", []), ("models", 1)):
+            edited = copy.deepcopy(payload)
+            edited["catalog"][key] = value
+            self.reject(edited)
+        payload["catalog"]["engines"][0]["tasks"] = ["music.generate"]
+        self.reject(payload)
+
+    def reject(self, payload):
+        result = subprocess.run([str(self.compiler)], input=json.dumps(payload).encode(), capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Invalid declaration", result.stderr)
+
+    def test_duplicate_keys_and_missing_material(self):
+        self.manifest.write_text('{"id":1,"id":2}')
+        with self.assertRaisesRegex(ValueError, 'duplicate key'):
+            GATE["collect"](self.root)
+        self.manifest.write_text(json.dumps({"id": self.manifest.parent.name}))
+        (self.manifest.parent / "LICENSE").unlink()
+        with self.assertRaisesRegex(ValueError, 'missing LICENSE'):
+            GATE["collect"](self.root)

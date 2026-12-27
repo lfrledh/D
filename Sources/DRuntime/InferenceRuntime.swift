@@ -71,7 +71,13 @@ public actor InferenceRuntime: InferenceEngine {
         try Task.checkCancellation()
         guard !isClosed else { throw InferenceFailure.runtimeClosed }
         try request.validate()
-        _ = try configuration.budget(for: request)
+        let budget = try configuration.budget(for: request)
+        let admitted: InferenceRequest
+        if case .declared = request.input, request.memoryBudgetBytes == nil {
+            // Resolve the host default only on the execution copy, including pressure retries.
+            admitted = .init(id: request.id, model: request.model, input: request.input, memoryBudgetBytes: budget,
+                             priority: request.priority, loadingSelection: request.loadingSelection)
+        } else { admitted = request }
         guard let backend = backends[backendID] else { throw InferenceFailure.unknownBackend(backendID) }
         guard backend.descriptor.capabilities.contains(request.input.capability) else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
@@ -85,7 +91,7 @@ public actor InferenceRuntime: InferenceEngine {
         let id = request.id
         let token = UUID()
         entries[id] = Entry(token: token, submittedUptime: ProcessInfo.processInfo.systemUptime,
-                            request: request, backend: backend,
+                            request: admitted, backend: backend,
                             events: events, completion: completion, approvedPressurePlan: approvedPressurePlan)
         if request.priority != .background,
            let background = queue.firstIndex(where: { entries[$0]?.request.priority == .background }) {

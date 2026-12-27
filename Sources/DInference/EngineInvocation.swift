@@ -68,16 +68,29 @@ public extension EngineDeclaration {
             throw InferenceFailure.unsupportedCapability(task.capability)
         }
         var counts = inputs.mapValues(\.count)
+        if task == .text {
+            let messages = try inputs["messages"]?.map { item -> TextMessage in
+                guard case .message(let value) = item else { throw InferenceFailure.invalidRequest("message") }
+                return value
+            }
+            let tools = try inputs["tools"]?.map { item -> TextToolDefinition in
+                guard case .tool(let value) = item else { throw InferenceFailure.invalidRequest("tool") }
+                return value
+            }
+            if messages != nil {
+                try requireModel(inputs["prompt"] == nil && inputs["images"] == nil && inputs["videos"] == nil,
+                                 "mixed conversation and prompt")
+            }
+            try TextRequest.checkProtocol(prompt: "", messages: messages, tools: tools, resolvedMessages: messages ?? [])
+        }
         // Ordered chat parts cannot smuggle undeclared attachments into a text-only model.
         for item in inputs["messages"] ?? [] {
             guard case .message(let message) = item else { throw InferenceFailure.invalidRequest("message") }
             for part in message.parts {
                 switch part {
-                case .image(let ref):
-                    try ref.validate()
+                case .image:
                     counts["images", default: 0] += 1
-                case .video(let ref):
-                    try ref.validate()
+                case .video:
                     counts["videos", default: 0] += 1
                 case .text: break
                 }
@@ -164,7 +177,7 @@ public struct EngineJob: Codable, Sendable, Equatable {
 public typealias EngineEmitter = @Sendable (InferenceOutput) async throws -> Void
 
 public protocol ModelEngine: Sendable {
-    func inspect(_ model: ModelReference, declaration: EngineDeclaration) async throws -> EngineInspection
+    func inspect(_ model: ModelReference, residency: EngineResidency, declaration: EngineDeclaration) async throws -> EngineInspection
     func estimate(_ job: EngineJob, declaration: EngineDeclaration) async throws -> [EngineEstimate]
     func prepare(_ request: EnginePreparation, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> EngineInspection
     func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult

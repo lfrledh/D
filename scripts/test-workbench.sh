@@ -41,6 +41,7 @@ done
 
 python3 "$PROJECT_ROOT/scripts/check-architecture.py"
 python3 "$PROJECT_ROOT/scripts/check-model-neutral.py"
+python3 -B "$PROJECT_ROOT/scripts/check-engine-catalog.py"
 python3 "$PROJECT_ROOT/scripts/check-ui-consistency.py"
 python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
 # Exercise both accepted and rejected registrations before compiling a host.
@@ -50,7 +51,8 @@ python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
   TMPDIR="$D_TEST_TEMP_DIR" python3 -B -m unittest \
     scripts.tests.test_text_nodes scripts.tests.test_model_materials \
     scripts.tests.test_registered_backends scripts.tests.test_registered_text \
-    scripts.tests.test_workbench_summary scripts.tests.test_architecture scripts.tests.test_model_neutral
+    scripts.tests.test_workbench_summary scripts.tests.test_architecture scripts.tests.test_model_neutral \
+    scripts.tests.test_engine_catalog
 )
 # Installer and backend must accept the same exact pinned model files. Keep the
 # resource in both standalone packages, and reject drift at the integration gate.

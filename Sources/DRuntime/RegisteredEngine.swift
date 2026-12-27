@@ -7,6 +7,9 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
     public nonisolated let descriptor: BackendDescriptor
     private let declarations: [String: EngineDeclaration]
     private let engine: any ModelEngine
+    /// Supplied by the application, not the archive. Recheck the live installation,
+    /// input grants and output workspace at each boundary, including after a prompt.
+    private let authorize: @Sendable (InferenceRequest) async throws -> URL
     private struct Admission {
         let job: EngineJob
         let spec: EngineDeclaration
@@ -16,7 +19,9 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
     private var admission: Admission?
 
     public init(id: String, versions: [String: Int], engine: any ModelEngine,
-                models: [EngineDeclaration], languageKeys: Set<String>) throws {
+                models: [EngineDeclaration], languageKeys: Set<String>,
+                authorize: @escaping @Sendable (InferenceRequest) async throws -> URL) throws {
+        self.authorize = authorize
         guard let version = versions[id], version > 0, !models.isEmpty else {
             throw InferenceFailure.unknownBackend(id)
         }
@@ -30,16 +35,20 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
         self.engine = engine
         declarations = index
         descriptor = .init(id: id, version: String(version),
-                           capabilities: Set(models.flatMap { $0.tasks.map { $0.task.capability } }))
+                           capabilities: Set(models.filter(\.offered).flatMap { $0.tasks.map { $0.task.capability } }))
     }
 
     private func inspect(_ request: InferenceRequest) async throws -> (EngineDeclaration, EngineInspection, EngineJob) {
-        guard case .declared(let call) = request.input, let spec = declarations[call.modelID],
+        guard case .declared(let call) = request.input, let spec = declarations[call.modelID], spec.offered,
               request.model.revision == spec.revision, request.model.installationID != nil else {
             throw InferenceFailure.invalidRequest("Unknown model binding")
         }
         try Task.checkCancellation()
-        let inspection = try await engine.inspect(request.model, declaration: spec)
+        guard try await authorize(request).absoluteURL == call.outputDirectory.absoluteURL else {
+            throw InferenceFailure.inputIntegrityChanged("Output workspace changed")
+        }
+        try Task.checkCancellation()
+        let inspection = try await engine.inspect(request.model, residency: call.residency, declaration: spec)
         try Task.checkCancellation()
         let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal)
         return (spec, inspection, job)

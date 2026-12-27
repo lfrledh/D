@@ -111,6 +111,11 @@ public struct TextRequest: Sendable, Codable, Equatable {
                 throw InferenceFailure.invalidRequest("Conversation messages cannot mix with legacy prompt or media.")
             }
         }
+        try Self.checkProtocol(prompt: prompt, messages: messages, tools: tools, resolvedMessages: resolvedMessages)
+    }
+
+    static func checkProtocol(prompt: String, messages: [TextMessage]?, tools: [TextToolDefinition]?,
+                              resolvedMessages: [TextMessage]) throws {
         var pending = [String]()
         var toolMessages = [TextMessage]()
         var nextResult = 0

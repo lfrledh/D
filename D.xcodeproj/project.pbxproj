@@ -292,6 +292,13 @@
 			buildActionMask = 2147483647;
 			files = ();
 			inputPaths = (
+				"$(SRCROOT)/scripts/check-engine-catalog.py",
+				"$(SRCROOT)/scripts/engine-catalog.swift",
+				"$(SRCROOT)/Sources/DInference/",
+				"$(SRCROOT)/Engines/",
+				"$(SRCROOT)/Models/",
+				"$(SRCROOT)/Packages/UI/Sources/UI/Resources/Localization/",
+				"$(SRCROOT)/Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json",
 				"$(SRCROOT)/scripts/verify-development-resources.py",
 				"$(SRCROOT)/scripts/prepare-development-resources.py",
 				"$(SRCROOT)/scripts/check-zero-model-weights.py",
@@ -306,7 +313,7 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
+			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\n/usr/bin/python3 \"$SRCROOT/scripts/check-engine-catalog.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
