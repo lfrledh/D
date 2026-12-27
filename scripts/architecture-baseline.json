@@ -1,0 +1,36 @@
+{
+  "large": {
+    "Packages/UI/Sources/DWorkbench/Chat/ChatController.swift": 3258,
+    "Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift": 6978,
+    "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6838,
+    "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 1521,
+    "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 4752,
+    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowCheckpointValidation.swift": 1605,
+    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowController.swift": 3149,
+    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowServices.swift": 1571,
+    "Packages/UI/Sources/UI/State/ModelLibraryModel.swift": 2007,
+    "Packages/UI/Sources/UI/Views/Chat/ChatWorkbenchView.swift": 4259,
+    "Packages/UI/Sources/UI/Views/Quick/DualWorkbenchView.swift": 2633,
+    "Packages/UI/Sources/UI/Views/Quick/QuickGenerationView.swift": 2243,
+    "Packages/UI/Sources/UI/Views/Workflow/SharedLibraryBrowser.swift": 2607,
+    "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4462,
+    "Packages/UI/Sources/UI/Views/Workflow/WorkflowDataForms.swift": 1865,
+    "Packages/UI/Sources/UI/Views/Workflow/WorkflowGraphSurface.swift": 2611,
+    "Packages/UI/Tests/DWorkbenchTests/ChatTests.swift": 3244,
+    "Packages/UI/Tests/DWorkbenchTests/ProjectSessionTests.swift": 1501,
+    "Packages/UI/Tests/DWorkbenchTests/QuickGenerationTests.swift": 2622,
+    "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5781,
+    "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2709,
+    "Packages/UI/Tests/ModelLibraryTests/ModelACEPreparationTests.swift": 1978,
+    "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1905,
+    "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2701,
+    "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2071,
+    "Packages/UI/Tests/UITests/WorkbenchLocalGlassTests.swift": 1980,
+    "Packages/UI/Tests/UITests/WorkflowWorkspacePresentationTests.swift": 2237
+  },
+  "pairs": {
+    "DWorkbench": 22,
+    "UI": 13
+  },
+  "testOnly": 75
+}

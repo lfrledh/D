@@ -56,29 +56,27 @@ struct TextExecutionSettingsTests {
         #expect(TextGenerationSettings.legacy.maximumOutputTokens == 256)
         #expect(TextGenerationSettings.legacy.profile == TextExecutionCapability.qwen2Profile)
 
-        let legacy = Data(#"{"schema_version":1,"document":{"id":"11111111-1111-1111-1111-111111111111","revision":"22222222-2222-2222-2222-222222222222","text":"legacy"}}"#.utf8)
-        let decoded = try TextDraftArchive.decode(legacy)
+        let legacy = Data(#"{"id":"11111111-1111-1111-1111-111111111111","revision":"22222222-2222-2222-2222-222222222222","text":"legacy"}"#.utf8)
+        let decoded = try JSONDecoder().decode(TextDraftDocument.self, from: legacy)
         #expect(decoded.text == "legacy")
         #expect(decoded.generationSettings == .legacy)
     }
 
-    @Test func schemaTwoRoundTripsUnknownProfileButRequiresSettingsField() throws {
+    @Test func draftRoundTripsUnknownProfileAndRejectsNullSettings() throws {
         let unknown = TextGenerationSettings(
             maximumPromptTokens: 700,
             maximumOutputTokens: 80,
             profile: ExecutionProfileReference(identifier: "future-text", revision: 7))
         let document = try TextDraftDocument(text: "history", generationSettings: unknown)
-        let data = try TextDraftArchive.encode(document)
-        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(object["schema_version"] as? Int == 2)
-        #expect(try TextDraftArchive.decode(data) == document)
-
-        let missing = Data(#"{"schema_version":2,"document":{"id":"11111111-1111-1111-1111-111111111111","revision":"22222222-2222-2222-2222-222222222222","text":"malformed"}}"#.utf8)
-        #expect(throws: TextDraftError.malformedArchive) { try TextDraftArchive.decode(missing) }
-        let presentNull = Data(#"{"schema_version":1,"document":{"id":"11111111-1111-1111-1111-111111111111","revision":"22222222-2222-2222-2222-222222222222","text":"malformed","generationSettings":null}}"#.utf8)
-        #expect(throws: TextDraftError.malformedArchive) { try TextDraftArchive.decode(presentNull) }
-        let fractional = Data(#"{"schema_version":2.0,"document":{}}"#.utf8)
-        #expect(throws: TextDraftError.malformedArchive) { try TextDraftArchive.decode(fractional) }
+        let data = try JSONEncoder().encode(document)
+        #expect(try JSONDecoder().decode(TextDraftDocument.self, from: data) == document)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["generationSettings"] != nil)
+        object["generationSettings"] = NSNull()
+        let malformed = try JSONSerialization.data(withJSONObject: object)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(TextDraftDocument.self, from: malformed)
+        }
     }
 
     @Test func editAcceptAndUndoPreserveSettings() async throws {

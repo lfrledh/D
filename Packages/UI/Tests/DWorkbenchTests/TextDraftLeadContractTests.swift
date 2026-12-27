@@ -32,14 +32,6 @@ private actor TextLeadOutcomeEngine: InferenceEngine {
 
 @Suite("TextDraft Lead contract", .serialized) @MainActor
 struct TextDraftLeadContractTests {
-    @Test(arguments: ["1.0", "1e0", "2.0", "2e0"])
-    func fractionalAndExponentVersionsAreNotIntegerTokens(_ token: String) throws {
-        let data = try TextDraftArchive.encode(TextDraftDocument(text: "original"))
-        let original = String(decoding: data, as: UTF8.self)
-        try #require(original.contains("\"schema_version\":\(TextDraftArchive.schemaVersion)"))
-        let malformed = Data(original.replacingOccurrences(of: "\"schema_version\":\(TextDraftArchive.schemaVersion)", with: "\"schema_version\":" + token).utf8)
-        #expect(throws: Error.self) { try TextDraftArchive.decode(malformed) }
-    }
     @Test func visuallyEquivalentEditStillPreservesAuthorsActualUnicode() throws {
         let draft = try TextDraftDocument(text: "é")
         let session = TextDraftSession(document: draft, engine: TextLeadFixtureEngine(), backendID: "fixture")
@@ -64,8 +56,8 @@ struct TextDraftLeadContractTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("草稿.dtext.json")
         let original = try TextDraftDocument(text: "保留原声 e\u{301} 👩‍💻")
-        try TextDraftArchive.encode(original).write(to: file, options: .withoutOverwriting)
-        let reopened = try TextDraftArchive.decode(Data(contentsOf: file))
+        try JSONEncoder().encode(original).write(to: file, options: .withoutOverwriting)
+        let reopened = try JSONDecoder().decode(TextDraftDocument.self, from: Data(contentsOf: file))
         #expect(reopened.id == original.id && reopened.revision == original.revision)
         #expect(Array(reopened.text.utf8) == Array(original.text.utf8))
     }

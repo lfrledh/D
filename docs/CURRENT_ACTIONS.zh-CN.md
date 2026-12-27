@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前任务 · D-RC-01
+## 当前任务 · D-BASE-01
+
+2026-12-28 · [模块整理](tasks/D-BASE-01.md) 在独立分支 `codex/arch-20261228` 进行。[D-RC-03 回退点](tasks/D-RC-03.md) 为 `5241d0dd`，产品 `408f1564`，桌面保留 `2026.12.27-2336`。整理包只用独立标识和项目副本，不改桌面、不合入 main。未跑的真实模型验证集中到 D-RC-04。
+
+## 历史 · D-RC-01
 
 2026-12-26 · [手机摘要、进度及验收证据](tasks/D-RC-01.md) · [问题表](tasks/D-REL-01-issues.tsv) · [发行入口](release/archive.md)。开发分支 `codex/ui-consolidated-20261020`，产品源码 `d23dd72b854ba416bdf85880ad8cbc56e3ddcf47`。仅推开发分支，未合入 main。
 

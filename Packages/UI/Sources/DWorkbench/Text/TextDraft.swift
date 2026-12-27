@@ -10,9 +10,6 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
     case nonTextOutput
     case emptyReplacement
     case replacementTooLarge
-    case archiveTooLarge
-    case unsupportedArchiveVersion
-    case malformedArchive
     case inferenceFailed(String, presentationCode: String? = nil, arguments: [String: String] = [:])
 
     public var errorDescription: String? {
@@ -25,9 +22,6 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
         case .nonTextOutput: "The rewrite engine produced non-text output."
         case .emptyReplacement: "The rewrite engine produced an empty replacement."
         case .replacementTooLarge: "The rewrite output exceeds the 1 MiB limit."
-        case .archiveTooLarge: "The draft archive exceeds its size limit."
-        case .unsupportedArchiveVersion: "The draft archive schema version is unsupported."
-        case .malformedArchive: "The draft archive is malformed."
         case .inferenceFailed(let message, _, _): message
         }
     }
@@ -43,9 +37,6 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
         case .nonTextOutput: return .init(localizedDescription, code: "media.draft.nonTextOutput")
         case .emptyReplacement: return .init(localizedDescription, code: "media.draft.emptyReplacement")
         case .replacementTooLarge: return .init(localizedDescription, code: "media.draft.replacementTooLarge")
-        case .archiveTooLarge: return .init(localizedDescription, code: "media.draft.archiveTooLarge")
-        case .unsupportedArchiveVersion: return .init(localizedDescription, code: "media.draft.unsupportedArchiveVersion")
-        case .malformedArchive: return .init(localizedDescription, code: "media.draft.malformedArchive")
         }
     }
 }
