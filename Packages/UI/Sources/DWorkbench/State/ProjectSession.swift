@@ -480,7 +480,7 @@ public final class ProjectSession {
             audioCreationTransport.stopPlayback()
             playbackDocumentID = activeDocument?.audioCreation == nil ? nil : activeDocumentID
         }
-        textBinding.bind(activeDocument?.textDraft, to: store, session: session,
+        textBinding.bind(activeDocument?.textDraft, currentStore: { [weak self] in self?.store }, session: session,
             name: { [weak self] in self?.creationText("project.creation.textRewrite", "Text Rewrite Candidate") ?? "Text Rewrite Candidate" }
         ) { [weak self] manifest, refresh in
             guard let self else { return }

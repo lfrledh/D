@@ -13,10 +13,13 @@ final class ProjectTextBinding {
         controller = nil
     }
 
-    func bind(_ draft: TextDraftDocument?, to store: ProjectStore?, session: WorkbenchSession?,
+    // A verified relocation replaces the store, without replacing the editor.
+    // A different project detaches the binding even if document IDs match.
+    func bind(_ draft: TextDraftDocument?, currentStore: @escaping @MainActor () -> ProjectStore?,
+              session: WorkbenchSession?,
               name: @escaping @MainActor () -> String,
               apply: @escaping @MainActor (ProjectManifest, Bool) async -> Void) {
-        guard let draft, let store, let session, let backendID = session.textBackendID else {
+        guard let draft, currentStore() != nil, let session, let backendID = session.textBackendID else {
             if controller != nil { detach() }
             return
         }
@@ -24,8 +27,8 @@ final class ProjectTextBinding {
         detach()
         let identity = generation
         controller = ProjectTextController(document: draft, engine: session.engine, backendID: backendID,
-            recordRewrite: { [weak self, weak store] candidate in
-                guard let self, self.generation == identity, let store else {
+            recordRewrite: { [weak self] candidate in
+                guard let self, self.generation == identity, let store = currentStore() else {
                     throw ProjectStoreError.invalidProject("改写所属项目已关闭；不能写入另一项目。", presentationCode: "project.failure.rewriteProjectClosed")
                 }
                 _ = try await store.publishWorkflowAsset(data: Data(candidate.replacement.utf8),
@@ -33,14 +36,14 @@ final class ProjectTextBinding {
                     request: candidate.request, details: try candidate.executionDetails(),
                     assetID: candidate.runID)
                 let manifest = await store.snapshot()
-                guard self.generation == identity else { return }
+                guard self.generation == identity, currentStore() === store else { return }
                 await apply(manifest, true)
-            }) { [weak self, weak store] value, revision in
-                guard let self, self.generation == identity, let store else {
+            }) { [weak self] value, revision in
+                guard let self, self.generation == identity, let store = currentStore() else {
                     throw ProjectStoreError.invalidProject("文字文档所属项目已关闭。", presentationCode: "project.failure.textDocumentProjectClosed")
                 }
                 let manifest = try await store.saveTextDraft(value, documentID: value.id, expectedRevision: revision)
-                guard self.generation == identity else { return }
+                guard self.generation == identity, currentStore() === store else { return }
                 await apply(manifest, false)
             }
     }

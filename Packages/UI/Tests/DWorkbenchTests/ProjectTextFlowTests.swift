@@ -72,6 +72,28 @@ struct ProjectTextFlowTests {
         return text
     }
 
+    @Test func relocatedTextProjectKeepsEditorAndWritesOnlyToVerifiedNewLocation() async throws {
+        let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
+        let subject = host(engine: FlowEngine())
+        let text = try await prepare(subject, at: root)
+        let id = text.editor.document.id
+        let source = root.appendingPathComponent("创作.dproject")
+        let target = root.appendingPathComponent("Moved.dproject")
+        try FileManager.default.moveItem(at: source, to: target)
+        await subject.openProject(at: target)
+        #expect(subject.errorMessage == nil)
+        #expect(subject.text === text)
+        #expect(subject.activeDocument?.textDraft == text.editor.document)
+        subject.editText("after relocation", documentID: id)
+        try await text.flush()
+        #expect(await subject.requestClose())
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        await subject.openProject(at: target)
+        #expect(subject.text?.editor.document.id == id)
+        #expect(subject.text?.editor.document.text == "after relocation")
+        #expect(await subject.requestClose())
+    }
+
     @Test func projectSwitchInvalidatesOldDraftCallbacksAndKeepsOnlyRecents() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let subject = host(engine: FlowEngine())
