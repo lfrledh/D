@@ -226,8 +226,12 @@ private struct ReviewAdmissionFixture {
         // App-host tests use its dedicated sandbox temp directory; parser tests still
         // exercise the production /Volumes restriction without weakening it.
         let base: String
-        if Bundle.main.bundleIdentifier == "first-test.D.review.D" { base = NSTemporaryDirectory() }
-        else if let external = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"], external.hasPrefix("/Volumes/") { base = external }
+        let environment = ProcessInfo.processInfo.environment
+        let bundle = Bundle.main.bundleIdentifier ?? ""
+        let isolatedPreview = bundle.hasPrefix("first-test.D.preview.") && bundle.hasSuffix(".D")
+            && environment["D_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil
+        if bundle == "first-test.D.review.D" || isolatedPreview { base = NSTemporaryDirectory() }
+        else if let external = environment["D_TEST_TEMP_DIR"], external.hasPrefix("/Volumes/") { base = external }
         else { throw CocoaError(.fileNoSuchFile) }
         parent = URL(fileURLWithPath: base).resolvingSymlinksInPath().appendingPathComponent("ReviewAdmission-" + UUID().uuidString)
         root = parent.appendingPathComponent(session.uuidString)
