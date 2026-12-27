@@ -6,7 +6,7 @@ import Foundation
 /// Read-only description of a fixed inference engine bundled with an application.
 struct BundledAudioEngine: Sendable {
     enum Family: Sendable, Equatable {
-        case stableAudio, video, pitch, externalVideo, aceMusic
+        case stableAudio, video, externalVideo, aceMusic
         case registered(EnginePackageLayout)
         var maximumManifestBytes: Int { self == .aceMusic ? 16 * 1024 * 1024 : 4 * 1024 * 1024 }
         var maximumFiles: Int { self == .aceMusic ? 40_000 : (self == .video ? 20_000 : 10_000) }
@@ -14,7 +14,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "AudioEngine.dengine"
             case .registered(let layout): layout.directory
-            case .pitch: "PitchEngine.dengine"
             case .video: "VideoEngine.dengine"
             case .externalVideo: "ExternalVideoEngine.dengine"
             case .aceMusic: "ACEMusicEngine.dengine"
@@ -24,7 +23,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "d-audio-engine"
             case .registered(let layout): layout.kind
-            case .pitch: "d-pitch-engine"
             case .video: "d-video-engine"
             case .externalVideo: "d-external-video-engine"
             case .aceMusic: "d-ace-music-engine"
@@ -34,7 +32,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "provider/d_audio_backend.py"
             case .registered(let layout): layout.script
-            case .pitch: "provider/d_pitch_analysis_backend.py"
             case .video: "provider/d_video_run.py"
             case .externalVideo: "provider/app_video_driver.py"
             case .aceMusic: "provider/d_audio_ace_backend.py"
@@ -44,7 +41,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "model-manifests/sm-music.json"
             case .registered(let layout): layout.model
-            case .pitch: "model-manifests/swift-f0.json"
             case .video: "model-manifests/wan21.json"
             case .externalVideo: "model-manifests/h3-fl2va-bf16.json"
             case .aceMusic: "model-manifests/ace-xl-sft.json"
@@ -54,7 +50,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .registered(let layout): layout.vendor
             case .stableAudio, .aceMusic: "vendor"
-            case .pitch: "python/lib/python3.12/site-packages/swift_f0"
             case .video: "Vendor"
             case .externalVideo: "native"
             }
@@ -76,9 +71,6 @@ struct BundledAudioEngine: Sendable {
                  "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
                  "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
                  "provider/Patches/LTX-MIT-LICENSE.txt", "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md"]
-            case .pitch:
-                ["python/bin/python3", script, "provider/d_audio_access.py", model,
-                 "python/lib/python3.12/site-packages/swift_f0/core.py"]
             case .stableAudio:
                 ["python/bin/python3", script, "provider/d_audio_access.py", "provider/d_audio_contract.py", model,
                  "provider/d_audio_sa3.py"]

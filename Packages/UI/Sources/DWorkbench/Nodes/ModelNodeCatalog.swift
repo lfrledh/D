@@ -19,9 +19,10 @@ public enum ModelNodeCatalog {
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
                     maximumDuration: 380, availability: .backend,
                     validation: "modelNode.owned.c009"),
-    ] + declaredDetails + [swiftF0, singing, wan21] + externalVideoEntries + ReleaseModelDescriptors.entries
+    ] + declaredDetails + [singing, wan21] + externalVideoEntries + ReleaseModelDescriptors.entries
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
+        if model.tasks.contains(where: { $0.task == .pitch }) { return pitchDetails(model) }
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
         return profile == WorkflowMusicOperations.musicID ? musicDetails(model) : nil
     }
@@ -334,61 +335,63 @@ public enum ModelNodeCatalog {
             ])
     }
 
-    private static let swiftF0 = ModelNodeDescriptor(
-        id: "swift-f0-0.1.2-cpu-v1",
-        modality: .audio,
-        title: "modelNode.owned.c135",
-        summary: "modelNode.owned.c136",
-        modelIdentity: "swift-f0 0.1.2-d1 · sha256 fa91bb45512b90339cf4b00a599ba8fe3a253c46419fcfe6b46df77a8a8336a5",
-        revision: PitchAnalysisRequest.modelSHA256,
-        engine: "cpu.pitch.swift-f0 · ONNX Runtime CPUExecutionProvider",
-        device: "CPU",
-        precision: "modelNode.owned.c137",
-        availability: .workbench,
-        deploymentNote: "modelNode.owned.c138",
-        operations: [
-            ModelNodeOperation(
-                id: "audio.pitch.analyze",
-                title: "modelNode.owned.c139",
-                summary: "modelNode.owned.c140",
-                inputs: [
-                    ModelNodePort(id: "sourceSelection", title: "modelNode.owned.c141", dataType: "validated asset + frame range",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c142")
-                ],
-                outputs: [
-                    ModelNodePort(id: "analysis", title: "modelNode.owned.c143", dataType: "application/vnd.d.pitch-analysis+json",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c144"),
-                    ModelNodePort(id: "interpretation", title: "modelNode.owned.c145", dataType: "PitchInterpretation",
-                                  requirement: .optional,
-                                  detail: "modelNode.owned.c146")
-                ],
-                parameters: [
-                    ModelNodeParameter(id: "frequencyRange", title: "modelNode.owned.c147", defaultValue: "46.875…2093.75 Hz",
-                                       acceptedValues: "modelNode.owned.c148",
-                                       detail: "modelNode.owned.c149", isAdjustable: false),
-                    ModelNodeParameter(id: "confidenceThreshold", title: "modelNode.owned.c150", defaultValue: "> 0.9",
-                                       acceptedValues: "modelNode.owned.c151",
-                                       detail: "modelNode.owned.c152", isAdjustable: false),
-                    ModelNodeParameter(id: "hop", title: "Hop", defaultValue: "256 samples @ 16 kHz",
-                                       acceptedValues: "modelNode.owned.c153",
-                                       detail: "modelNode.owned.c154", isAdjustable: false)
-                ]
-            )
-        ],
-        notes: [
-            "modelNode.owned.c155",
-            "modelNode.owned.c156",
-            "modelNode.owned.c157",
-            "modelNode.owned.c158"
-        ],
-        evidencePaths: [
-            "Sources/DInference/PitchAnalysis.swift",
-            "Backends/MLX/Sources/DMLXBackend/PitchAnalysisBackend.swift",
-            "Backends/MLX/Sources/DMLXBackend/PitchAnalysisProviderProtocol.swift"
-        ]
-    )
+    private static func pitchDetails(_ model: EngineDeclaration) -> ModelNodeDescriptor {
+        ModelNodeDescriptor(
+            id: model.id,
+            modality: .audio,
+            title: "modelNode.owned.c135",
+            summary: "modelNode.owned.c136",
+            modelIdentity: "\(model.display.engineLabel ?? model.repository) · sha256 \(model.executionRevision)",
+            revision: model.executionRevision,
+            engine: "\(model.engine.id) · ONNX Runtime CPUExecutionProvider",
+            device: "CPU",
+            precision: "modelNode.owned.c137",
+            availability: .workbench,
+            deploymentNote: "modelNode.owned.c138",
+            operations: [
+                ModelNodeOperation(
+                    id: "audio.pitch.analyze",
+                    title: "modelNode.owned.c139",
+                    summary: "modelNode.owned.c140",
+                    inputs: [
+                        ModelNodePort(id: "sourceSelection", title: "modelNode.owned.c141", dataType: "validated asset + frame range",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c142")
+                    ],
+                    outputs: [
+                        ModelNodePort(id: "analysis", title: "modelNode.owned.c143", dataType: "application/vnd.d.pitch-analysis+json",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c144"),
+                        ModelNodePort(id: "interpretation", title: "modelNode.owned.c145", dataType: "PitchInterpretation",
+                                      requirement: .optional,
+                                      detail: "modelNode.owned.c146")
+                    ],
+                    parameters: [
+                        ModelNodeParameter(id: "frequencyRange", title: "modelNode.owned.c147", defaultValue: "46.875…2093.75 Hz",
+                                           acceptedValues: "modelNode.owned.c148",
+                                           detail: "modelNode.owned.c149", isAdjustable: false),
+                        ModelNodeParameter(id: "confidenceThreshold", title: "modelNode.owned.c150", defaultValue: "> 0.9",
+                                           acceptedValues: "modelNode.owned.c151",
+                                           detail: "modelNode.owned.c152", isAdjustable: false),
+                        ModelNodeParameter(id: "hop", title: "Hop", defaultValue: "256 samples @ 16 kHz",
+                                           acceptedValues: "modelNode.owned.c153",
+                                           detail: "modelNode.owned.c154", isAdjustable: false)
+                    ]
+                )
+            ],
+            notes: [
+                "modelNode.owned.c155",
+                "modelNode.owned.c156",
+                "modelNode.owned.c157",
+                "modelNode.owned.c158"
+            ],
+            evidencePaths: [
+                "Sources/DInference/PitchAnalysis.swift",
+                "Engines/\(model.engine.id)/Sources/PitchAnalysisBackend.swift",
+                "Engines/\(model.engine.id)/Sources/PitchAnalysisProviderProtocol.swift"
+            ]
+        )
+    }
 
     private static let singing = ModelNodeDescriptor(
         id: "audio.singing.qixuan",

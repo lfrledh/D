@@ -71,7 +71,7 @@ extension DeclaredModel {
 
     func check(_ binding: WorkflowModelBinding) throws {
         guard model.offered, binding.identity == identity, binding.backendID == model.engine.id,
-              binding.operationID == id, binding.reference.revision == model.revision,
+              binding.operationID == id, binding.reference.revision == model.executionRevision,
               binding.reference.installationID != nil, binding.installationID != nil else {
             throw InferenceFailure.inputIntegrityChanged("Incompatible installation")
         }

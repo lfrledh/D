@@ -67,7 +67,7 @@ struct PitchProviderContractTests {
     @Test("Frozen request contains only explicit paths and complete source identity")
     func requestEnvelope() throws {
         let fixture = PitchContractFixture(sampleCount: 257)
-        let data = try PitchAnalysisBackend.encodeRequest(
+        let data = try PitchEngine.encodeRequest(
             requestID: fixture.runID, pitch: fixture.pitch,
             modelDirectory: URL(fileURLWithPath: "/models/swift_f0", isDirectory: true),
             runDirectory: URL(fileURLWithPath: "/artifacts/\(fixture.runID.uuidString)", isDirectory: true))
@@ -337,23 +337,26 @@ private final class PitchBackendFixture {
     private static func fakeProvider(mode: String, marker: URL) -> String {
         """
         import json, pathlib, sys, time
-        pathlib.Path(\(String(reflecting: marker.path))).write_text("ran")
-        request = json.loads(pathlib.Path(sys.argv[sys.argv.index("--request") + 1]).read_text())
-        mode = \(String(reflecting: mode))
-        if mode in ("timeout", "hang"): time.sleep(2)
-        if mode == "nonzero": raise SystemExit(3)
-        if mode == "partial":
-            sys.stdout.write('{"schemaVersion":1')
-            raise SystemExit(0)
-        if mode == "wrong-source": request["source"]["documentRevision"] += 1
-        result = {"schemaVersion":1,"runID":request["runID"],"source":request["source"],
-          "profile":request["profile"],"preprocessing":request["preprocessing"],
-          "modelSHA256":request["modelSHA256"],"inputSHA256":request["inputSHA256"],
-          "sampleCount":request["sampleCount"],
-          "frames":[{"rawPitchHz":3000.0,"confidence":0.99,"voiced":False}],
-          "metadata":{"profile":request["profile"],"modelSHA256":request["modelSHA256"],
-                      "provider":"swift-f0-0.1.2/onnxruntime-cpu","analysisSeconds":0.01}}
-        print(json.dumps(result, separators=(",", ":")), flush=True)
+        def release(): pass
+        def run(spec, payload, emit):
+            pathlib.Path(\(String(reflecting: marker.path))).write_text("ran")
+            assert json.loads(pathlib.Path(payload["request"]).read_text())["payload"] == payload
+            request = json.loads(payload["requestJSON"])
+            mode = \(String(reflecting: mode))
+            if mode in ("timeout", "hang"): time.sleep(2)
+            if mode == "nonzero": raise SystemExit(3)
+            if mode == "partial":
+                sys.stdout.write('{"schemaVersion":1')
+                raise SystemExit(0)
+            if mode == "wrong-source": request["source"]["documentRevision"] += 1
+            result = {"schemaVersion":1,"runID":request["runID"],"source":request["source"],
+              "profile":request["profile"],"preprocessing":request["preprocessing"],
+              "modelSHA256":request["modelSHA256"],"inputSHA256":request["inputSHA256"],
+              "sampleCount":request["sampleCount"],
+              "frames":[{"rawPitchHz":3000.0,"confidence":0.99,"voiced":False}],
+              "metadata":{"profile":request["profile"],"modelSHA256":request["modelSHA256"],
+                          "provider":"swift-f0-0.1.2/onnxruntime-cpu","analysisSeconds":0.01}}
+            return json.dumps(result, separators=(",", ":"))
         """
     }
 }

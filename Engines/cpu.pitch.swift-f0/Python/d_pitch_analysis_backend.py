@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse
+from types import SimpleNamespace
 from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.util
@@ -160,13 +160,18 @@ def _bounded_regular_bytes(path: Path, maximum: int, label: str,
     return b"".join(chunks)
 
 
-def _read_strict_json(path: Path) -> dict[str, Any]:
+def _read_strict_json(path: Path, expected: str) -> dict[str, Any]:
     raw = _bounded_regular_bytes(path, MAX_REQUEST_BYTES, "request file")
     if not raw or len(raw) > MAX_REQUEST_BYTES:
         raise ProtocolError("request file has an invalid bounded size")
     try:
-        value = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object,
+        packet = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object,
                            parse_constant=_reject_constant)
+        if (not isinstance(packet, dict) or packet.get("protocol") != "d-engine/1"
+                or packet.get("action") != "run" or not isinstance(packet.get("payload"), dict)
+                or not isinstance(expected, str) or packet["payload"].get("requestJSON") != expected):
+            raise ProtocolError("analysis packet does not match the frozen request")
+        value = json.loads(expected, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (UnicodeDecodeError, json.JSONDecodeError, _DuplicateKey, ValueError,
             OverflowError, RecursionError) as exc:
         raise ProtocolError("request is not strict UTF-8 JSON") from exc
@@ -361,7 +366,7 @@ def _default_access_acquirer(manifest: Path, run_id: str,
         raise ProtocolError("pitch access: " + _safe_access_reason(exc)) from None
 
 
-def _access_context(args: argparse.Namespace,
+def _access_context(args: SimpleNamespace,
                     acquirer: Callable[[Path, str, list[Path]], ContextManager[None]] | None = None
                     ) -> tuple[ContextManager[None], list[Path] | None]:
     if (args.access_manifest is None) != (args.access_run_id is None):
@@ -382,14 +387,14 @@ def _access_context(args: argparse.Namespace,
     return acquire(_path(args.access_manifest, "access manifest"), run_id, directories), directories
 
 
-def _execute(args: argparse.Namespace,
+def _execute(args: SimpleNamespace,
              access_acquirer: Callable[[Path, str, list[Path]], ContextManager[None]] | None = None,
              analyzer: Callable[[dict[str, Any]], dict[str, Any]] = _analyze) -> dict[str, Any]:
     access, directories = _access_context(args, access_acquirer)
     # The manifest lives in the bootstrap cwd and is readable before acquiring grants;
     # request.json lives in the granted run directory and is intentionally opened inside.
     with access:
-        request = _read_strict_json(_path(args.request, "request path"))
+        request = _read_strict_json(_path(args.request, "request path"), args.requestJSON)
         if args.access_manifest is not None:
             assert directories is not None
             if (request["runID"] != args.access_run_id
@@ -400,29 +405,18 @@ def _execute(args: argparse.Namespace,
         return analyzer(request)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("--request", required=True)
-    parser.add_argument("--core-module", required=True)
-    parser.add_argument("--access-manifest")
-    parser.add_argument("--access-run-id")
-    parser.add_argument("--model-directory")
-    parser.add_argument("--input-directory")
-    parser.add_argument("--run-directory")
-    args = parser.parse_args(argv)
-    try:
-        response = _execute(args, analyzer=lambda request: _analyze(request, bundled_core=_path(args.core_module, "bundled core module")))
-        encoded = json.dumps(response, ensure_ascii=False, allow_nan=False,
-                             sort_keys=True, separators=(",", ":"))
-        sys.stdout.write(encoded + "\n")
-        sys.stdout.flush()
-        return 0
-    except BaseException as exc:
-        message = str(exc) if isinstance(exc, (ProtocolError, ValueError, OSError)) else type(exc).__name__
-        sys.stderr.write(f"pitch provider failed: {message}\n")
-        sys.stderr.flush()
-        return 2
+def run(declaration, payload, emit):
+    required = {"request", "requestJSON", "core_module"}
+    grants = {"access_manifest", "access_run_id", "model_directory", "input_directory", "run_directory"}
+    if not isinstance(payload, dict) or set(payload) not in (required, required | grants):
+        raise ProtocolError("invalid analysis fields")
+    args = SimpleNamespace(**(dict.fromkeys(grants) | payload))
+    response = _execute(args, analyzer=lambda request: _analyze(
+        request, bundled_core=_path(args.core_module, "bundled core module")))
+    return json.dumps(response, ensure_ascii=False, allow_nan=False,
+                      sort_keys=True, separators=(",", ":"))
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def release():
+    # Access scopes end inside _execute. The ONNX session is local to _analyze.
+    pass

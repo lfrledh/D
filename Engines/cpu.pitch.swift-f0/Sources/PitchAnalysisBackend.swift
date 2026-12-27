@@ -1,6 +1,7 @@
 import DCore
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 
 public struct PitchBackendConfiguration: Sendable {
@@ -26,8 +27,8 @@ public struct PitchBackendConfiguration: Sendable {
     }
 }
 
-public actor PitchAnalysisBackend: InferenceBackend {
-    public nonisolated let descriptor = BackendDescriptor(
+public actor PitchEngine: ModelEngine {
+    static let descriptor = BackendDescriptor(
         id: "cpu.pitch.swift-f0", version: "0.1.2-d1", capabilities: [.audioPitchAnalysis])
 
     private let configuration: PitchBackendConfiguration
@@ -52,21 +53,58 @@ public actor PitchAnalysisBackend: InferenceBackend {
         return ModelReference(directory: directory, revision: PitchAnalysisRequest.modelSHA256)
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+    public func inspect(_ model: ModelReference, residency: EngineResidency,
+                        declaration: EngineDeclaration) throws -> EngineInspection {
+        try Task.checkCancellation()
+        guard declaration.files.count == 1, let file = declaration.files.first,
+              declaration.engine.id == Self.descriptor.id, file.path == "model.onnx",
+              file.size == 399114, declaration.executionRevision == file.sha256,
+              model.revision == PitchAnalysisRequest.modelSHA256, file.sha256 == model.revision,
+              declaration.engine.config == ["sampleRate": .int(16000), "stride": .int(256), "provider": .string("CPUExecutionProvider")],
+              declaration.memory == ["baseBytes": 268435456, "bytesPerSample": 256], residency == .full else {
+            throw InferenceFailure.inputIntegrityChanged("Pitch installation binding changed")
+        }
+        _ = try Self.validateModel(at: model.directory)
+        return try .init(seal: Self.seal(model), retainedBytes: file.size, requiredFreeBytes: 0, needsCopy: false)
+    }
+
+    private static func seal(_ model: ModelReference) throws -> String {
+        try ModelExecutionSeal.capture(model, backend: descriptor, names: ["model.onnx"]).token
+    }
+
+    public func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
+                        emit: @escaping EngineEmitter) throws -> EngineInspection {
+        throw InferenceFailure.invalidRequest("No pitch conversion step")
+    }
+
+    static func source(_ call: EngineInvocation) throws -> PitchAnalysisRequest {
+        guard call.task == .pitch, case .analysis(let pitch)? = call.inputs["audio"]?.first else {
+            throw InferenceFailure.invalidRequest("Missing audio source")
+        }
+        return pitch
+    }
+
+    private static func bound(_ job: EngineJob) throws -> InferenceRequest {
+        try InferenceRequest(id: job.id, model: job.model, input: .pitch(source(job.invocation)),
+                             memoryBudgetBytes: job.memoryBudgetBytes)
+    }
+
+    public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
+        let request = try Self.bound(job)
         let admission = try PitchAdmission.inspect(request, configuration: configuration)
         // The 399,114-byte weights are small, but ONNX activations grow with
         // input length. At the fixed 120-second maximum, Nov25's real CPU
         // provider peaked at 641,695,744 RSS bytes. Reserve the interpreter and
         // session plus 256 bytes per admitted sample (including scratch space).
         // This remains an estimate, not a measured total App peak.
-        return ResourceEstimate(peakBytes: 256 * 1024 * 1024 + UInt64(admission.pitch.sampleCount) * 256,
+        let resources = ResourceEstimate(peakBytes: 256 * 1024 * 1024 + UInt64(admission.pitch.sampleCount) * 256,
                                 confidence: .estimated)
+        return [.init(method: nil, version: 1, resources: resources)]
     }
 
-    public func execute(
-        _ request: InferenceRequest,
-        emit: @escaping @Sendable (InferenceOutput) async throws -> Void
-    ) async throws -> InferenceResult {
+    public func run(_ job: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let request = try Self.bound(job)
         guard !executing, !requiresRelease else {
             throw InferenceFailure.backendFailed(
                 "Pitch execution requires release of the preceding run.")
@@ -77,13 +115,15 @@ public actor PitchAnalysisBackend: InferenceBackend {
         try Task.checkCancellation()
 
         let admission = try PitchAdmission.inspect(request, configuration: configuration)
+        guard try Self.seal(job.model) == job.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Changed pitch files")
+        }
         let runDirectory = try Self.makeRunDirectory(
-            root: admission.artifactDirectory, runID: request.id)
+            root: admission.artifactDirectory, runID: request.id, invocation: job.invocation)
         let requestURL = runDirectory.appendingPathComponent("request.json")
         let requestData = try Self.encodeRequest(
             requestID: request.id, pitch: admission.pitch,
             modelDirectory: admission.modelDirectory, runDirectory: runDirectory)
-        try AudioFileSystem.writeExclusive(requestData, to: requestURL)
         let temporary = runDirectory.appendingPathComponent("tmp", isDirectory: true)
         let cache = runDirectory.appendingPathComponent("cache", isDirectory: true)
         let environment = [
@@ -92,39 +132,34 @@ public actor PitchAnalysisBackend: InferenceBackend {
             "PYTHONPYCACHEPREFIX": cache.appendingPathComponent("pycache").path,
             "TMPDIR": temporary.path, "XDG_CACHE_HOME": cache.path,
         ]
-        var arguments = ["-B", admission.providerScript.path, "--request", requestURL.path,
-                         "--core-module", admission.bundledCore.path]
+        var payload = ["request": requestURL.path, "requestJSON": String(decoding: requestData, as: UTF8.self),
+                       "core_module": admission.bundledCore.path]
         let access: AudioProviderAccess?
         if let root = configuration.accessBootstrapRoot {
             access = try AudioProviderAccess.prepare(
                 root: root, runID: request.id,
                 directories: [admission.modelDirectory,
                               admission.inputURL.deletingLastPathComponent(), runDirectory])
-            arguments += ["--access-manifest", access!.manifest.path,
-                          "--access-run-id", request.id.uuidString.lowercased(),
-                          "--model-directory", admission.modelDirectory.path,
-                          "--input-directory", admission.inputURL.deletingLastPathComponent().path,
-                          "--run-directory", runDirectory.path]
+            payload["access_manifest"] = access!.manifest.path
+            payload["access_run_id"] = request.id.uuidString.lowercased()
+            payload["model_directory"] = admission.modelDirectory.path
+            payload["input_directory"] = admission.inputURL.deletingLastPathComponent().path
+            payload["run_directory"] = runDirectory.path
         } else {
             access = nil
         }
 
         let response: PitchProviderResponse
         do {
-            let process = LocalProviderProcess(
-                executable: admission.pythonExecutable, arguments: arguments,
-                environment: environment, currentDirectory: access?.directory ?? runDirectory,
-                timeoutSeconds: configuration.timeoutSeconds,
-                cancellationGraceSeconds: configuration.cancellationGraceSeconds,
-                label: "Pitch provider")
-            let stdout = try await process.run { reader, control in
-                await PitchAnalysisProviderProtocol.readStdout(reader, control: control)
-            }
-            if let failure = stdout.failure {
-                throw InferenceFailure.backendFailed(failure)
-            }
+            let process = try SubprocessModelEngine(
+                interpreter: admission.pythonExecutable, host: SubprocessModelEngine.signedHost(),
+                implementation: admission.providerScript, workspace: access?.directory ?? runDirectory,
+                environment: environment, timeout: configuration.timeoutSeconds, grace: configuration.cancellationGraceSeconds)
+            let result: String = try await process.call("run", declaration, payload, record: requestURL)
             response = try PitchAnalysisProviderProtocol.parse(
-                stdout.data, expectedRunID: request.id, expected: admission.pitch)
+                Data(result.utf8), expectedRunID: request.id, expected: admission.pitch)
+        } catch InferenceFailure.resourceCleanupUnconfirmed(let reason) {
+            throw InferenceFailure.resourceCleanupUnconfirmed(reason)
         } catch {
             let stoppedError = error
             do { try access?.finish() }
@@ -200,10 +235,10 @@ public actor PitchAnalysisBackend: InferenceBackend {
         return data
     }
 
-    private static func makeRunDirectory(root: URL, runID: UUID) throws -> URL {
+    private static func makeRunDirectory(root: URL, runID: UUID, invocation: EngineInvocation) throws -> URL {
         let rootFD = try AudioFileSystem.openDirectory(root, label: "Pitch artifact directory")
         defer { Darwin.close(rootFD) }
-        let name = runID.uuidString
+        let name = try invocation.reservedTaskName(under: root, owner: runID) ?? runID.uuidString
         guard Darwin.mkdirat(rootFD, name, 0o700) == 0 else {
             throw InferenceFailure.backendFailed(
                 "Pitch run directory already exists or cannot be created: \(String(cString: strerror(errno)))")

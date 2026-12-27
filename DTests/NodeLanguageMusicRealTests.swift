@@ -28,7 +28,7 @@ struct NodeLanguageMusicRealTests {
         let root = support.appendingPathComponent("D/NodeLanguageAccess/" + UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let resources = try #require(Bundle.main.resourceURL)
-        let resolvedEngine = try BundledAudioEngine.resolve(resourceDirectory: resources, family: .pitch)
+        let resolvedEngine = try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.pitch))
         let engine = try #require(resolvedEngine)
         let directories = [engine.vendorDirectory, root.appendingPathComponent("Input"), root.appendingPathComponent("Run")]
         for directory in directories.dropFirst() { try fm.createDirectory(at: directory, withIntermediateDirectories: false) }
@@ -115,7 +115,7 @@ struct NodeLanguageMusicRealTests {
         print("D_NODE_LANGUAGE_REAL_MUSIC_ROOT=\(root.path)")
         let resources = try #require(Bundle.main.resourceURL)
         let musicEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.mrt2Music)))
-        let pitchEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .pitch))
+        let pitchEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.pitch)))
         let suite = "D.NodeLanguage.RealMusic." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }

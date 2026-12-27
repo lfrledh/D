@@ -190,7 +190,7 @@ public struct EngineJob: Codable, Sendable, Equatable {
     public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String, access: EngineAccess = .installation) throws {
         guard case .declared(let frozen) = request.input,
               let budget = request.memoryBudgetBytes, budget > 0, !seal.isEmpty,
-              request.model.revision == declaration.revision, access.permits(request.model) else {
+              request.model.revision == declaration.executionRevision, access.permits(request.model) else {
             throw InferenceFailure.invalidRequest("Missing engine binding")
         }
         try request.validate()

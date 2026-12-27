@@ -297,7 +297,7 @@ final class WorkbenchBootstrap {
             async let ace = scan(.aceMusic, accessRoot)
             async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
             async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
-            async let pitch = scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
+            async let pitch = scan(.registered(.pitch), accessRoot, "app.engine.pitchUnavailable")
             let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
                 = try await (audio, music, ace, video, external, pitch)
             let temporaryCleanupPending = await temporaryRecovery

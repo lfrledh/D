@@ -32,7 +32,8 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey) + models.flatMap { model in
             model.tasks.flatMap { $0.parameters.map(\.helpKey) }
         })
-        registration = try RegisteredEngine(id: id, versions: [id: engine.version], engine: implementation,
+        registration = try RegisteredEngine(id: id, implementationVersion: engine.implementationVersion,
+            versions: [id: engine.version], engine: implementation,
             models: models, languageKeys: keys) { request in
                 guard request.model.directory.isFileURL, request.model.directory.path.hasPrefix("/") else {
                     throw InferenceFailure.inputIntegrityChanged("Invalid execution scope")
@@ -64,14 +65,14 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
                 call = try project(request, models)
             }
             guard let spec = models.first(where: { $0.id == call.modelID && $0.offered }),
-                  request.model.revision == nil || request.model.revision == spec.revision,
+                  request.model.revision == nil || request.model.revision == spec.executionRevision,
                   call.method == request.explicitLowMemoryMethod, call.task.capability == request.input.capability else {
                 throw InferenceFailure.inputIntegrityChanged("Frozen execution binding changed")
             }
             // Standalone CLI and pre-installation inspection have no durable ID.
             // Scope those references to this call only. Never persist that scope,
             // replace an existing installation, or obtain access to another URL.
-            let scoped = ModelReference(directory: request.model.directory, revision: spec.revision,
+            let scoped = ModelReference(directory: request.model.directory, revision: spec.executionRevision,
                                         installationID: request.model.installationID)
             let budget = request.memoryBudgetBytes ?? ResourceBudgetPolicy()
                 .inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)

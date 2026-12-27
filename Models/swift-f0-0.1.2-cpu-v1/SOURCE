@@ -1,0 +1,28 @@
+[
+  {
+    "id": "package",
+    "scopes": [
+      "code"
+    ],
+    "license": "MIT",
+    "summaryKey": "modelAcquisition.summary.swiftCode",
+    "sources": [
+      {
+        "url": "https://raw.githubusercontent.com/lars76/swift-f0/8e968fe53b818da318d46e14b84b3d0b41192ad1/LICENSE",
+        "sha256": "3e1e1a059f12dfb08ec39d7eb0bdb19ba57b937410457b9e4fe008f545bd8891",
+        "revision": "8e968fe53b818da318d46e14b84b3d0b41192ad1",
+        "evidence": "fixedLicenseText"
+      }
+    ]
+  },
+  {
+    "id": "weights",
+    "scopes": [
+      "weights",
+      "outputs"
+    ],
+    "license": null,
+    "summaryKey": "modelAcquisition.summary.swift",
+    "sources": []
+  }
+]

@@ -191,7 +191,7 @@ struct AudioDeploymentIsolationTests {
     }
 
     @Test func changedPitchEngineDoesNotBlockOtherBackends() async throws {
-        let fixture = try TinyBundledEngine(family: .pitch)
+        let fixture = try TinyBundledEngine(family: .registered(.pitch))
         defer { fixture.remove() }
         try fixture.engine.confirmUnchanged()
         try Data("changed".utf8).write(to: fixture.engine.providerScript)
@@ -235,7 +235,7 @@ private struct TinyBundledEngine {
         let music = family == .registered(.mrt2Music)
         let bundle = resources.appendingPathComponent(family.directory)
         let provider = family.script
-        let files = (family == .pitch || family == .aceMusic || family == .externalVideo) ? family.required : music
+        let files = (family == .registered(.pitch) || family == .aceMusic || family == .externalVideo) ? family.required : music
             ? ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_access.py",
                "provider/d_audio_mrt2_contract.py", "provider/d_mrt2_export.py", "model-manifests/mrt2-small.json", "vendor/example"]
             : ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_sa3.py",

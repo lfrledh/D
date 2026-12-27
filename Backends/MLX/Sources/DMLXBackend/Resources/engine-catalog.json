@@ -2,6 +2,16 @@
   "engines": [
     {
       "converters": {},
+      "id": "cpu.pitch.swift-f0",
+      "implementationVersion": "0.1.2-d1",
+      "mode": "subprocess",
+      "tasks": [
+        "audio.pitch"
+      ],
+      "version": 1
+    },
+    {
+      "converters": {},
       "id": "mlx.audio.mrt2",
       "mode": "subprocess",
       "tasks": [
@@ -3164,6 +3174,62 @@
       "verification": [
         "RELEASE_MODEL_MATRIX.zh-CN.md",
         "ModelNodes/Text/qwen38-27b-q4/node.json@01ca8d30ffe46cd3e347ab25d6a0d5fbd061e4cac4418c54ed13bd2a36974509"
+      ]
+    },
+    {
+      "display": {
+        "engineLabel": "swift-f0 0.1.2-d1",
+        "family": "SwiftF0",
+        "name": "SwiftF0 0.1.2",
+        "precision": "ONNX",
+        "purposeKey": "workflow.operation.d.music.pitch.detail"
+      },
+      "engine": {
+        "config": {
+          "provider": "CPUExecutionProvider",
+          "sampleRate": 16000,
+          "stride": 256
+        },
+        "id": "cpu.pitch.swift-f0",
+        "minVersion": 1
+      },
+      "executionArtifact": "model.onnx",
+      "files": [
+        {
+          "path": "model.onnx",
+          "sha256": "fa91bb45512b90339cf4b00a599ba8fe3a253c46419fcfe6b46df77a8a8336a5",
+          "size": 399114
+        }
+      ],
+      "id": "swift-f0-0.1.2-cpu-v1",
+      "memory": {
+        "baseBytes": 268435456,
+        "bytesPerSample": 256
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "lars76/swift-f0",
+      "residency": [
+        "full"
+      ],
+      "revision": "8e968fe53b818da318d46e14b84b3d0b41192ad1",
+      "tasks": [
+        {
+          "inputs": {
+            "audio": {
+              "required": true
+            }
+          },
+          "output": {
+            "format": "application/vnd.d.pitch-analysis+json"
+          },
+          "parameters": [],
+          "task": "audio.pitch"
+        }
+      ],
+      "verification": [
+        "PitchMigrationProbe",
+        "PitchBackendLifecycleTests"
       ]
     }
   ]

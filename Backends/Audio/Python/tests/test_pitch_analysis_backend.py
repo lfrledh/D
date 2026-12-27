@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import io
+import shutil
+import subprocess
+import sys
 import json
 import math
 from pathlib import Path
@@ -12,10 +14,10 @@ import types
 import unittest
 import uuid
 from unittest.mock import patch
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "d_pitch_analysis_backend.py"
+SCRIPT = Path(__file__).resolve().parents[4] / "Engines/cpu.pitch.swift-f0/Python/d_pitch_analysis_backend.py"
 SPEC = importlib.util.spec_from_file_location("d_pitch_analysis_backend_under_test", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 provider = importlib.util.module_from_spec(SPEC)
@@ -72,10 +74,16 @@ class PitchProviderValidationTests(unittest.TestCase):
             path = Path(temporary) / "request.json"
             path.write_text('{"schemaVersion":1,"schemaVersion":1}', encoding="utf-8")
             with self.assertRaises(provider.ProtocolError):
-                provider._read_strict_json(path)
+                provider._read_strict_json(path, "")
             path.write_text('{"value":NaN}', encoding="utf-8")
             with self.assertRaises(provider.ProtocolError):
-                provider._read_strict_json(path)
+                provider._read_strict_json(path, "")
+
+            for nested in ('{"schemaVersion":1,"schemaVersion":1}', '{"value":NaN}'):
+                path.write_text(json.dumps({"protocol": "d-engine/1", "action": "run",
+                                            "payload": {"requestJSON": nested}}))
+                with self.assertRaisesRegex(provider.ProtocolError, "strict UTF-8"):
+                    provider._read_strict_json(path, nested)
 
     def test_frame_validation_hides_unvoiced_pitch_only_after_full_predicate(self) -> None:
         frames = provider._validated_frames(
@@ -162,7 +170,8 @@ class PitchProviderValidationTests(unittest.TestCase):
                                                Path(frozen["inputPath"]).parent,
                                                Path(frozen["runDirectory"])])
                 state["active"] = True
-                request_path.write_text(json.dumps(frozen), encoding="utf-8")
+                request_path.write_text(json.dumps({"protocol": "d-engine/1", "action": "run",
+                                                    "payload": {"requestJSON": json.dumps(frozen)}}), encoding="utf-8")
                 try:
                     yield
                 finally:
@@ -174,7 +183,7 @@ class PitchProviderValidationTests(unittest.TestCase):
                 return {"result": "controlled"}
 
             args = types.SimpleNamespace(
-                request=str(request_path), access_manifest=str(root / "access.json"),
+                request=str(request_path), requestJSON=json.dumps(frozen), access_manifest=str(root / "access.json"),
                 access_run_id=frozen["runID"], model_directory=frozen["modelDirectory"],
                 input_directory=str(Path(frozen["inputPath"]).parent),
                 run_directory=frozen["runDirectory"])
@@ -207,19 +216,25 @@ class PitchProviderValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             with self.assertRaisesRegex(provider.ProtocolError, "pitch access: manifest is unavailable"):
-                with provider._default_access_acquirer(root / "missing.json", str(uuid.uuid4()), [root]):
-                    self.fail("Access failure must not execute the provider body")
+                with patch.object(provider, "__file__", str(root / SCRIPT.name)):
+                    shutil.copyfile(SCRIPT, root / SCRIPT.name)
+                    shutil.copyfile(Path(__file__).resolve().parents[1] / "d_audio_access.py", root / "d_audio_access.py")
+                    with provider._default_access_acquirer(root / "missing.json", str(uuid.uuid4()), [root]):
+                        self.fail("Access failure must not execute the provider body")
 
-    def test_cli_invalid_request_keeps_stdout_protocol_clean(self) -> None:
+    def test_host_invalid_request_keeps_stdout_protocol_clean(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             request = Path(temporary) / "request.json"
-            request.write_text('{"schemaVersion":true}', encoding="utf-8")
-            stdout, stderr = io.StringIO(), io.StringIO()
-            with redirect_stdout(stdout), redirect_stderr(stderr):
-                status = provider.main(["--request", str(request), "--core-module", str(Path(temporary) / "core.py")])
-            self.assertEqual(status, 2)
-            self.assertEqual(stdout.getvalue(), "")
-            self.assertTrue(stderr.getvalue().startswith("pitch provider failed:"))
+            packet = {"protocol": "d-engine/1", "action": "run", "id": "test", "declaration": {},
+                      "payload": {"request": str(request), "requestJSON": '{"schemaVersion":true}',
+                                  "core_module": str(Path(temporary) / "core.py")}}
+            request.write_text(json.dumps(packet))
+            result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT.parents[2] / "_host/host.py"),
+                                     str(SCRIPT)], input=request.read_bytes(), capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout), {"protocol": "d-engine/1", "id": "test",
+                                                        "sequence": 0, "error": "ProtocolError"})
+            self.assertNotIn(temporary.encode(), result.stderr)
 
 
 if __name__ == "__main__":

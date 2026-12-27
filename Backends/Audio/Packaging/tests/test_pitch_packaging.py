@@ -109,8 +109,9 @@ class PitchPackagingTests(unittest.TestCase):
     def _provider(self) -> Path:
         provider = self.root / "provider"
         provider.mkdir()
+        (self.root / "module").mkdir()
         for name in prepare_pitch_engine.PROVIDERS:
-            (provider / name).write_text("# controlled provider fixture\n", encoding="utf-8")
+            ((provider if name == "d_audio_access.py" else self.root / "module") / name).write_text("# controlled provider fixture\n", encoding="utf-8")
         (provider / "must_not_be_copied.py").write_text("", encoding="utf-8")
         return provider
 
@@ -133,7 +134,7 @@ class PitchPackagingTests(unittest.TestCase):
         return argparse.Namespace(
             python_root=str(self._python_root()),
             site_packages=str(self._site_packages()),
-            provider_directory=str(self._provider()),
+            provider_directory=str(self._provider()), module_directory=str(self.root / "module"),
             output=str(output),
             internal_evaluation_ack=ack,
         )

@@ -1,0 +1,56 @@
+{
+  "files": [
+    {
+      "path": "model.onnx",
+      "size": 399114,
+      "sha256": "fa91bb45512b90339cf4b00a599ba8fe3a253c46419fcfe6b46df77a8a8336a5"
+    }
+  ],
+  "executionArtifact": "model.onnx",
+  "display": {
+    "family": "SwiftF0",
+    "name": "SwiftF0 0.1.2",
+    "precision": "ONNX",
+    "purposeKey": "workflow.operation.d.music.pitch.detail",
+    "engineLabel": "swift-f0 0.1.2-d1"
+  },
+  "engine": {
+    "minVersion": 1,
+    "config": {
+      "sampleRate": 16000,
+      "stride": 256,
+      "provider": "CPUExecutionProvider"
+    },
+    "id": "cpu.pitch.swift-f0"
+  },
+  "tasks": [
+    {
+      "task": "audio.pitch",
+      "inputs": {
+        "audio": {
+          "required": true
+        }
+      },
+      "output": {
+        "format": "application/vnd.d.pitch-analysis+json"
+      },
+      "parameters": []
+    }
+  ],
+  "memory": {
+    "baseBytes": 268435456,
+    "bytesPerSample": 256
+  },
+  "residency": [
+    "full"
+  ],
+  "preparation": [],
+  "verification": [
+    "PitchMigrationProbe",
+    "PitchBackendLifecycleTests"
+  ],
+  "id": "swift-f0-0.1.2-cpu-v1",
+  "repository": "lars76/swift-f0",
+  "revision": "8e968fe53b818da318d46e14b84b3d0b41192ad1",
+  "offered": true
+}

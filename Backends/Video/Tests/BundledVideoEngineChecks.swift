@@ -59,7 +59,7 @@ import Foundation
                     "Vendor/wan21/__init__.py": "init", "Vendor/wan21/PROVENANCE.json": "{}",
                     "Vendor/wan21/LICENSE-MIT.txt": "MIT", "Vendor/wan21/LICENSE-WAN-APACHE-2.0.txt": "Apache",
                 ]
-            case .externalVideo, .aceMusic, .pitch:
+            case .externalVideo, .aceMusic:
                 directory = family.directory; kind = family.kind
                 script = family.script; model = family.model; vendor = family.vendor
                 content = Dictionary(uniqueKeysWithValues: family.required.map { ($0, "fixture") })

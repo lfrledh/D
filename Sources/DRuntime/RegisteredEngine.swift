@@ -36,7 +36,7 @@ public actor RegisteredEngine: DeclaredEngineBackend {
     }
     private var admission: Admission?
 
-    public init(id: String, versions: [String: Int], engine: any ModelEngine,
+    public init(id: String, implementationVersion: String? = nil, versions: [String: Int], engine: any ModelEngine,
                 models: [EngineDeclaration], languageKeys: Set<String>,
                 authorize: @escaping @Sendable (InferenceRequest) async throws -> (URL, EngineAccess)) throws {
         self.authorize = authorize
@@ -52,13 +52,13 @@ public actor RegisteredEngine: DeclaredEngineBackend {
         }
         self.engine = engine
         declarations = index
-        descriptor = .init(id: id, version: String(version),
+        descriptor = .init(id: id, version: implementationVersion ?? String(version),
                            capabilities: Set(models.filter(\.offered).flatMap { $0.tasks.map { $0.task.capability } }))
     }
 
     private func inspect(_ request: InferenceRequest) async throws -> (EngineDeclaration, EngineInspection, EngineJob) {
         guard case .declared(let call) = request.input, let spec = declarations[call.modelID], spec.offered,
-              request.model.revision == spec.revision else {
+              request.model.revision == spec.executionRevision else {
             throw InferenceFailure.invalidRequest("Unknown model binding")
         }
         try Task.checkCancellation()

@@ -13,52 +13,8 @@ struct PitchProviderResponse: Sendable, Equatable {
     let metadata: PitchProviderMetadata
 }
 
-struct PitchProviderStdout: Sendable {
-    let data: Data
-    let failure: String?
-}
-
 enum PitchAnalysisProviderProtocol {
     static let providerIdentity = "swift-f0-0.1.2/onnxruntime-cpu"
-
-    static func readStdout(_ reader: LocalDedicatedPipeReader,
-                           control: LocalOwnedProcessControl) async -> PitchProviderStdout {
-        var data = Data()
-        var failure: String?
-        while true {
-            switch await reader.next() {
-            case .data(let chunk):
-                if failure == nil {
-                    if data.count + chunk.count > PitchAnalysisResult.maximumJSONBytes + 1 {
-                        failure = "Pitch provider stdout exceeded the 2 MiB result boundary."
-                        control.requestStop(.protocolFailure(failure!))
-                    } else {
-                        data.append(chunk)
-                    }
-                }
-                reader.acknowledge()
-            case .end:
-                guard failure == nil else { return PitchProviderStdout(data: Data(), failure: failure) }
-                guard data.last == 0x0A else {
-                    let message = "Pitch provider result must end with one newline."
-                    control.requestStop(.protocolFailure(message))
-                    return PitchProviderStdout(data: Data(), failure: message)
-                }
-                data.removeLast()
-                guard !data.isEmpty, data.count <= PitchAnalysisResult.maximumJSONBytes,
-                      !data.contains(0x0A), !data.contains(0x0D) else {
-                    let message = "Pitch provider must emit exactly one bounded JSON line."
-                    control.requestStop(.protocolFailure(message))
-                    return PitchProviderStdout(data: Data(), failure: message)
-                }
-                return PitchProviderStdout(data: data, failure: nil)
-            case .failure(let code, let message):
-                let detail = "Cannot drain pitch provider stdout: POSIX read failed with errno \(code): \(message)"
-                control.requestStop(.protocolFailure(detail))
-                return PitchProviderStdout(data: Data(), failure: detail)
-            }
-        }
-    }
 
     static func parse(_ data: Data, expectedRunID: UUID,
                       expected: PitchAnalysisRequest) throws -> PitchProviderResponse {

@@ -170,6 +170,21 @@ private struct Fixture {
         }
     }
 
+    @Test func executionIdentityMustPinAnExistingFile() throws {
+        func artifact(_ name: String) throws -> EngineDeclaration {
+            try definition(.pitch, model: "sample", engine: "native") {
+                $0.replacingOccurrences(of: "\"files\":", with: "\"executionArtifact\":\"\(name)\",\"files\":")
+            }
+        }
+        let pinned = try artifact("data")
+        try pinned.validate(engines: ["native": 2], keys: keys)
+        #expect(pinned.executionRevision == digest)
+        #expect(pinned.revision == revision)
+        #expect(throws: InferenceFailure.self) {
+            try artifact("other").validate(engines: ["native": 2], keys: keys)
+        }
+    }
+
     @Test func explicitFolderNeverInventsAnInstallation() throws {
         let value = try Fixture(.image)
         let request = try InferenceRequest(

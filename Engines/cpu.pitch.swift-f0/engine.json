@@ -1,0 +1,10 @@
+{
+  "id": "cpu.pitch.swift-f0",
+  "version": 1,
+  "mode": "subprocess",
+  "tasks": [
+    "audio.pitch"
+  ],
+  "converters": {},
+  "implementationVersion": "0.1.2-d1"
+}

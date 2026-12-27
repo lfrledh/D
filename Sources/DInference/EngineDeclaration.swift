@@ -56,6 +56,13 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         public let residency: EngineResidency?
     }
     public let id, repository, revision: String
+    /// Source revision is a download pin. Some installed formats instead
+    /// use the content digest of a particular required file at execution.
+    public let executionArtifact: String?
+    public var executionRevision: String {
+        guard let executionArtifact else { return revision }
+        return files.first { $0.path == executionArtifact }?.sha256 ?? ""
+    }
     public let files: [File]
     public let display: Display
     public let engine: Binding
@@ -71,6 +78,10 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
         try requireModel(!repository.isEmpty && Self.pin(revision)
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
+        if let executionArtifact {
+            try requireModel(files.contains { $0.path == executionArtifact && $0.digestAlgorithm != .gitBlobSHA1 },
+                             "missing execution identity")
+        }
         for file in files {
             try requireModel(!file.path.contains("\\") && !file.path.utf8.contains(0)
                 && file.path.split(separator: "/", omittingEmptySubsequences: false)

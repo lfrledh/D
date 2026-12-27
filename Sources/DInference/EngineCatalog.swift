@@ -6,6 +6,7 @@ public struct EngineRegistration: Codable, Sendable, Equatable {
     public enum Mode: String, Codable, Sendable { case native, subprocess }
     public let id: String
     public let version: Int
+    public let implementationVersion: String?
     public let mode: Mode
     public let tasks: [EngineTask]
     public let converters: [String: Int]
@@ -25,7 +26,7 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
         var implementations = [String: EngineRegistration]()
         for engine in engines {
             try requireModel(EngineDeclaration.identifier(engine.id) && engine.version > 0
-                && implementations[engine.id] == nil
+                && engine.implementationVersion?.isEmpty != true && implementations[engine.id] == nil
                 && (!engine.tasks.isEmpty || !engine.converters.isEmpty)
                 && Set(engine.tasks).count == engine.tasks.count
                 && engine.converters.allSatisfy { EngineDeclaration.identifier($0.key) && $0.value > 0 }, "engine")

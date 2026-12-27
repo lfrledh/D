@@ -227,10 +227,10 @@ def _copy_runtime(python_root: Path, site: Path, target: Path) -> None:
     _copy_selected_site(site, target / "lib/python3.12/site-packages")
 
 
-def _copy_providers(provider: Path, destination: Path) -> None:
+def _copy_providers(provider: Path, module: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=False)
     for name in PROVIDERS:
-        source = provider / name
+        source = (provider if name == "d_audio_access.py" else module) / name
         _regular(source, f"provider {name}")
         shutil.copy2(source, destination / name)
 
@@ -282,13 +282,15 @@ def prepare(args: argparse.Namespace) -> None:
     site = prepare_engine._absolute_directory(args.site_packages, "site-packages")
     provider = prepare_engine._absolute_directory(args.provider_directory, "provider-directory")
     output = prepare_engine._absolute_output(args.output)
-    prepare_engine._reject_overlap(output, [python_root, site, provider])
+    module = prepare_engine._absolute_directory(args.module_directory, "module-directory")
+    prepare_engine._reject_overlap(output, [python_root, site, provider, module])
+    prepare_engine._validate_tree(module, "module-directory")
     prepare_engine._validate_tree(provider, "provider-directory")
 
     staging = Path(tempfile.mkdtemp(prefix=".d-pitch-engine-", dir=output.parent))
     try:
         _copy_runtime(python_root, site, staging / "python")
-        _copy_providers(provider, staging / "provider")
+        _copy_providers(provider, module, staging / "provider")
         _separate_model_path(staging / "python/lib/python3.12/site-packages/swift_f0/core.py")
         if any(p.suffix.lower() == ".onnx" for p in staging.rglob("*")):
             raise PackagingError("pitch engine still contains model weights")
@@ -318,6 +320,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-root", required=True)
     parser.add_argument("--site-packages", required=True)
+    parser.add_argument("--module-directory", required=True)
     parser.add_argument("--provider-directory", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--internal-evaluation-ack", action="store_true", help=argparse.SUPPRESS)
