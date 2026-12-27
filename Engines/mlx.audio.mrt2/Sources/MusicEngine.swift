@@ -1,15 +1,16 @@
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 
 /// Host bridge for the fixed, separately deployed MRT2-small Python provider.
 /// The provider owns MLX objects; this actor owns one serialized runtime lifecycle.
-public actor MLXMRT2Backend: InferenceBackend {
-    public nonisolated let descriptor = BackendDescriptor(
+public actor MusicEngine: ModelEngine {
+    static let descriptor = BackendDescriptor(
         id: "mlx.audio.mrt2", version: "1", capabilities: [.audioGeneration])
     public nonisolated let executionCapability = AudioExecutionCapabilities.mrt2
 
-    private let configuration: MRT2BackendConfiguration
+    let configuration: MRT2BackendConfiguration
     private var lease: UUID?
     private var executing = false
     private var releasing = false
@@ -25,17 +26,11 @@ public actor MLXMRT2Backend: InferenceBackend {
         self.configuration = configuration
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        try configuration.confirmDeployment?()
-        let inventory = try MRT2ModelInventory.inspect(request, configuration: configuration)
-        return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes, confidence: .estimated)
-    }
-
-    public func execute(
-        _ request: InferenceRequest,
-        emit: @escaping @Sendable (InferenceOutput) async throws -> Void
-    ) async throws -> InferenceResult {
+    public func run(_ job: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let audio = try Self.audio(job.invocation)
+        let request = InferenceRequest(id: job.id, model: job.model, input: .audio(audio),
+                                       memoryBudgetBytes: job.memoryBudgetBytes)
         guard !executing, !releasing, lease == nil else {
             throw InferenceFailure.backendFailed(
                 "MRT2 execution requires release of the preceding run.")
@@ -46,7 +41,7 @@ public actor MLXMRT2Backend: InferenceBackend {
 
         try configuration.confirmDeployment?()
         let inventory = try MRT2ModelInventory.inspect(request, configuration: configuration)
-        guard case .audio(let audio) = request.input,
+        guard try Self.seal(job.model) == job.seal, inventory.estimatedPeakBytes <= job.memoryBudgetBytes,
               case .mrt2FixedV1(let sequence) = audio.parameters else {
             throw InferenceFailure.invalidRequest(
                 "MRT2 accepts only fixed-v1 note-conditioned audio requests.")
@@ -63,7 +58,7 @@ public actor MLXMRT2Backend: InferenceBackend {
         let runDirectory: URL
         do {
             runDirectory = try Self.makeRunDirectory(
-                root: inventory.configuration.artifactDirectory, requestID: request.id)
+                root: inventory.configuration.artifactDirectory, requestID: request.id, invocation: job.invocation)
         } catch {
             // Once acquired, the process-wide lease remains held until runtime release.
             throw error
@@ -79,7 +74,6 @@ public actor MLXMRT2Backend: InferenceBackend {
             let requestData = try Self.encodeRequest(request, audio: audio)
             let metadataExpectation = try MRT2MetadataExpectation(
                 requestData: requestData, inventory: inventory, audio: audio)
-            try AudioFileSystem.writeExclusive(requestData, to: requestURL)
 
             let environment = [
                 "PATH": "/usr/bin:/bin",
@@ -91,23 +85,20 @@ public actor MLXMRT2Backend: InferenceBackend {
                 "TMPDIR": temporary.path,
                 "XDG_CACHE_HOME": cache.path,
             ]
-            var arguments = [
-                "-B", inventory.configuration.providerScript.path,
-                "--request", requestURL.path,
-                "--job-directory", job.path,
-                "--model-directory", inventory.directory.path,
-                "--manifest", inventory.configuration.modelManifest.path,
-                "--vendor-directory", inventory.configuration.vendorDirectory.path,
+            var paths = [
+                "runID": request.id.uuidString.lowercased(),
+                "requestJSON": String(decoding: requestData, as: UTF8.self),
+                "request": requestURL.path, "job_directory": job.path,
+                "model_directory": inventory.directory.path, "manifest": inventory.configuration.modelManifest.path,
+                "vendor_directory": inventory.configuration.vendorDirectory.path,
             ]
             let access: AudioProviderAccess?
             if let root = configuration.accessBootstrapRoot {
                 access = try AudioProviderAccess.prepare(
                     root: root, runID: request.id,
                     directories: [inventory.directory, runDirectory])
-                arguments += [
-                    "--access-manifest", access!.manifest.path,
-                    "--access-run-id", request.id.uuidString.lowercased(),
-                ]
+                paths["access_manifest"] = access!.manifest.path
+                paths["access_run_id"] = request.id.uuidString.lowercased()
             } else {
                 access = nil
             }
@@ -115,13 +106,18 @@ public actor MLXMRT2Backend: InferenceBackend {
             let terminal: AudioProviderResult
             do {
                 try configuration.confirmDeployment?()
-                let process = AudioProviderProcess(
-                    executable: inventory.configuration.pythonExecutable,
-                    arguments: arguments, environment: environment,
-                    currentDirectory: access?.directory ?? runDirectory,
-                    timeoutSeconds: inventory.configuration.timeoutSeconds,
-                    cancellationGraceSeconds: inventory.configuration.cancellationGraceSeconds)
-                terminal = try await process.run(runID: request.id, emit: emit)
+                let process = try SubprocessModelEngine(
+                    interpreter: inventory.configuration.pythonExecutable, host: SubprocessModelEngine.signedHost(),
+                    implementation: inventory.configuration.providerScript, workspace: access?.directory ?? runDirectory,
+                    environment: environment, timeout: configuration.timeoutSeconds,
+                    grace: configuration.cancellationGraceSeconds)
+                let terminalJSON: String = try await process.call("run", declaration,
+                    paths, record: requestURL, emit)
+                terminal = try AudioProviderProtocol.parseResultSnapshot(Data(terminalJSON.utf8), runID: request.id)
+            } catch InferenceFailure.resourceCleanupUnconfirmed(let reason) {
+                // Quarantine this permit and grants until the process is known to be gone.
+                lease = nil
+                throw InferenceFailure.resourceCleanupUnconfirmed(reason)
             } catch {
                 let stoppedError = error
                 do {
@@ -187,6 +183,7 @@ public actor MLXMRT2Backend: InferenceBackend {
         } catch is CancellationError {
             throw CancellationError()
         } catch let failure as InferenceFailure {
+            if case .resourceCleanupUnconfirmed = failure { throw failure }
             throw InferenceFailure.backendFailed(
                 "\(failure.localizedDescription) MRT2 diagnostics were retained at \(runDirectory.path).")
         } catch {
@@ -206,12 +203,12 @@ public actor MLXMRT2Backend: InferenceBackend {
         await MLXExecutionLease.shared.relinquish(token)
     }
 
-    static func makeRunDirectory(root: URL, requestID: UUID) throws -> URL {
+    static func makeRunDirectory(root: URL, requestID: UUID, invocation: EngineInvocation) throws -> URL {
         let rootDescriptor = try AudioFileSystem.openDirectory(
             root, label: "MRT2 artifact directory")
         defer { Darwin.close(rootDescriptor) }
-        let name = requestID.uuidString.lowercased()
-            + "-" + UUID().uuidString.lowercased()
+        let name = try invocation.reservedTaskName(under: root, owner: requestID)
+            ?? (requestID.uuidString + "-" + UUID().uuidString).lowercased()
         guard Darwin.mkdirat(rootDescriptor, name, 0o700) == 0 else {
             throw InferenceFailure.backendFailed(
                 "Cannot create unique MRT2 run directory: \(String(cString: strerror(errno)))")

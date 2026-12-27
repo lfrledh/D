@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,8 @@ from unittest import mock
 
 PYTHON_DIR = Path(__file__).resolve().parents[1] / "Python"
 sys.path.insert(0, str(PYTHON_DIR))
+MODULE = Path(__file__).resolve().parents[3] / "Engines/mlx.audio.mrt2/Python"
+sys.path.insert(0, str(MODULE))
 
 import d_audio_mrt2_backend as backend
 import d_audio_mrt2_contract as contract
@@ -27,6 +30,18 @@ from d_audio_contract import ContractError
 
 RUN_ID = "12345678-1234-4234-9234-123456789abc"
 PYTHON = Path(sys.executable)
+
+
+def inputs(args):
+    # Reuse existing negative vectors as data, not process arguments.
+    iterator = iter(args)
+    values = {k[2:].replace("-", "_"): True if k == "--inspect" else next(iterator) for k in iterator}
+    if "request" in values:
+        values.update(REQUESTS[values["request"]])
+    return values
+
+
+REQUESTS = {}
 
 
 class RecordingWriter:
@@ -170,7 +185,9 @@ class MRT2BackendTests(unittest.TestCase):
         private.mkdir()
         request_value = request or self.base_request(duration_frames=duration_frames)
         request_path = run / "request.json"
-        request_path.write_text(json.dumps(request_value), encoding="utf-8")
+        data = {"requestJSON": json.dumps(request_value), "runID": request_value.get("runID", RUN_ID)}
+        REQUESTS[str(request_path)] = data
+        request_path.write_text(json.dumps({"protocol": "d-engine/1", "action": "run", "payload": data}), encoding="utf-8")
 
         entries = []
         for index, fixed in enumerate(contract.FIXED_FILES):
@@ -224,14 +241,11 @@ class MRT2BackendTests(unittest.TestCase):
 
     @staticmethod
     def run_main(args, factory, manifest_spec):
-        output = io.StringIO()
         errors = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            code = backend.main(
-                args, engine_factory=factory, manifest_spec=manifest_spec
-            )
-        events = [json.loads(line) for line in output.getvalue().splitlines()]
-        return code, events, errors.getvalue()
+        writer = RecordingWriter()
+        with contextlib.redirect_stderr(errors):
+            code = backend._execute(inputs(args), writer, factory, lambda: False, manifest_spec)
+        return code, [event for event, _ in writer.values], errors.getvalue()
 
     def test_request_nil_empty_and_uint32_seed_semantics(self):
         absent = contract.validate_request(
@@ -511,7 +525,7 @@ class MRT2BackendTests(unittest.TestCase):
                     return calls["count"] >= stop_at
 
                 writer = RecordingWriter()
-                code = backend._execute(args, writer, factory, cancelled, spec)
+                code = backend._execute(inputs(args), writer, factory, cancelled, spec)
                 self.assertEqual(code, 130)
                 self.assertEqual(writer.terminals[-1]["kind"], "cancelled")
                 if "engine" in box:
@@ -542,7 +556,7 @@ class MRT2BackendTests(unittest.TestCase):
         args, _job, _model, _run, _access, spec = self.make_launch()
         factory, box = self.factory_box()
         writer = FailingWriter("denoising")
-        code = backend._execute(args, writer, factory, lambda: False, spec)
+        code = backend._execute(inputs(args), writer, factory, lambda: False, spec)
         self.assertEqual(code, 2)
         self.assertTrue(box["engine"].closed)
         self.assertLessEqual(len(writer.terminals), 1)
@@ -572,7 +586,7 @@ class MRT2BackendTests(unittest.TestCase):
             mock.patch.object(backend, "acquire_file_access", receiver),
             mock.patch.object(backend, "validate_launch_paths", side_effect=validate),
         ):
-            code = backend._execute(args, writer, factory, lambda: False, spec)
+            code = backend._execute(inputs(args), writer, factory, lambda: False, spec)
         self.assertEqual(code, 0)
         self.assertLess(lifecycle.index("acquire"), lifecycle.index("external-read"))
         self.assertLess(lifecycle.index("external-read"), lifecycle.index("construct"))
@@ -608,7 +622,7 @@ class MRT2BackendTests(unittest.TestCase):
                 factory, box = self.factory_box(lifecycle=lifecycle)
                 writer = RecordingWriter(lifecycle)
                 with mock.patch.object(backend, "acquire_file_access", receiver):
-                    code = backend._execute(args, writer, factory, lambda: False, spec)
+                    code = backend._execute(inputs(args), writer, factory, lambda: False, spec)
                 self.assertEqual(code, 2)
                 self.assertEqual([event["type"] for event in writer.terminals], ["error"])
                 self.assertEqual(writer.terminals[0]["kind"], "configuration")
@@ -644,7 +658,7 @@ class MRT2BackendTests(unittest.TestCase):
             mock.patch.object(backend, "acquire_file_access", receiver),
             mock.patch.object(backend, "publish_exclusive", side_effect=race),
         ):
-            code = backend._execute(args, writer, factory, lambda: False, spec)
+            code = backend._execute(inputs(args), writer, factory, lambda: False, spec)
         self.assertEqual(code, 2)
         self.assertTrue(box["engine"].closed)
         self.assertEqual((job / "pending-result.json").read_bytes(), b"existing-pending")
@@ -663,52 +677,37 @@ class MRT2BackendTests(unittest.TestCase):
         for candidate in cases:
             writer = RecordingWriter()
             factory = mock.Mock(side_effect=AssertionError("invalid CLI must not construct"))
-            code = backend._execute(candidate, writer, factory, lambda: False, spec)
+            code = backend._execute(inputs(candidate), writer, factory, lambda: False, spec)
             self.assertEqual(code, 2)
             factory.assert_not_called()
             self.assertEqual(writer.terminals[0]["kind"], "configuration")
 
-    def test_full_process_cli_missing_bad_request_and_bad_model(self):
-        environment = os.environ.copy()
-        environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        missing = subprocess.run(
-            [PYTHON, "-B", PYTHON_DIR / "d_audio_mrt2_backend.py"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            env=environment,
-        )
-        self.assertEqual(missing.returncode, 2)
-        self.assertEqual(json.loads(missing.stdout.splitlines()[-1])["kind"], "configuration")
+    def test_full_process_missing_bad_request_and_bad_model(self):
+        provider = self.root / "provider"
+        provider.mkdir()
+        for name in ("d_audio_access.py", "d_audio_contract.py", "d_audio_mrt2_contract.py"):
+            shutil.copyfile(PYTHON_DIR / name, provider / name)
+        for name in ("d_mrt2_export.py", "d_audio_mrt2_backend.py"):
+            shutil.copyfile(MODULE / name, provider / name)
 
-        args, _job, _model, _run, _access, _spec = self.make_launch()
-        request_path = Path(args[args.index("--request") + 1])
-        request_path.write_text("{bad", encoding="utf-8")
-        bad_request = subprocess.run(
-            [PYTHON, "-B", PYTHON_DIR / "d_audio_mrt2_backend.py", *args],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            env=environment,
-        )
-        self.assertEqual(bad_request.returncode, 2)
-        self.assertEqual(json.loads(bad_request.stdout.splitlines()[-1])["kind"], "invalidRequest")
+        def failure(args, expected):
+            packet = {"protocol": "d-engine/1", "action": "run", "id": RUN_ID, "payload": inputs(args),
+                      "declaration": {"revision": contract.FIXED_MANIFEST.revision,
+                                      "repository": contract.MODEL_REPOSITORY}}
+            child = subprocess.run([PYTHON, "-I", "-B", MODULE.parents[1] / "_host/host.py",
+                                    provider / "d_audio_mrt2_backend.py"], input=json.dumps(packet),
+                                   capture_output=True, text=True, timeout=10)
+            self.assertEqual(child.returncode, 1, child.stderr)
+            terminal = json.loads(child.stdout.splitlines()[-1])
+            self.assertEqual((terminal["id"], terminal["error"]), (RUN_ID, expected))
 
-        args, _job, model, _run, _access, _spec = self.make_launch()
-        first = model.joinpath(*contract.FIXED_FILES[0].relative_path.split("/"))
-        first.unlink()
-        bad_model = subprocess.run(
-            [PYTHON, "-B", PYTHON_DIR / "d_audio_mrt2_backend.py", *args],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            env=environment,
-        )
-        self.assertEqual(bad_model.returncode, 2)
-        self.assertEqual(json.loads(bad_model.stdout.splitlines()[-1])["kind"], "configuration")
+        failure([], "InvalidConfiguration")
+        args, *_ = self.make_launch()
+        Path(args[args.index("--request") + 1]).write_text("{bad", encoding="utf-8")
+        failure(args, "InvalidRequest")
+        args, _job, model, *_ = self.make_launch()
+        model.joinpath(*contract.FIXED_FILES[0].relative_path.split("/")).unlink()
+        failure(args, "InvalidConfiguration")
 
     def test_unwritable_publication_path_is_output_failure_without_overwrite(self):
         args, job, _model, _run, _access, spec = self.make_launch()

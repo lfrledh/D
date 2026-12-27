@@ -265,7 +265,6 @@ public final class ProjectSession {
     public var defaultMemoryBudgetBytes: UInt64 { session?.defaultMemoryBudgetBytes ?? 12 * 1024 * 1024 * 1024 }
     @ObservationIgnored private var videoModelLease: LocationAccess.Lease?
     @ObservationIgnored private var videoReference: ModelReference?
-    private var musicModelStatus = "选择已安装的 Magenta RealTime 2 small 模型" { didSet { musicModelStatusCode = nil } }
     public private(set) var musicModelStatusCode: String? = "state.status.chooseMRT"
     private var stableAudioModelStatus = "选择已安装的本地声音模型" { didSet { stableAudioModelStatusCode = nil } }
     public private(set) var stableAudioModelStatusCode: String? = "state.status.chooseAudio"
@@ -799,11 +798,11 @@ public final class ProjectSession {
                     musicReference = try await validate(lease.url)
                     musicModelLease = lease
                     settings.set(lease.bookmark, forKey: "workbench.musicModelBookmark.v1")
-                    musicModelStatus = "旋律器乐模型已恢复并校验 · 近似旋律控制"; musicModelStatusCode = "state.status.musicRestored"
+                    musicModelStatusCode = "state.status.musicRestored"
                 } catch { await access.release(lease); throw error }
-            } catch { musicModelStatus = "旋律器乐模型暂不可用，请重新选择原模型文件夹"; musicModelStatusCode = "state.status.musicUnavailable" }
+            } catch { musicModelStatusCode = "state.status.musicUnavailable" }
         } else if createdSession.musicBackendID == nil {
-            musicModelStatus = "旋律器乐引擎尚未配置；已有作品仍可查看和导出"; musicModelStatusCode = "state.status.musicEngineMissing"
+            musicModelStatusCode = "state.status.musicEngineMissing"
         }
         if let bookmark = settings.data(forKey: "workbench.videoModelBookmark.v1"),
            let validate = createdSession.validateVideoModel {
@@ -3712,7 +3711,7 @@ public final class ProjectSession {
             await access.release(musicModelLease)
             musicModelLease = nil
             musicReference = nil
-            musicModelStatus = "选择已安装的 Magenta RealTime 2 small 模型"; musicModelStatusCode = "state.status.chooseMRT"
+            musicModelStatusCode = "state.status.chooseMRT"
             playbackDocumentID = nil
             stableAudioModelStatus = "选择已安装的本地声音模型"; stableAudioModelStatusCode = "state.status.chooseAudio"
             audio = nil

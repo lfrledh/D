@@ -347,11 +347,13 @@ def prepare(args: argparse.Namespace) -> None:
             shutil.rmtree(staging)
 
 
-def parse_arguments(argv: list[str]) -> argparse.Namespace:
+def parse_arguments(argv: list[str], *, module: bool = False) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-root", required=True)
     parser.add_argument("--site-packages", required=True)
     parser.add_argument("--provider-directory", required=True)
+    if module:
+        parser.add_argument("--module-directory", required=True)
     parser.add_argument("--vendor-directory", required=True)
     parser.add_argument("--model-manifests", required=True)
     parser.add_argument("--output", required=True)

@@ -298,7 +298,7 @@ def _validate_packaging_inputs(paths: dict[str, Path], source_root: Path) -> Non
         audio_packaging / "prepare_engine.py", {"REQUIRED_PACKAGES", "REQUIRED_DISTRIBUTIONS"},
     )
     mrt_api = _literal_constants(
-        audio_packaging / "prepare_mrt2_engine.py", {"DISTRIBUTIONS", "PACKAGES", "PROVIDERS"},
+        audio_packaging / "prepare_mrt2_engine.py", {"DISTRIBUTIONS", "PACKAGES", "PROVIDERS", "MODULE"},
     )
     video_api = _literal_constants(
         video_packaging / "prepare_video_engine.py",
@@ -422,6 +422,10 @@ def _validate_packaging_inputs(paths: dict[str, Path], source_root: Path) -> Non
         if not isinstance(expected, str) or _sha256(path) != expected:
             raise BuildError(f"tokenizer file differs from the pinned revision: {name}")
 
+    music_module = source_root / "Engines/mlx.audio.mrt2/Python"
+    _validate_plain_tree(music_module, "music module")
+    for name in mrt_api["MODULE"]:
+        _regular(music_module / name, f"music provider {name}")
     audio_provider = source_root / "Backends/Audio/Python"
     _validate_plain_tree(audio_provider, "audio provider source")
     for name in {

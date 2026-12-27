@@ -39,6 +39,11 @@ struct DeclaredModel: Sendable {
     // S2 uses the original form and operation for existing installations until
     // S3 replaces those projections. Never give one model two operations.
     static let supplied = (try? catalog.get().models) ?? []
+    static func operationTitle(_ profile: String) -> String? {
+        guard let entry = (try? FrozenModelCatalog.entries())?.first(where: { $0.workflowProfileID == profile }) else { return nil }
+        return supplied.first { $0.id == entry.id }?.display.operationTitle
+    }
+
     static let availability: [String: Bool] = Dictionary(supplied.flatMap { model in
         model.tasks.map { (DeclaredModel(model: model, schema: $0).identity, model.offered) }
     }, uniquingKeysWith: { $0 && $1 })

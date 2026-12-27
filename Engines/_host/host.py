@@ -39,6 +39,8 @@ def main():
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
     try:
         path = Path(sys.argv[1])
+        # Only siblings of the signed implementation, never model, project or cwd.
+        sys.path.insert(0, str(path.parent))
         spec = importlib.util.spec_from_file_location("d_local_engine", path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module

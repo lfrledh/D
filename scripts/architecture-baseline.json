@@ -4,7 +4,7 @@
     "Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift": 6978,
     "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6811,
     "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 1521,
-    "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3888,
+    "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3887,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowCheckpointValidation.swift": 1605,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowController.swift": 3149,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowServices.swift": 1561,

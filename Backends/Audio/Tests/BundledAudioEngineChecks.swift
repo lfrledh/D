@@ -89,7 +89,7 @@ import Foundation
         checks.append("absent-engine-is-nil")
 
         let music = try engine("music fixed profile", music: true)
-        let musicResolved = try BundledAudioEngine.resolve(resourceDirectory: music, family: .mrt2Music)
+        let musicResolved = try BundledAudioEngine.resolve(resourceDirectory: music, family: .registered(.mrt2Music))
         try require(musicResolved?.modelManifest.lastPathComponent == "mrt2-small.json", "fixed music model manifest")
         try musicResolved?.confirmUnchanged()
         try require(try BundledAudioEngine.resolve(resourceDirectory: music) == nil, "music cannot silently replace SA3")
@@ -99,12 +99,12 @@ import Foundation
         var wrongObject = try JSONSerialization.jsonObject(with: Data(contentsOf: wrongManifest)) as! [String: Any]
         wrongObject["kind"] = "d-audio-engine"
         try JSONSerialization.data(withJSONObject: wrongObject).write(to: wrongManifest)
-        try fails("music-rejects-SA3-kind") { _ = try BundledAudioEngine.resolve(resourceDirectory: wrongMusic, family: .mrt2Music) }
+        try fails("music-rejects-SA3-kind") { _ = try BundledAudioEngine.resolve(resourceDirectory: wrongMusic, family: .registered(.mrt2Music)) }
         let missingMusic = try engine("missing music export", music: true, mutate: { engine, files in
             files.removeAll { $0["path"] as? String == "provider/d_mrt2_export.py" }
             try fm.removeItem(at: engine.appendingPathComponent("provider/d_mrt2_export.py"))
         })
-        try fails("music-requires-export-adapter") { _ = try BundledAudioEngine.resolve(resourceDirectory: missingMusic, family: .mrt2Music) }
+        try fails("music-requires-export-adapter") { _ = try BundledAudioEngine.resolve(resourceDirectory: missingMusic, family: .registered(.mrt2Music)) }
 
         let malformed = try engine("malformed")
         try Data("[".utf8).write(to: malformed.appendingPathComponent("AudioEngine.dengine/engine.json"))

@@ -335,6 +335,7 @@ def _prepare_engines(resources: Path, python_root: Path, sa3_site: Path, mrt2_si
     try:
         prepare_mrt2_engine.prepare(argparse.Namespace(
             **common,
+            module_directory=str(Path(__file__).resolve().parents[3] / "Engines/mlx.audio.mrt2/Python"),
             site_packages=str(mrt2_site),
             vendor_directory=str(mrt2_vendor),
             output=str(resources / ENGINE_DIRECTORIES[1]),

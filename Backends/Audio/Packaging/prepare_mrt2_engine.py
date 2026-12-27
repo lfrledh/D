@@ -18,7 +18,8 @@ DISTRIBUTIONS = {
     "sentencepiece": "0.2.2", "ai_edge_litert": "2.2.0",
 }
 PACKAGES = ("mlx", "numpy", "sentencepiece", "ai_edge_litert")
-PROVIDERS = ("d_audio_mrt2_backend.py", "d_audio_mrt2_contract.py", "d_mrt2_export.py", "d_audio_access.py", "d_audio_contract.py")
+MODULE = ("d_audio_mrt2_backend.py", "d_mrt2_export.py")
+PROVIDERS = ("d_audio_mrt2_contract.py", "d_audio_access.py", "d_audio_contract.py")
 
 
 def copy_runtime(python_root: Path, site: Path, target: Path) -> None:
@@ -77,14 +78,16 @@ def copy_runtime(python_root: Path, site: Path, target: Path) -> None:
 
 def prepare(args: argparse.Namespace) -> None:
     roots = [common._absolute_directory(getattr(args, key), key) for key in
-             ("python_root", "site_packages", "provider_directory", "vendor_directory", "model_manifests")]
-    python_root, site, provider, vendor, models = roots
+             ("python_root", "site_packages", "provider_directory", "vendor_directory", "model_manifests", "module_directory")]
+    python_root, site, provider, vendor, models, module = roots
     output = common._absolute_output(args.output)
     common._reject_overlap(output, roots)
-    for root in (provider, vendor, models):
+    for root in (provider, vendor, models, module):
         common._validate_tree(root, root.name)
-    for name in PROVIDERS:
-        if not (provider / name).is_file():
+    sources = {name: provider / name for name in PROVIDERS}
+    sources.update({name: module / name for name in MODULE})
+    for name, path in sources.items():
+        if not path.is_file():
             raise common.PackagingError(f"missing required provider file: {name}")
     model_manifest = models / "mrt2-small.json"
     if not model_manifest.is_file():
@@ -93,8 +96,8 @@ def prepare(args: argparse.Namespace) -> None:
     try:
         copy_runtime(python_root, site, staging / "python")
         (staging / "provider").mkdir()
-        for name in PROVIDERS:
-            shutil.copy2(provider / name, staging / "provider" / name)
+        for name, path in sources.items():
+            shutil.copy2(path, staging / "provider" / name)
         common._copy_tree(vendor, staging / "vendor")
         (staging / "model-manifests").mkdir()
         shutil.copy2(model_manifest, staging / "model-manifests/mrt2-small.json")
@@ -110,7 +113,7 @@ def prepare(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        prepare(common.parse_arguments(sys.argv[1:] if argv is None else argv))
+        prepare(common.parse_arguments(sys.argv[1:] if argv is None else argv, module=True))
     except (common.PackagingError, OSError, shutil.Error, UnicodeError) as error:
         common._safe_message(sys.stderr, f"prepare_mrt2_engine: {error}")
         return 2

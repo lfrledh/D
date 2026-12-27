@@ -99,6 +99,12 @@ def main():
         if (any(model[key] != row[key] for key in ("repository", "revision"))
                 or exact(model["files"]) != exact(row["files"])):
             raise ValueError("UI and engine source mismatch: " + model["id"])
+    host = (ROOT / "Engines/_host/host.py").read_bytes()
+    bundled = ROOT / NATIVE.parent / "d-engine-host.py"
+    if args.generate:
+        bundled.write_bytes(host)
+    elif bundled.read_bytes() != host:
+        raise SystemExit("Stale signed engine host")
     for path, data in [(INDEX, payload["catalog"]), (NATIVE, payload["catalog"])]:
         index = ROOT / path
         encoded = (json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()

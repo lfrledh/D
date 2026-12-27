@@ -41,7 +41,8 @@ import Foundation
                 script = "provider/d_audio_backend.py"; model = "model-manifests/sm-music.json"; vendor = "vendor"
                 content = ["python/bin/python3": "python", script: "backend", "provider/d_audio_access.py": "access",
                            "provider/d_audio_contract.py": "contract", "provider/d_audio_sa3.py": "sa3", model: "{}"]
-            case .mrt2Music:
+            case .registered(let layout):
+                try require(layout == .mrt2Music, "unexpected registered layout")
                 directory = "MRT2MusicEngine.dengine"; kind = "d-mrt2-music-engine"
                 script = "provider/d_audio_mrt2_backend.py"; model = "model-manifests/mrt2-small.json"; vendor = "vendor"
                 content = ["python/bin/python3": "python", script: "backend", "provider/d_audio_access.py": "access",
@@ -101,12 +102,12 @@ import Foundation
         checks.append("stable-audio-default-compatible")
 
         let music = root.appendingPathComponent("music compatibility")
-        try require(BundledAudioEngine.Family.mrt2Music.directory == "MRT2MusicEngine.dengine" &&
-                    BundledAudioEngine.Family.mrt2Music.kind == "d-mrt2-music-engine" &&
-                    BundledAudioEngine.Family.mrt2Music.script == "provider/d_audio_mrt2_backend.py",
+        try require(BundledAudioEngine.Family.registered(.mrt2Music).directory == "MRT2MusicEngine.dengine" &&
+                    BundledAudioEngine.Family.registered(.mrt2Music).kind == "d-mrt2-music-engine" &&
+                    BundledAudioEngine.Family.registered(.mrt2Music).script == "provider/d_audio_mrt2_backend.py",
                     "MRT2 family constants unchanged")
-        try writeEngine(resource: music, family: .mrt2Music)
-        let resolvedMusic = try BundledAudioEngine.resolve(resourceDirectory: music, family: .mrt2Music)
+        try writeEngine(resource: music, family: .registered(.mrt2Music))
+        let resolvedMusic = try BundledAudioEngine.resolve(resourceDirectory: music, family: .registered(.mrt2Music))
         try require(resolvedMusic?.modelManifest.lastPathComponent == "mrt2-small.json", "MRT2 path unchanged")
         try require(resolvedMusic?.videoPreparationScript == nil, "music has no video preparation")
         checks.append("mrt2-compatible")

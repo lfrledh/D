@@ -7,18 +7,19 @@ import Foundation
 public struct SubprocessModelEngine: ModelEngine {
     private let interpreter, host, implementation, workspace: URL
     private let environment: [String: String]
-    private let timeout: TimeInterval
+    private let timeout, grace: TimeInterval
 
     public init(interpreter: URL, host: URL, implementation: URL, workspace: URL,
-                environment: [String: String], timeout: TimeInterval) throws {
+                environment: [String: String], timeout: TimeInterval, grace: TimeInterval = 2) throws {
         guard [interpreter, host, implementation, workspace].allSatisfy({ $0.isFileURL && $0.path.hasPrefix("/") }),
-              timeout.isFinite, timeout > 0 else { throw InferenceFailure.invalidRequest("Invalid engine launch") }
+              timeout.isFinite, timeout > 0, grace.isFinite, grace > 0 else { throw InferenceFailure.invalidRequest("Invalid engine launch") }
         self.interpreter = interpreter
         self.host = host
         self.implementation = implementation
         self.workspace = workspace
         self.environment = environment
         self.timeout = timeout
+        self.grace = grace
     }
 
     private struct Input<Value: Encodable>: Encodable {
@@ -91,13 +92,23 @@ public struct SubprocessModelEngine: ModelEngine {
     // cannot outlive call(): failure to prove this closes runtime admission.
     public func release() async {}
 
-    private func call<Payload: Encodable, Result: Decodable & Sendable>(
-        _ action: String, _ spec: EngineDeclaration, _ value: Payload,
+    static func signedHost() throws -> URL {
+        guard let host = Bundle.module.url(forResource: "d-engine-host", withExtension: "py") else {
+            throw InferenceFailure.backendFailed("Missing signed process host")
+        }
+        return host
+    }
+
+    /// Adapters retaining a compute lease through native postprocessing also
+    /// use this transport. They release it only after postprocessing and drain.
+    func call<Payload: Encodable, Result: Decodable & Sendable>(
+        _ action: String, _ spec: EngineDeclaration, _ value: Payload, record: URL? = nil,
         _ emit: EngineEmitter? = nil
     ) async throws -> Result {
         try Task.checkCancellation()
         let id = UUID()
         let data = try JSONEncoder().encode(Input(id: id, action: action, declaration: spec, payload: value))
+        if let record { try AudioFileSystem.writeExclusive(data, to: record) }
         let (bytes, continuation) = AsyncThrowingStream<Data, any Error>.makeStream(bufferingPolicy: .bufferingOldest(256))
         let channel = OwnedEngineProcess.Channel(input: data) { block in
             if case .enqueued = continuation.yield(block) { return true }
@@ -106,7 +117,7 @@ public struct SubprocessModelEngine: ModelEngine {
         }
         let process = OwnedEngineProcess(executable: interpreter,
             arguments: ["-I", "-B", host.path, implementation.path], environment: environment,
-            currentDirectory: workspace, timeoutSeconds: timeout, cancellationGraceSeconds: 2, channel: channel)
+            currentDirectory: workspace, timeoutSeconds: timeout, cancellationGraceSeconds: grace, channel: channel)
         let transport = Task {
             defer { continuation.finish() }
             return try await process.run()
@@ -155,6 +166,7 @@ public struct SubprocessModelEngine: ModelEngine {
             // engine cleanup failed and must not be presented as a successful stop.
             if status.exitCode == 75 { throw InferenceFailure.backendFailed("Engine release failed") }
             try Task.checkCancellation()
+            if status.reason == .timedOut { throw InferenceFailure.backendFailed("Engine timed out") }
             if let failure { throw failure }
             guard status.reason == .exited, status.exitCode == 0, pending.isEmpty, let received else {
                 throw InferenceFailure.backendFailed("Incomplete d-engine/1 reply (\(status.reason.rawValue))")

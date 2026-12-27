@@ -110,8 +110,8 @@ struct MRT2BackendTests {
         let emptyRequest = fixture.request(notes: [])
         let absentAudio = try #require(absentRequest.mrt2Audio)
         let emptyAudio = try #require(emptyRequest.mrt2Audio)
-        let absentData = try MLXMRT2Backend.encodeRequest(absentRequest, audio: absentAudio)
-        let emptyData = try MLXMRT2Backend.encodeRequest(emptyRequest, audio: emptyAudio)
+        let absentData = try MusicEngine.encodeRequest(absentRequest, audio: absentAudio)
+        let emptyData = try MusicEngine.encodeRequest(emptyRequest, audio: emptyAudio)
         #expect(absentData != emptyData)
 
         let inventory = try MRT2ModelInventory.inspect(
@@ -145,7 +145,7 @@ struct MRT2BackendTests {
         let audio = try #require(request.mrt2Audio)
         let inventory = try MRT2ModelInventory.inspect(request, configuration: fixture.configuration())
         let expectation = try MRT2MetadataExpectation(
-            requestData: MLXMRT2Backend.encodeRequest(request, audio: audio),
+            requestData: MusicEngine.encodeRequest(request, audio: audio),
             inventory: inventory, audio: audio)
         let condition = try expectation.condition.objectAny(context: "condition")
         let sequence = try condition["sequence"]!.objectAny(context: "sequence")
@@ -375,8 +375,9 @@ struct MRT2BackendTests {
         let fixture = try MRT2Fixture(); defer { fixture.remove() }
         let backend = try MLXMRT2Backend(configuration: fixture.configuration(
             acknowledged: false, acknowledgement: { Issue.record("Obsolete rights callback was invoked"); return false }))
-        _ = try await backend.estimate(fixture.request())
-        let result = try await backend.execute(fixture.request()) { _ in }
+        let request = fixture.request()
+        _ = try await backend.estimate(request)
+        let result = try await backend.execute(request) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
         #expect(FileManager.default.fileExists(atPath: try #require(result.artifacts.first).url.path))
@@ -508,42 +509,41 @@ private struct MRT2Fixture {
     // MRT2_FIXTURE_PYTHON_BEGIN
     private static let providerScript = #"""
 import argparse,hashlib,json,os,signal,struct,sys,time
-p=argparse.ArgumentParser()
-for name in ('request','job-directory','model-directory','manifest','vendor-directory'):
-    p.add_argument('--'+name,required=True)
-p.add_argument('--access-manifest');p.add_argument('--access-run-id')
-a=p.parse_args()
-if (a.access_manifest is None)!=(a.access_run_id is None):raise SystemExit(2)
-with open(a.request,'r',encoding='utf-8') as f:r=json.load(f)
-run=r['runID'];mode=r['prompt'];seq=r['parameters']['sequence']
-print(json.dumps({'schemaVersion':1,'type':'progress','runID':run,'phase':'denoising','completed':1,'total':1}),flush=True)
-if mode=='slow':time.sleep(5)
-notes=seq.get('notes')
-canonical={'schemaVersion':seq['schemaVersion'],'frameRate':seq['frameRate'],'durationFrames':seq['durationFrames']}
-if notes is not None:
-    canonical['notes']=sorted(notes,key=lambda n:(n['pitch'],n['startFrame'],n['endFrame']))
-condition={'sequence':canonical,'notesMode':'absent' if notes is None else ('explicitEmpty' if len(notes)==0 else 'notes')}
-condition_bytes=json.dumps(condition,sort_keys=True,separators=(',',':')).encode('utf-8')
-frames=seq['durationFrames']*1920
-pcm=b''.join(struct.pack('<f',0.0) for _ in range(frames*2))
-wav=b'RIFF'+struct.pack('<I',36+len(pcm))+b'WAVEfmt '+struct.pack('<IHHIIHH',16,3,2,48000,384000,8,32)+b'data'+struct.pack('<I',len(pcm))+pcm
-out=os.path.join(a.job_directory,'output.wav')
-with open(out,'xb') as f:f.write(wav)
-with open(a.manifest,'r',encoding='utf-8') as f:manifest=json.load(f)
-artifact={'path':out,'sha256':hashlib.sha256(wav).hexdigest(),'byteCount':len(wav),'frameCount':frames,'sampleRate':48000,'channels':2,'encoding':'float32'}
-identity={'profile':'mrt2-small-export-v1','model_name':'mrt2_small','model_revision':manifest['revision'],'sdk_repository':'https://github.com/magenta/magenta-realtime','sdk_revision':'694a545e4ba0b88bf1150137b129582166d3e07f','sdk_source_files':['magenta_rt/mlx/system.py','magenta_rt/musiccoca.py','magenta_rt/config.py','magenta_rt/mlx/model.py'],'graph_conversion':'official MLX export loaded with import_function','graph_internal_precision':'unknown','output_conversion':'graph int16 to float32 divided by 32768','mlx_version':'fixture','numpy_version':'fixture','litert_version':'fixture','sentencepiece_version':'fixture','prompt':r['prompt'],'prompt_sentencepiece_tokens':1,'mapper_seed':0,'sampling_seed':r['seed'],'sampling_key_state_index':2,'state_leaf_count':165,'warmup_steps':5,'temperature':1.3,'top_k':40,'cfg_scales':{'musiccoca':3.0,'notes':1.0,'drums':1.0},'closed':False,'released':False}
-metadata={'request':r,'profile':manifest['profile'],'modelRepository':manifest['repository'],'modelRevision':manifest['revision'],'weightManifest':manifest['files'],'sdkRevision':'694a545e4ba0b88bf1150137b129582166d3e07f','condition':condition,'conditionSHA256':hashlib.sha256(condition_bytes).hexdigest(),'engineIdentity':identity,'timingsSeconds':{'total':0.0},'mlxAllocations':{'measurementKind':'unavailable','measurementPhase':'fixture','activeBytes':None,'cacheBytes':None,'peakBytes':None},'cleanup':{'released':True}}
-if mode=='bad-request':metadata['request']['prompt']='changed'
-if mode=='bad-seed':metadata['engineIdentity']['sampling_seed']+=1
-if mode=='bad-condition':metadata['condition']['notesMode']='notes'
-if mode=='bad-weight':metadata['weightManifest'][0]['sha256']='0'*64
-if mode=='bad-engine-phase':metadata['engineIdentity']['closed']=True
-if mode=='bad-cleanup':metadata['cleanup']['released']=False
-if mode=='bad-diagnostics':metadata['timingsSeconds']['total']=-1.0
-event={'schemaVersion':1,'type':'result','runID':run,'artifact':artifact,'metadata':metadata}
-record_name='pending-result.json' if a.access_manifest is not None else 'result.json'
-with open(os.path.join(a.job_directory,record_name),'x',encoding='utf-8') as f:json.dump(event,f,separators=(',',':'))
-print(json.dumps(event,separators=(',',':')),flush=True)
+def release(): pass
+def run(spec,payload,emit):
+    a=argparse.Namespace(**dict({"access_manifest":None,"access_run_id":None},**payload))
+    if (a.access_manifest is None)!=(a.access_run_id is None):raise SystemExit(2)
+    with open(a.request,encoding="utf-8") as f:assert json.load(f)["payload"]==payload
+    r=json.loads(payload["requestJSON"])
+    run=r['runID'];mode=r['prompt'];seq=r['parameters']['sequence']
+    emit({"progress":{"completed":1,"total":1}})
+    if mode=='slow':time.sleep(5)
+    notes=seq.get('notes')
+    canonical={'schemaVersion':seq['schemaVersion'],'frameRate':seq['frameRate'],'durationFrames':seq['durationFrames']}
+    if notes is not None:
+        canonical['notes']=sorted(notes,key=lambda n:(n['pitch'],n['startFrame'],n['endFrame']))
+    condition={'sequence':canonical,'notesMode':'absent' if notes is None else ('explicitEmpty' if len(notes)==0 else 'notes')}
+    condition_bytes=json.dumps(condition,sort_keys=True,separators=(',',':')).encode('utf-8')
+    frames=seq['durationFrames']*1920
+    pcm=b''.join(struct.pack('<f',0.0) for _ in range(frames*2))
+    wav=b'RIFF'+struct.pack('<I',36+len(pcm))+b'WAVEfmt '+struct.pack('<IHHIIHH',16,3,2,48000,384000,8,32)+b'data'+struct.pack('<I',len(pcm))+pcm
+    out=os.path.join(a.job_directory,'output.wav')
+    with open(out,'xb') as f:f.write(wav)
+    with open(a.manifest,'r',encoding='utf-8') as f:manifest=json.load(f)
+    artifact={'path':out,'sha256':hashlib.sha256(wav).hexdigest(),'byteCount':len(wav),'frameCount':frames,'sampleRate':48000,'channels':2,'encoding':'float32'}
+    identity={'profile':'mrt2-small-export-v1','model_name':'mrt2_small','model_revision':manifest['revision'],'sdk_repository':'https://github.com/magenta/magenta-realtime','sdk_revision':'694a545e4ba0b88bf1150137b129582166d3e07f','sdk_source_files':['magenta_rt/mlx/system.py','magenta_rt/musiccoca.py','magenta_rt/config.py','magenta_rt/mlx/model.py'],'graph_conversion':'official MLX export loaded with import_function','graph_internal_precision':'unknown','output_conversion':'graph int16 to float32 divided by 32768','mlx_version':'fixture','numpy_version':'fixture','litert_version':'fixture','sentencepiece_version':'fixture','prompt':r['prompt'],'prompt_sentencepiece_tokens':1,'mapper_seed':0,'sampling_seed':r['seed'],'sampling_key_state_index':2,'state_leaf_count':165,'warmup_steps':5,'temperature':1.3,'top_k':40,'cfg_scales':{'musiccoca':3.0,'notes':1.0,'drums':1.0},'closed':False,'released':False}
+    metadata={'request':r,'profile':manifest['profile'],'modelRepository':manifest['repository'],'modelRevision':manifest['revision'],'weightManifest':manifest['files'],'sdkRevision':'694a545e4ba0b88bf1150137b129582166d3e07f','condition':condition,'conditionSHA256':hashlib.sha256(condition_bytes).hexdigest(),'engineIdentity':identity,'timingsSeconds':{'total':0.0},'mlxAllocations':{'measurementKind':'unavailable','measurementPhase':'fixture','activeBytes':None,'cacheBytes':None,'peakBytes':None},'cleanup':{'released':True}}
+    if mode=='bad-request':metadata['request']['prompt']='changed'
+    if mode=='bad-seed':metadata['engineIdentity']['sampling_seed']+=1
+    if mode=='bad-condition':metadata['condition']['notesMode']='notes'
+    if mode=='bad-weight':metadata['weightManifest'][0]['sha256']='0'*64
+    if mode=='bad-engine-phase':metadata['engineIdentity']['closed']=True
+    if mode=='bad-cleanup':metadata['cleanup']['released']=False
+    if mode=='bad-diagnostics':metadata['timingsSeconds']['total']=-1.0
+    event={'schemaVersion':1,'type':'result','runID':run,'artifact':artifact,'metadata':metadata}
+    record_name='pending-result.json' if a.access_manifest is not None else 'result.json'
+    with open(os.path.join(a.job_directory,record_name),'x',encoding='utf-8') as f:json.dump(event,f,separators=(',',':'))
+    return json.dumps(event,separators=(',',':'))
 """#
     // MRT2_FIXTURE_PYTHON_END
 }

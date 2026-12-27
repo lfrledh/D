@@ -65,13 +65,13 @@ struct WorkflowOperationTree: Identifiable {
                     "verified512/1": "FLUX.2 Klein", "d.image.generate": "FLUX.2 Klein",
                     WorkflowModelRoutes.fluxDev: "FLUX.2 Dev",
                     "audio.sa3.diffusion.generate": "Stable Audio 3",
-                    "audio.mrt2.note-conditioned": "Magenta Realtime",
                     "audio.pitch.analyze": "SwiftF0", "audio.singing.qixuan": "Qixuan",
                     "video.generate/1": "Wan 2.1", WorkflowModelRoutes.ace: "ACE-Step 1.5"]
                 for profile in ExternalVideoExecutionProfile.allCases {
                     families[WorkflowVideoRecipe(profile: profile).operationID] = profile == .h3BF16Full ? "h3.c" : "ltx-2-mlx"
                 }
-                let family = descriptor.operations.first.flatMap { families[$0.id] } ?? descriptor.id
+                let family = descriptor.operations.first.flatMap { families[$0.id] }
+                    ?? ModelNodeCatalog.declaredFamily(for: descriptor.id) ?? descriptor.id
                 return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, family)]
             }
             if entry.item.kind == .tool { return [("custom", workspaceText(language, "custom"))] }

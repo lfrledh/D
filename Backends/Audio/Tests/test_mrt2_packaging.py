@@ -34,17 +34,20 @@ class MRT2PackagingTests(unittest.TestCase):
             if name != 'mlx_metal':
                 (self.site/name).mkdir();(self.site/name/'__init__.py').write_text('# fixture')
         self.provider = self.root/'provider';self.provider.mkdir()
-        for name in ('d_audio_mrt2_backend.py','d_audio_mrt2_contract.py','d_mrt2_export.py','d_audio_access.py','d_audio_contract.py'):
+        self.module = self.root/'module';self.module.mkdir()
+        for name in ('d_audio_mrt2_backend.py','d_mrt2_export.py'):
+            (self.module/name).write_text('# fixture')
+        for name in ('d_audio_mrt2_contract.py','d_audio_access.py','d_audio_contract.py'):
             (self.provider/name).write_text('# fixture')
         self.vendor = self.root/'vendor';self.vendor.mkdir();(self.vendor/'LICENSE').write_text('Apache fixture')
         self.models = self.root/'models';self.models.mkdir();(self.models/'mrt2-small.json').write_text('{}')
     def tearDown(self): self.tmp.cleanup()
     def run_cli(self, target):
         args=[sys.executable,'-B',str(TARGET)]
-        for key, value in [('python-root',self.python),('site-packages',self.site),('provider-directory',self.provider),('vendor-directory',self.vendor),('model-manifests',self.models),('output',target)]: args += ['--'+key,str(value)]
+        for key, value in [('python-root',self.python),('site-packages',self.site),('provider-directory',self.provider),('module-directory',self.module),('vendor-directory',self.vendor),('model-manifests',self.models),('output',target)]: args += ['--'+key,str(value)]
         return subprocess.run(args,env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'),capture_output=True,text=True,timeout=20)
     def snapshot(self):
-        return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest() for base in [self.python,self.site,self.provider,self.vendor,self.models] for p in base.rglob('*') if p.is_file()}
+        return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest() for base in [self.python,self.site,self.provider,self.module,self.vendor,self.models] for p in base.rglob('*') if p.is_file()}
     def test_memory_compile(self):
         with tokenize.open(TARGET) as f: compile(f.read(),str(TARGET),'exec',dont_inherit=True)
     def test_layout_versions_privacy_and_input_preservation(self):
@@ -64,7 +67,7 @@ class MRT2PackagingTests(unittest.TestCase):
         (self.site/'mlx-0.31.1.dist-info/METADATA').write_text('Name: mlx\nVersion: 0.32.2\n')
         out=self.root/'wrong-version';r=self.run_cli(out);self.assertEqual(r.returncode,2);self.assertFalse(out.exists())
     def test_missing_provider_refused(self):
-        (self.provider/'d_mrt2_export.py').unlink();out=self.root/'missing';self.assertEqual(self.run_cli(out).returncode,2);self.assertFalse(out.exists())
+        (self.module/'d_mrt2_export.py').unlink();out=self.root/'missing';self.assertEqual(self.run_cli(out).returncode,2);self.assertFalse(out.exists())
     def test_selected_symlink_refused(self):
         (self.site/'mlx/link').symlink_to(self.vendor/'LICENSE');out=self.root/'link';self.assertEqual(self.run_cli(out).returncode,2);self.assertFalse(out.exists())
     def test_existing_and_dangling_outputs_preserved(self):

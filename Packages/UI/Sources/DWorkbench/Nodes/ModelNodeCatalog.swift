@@ -19,11 +19,16 @@ public enum ModelNodeCatalog {
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
                     maximumDuration: 380, availability: .backend,
                     validation: "modelNode.owned.c009"),
-        mrt2,
-        swiftF0,
-        singing,
-        wan21
-    ] + externalVideoEntries + ReleaseModelDescriptors.entries
+    ] + declaredDetails + [swiftF0, singing, wan21] + externalVideoEntries + ReleaseModelDescriptors.entries
+
+    private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
+        guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
+        return profile == WorkflowMusicOperations.musicID ? musicDetails(model) : nil
+    }
+
+    public static func declaredFamily(for id: String) -> String? {
+        DeclaredModel.supplied.first(where: { $0.id == id })?.display.family
+    }
 
     private static func textDetails(_ model: EngineDeclaration, id: String,
                              availability: ModelNodeAvailability, validation: String) -> ModelNodeDescriptor {
@@ -266,68 +271,68 @@ public enum ModelNodeCatalog {
         )
     }
 
-    private static let mrt2 = ModelNodeDescriptor(
-        id: "mrt2-small-export-v1",
-        modality: .audio,
-        title: "Magenta Realtime 2 · Small",
-        summary: "modelNode.owned.c105",
-        modelIdentity: "google/magenta-realtime-2 · mrt2_small",
-        revision: "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
-        engine: "modelNode.owned.c106",
-        device: "modelNode.owned.c107",
-        precision: "modelNode.owned.c108",
-        availability: .workbench,
-        deploymentNote: "modelNode.owned.c109",
-        operations: [
-            ModelNodeOperation(
-                id: "audio.mrt2.note-conditioned",
-                title: "modelNode.owned.c110",
-                summary: "modelNode.owned.c111",
-                inputs: [
-                    ModelNodePort(id: "prompt", title: "modelNode.owned.c112", dataType: "String / UTF-8",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c113"),
-                    ModelNodePort(id: "noteSequence", title: "modelNode.owned.c114", dataType: "AudioNoteSequence · 25 Hz",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c115")
-                ],
-                outputs: [
-                    ModelNodePort(id: "audio", title: "modelNode.owned.c116", dataType: "48 kHz stereo Float32 WAV",
-                                  requirement: .required, detail: "modelNode.owned.c093")
-                ],
-                parameters: [
-                    ModelNodeParameter(id: "durationFrames", title: "modelNode.owned.c117", defaultValue: "modelNode.owned.c118",
-                                       acceptedValues: "modelNode.owned.c119",
-                                       detail: "modelNode.owned.c120", isAdjustable: true),
-                    ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
-                                       detail: "modelNode.owned.c121", isAdjustable: true),
-                    ModelNodeParameter(id: "notes", title: "modelNode.owned.c122", defaultValue: "modelNode.owned.c123",
-                                       acceptedValues: "modelNode.owned.c124",
-                                       detail: "modelNode.owned.c125", isAdjustable: true),
-                    ModelNodeParameter(id: "warmupSteps", title: "Warmup", defaultValue: "5", acceptedValues: "modelNode.owned.c126",
-                                       detail: "modelNode.owned.c127", isAdjustable: false),
-                    ModelNodeParameter(id: "temperature", title: "modelNode.owned.c031", defaultValue: "1.3", acceptedValues: "modelNode.owned.c128",
-                                       detail: "modelNode.owned.c127", isAdjustable: false),
-                    ModelNodeParameter(id: "topK", title: "Top-k", defaultValue: "40", acceptedValues: "modelNode.owned.c129",
-                                       detail: "modelNode.owned.c127", isAdjustable: false),
-                    ModelNodeParameter(id: "cfg", title: "CFG", defaultValue: "MusicCoCa 3 / notes 1 / drums 1",
-                                       acceptedValues: "modelNode.owned.c130",
-                                       detail: "modelNode.owned.c131", isAdjustable: false)
-                ]
-            )
-        ],
-        notes: [
-            "modelNode.owned.c132",
-            "modelNode.owned.c133",
-            "modelNode.owned.c134"
-        ],
-        evidencePaths: [
-            "Backends/Audio/Models/mrt2-small.json",
-            "Backends/MLX/Sources/DMLXBackend/MRT2ModelInventory.swift",
-            "Backends/MLX/Sources/DMLXBackend/MRT2ProviderValidation.swift",
-            "Packages/UI/Sources/DWorkbench/Audio/MusicCreationDraft.swift"
-        ]
-    )
+    private static func musicDetails(_ model: EngineDeclaration) -> ModelNodeDescriptor {
+        ModelNodeDescriptor(
+            id: model.id,
+            modality: .audio,
+            title: model.display.name,
+            summary: "modelNode.owned.c105",
+            modelIdentity: model.display.engineLabel ?? model.repository,
+            revision: model.revision,
+            engine: "modelNode.owned.c106",
+            device: "modelNode.owned.c107",
+            precision: "modelNode.owned.c108",
+            availability: .workbench,
+            deploymentNote: "modelNode.owned.c109",
+            operations: [
+                ModelNodeOperation(
+                    id: "audio.mrt2.note-conditioned",
+                    title: "modelNode.owned.c110",
+                    summary: "modelNode.owned.c111",
+                    inputs: [
+                        ModelNodePort(id: "prompt", title: "modelNode.owned.c112", dataType: "String / UTF-8",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c113"),
+                        ModelNodePort(id: "noteSequence", title: "modelNode.owned.c114", dataType: "AudioNoteSequence · 25 Hz",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c115")
+                    ],
+                    outputs: [
+                        ModelNodePort(id: "audio", title: "modelNode.owned.c116", dataType: "48 kHz stereo Float32 WAV",
+                                      requirement: .required, detail: "modelNode.owned.c093")
+                    ],
+                    parameters: [
+                        ModelNodeParameter(id: "durationFrames", title: "modelNode.owned.c117", defaultValue: "modelNode.owned.c118",
+                                           acceptedValues: "modelNode.owned.c119",
+                                           detail: "modelNode.owned.c120", isAdjustable: true),
+                        ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
+                                           detail: "modelNode.owned.c121", isAdjustable: true),
+                        ModelNodeParameter(id: "notes", title: "modelNode.owned.c122", defaultValue: "modelNode.owned.c123",
+                                           acceptedValues: "modelNode.owned.c124",
+                                           detail: "modelNode.owned.c125", isAdjustable: true),
+                        ModelNodeParameter(id: "warmupSteps", title: "Warmup", defaultValue: "5", acceptedValues: "modelNode.owned.c126",
+                                           detail: "modelNode.owned.c127", isAdjustable: false),
+                        ModelNodeParameter(id: "temperature", title: "modelNode.owned.c031", defaultValue: "1.3", acceptedValues: "modelNode.owned.c128",
+                                           detail: "modelNode.owned.c127", isAdjustable: false),
+                        ModelNodeParameter(id: "topK", title: "Top-k", defaultValue: "40", acceptedValues: "modelNode.owned.c129",
+                                           detail: "modelNode.owned.c127", isAdjustable: false),
+                        ModelNodeParameter(id: "cfg", title: "CFG", defaultValue: "MusicCoCa 3 / notes 1 / drums 1",
+                                           acceptedValues: "modelNode.owned.c130",
+                                           detail: "modelNode.owned.c131", isAdjustable: false)
+                    ]
+                )
+            ],
+            notes: [
+                "modelNode.owned.c132",
+                "modelNode.owned.c133",
+                "modelNode.owned.c134"
+            ],
+            evidencePaths: [
+                "Models/\(model.id)/model.json",
+                "Engines/\(model.engine.id)/engine.json",
+                "Packages/UI/Sources/DWorkbench/Audio/MusicCreationDraft.swift"
+            ])
+    }
 
     private static let swiftF0 = ModelNodeDescriptor(
         id: "swift-f0-0.1.2-cpu-v1",

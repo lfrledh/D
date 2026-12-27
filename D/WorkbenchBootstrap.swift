@@ -293,7 +293,7 @@ final class WorkbenchBootstrap {
             checkingEngines = true
             defer { checkingEngines = false }
             async let audio = scan(.stableAudio, accessRoot)
-            async let music = scan(.mrt2Music, accessRoot)
+            async let music = scan(.registered(.mrt2Music), accessRoot)
             async let ace = scan(.aceMusic, accessRoot)
             async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
             async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")

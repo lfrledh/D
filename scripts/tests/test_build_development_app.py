@@ -184,7 +184,8 @@ REQUIRED_DISTRIBUTIONS = ("mlx", "mlx_metal", "numpy", "sentencepiece")
 FAKE_PREPARE_MRT2 = '''#!/usr/bin/env python3
 DISTRIBUTIONS = {"mlx": "0.31.1", "mlx_metal": "0.31.1", "numpy": "2.3.5", "sentencepiece": "0.2.2", "ai_edge_litert": "2.2.0"}
 PACKAGES = ("mlx", "numpy", "sentencepiece", "ai_edge_litert")
-PROVIDERS = ("d_audio_mrt2_backend.py", "d_audio_mrt2_contract.py", "d_mrt2_export.py", "d_audio_access.py", "d_audio_contract.py")
+MODULE = ("d_audio_mrt2_backend.py", "d_mrt2_export.py")
+PROVIDERS = ("d_audio_mrt2_contract.py", "d_audio_access.py", "d_audio_contract.py")
 '''
 
 
@@ -383,10 +384,14 @@ class Fixture:
             (tokenizer / name).write_bytes(content)
         (tokenizer / "protected.txt").write_text("tokenizer", encoding="utf-8")
 
+        module = self.source / "Engines/mlx.audio.mrt2/Python"
+        module.mkdir(parents=True)
+        for name in ("d_audio_mrt2_backend.py", "d_mrt2_export.py"):
+            (module / name).write_text("# synthetic engine\n", encoding="utf-8")
         providers = self.source / "Backends/Audio/Python"
         for name in (
             "d_audio_backend.py", "d_audio_contract.py", "d_audio_sa3.py",
-            "d_audio_mrt2_backend.py", "d_audio_mrt2_contract.py", "d_mrt2_export.py", "d_audio_access.py",
+            "d_audio_mrt2_contract.py", "d_audio_access.py",
         ):
             (providers / name).write_text("# synthetic provider\n", encoding="utf-8")
         (self.source / "Vendor/stable-audio3-mlx").mkdir(parents=True)

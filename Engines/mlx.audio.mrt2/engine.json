@@ -1,0 +1,9 @@
+{
+  "id": "mlx.audio.mrt2",
+  "version": 1,
+  "mode": "subprocess",
+  "tasks": [
+    "music.generate"
+  ],
+  "converters": {}
+}

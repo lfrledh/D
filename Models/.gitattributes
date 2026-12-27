@@ -2,3 +2,4 @@
 */LICENSE -text whitespace=cr-at-eol
 # Publisher text contains spaces before LF. Match its original digest.
 flux2-dev-bf16/LICENSE -text whitespace=-trailing-space
+mrt2-small-export-v1/LICENSE -text whitespace=-trailing-space

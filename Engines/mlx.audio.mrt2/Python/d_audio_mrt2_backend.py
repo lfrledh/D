@@ -4,22 +4,22 @@
 from __future__ import annotations
 
 from array import array
-import argparse
+from types import SimpleNamespace
 import hashlib
 import json
 import os
 from pathlib import Path
 import resource
-import signal
 import sys
 import time
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 import uuid
 
 from d_audio_access import AudioAccessError, acquire_file_access
 from d_audio_contract import ContractError, checked_absolute_path, json_bytes, publish_exclusive
 from d_audio_mrt2_contract import (
     CHANNELS,
+    decode_mrt2_json,
     FIXED_MANIFEST,
     MODEL_REPOSITORY,
     PROFILE,
@@ -66,39 +66,22 @@ def _neutralize_descriptor(descriptor: int) -> None:
 
 
 class EventWriter:
-    def __init__(self) -> None:
-        self.broken = False
-        self.terminal = False
+    def __init__(self, owner, forward):
+        self.owner = owner
+        self.forward = forward
+        self.terminal = None
 
-    def emit(self, value: dict[str, Any], *, terminal: bool = False) -> None:
-        if self.broken:
-            raise OutputDeliveryError("stdout is unavailable")
-        if terminal and self.terminal:
-            raise OutputDeliveryError("terminal event already emitted")
-        try:
-            text = json.dumps(
-                value, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-            )
-            sys.stdout.write(text + "\n")
-            sys.stdout.flush()
-        except (BrokenPipeError, OSError, UnicodeError, TypeError, ValueError) as exc:
-            self.broken = True
-            _neutralize_descriptor(1)
-            raise OutputDeliveryError(f"stdout delivery failed: {exc}") from exc
-        if terminal:
-            self.terminal = True
+    def emit(self, value, *, terminal=False):
+        if not terminal or self.terminal is not None:
+            raise OutputDeliveryError("unexpected engine event")
+        self.terminal = value
 
-    def progress(self, run_id: str, phase: str, completed: int, total: int) -> None:
-        self.emit(
-            {
-                "schemaVersion": 1,
-                "type": "progress",
-                "runID": run_id,
-                "phase": phase,
-                "completed": completed,
-                "total": total,
-            }
-        )
+    def progress(self, run_id, phase, completed, total):
+        if (run_id != self.owner or phase not in {"validating", "encodingText", "encodingSource",
+                "denoising", "decoding", "publishing", "cleanup"} or
+                type(completed) is not int or type(total) is not int or not 0 <= completed <= total or total <= 0):
+            raise OutputDeliveryError("invalid progress")
+        self.forward({"progress": {"completed": completed, "total": total}})
 
 
 class _DeferredTerminalWriter:
@@ -131,19 +114,6 @@ def _diagnostic(message: str) -> None:
         sys.stderr.flush()
     except (BrokenPipeError, OSError, UnicodeError):
         _neutralize_descriptor(2)
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="d_audio_mrt2_backend.py", exit_on_error=False)
-    parser.add_argument("--request", required=True)
-    parser.add_argument("--job-directory", required=True)
-    parser.add_argument("--model-directory", required=True)
-    parser.add_argument("--manifest", required=True)
-    parser.add_argument("--vendor-directory", required=True)
-    parser.add_argument("--inspect", action="store_true")
-    parser.add_argument("--access-manifest")
-    parser.add_argument("--access-run-id")
-    return parser
 
 
 def _error_event(run_id: str | None, kind: str, message: str) -> dict[str, Any]:
@@ -379,7 +349,7 @@ def _metadata(
 
 
 def _run(
-    arguments: argparse.Namespace,
+    arguments: SimpleNamespace,
     request_path: Path,
     job: Path,
     model: Path,
@@ -395,10 +365,16 @@ def _run(
     run_id: str | None = None
     try:
         validate_launch_paths(request_path, job, model, manifest_path, vendor)
-        request_value = load_mrt2_json(
-            request_path, label="request", max_bytes=MAX_REQUEST_BYTES
-        )
-        request = validate_request(request_value)
+        envelope = load_mrt2_json(request_path, label="request", max_bytes=2 * MAX_REQUEST_BYTES)
+        if (envelope.get("protocol") != "d-engine/1" or envelope.get("action") != "run"
+                or envelope.get("payload", {}).get("requestJSON") != arguments.requestJSON):
+            raise ContractError("frozen music parameters changed", "invalidRequest")
+        raw = arguments.requestJSON.encode("utf-8")
+        if len(raw) > MAX_REQUEST_BYTES:
+            raise ContractError("music request too large", "invalidRequest")
+        request = validate_request(decode_mrt2_json(raw, label="request"))
+        if request.run_id != arguments.runID:
+            raise ContractError("incorrect music request ID", "configuration")
         run_id = request.run_id
         if access_run_id is not None and uuid.UUID(run_id) != access_run_id:
             raise ContractError("access run ID does not match request runID", "configuration")
@@ -505,7 +481,7 @@ def _paths_overlap(first: Path, second: Path) -> bool:
 
 
 def _access_arguments(
-    arguments: argparse.Namespace, request_path: Path, job: Path, model: Path
+    arguments: SimpleNamespace, request_path: Path, job: Path, model: Path
 ) -> tuple[Path, uuid.UUID, tuple[Path, ...]] | None:
     manifest_raw = arguments.access_manifest
     run_id_raw = arguments.access_run_id
@@ -549,17 +525,19 @@ def _emit_configuration_error(writer: EventWriter, message: str) -> int:
 
 
 def _execute(
-    argv: Sequence[str] | None,
+    payload: dict,
     writer: EventWriter,
     engine_factory: Callable[[Path, str, int], Any],
     cancelled: Callable[[], bool],
     manifest_spec: ManifestSpec,
 ) -> int:
     try:
-        try:
-            arguments = _parser().parse_args(argv)
-        except (argparse.ArgumentError, SystemExit) as exc:
-            raise ContractError(f"invalid CLI arguments: {exc}", "configuration") from exc
+        required = {"request", "job_directory", "model_directory", "manifest", "vendor_directory",
+                    "runID", "requestJSON"}
+        if not required <= payload.keys() <= required | {"access_manifest", "access_run_id", "inspect"}:
+            raise ContractError("invalid music inputs", "configuration")
+        arguments = SimpleNamespace(**dict({"access_manifest": None, "access_run_id": None,
+                                            "inspect": False}, **payload))
         request_path = checked_absolute_path(arguments.request, label="--request")
         job = checked_absolute_path(arguments.job_directory, label="--job-directory")
         model = checked_absolute_path(arguments.model_directory, label="--model-directory")
@@ -612,34 +590,26 @@ def _execute(
     return code
 
 
-def main(
-    argv: Sequence[str] | None = None,
-    *,
-    engine_factory: Callable[[Path, str, int], Any] = ExportedMRT2,
-    manifest_spec: ManifestSpec = FIXED_MANIFEST,
-) -> int:
-    writer = EventWriter()
-    cancellation = {"requested": False}
-
-    def handle_signal(_signum: int, _frame: Any) -> None:
-        cancellation["requested"] = True
-
-    old_handlers: dict[int, Any] = {}
-    for number in (signal.SIGINT, signal.SIGTERM):
-        old_handlers[number] = signal.getsignal(number)
-        signal.signal(number, handle_signal)
-    try:
-        return _execute(
-            argv,
-            writer,
-            engine_factory,
-            lambda: cancellation["requested"],
-            manifest_spec,
-        )
-    finally:
-        for number, old_handler in old_handlers.items():
-            signal.signal(number, old_handler)
+class InvalidConfiguration(ValueError):
+    pass
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+class InvalidRequest(ValueError):
+    pass
+
+
+def run(declaration, payload, emit):
+    if declaration["revision"] != FIXED_MANIFEST.revision or declaration["repository"] != MODEL_REPOSITORY:
+        raise ValueError("incorrect music binding")
+    writer = EventWriter(payload.get("runID"), emit)
+    code = _execute(payload, writer, ExportedMRT2, lambda: False, FIXED_MANIFEST)
+    terminal = writer.terminal or {}
+    if code or terminal.get("type") != "result":
+        error = {"configuration": InvalidConfiguration, "invalidRequest": InvalidRequest}.get(terminal.get("kind"), EngineFailure)
+        raise error("music execution failed")
+    return json.dumps(terminal, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def release():
+    # _generate closes the export in finally, before the pending result can be committed.
+    pass

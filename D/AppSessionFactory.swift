@@ -163,7 +163,7 @@ enum AppSessionFactory {
                 let reference = ModelReference(directory: directory, revision: MRT2BackendConfiguration.registeredModelRevision)
                 let audio = AudioRequest(prompt: "Model registration", seed: 42,
                                          noteSequence: .init(durationFrames: 100, notes: nil))
-                _ = try await musicBackend.estimate(InferenceRequest(model: reference, input: .audio(audio)))
+                _ = try await musicBackend.inspectForRegistration(InferenceRequest(model: reference, input: .audio(audio)))
                 return reference
             }
         } else { validateMusicModel = nil }

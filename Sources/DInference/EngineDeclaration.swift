@@ -41,7 +41,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     }
     public struct Display: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
-        public let engineLabel, precisionKey: String?
+        public let engineLabel, precisionKey, operationTitle: String?
         public let parameterCount: UInt64?
         public let distilled: Bool?
     }

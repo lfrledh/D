@@ -1,0 +1,111 @@
+{
+  "files": [
+    {
+      "digestAlgorithm": "sha256",
+      "path": "models/mrt2_small/mrt2_small.mlxfn",
+      "sha256": "1a70b0de30b3e6ad054fe6a61a7765408f01127628e6362c1abc328809a3c422",
+      "size": 455654550
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "models/mrt2_small/mrt2_small_state.safetensors",
+      "sha256": "23f1e05a6beea306fe39970bd61193f2d3e5fbd8f08af93570bda4ca9ec33255",
+      "size": 8676998
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "resources/musiccoca/mapper.tflite",
+      "sha256": "2f9743cc8f121a588b69c7f4d79a2a4111ce81864cbde8830054cd5e97f3d717",
+      "size": 86166664
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "resources/musiccoca/pretrained_vector_quantizer.tflite",
+      "sha256": "7a8a19e2119ad405818eae84a331a970f1a582b3389d4bfd27814f75b455a444",
+      "size": 72422108
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "resources/musiccoca/spm.model",
+      "sha256": "ff325a99b61ba5726cf6437cde6eefbb633dbaa363a684f7a97ed99b55202cca",
+      "size": 517448
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "resources/musiccoca/text_encoder.tflite",
+      "sha256": "e1222e3418cbe8cc2623939571bae8e9ab6f0d511404b0d83da69f4e6e11b272",
+      "size": 418674324
+    }
+  ],
+  "display": {
+    "family": "Magenta RealTime",
+    "name": "Magenta Realtime 2 · Small",
+    "precision": "export-v1",
+    "purposeKey": "workflow.operation.d.music.generate.detail",
+    "engineLabel": "google/magenta-realtime-2 · mrt2_small",
+    "operationTitle": "MRT2 small/export-v1"
+  },
+  "engine": {
+    "minVersion": 1,
+    "config": {
+      "frameRate": 25,
+      "channels": 2,
+      "sampleRate": 48000
+    },
+    "id": "mlx.audio.mrt2"
+  },
+  "tasks": [
+    {
+      "task": "music.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        },
+        "notes": {
+          "required": false
+        }
+      },
+      "output": {
+        "format": "audio/wav",
+        "channels": 2,
+        "sampleRate": 48000
+      },
+      "parameters": [
+        {
+          "id": "durationFrames",
+          "type": "integer",
+          "min": 1,
+          "max": 400,
+          "default": 100,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.music.generate.field.durationFrames"
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "min": 0,
+          "max": 4294967295,
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.generate.field.seed"
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "baseBytes": 3221225472,
+    "bytesPerFrame": 46080
+  },
+  "residency": [
+    "full"
+  ],
+  "preparation": [],
+  "verification": [
+    "MusicMigrationProbe",
+    "MRT2BackendTests"
+  ],
+  "id": "mrt2-small-export-v1",
+  "repository": "google/magenta-realtime-2",
+  "revision": "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
+  "offered": true
+}

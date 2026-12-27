@@ -11,20 +11,20 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     private let bind: @Sendable (InferenceRequest) throws -> InferenceRequest
     public let declarations: [EngineDeclaration]
 
-    static func catalog(id: String) throws -> (EngineRegistration, [EngineDeclaration]) {
+    static func catalog(id: String, mode: EngineRegistration.Mode = .native) throws -> (EngineRegistration, [EngineDeclaration]) {
         guard let url = Bundle.module.url(forResource: "engine-catalog", withExtension: "json") else {
             throw InferenceFailure.unknownBackend(id)
         }
         let catalog = try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
-        guard let row = catalog.engines.first(where: { $0.id == id && $0.mode == .native }) else {
+        guard let row = catalog.engines.first(where: { $0.id == id && $0.mode == mode }) else {
             throw InferenceFailure.unknownBackend(id)
         }
         return (row, catalog.models.filter { $0.engine.id == id })
     }
 
-    init(implementation: Implementation, id: String, directory: URL,
+    init(implementation: Implementation, id: String, directory: URL, mode: EngineRegistration.Mode = .native,
          project: @escaping @Sendable (InferenceRequest, [EngineDeclaration]) throws -> EngineInvocation) throws {
-        let (engine, models) = try Self.catalog(id: id)
+        let (engine, models) = try Self.catalog(id: id, mode: mode)
         declarations = models
         self.implementation = implementation
         // The build checks these keys against both language bundles. The backend

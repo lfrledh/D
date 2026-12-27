@@ -1,0 +1,8 @@
+[
+  {
+    "url": "https://huggingface.co/google/magenta-realtime-2/raw/010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc/README.md",
+    "sha256": "432cb52a3c115ac32ba1664713ebe061218cfaeffd008e97ff26f6dc0ddf4c71",
+    "revision": "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
+    "evidence": "fixedPublisherModelCard"
+  }
+]
