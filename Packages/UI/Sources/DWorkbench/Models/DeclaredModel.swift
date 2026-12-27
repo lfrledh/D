@@ -8,7 +8,7 @@ struct DeclaredModel: Sendable {
     let schema: EngineTaskSchema
     var task: EngineTask { schema.task }
     var id: String { "d.engine." + task.rawValue + "." + model.id }
-    var identity: String { kind.rawValue + ":" + model.id }
+    var identity: String { kind.rawValue + ":" + model.revision }
     var ordered: Bool { task == .text && schema.inputs["messages"] != nil }
     var kind: WorkflowModelKind {
         switch task {

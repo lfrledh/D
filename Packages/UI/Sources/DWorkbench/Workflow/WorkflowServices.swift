@@ -480,7 +480,7 @@ import ImageIO
         guard !languageCallActive, bindings.isEmpty, let operation = registry.operation(context.node.operationID) else { throw DIssue("操作未注册或上一模型租约未释放。", code: "workflow.issue.operationOrModelActive") }
         try registry.validate(context.node)
         try registry.validateInputs(context.inputs, node: context.node, connectedPorts: Set(context.inputs.keys))
-        if pending[context.stepID] != nil { try checkRewriteOwner(context) }
+        if pending[context.stepID] != nil { try context.checkPublicationOwner(publicationContexts[context.stepID]) }
         languageCallActive = true
         if recordedExecutionStep != context.stepID {
             recordedExecutionStep = context.stepID; recordedExecutions.removeAll(keepingCapacity: false)
@@ -1148,15 +1148,6 @@ import ImageIO
         }
     }
 
-    private func checkRewriteOwner(_ context: WorkflowExecutionContext) throws {
-        let owner = publicationContexts[context.stepID]
-        guard context.node.operationID == "d.text.rewrite" ||
-                owner?.node.operationID == "d.text.rewrite" else { return }
-        guard let owner, owner.node == context.node, owner.inputs == context.inputs,
-              owner.address == context.address, owner.graphID == context.graphID else {
-            throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
-        }
-    }
 
     private func rewriteFailure(_ raw: WorkflowAssetReference, end: WorkflowLanguageEnd?) -> WorkflowOutputValidationFailure {
         let reason = end.flatMap { $0.interrupted ? $0 : nil } ?? WorkflowLanguageEnd(.invalidOutput)
@@ -1166,7 +1157,7 @@ import ImageIO
     private func publish(_ context: WorkflowExecutionContext,
                          retainingPartial: Bool = false) async throws -> WorkflowAssetReference {
         let stored = pending[context.stepID]
-        if stored?.languageContent != nil { try checkRewriteOwner(context) }
+        if stored?.languageContent != nil { try context.checkPublicationOwner(publicationContexts[context.stepID]) }
         let reference = try await publishBytes(context)
         if context.node.operationID == "d.text.rewrite", !retainingPartial,
            let stored, stored.languageContent != nil || stored.mediaType != "text/plain" {
@@ -1205,6 +1196,11 @@ import ImageIO
             imageCandidateParents.removeValue(forKey: context.stepID)
             return result.record.reference
         } catch {
+            if (error as? DIssue)?.code == "project.failure.imageDeclarationOrDecodeMismatch",
+               content.request?.input.capability == .imageGeneration {
+                pending.removeValue(forKey: context.stepID)
+                throw error
+            }
             if ["audio/wav", "video/mp4", PitchAnalysisResult.mediaType].contains(content.mediaType) {
                 // A corrupt artifact or cancelled decode will not become valid by retrying the disk.
                 let retryable: Bool
@@ -1474,7 +1470,7 @@ import ImageIO
             guard context.address == nil, context.graphID == nil else {
                 throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
             }
-            try checkRewriteOwner(context)
+            try context.checkPublicationOwner(publicationContexts[context.stepID])
             return ["output": .asset(try await publish(context))]
         }
         if DeclaredModel.route(context.node.operationID) != nil {

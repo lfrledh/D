@@ -7,7 +7,7 @@
     "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3888,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowCheckpointValidation.swift": 1605,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowController.swift": 3149,
-    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowServices.swift": 1565,
+    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowServices.swift": 1561,
     "Packages/UI/Sources/UI/State/ModelLibraryModel.swift": 2007,
     "Packages/UI/Sources/UI/Views/Chat/ChatWorkbenchView.swift": 4259,
     "Packages/UI/Sources/UI/Views/Quick/DualWorkbenchView.swift": 2633,

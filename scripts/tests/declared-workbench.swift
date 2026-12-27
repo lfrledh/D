@@ -16,6 +16,8 @@ private actor ProbeEngine: ModelEngine {
     let media: URL
     var calls = 0
     var releasing = 0
+    var wrongSize = false
+    func wrongShape() { wrongSize = true }
     var block = false
     func slow() { block = true }
     init(media: URL) { self.media = media }
@@ -64,7 +66,7 @@ private actor ProbeEngine: ModelEngine {
         switch call.task {
         case .video: try FileManager.default.copyItem(at: media.appendingPathComponent("synthetic.mp4"), to: url)
         case .image:
-            let context = CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+            let context = CGContext(data: nil, width: wrongSize ? 300 : 320, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
             let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)!
             CGImageDestinationAddImage(dest, context.makeImage()!, nil)
@@ -150,7 +152,25 @@ private actor ProbeEngine: ModelEngine {
         let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 64),
                                            decideLowMemory: { _ in .allowOnce })
         let session = WorkbenchSession(engine: runtime, backendID: spec.engine.id,
-            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in },
+            modelAdapters: [.init(kind: route.kind, modelRevision: spec.revision, operationID: route.id,
+                title: spec.display.name, backendID: spec.engine.id, validateModel: { url in
+                    let model = ModelReference(directory: url, revision: spec.revision)
+                    _ = try await engine.inspect(model, residency: .full, declaration: spec)
+                    return model
+                })])
+        let defaults = UserDefaults(suiteName: "probe-" + UUID().uuidString)!
+        let project = ProjectSession(sessionFactory: { _ in session }, settings: defaults, modelLibrary: library)
+        let fixture = root.appendingPathComponent(spec.id + ".dproject")
+        if reopen {
+            try check(await project.openProject(at: fixture) != nil, "selector reopen")
+        } else {
+            await project.createProject(at: fixture)
+        }
+        let selection = try await project.selectWorkflowInstallation(id: id)
+        try check(selection.id == route.identity && project.workflowInstallationID(for: selection.id) == id, "selection identity")
+        try check(await project.requestClose(), "close selector")
+        print("OK selection", route.task)
         let service: @MainActor () -> WorkflowServices = {
             WorkflowServices(store: store, session: session, installationBookmark: { _ in id }) { kind, identity in
                 try check(kind == route.kind && identity == route.identity, "wrong selection")
@@ -196,7 +216,24 @@ private actor ProbeEngine: ModelEngine {
         let execution = service()
         try execution.beginPlan()
         do {
-            let result = try await execution.executeCall(.init(node: node, stepID: UUID(), inputs: inputs, graphID: graph.id))
+            let step = UUID()
+            let call = WorkflowExecutionContext(node: node, stepID: step, inputs: inputs, graphID: graph.id)
+            if route.task == .image {
+                execution.publicationCheckpoint = { stage in
+                    if case .assetDurable = stage { throw ProjectStoreError.io("fixture") }
+                }
+                do { _ = try await execution.executeCall(call); throw Failure("expected failed publication") }
+                catch is WorkflowSaveFailure {}
+                execution.publicationCheckpoint = nil
+                var changed = node
+                changed.parameters["prompt"] = .text("unrelated")
+                do {
+                    _ = try await execution.executeCall(.init(node: changed, stepID: step, inputs: inputs, graphID: graph.id))
+                    throw Failure("reused output for unrelated prompt")
+                } catch let issue as DIssue where issue.code == "workflow.issue.noFrozenCallSave" {}
+                try check(execution.hasPendingPublication(stepID: step), "lost pending owner")
+            }
+            let result = try await execution.executeCall(call)
             guard case .outputs(let values) = result, let ref = values["output"]?.asset,
                   ref.kind == route.output else { throw Failure("output") }
             await execution.finish()
@@ -235,7 +272,19 @@ private actor ProbeEngine: ModelEngine {
             try check(response?.reasoningText == "a" && response?.finalText == "b", "chat: \(chat.error ?? "")")
             print("OK chat")
         }
-        let completed = route.ordered ? 3 : 2
+        if route.task == .image {
+            await engine.wrongShape()
+            let step = UUID()
+            let service = service()
+            try service.beginPlan()
+            do {
+                _ = try await service.executeCall(.init(node: node, stepID: step, inputs: inputs, graphID: graph.id))
+                throw Failure("bad image accepted")
+            } catch let issue as DIssue where issue.code == "project.failure.imageDeclarationOrDecodeMismatch" {}
+            try check(!service.hasPendingPublication(stepID: step), "invalid output offered for retry")
+            await service.finish()
+        }
+        let completed = route.ordered || route.task == .image ? 3 : 2
         try check(await engine.calls == completed, "duplicate or missing execution")
         await engine.slow()
         quick.start()
