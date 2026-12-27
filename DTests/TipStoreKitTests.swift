@@ -4,6 +4,7 @@ import CryptoKit
 import Security
 import StoreKit
 import StoreKitTest
+import DWorkbench
 import Testing
 @testable import UI
 import SwiftUI
@@ -15,6 +16,62 @@ private final class TipStoreKitBundle: NSObject { }
 /// Actual StoreKit APIs under an explicit Xcode local configuration. No App Store account or charge.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["D_STOREKIT_TESTS"] == "1"), .serialized)
 @MainActor struct TipStoreKitTests {
+    /// Two local app-host processes. Read back the journal before any history reload.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_RENAME_STAGE"] != nil))
+    func renamePreservesDownloadAndReceipt() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let uuid = try #require(env["D_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)))
+        let stage = try #require(env["D_RENAME_STAGE"])
+        let bundle = try #require(Bundle.main.bundleIdentifier)
+        let display = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        let executable = try #require(Bundle.main.executableURL).lastPathComponent
+        try #require(bundle.hasPrefix("first-test.D.preview.") && bundle.hasSuffix(".D"))
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: true).appendingPathComponent("Rename-" + uuid.uuidString)
+        let file = root.appendingPathComponent("tips.json")
+        let checkpoint = root.appendingPathComponent("checkpoint.json")
+        let libraryState = root.appendingPathComponent("state")
+        let destination = root.appendingPathComponent("files")
+        if stage == "before" {
+            try #require(!FileManager.default.fileExists(atPath: root.path))
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            let library = try await ModelLibrary(stateDirectory: libraryState)
+            try await library.configureRoot(at: destination)
+            try await library.pauseQueue()
+            let tasks = try await library.enqueueDownloads(["qwen35-9b-q4"], startIfIdle: false)
+            let id = try #require(tasks.first).id
+            try await library.pauseDownload(id)
+            let snapshot = await library.snapshot()
+            try #require(snapshot.downloads.count == 1 && snapshot.downloads.first?.state == .paused)
+            try await library.shutdown()
+            let session = try testSession(); defer { session.clearTransactions() }
+            let store = owner(root); store.start(); await store.loadProducts()
+            try #require(store.localTest)
+            store.selectedID = try #require(store.products.first?.id)
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; defer { window.close() }
+            await store.purchase(confirmIn: window)
+            try #require(store.status == .thanked && store.attempts.count == 1)
+            let receipt = try #require(receiptRecords(file).keys.first)
+            let data = ["bundle":bundle, "display":display, "executable":executable, "id":id.uuidString, "receipt":receipt]
+            try JSONEncoder().encode(data).write(to: checkpoint, options: .withoutOverwriting)
+        } else {
+            try #require(stage == "after")
+            let data = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: checkpoint))
+            try #require(data["bundle"] == bundle && data["display"] != display && data["executable"] != executable)
+            let library = try await ModelLibrary(stateDirectory: libraryState)
+            let tasks = await library.snapshot().downloads
+            try #require(tasks.count == 1 && tasks[0].id.uuidString == data["id"])
+            #expect(tasks[0].catalogID == "qwen35-9b-q4" && tasks[0].state == .paused)
+            try await library.shutdown()
+            let store = owner(root)
+            #expect(store.attempts.count == 1 && store.attempts.values.first?.phase == .completed)
+            let saved = try receiptRecords(file)
+            #expect(saved.count == 1 && saved.keys.first == data["receipt"])
+        }
+        print("RENAME_HOST \(stage) \(display) \(executable) \(bundle) paused=1 savedTip=1")
+    }
+
     @Test func explicitAdditionalPurchaseKeepsPendingAndDisplaysNewVerifiedResult() async throws {
         let session = try testSession(); defer { session.clearTransactions() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-additional-" + UUID().uuidString)
@@ -43,8 +100,22 @@ private final class TipStoreKitBundle: NSObject { }
         #expect(store.status == .thanked && store.hasConfirmedLatestPurchase && store.needsAdditionalConfirmation)
         await store.purchase(confirmIn: window, confirmation: confirmed)
         #expect(session.allTransactions().count == 2)
+        var received = [UInt64](), rejected = 0
+        let monitor = Task { @MainActor in
+            for await event in Transaction.updates {
+                if Task.isCancelled { return }
+                switch event {
+                case .verified(let transaction): received.append(transaction.id)
+                case .unverified: rejected += 1
+                }
+            }
+        }
+        defer { monitor.cancel() }
+        await Task.yield()
         try session.approveAskToBuyTransaction(identifier: old.identifier)
         try await wait("old pending verified update", store: store) { (try? receiptRecords(url))?.count == 2 }
+        let liveCount = try receiptRecords(url).count
+        print("TIP_PENDING_UPDATES old=\(old.identifier) verified=\(received) unverified=\(rejected) receiptsBeforeHistory=\(liveCount)")
         await store.recoverHistory(recheckAccount: true)
         #expect(store.hasConfirmedLatestPurchase && store.attempts.values.filter { $0.phase == .pending }.count == 1)
         #expect(store.attempts.values.filter { $0.phase == .completed }.count == 1)
@@ -54,7 +125,7 @@ private final class TipStoreKitBundle: NSObject { }
         #expect(cold.attempts.count == 2 && cold.hasConfirmedLatestPurchase && cold.needsAdditionalConfirmation)
         #expect(try receiptRecords(url).keys.sorted() == records.keys.sorted())
         #expect(session.allTransactions().count == 2)
-        print("TIP_ADDITIONAL_LOCAL cancelNewCalls=0 confirmNewCalls=1 attempts=2 receipts=2 coldNoRepurchase=true")
+        print("TIP_ADDITIONAL_LOCAL cancelNewCalls=0 confirmNewCalls=1 attempts=\(store.attempts.count) receipts=\(records.count) coldNoRepurchase=\(session.allTransactions().count == 2)")
     }
     @Test(arguments: ["USD", "EUR", "GBP", "JPY", "CNY"])
     func localStorefrontReturnsApprovedTierAmountsWithItsOwnFormatting(currency: String) async throws {
@@ -1085,13 +1156,13 @@ private final class TipStoreKitBundle: NSObject { }
         try #require(app.environment == .xcode && app.bundleID == Bundle.main.bundleIdentifier)
         let product = try #require(try await Product.products(for: ["d.localtest.tip.tier1"]).first)
         try #require(product.id == "d.localtest.tip.tier1" && product.type == .consumable)
-        var revokedIDs: [UInt64] = [], updateTotal = 0, updateUnverified = 0
+        var revokedIDs: [UInt64] = [], verifiedIDs: [UInt64] = [], updateTotal = 0, updateUnverified = 0
         let observer = Task { @MainActor in
             for await result in Transaction.updates {
                 if Task.isCancelled { return }
                 updateTotal += 1
                 switch result {
-                case .verified(let t): if t.revocationDate != nil { revokedIDs.append(t.id) }
+                case .verified(let t): verifiedIDs.append(t.id); if t.revocationDate != nil { revokedIDs.append(t.id) }
                 case .unverified: updateUnverified += 1
                 }
             }
@@ -1117,6 +1188,22 @@ private final class TipStoreKitBundle: NSObject { }
         let automaticUnverifiedDelta = updateUnverified - beforeRefundUnverified
         let systemRevoked = session.allTransactions().first { UInt64($0.identifier) == purchase.id }?.cancelDate != nil
         // History reads happen only after the automatic observation is frozen.
+        #expect(automaticIDs.contains(purchase.id), "The raw automatic path must deliver the refund without explicit history reads")
+        // Keep the captured refund window independent of a control event and history reads.
+        // The same iterator should also see approval of a subsequent pending purchase.
+        let control = try #require(try await Product.products(for: ["d.localtest.tip.tier2"]).first)
+        session.askToBuyEnabled = true
+        guard case .pending = try await control.purchase(confirmIn: window) else {
+            Issue.record("Missing local pending approval control"); return
+        }
+        let pending = try #require(session.allTransactions().first { $0.pendingAskToBuyConfirmation })
+        try session.approveAskToBuyTransaction(identifier: pending.identifier)
+        for _ in 0..<100 {
+            if verifiedIDs.contains(UInt64(pending.identifier)) { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        print("TIP_LIVE_CONTROL pending=\(pending.identifier) seen=\(verifiedIDs) revoked=\(revokedIDs) unverified=\(updateUnverified)")
+        #expect(verifiedIDs.contains(UInt64(pending.identifier)))
         var historyTargetRevoked = false
         for await result in Transaction.all {
             if case .verified(let t) = result, t.id == purchase.id { historyTargetRevoked = t.revocationDate != nil }
@@ -1127,7 +1214,6 @@ private final class TipStoreKitBundle: NSObject { }
         }
         print("TIP_RAW_REFUND id=\(purchase.id) preTotal=\(beforeRefundTotal) updateDelta=\(automaticDelta) unverifiedDelta=\(automaticUnverifiedDelta) automaticRevoked=\(automaticIDs) systemRevoked=\(systemRevoked) historyRevoked=\(historyTargetRevoked) latestRevoked=\(latestTargetRevoked)")
         #expect(systemRevoked && historyTargetRevoked && latestTargetRevoked)
-        #expect(automaticIDs.contains(purchase.id), "The raw automatic path must deliver the refund without explicit history reads")
     }
 
     @Test func verifiedFinishedConsumablesRestoreFromStoreKitAfterLocalJournalLoss() async throws {
