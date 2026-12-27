@@ -155,6 +155,36 @@
       "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
       "tasks": [
         {
+          "conditions": [
+            {
+              "forbid": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "scalableKlein4B"
+              }
+            },
+            {
+              "require": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "referenceKlein4B"
+              }
+            },
+            {
+              "fixed": {
+                "height": 512,
+                "width": 512
+              },
+              "forbid": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "verified512"
+              }
+            }
+          ],
           "inputs": {
             "prompt": {
               "required": true
@@ -387,6 +417,36 @@
       "revision": "ef52ee019fd1d0e75ae4deb40476ba65989716d7",
       "tasks": [
         {
+          "conditions": [
+            {
+              "forbid": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "scalableKlein4B"
+              }
+            },
+            {
+              "require": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "referenceKlein4B"
+              }
+            },
+            {
+              "fixed": {
+                "height": 512,
+                "width": 512
+              },
+              "forbid": [
+                "references"
+              ],
+              "when": {
+                "executionProfile": "verified512"
+              }
+            }
+          ],
           "inputs": {
             "prompt": {
               "required": true

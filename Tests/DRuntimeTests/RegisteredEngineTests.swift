@@ -93,7 +93,7 @@ private struct Fixture {
     }
     func runtime(_ probe: Probe, _ decide: @escaping @Sendable (LowMemoryProposal) async -> LowMemoryDecision) throws -> InferenceRuntime {
         let adapter = try RegisteredEngine(id: spec.engine.id, versions: [spec.engine.id: 2], engine: probe,
-                                           models: [spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
+                                           models: [spec], languageKeys: keys, authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
         return try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: 192), decideLowMemory: decide)
     }
 }
@@ -142,7 +142,7 @@ private struct Fixture {
         let value = try Fixture(.video)
         let probe = Probe()
         let adapter = try RegisteredEngine(id: value.spec.engine.id, versions: [value.spec.engine.id: 2], engine: probe,
-                                           models: [value.spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
+                                           models: [value.spec], languageKeys: keys, authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
         let host = try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: budget),
                                         decideLowMemory: { _ in .allowOnce })
         let request = try InferenceRequest(model: value.model, input: value.request().input, loadingSelection: .automatic)
@@ -153,6 +153,22 @@ private struct Fixture {
         #expect(request.memoryBudgetBytes == nil)
         #expect(job?.memoryBudgetBytes == budget)
         #expect(job?.invocation.residency == (budget == 64 ? .low : .full))
+    }
+
+    @Test func explicitFolderNeverInventsAnInstallation() throws {
+        let value = try Fixture(.image)
+        let request = try InferenceRequest(
+            model: .init(directory: value.model.directory, revision: value.model.revision),
+            input: value.request().input, memoryBudgetBytes: 64)
+        #expect(throws: InferenceFailure.self) { try EngineJob(request: request, declaration: value.spec, seal: "v1") }
+        #expect(throws: InferenceFailure.self) {
+            try EngineJob(request: request, declaration: value.spec, seal: "v1",
+                          access: .folder(value.model.directory.appendingPathComponent("other")))
+        }
+        let job = try EngineJob(request: request, declaration: value.spec, seal: "v1",
+                                access: .folder(value.model.directory))
+        #expect(job.model.installationID == nil)
+        #expect(!EngineAccess.folder(value.model.directory).permits(value.model))
     }
 
     @Test func rejectConflictingInputsAndUnrelatedResults() throws {
@@ -186,7 +202,7 @@ private struct Fixture {
         }
         try spec.validate(engines: ["engine": 2], keys: keys)
         let adapter = try RegisteredEngine(id: "engine", versions: ["engine": 2], engine: Probe(),
-                                           models: [spec], languageKeys: keys, authorize: { _ in FileManager.default.temporaryDirectory })
+                                           models: [spec], languageKeys: keys, authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
         #expect(adapter.descriptor.capabilities.isEmpty)
     }
 

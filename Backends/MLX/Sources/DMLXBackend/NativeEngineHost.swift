@@ -4,7 +4,7 @@ import Foundation
 
 /// Only the editor still speaks in task-specific values. Normalize them before
 /// asking the registered engine anything. No secondary admission or compute path.
-public struct NativeEngineHost<Implementation: ModelEngine>: InferenceExecutionPlanning {
+public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBackend {
     public var descriptor: BackendDescriptor { registration.descriptor }
     let implementation: Implementation
     private let registration: RegisteredEngine
@@ -34,16 +34,24 @@ public struct NativeEngineHost<Implementation: ModelEngine>: InferenceExecutionP
         })
         registration = try RegisteredEngine(id: id, versions: [id: engine.version], engine: implementation,
             models: models, languageKeys: keys) { request in
-                guard request.model.directory.isFileURL, request.model.directory.path.hasPrefix("/"),
-                      request.model.installationID != nil else {
+                guard request.model.directory.isFileURL, request.model.directory.path.hasPrefix("/") else {
                     throw InferenceFailure.inputIntegrityChanged("Invalid execution scope")
                 }
-                return directory
+                return (directory, request.model.installationID == nil ? .folder(request.model.directory) : .installation)
             }
         bind = { request in
             try request.validate()
-            let call = try project(request, models)
-            guard let spec = models.first(where: { $0.id == call.modelID }),
+            let call: EngineInvocation
+            if case .declared(let frozen) = request.input {
+                guard request.model.installationID != nil, request.model.revision != nil,
+                      frozen.outputDirectory.absoluteURL == directory.absoluteURL else {
+                    throw InferenceFailure.inputIntegrityChanged("Missing installed model or changed workspace")
+                }
+                call = frozen
+            } else {
+                call = try project(request, models)
+            }
+            guard let spec = models.first(where: { $0.id == call.modelID && $0.offered }),
                   request.model.revision == nil || request.model.revision == spec.revision,
                   call.method == request.explicitLowMemoryMethod, call.task.capability == request.input.capability else {
                 throw InferenceFailure.inputIntegrityChanged("Frozen execution binding changed")
@@ -52,7 +60,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: InferenceExecutionP
             // Scope those references to this call only. Never persist that scope,
             // replace an existing installation, or obtain access to another URL.
             let scoped = ModelReference(directory: request.model.directory, revision: spec.revision,
-                                        installationID: request.model.installationID ?? request.id)
+                                        installationID: request.model.installationID)
             let budget = request.memoryBudgetBytes ?? ResourceBudgetPolicy()
                 .inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
             return InferenceRequest(id: request.id, model: scoped, input: .declared(call),

@@ -1,15 +1,18 @@
 import DInference
 import Foundation
 
+/// The scheduler must bind its own budget even while the editor still sends typed inputs.
+public protocol DeclaredEngineBackend: InferenceExecutionPlanning {}
+
 /// One adapter per engine in the existing scheduler. Only application assembly supplies
 /// the engine instance. Neither a saved request nor a model directory can register code.
-public actor RegisteredEngine: InferenceExecutionPlanning {
+public actor RegisteredEngine: DeclaredEngineBackend {
     public nonisolated let descriptor: BackendDescriptor
     private let declarations: [String: EngineDeclaration]
     private let engine: any ModelEngine
     /// Supplied by the application, not the archive. Recheck the live installation,
     /// input grants and output workspace at each boundary, including after a prompt.
-    private let authorize: @Sendable (InferenceRequest) async throws -> URL
+    private let authorize: @Sendable (InferenceRequest) async throws -> (URL, EngineAccess)
     private struct Admission {
         let job: EngineJob
         let spec: EngineDeclaration
@@ -20,7 +23,7 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
 
     public init(id: String, versions: [String: Int], engine: any ModelEngine,
                 models: [EngineDeclaration], languageKeys: Set<String>,
-                authorize: @escaping @Sendable (InferenceRequest) async throws -> URL) throws {
+                authorize: @escaping @Sendable (InferenceRequest) async throws -> (URL, EngineAccess)) throws {
         self.authorize = authorize
         guard let version = versions[id], version > 0, !models.isEmpty else {
             throw InferenceFailure.unknownBackend(id)
@@ -40,17 +43,18 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
 
     private func inspect(_ request: InferenceRequest) async throws -> (EngineDeclaration, EngineInspection, EngineJob) {
         guard case .declared(let call) = request.input, let spec = declarations[call.modelID], spec.offered,
-              request.model.revision == spec.revision, request.model.installationID != nil else {
+              request.model.revision == spec.revision else {
             throw InferenceFailure.invalidRequest("Unknown model binding")
         }
         try Task.checkCancellation()
-        guard try await authorize(request).absoluteURL == call.outputDirectory.absoluteURL else {
+        let (output, access) = try await authorize(request)
+        guard access.permits(request.model), output.absoluteURL == call.outputDirectory.absoluteURL else {
             throw InferenceFailure.inputIntegrityChanged("Output workspace changed")
         }
         try Task.checkCancellation()
         let inspection = try await engine.inspect(request.model, residency: call.residency, declaration: spec)
         try Task.checkCancellation()
-        let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal)
+        let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal, access: access)
         return (spec, inspection, job)
     }
 
@@ -73,7 +77,7 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
 
     public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
         if admission?.job.model != request.model { _ = try await estimate(request) }
-        guard let prior = admission, prior.job == (try EngineJob(request: request, declaration: prior.spec, seal: prior.job.seal))
+        guard let prior = admission, prior.job == (try await inspect(request)).2
         else { throw InferenceFailure.invalidRequest("Unmatched admission") }
         return try prior.choices.compactMap { choice in
             guard let method = choice.method else { return nil }

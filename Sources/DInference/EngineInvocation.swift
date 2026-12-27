@@ -151,6 +151,22 @@ public struct EnginePreparation: Codable, Sendable {
     }
 }
 
+/// A standalone validation or CLI call has a scoped folder, never a fabricated installation.
+/// This capability comes from the host, not the serialized request.
+public enum EngineAccess: Sendable {
+    case installation
+    case folder(URL)
+
+    public func permits(_ model: ModelReference) -> Bool {
+        switch self {
+        case .installation: model.installationID != nil
+        case .folder(let url):
+            model.installationID == nil && url.isFileURL && url.path.hasPrefix("/") &&
+                url.absoluteURL == model.directory.absoluteURL
+        }
+    }
+}
+
 public struct EngineJob: Codable, Sendable, Equatable {
     public let id: UUID
     public let model: ModelReference
@@ -158,10 +174,10 @@ public struct EngineJob: Codable, Sendable, Equatable {
     public let memoryBudgetBytes: UInt64
     public let seal: String
 
-    public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String) throws {
+    public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String, access: EngineAccess = .installation) throws {
         guard case .declared(let frozen) = request.input,
               let budget = request.memoryBudgetBytes, budget > 0, !seal.isEmpty,
-              request.model.revision == declaration.revision, request.model.installationID != nil else {
+              request.model.revision == declaration.revision, access.permits(request.model) else {
             throw InferenceFailure.invalidRequest("Missing engine binding")
         }
         try request.validate()

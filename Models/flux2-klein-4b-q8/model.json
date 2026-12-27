@@ -211,6 +211,36 @@
           ],
           "limit": 4194304
         }
+      ],
+      "conditions": [
+        {
+          "when": {
+            "executionProfile": "scalableKlein4B"
+          },
+          "forbid": [
+            "references"
+          ]
+        },
+        {
+          "when": {
+            "executionProfile": "referenceKlein4B"
+          },
+          "require": [
+            "references"
+          ]
+        },
+        {
+          "when": {
+            "executionProfile": "verified512"
+          },
+          "forbid": [
+            "references"
+          ],
+          "fixed": {
+            "width": 512,
+            "height": 512
+          }
+        }
       ]
     }
   ],

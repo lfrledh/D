@@ -48,7 +48,8 @@ struct LocalImageModelInventory: Sendable {
 
         static func bundled(revision: String? = nil) throws -> Self {
             let expected = revision ?? LocalImageModelInventory.revision
-            guard let row = LocalImageModelInventory.kleinBundles[expected], row.offered else {
+            guard let row = LocalImageModelInventory.kleinBundles[expected],
+                  try MLXImageBackend.catalog(id: KleinEngine.id).1.contains(where: { $0.revision == expected && $0.offered }) else {
                 throw InferenceFailure.invalidRequest("Unsupported image model revision.")
             }
             let resource = row.resource

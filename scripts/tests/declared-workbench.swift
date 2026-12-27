@@ -147,7 +147,7 @@ private actor ProbeEngine: ModelEngine {
                   ProjectFiles.taskOwner(call.outputDirectory.lastPathComponent) == request.id else {
                 throw Failure("unowned input or output")
             }
-            return call.outputDirectory
+            return (call.outputDirectory, .installation)
         }
         let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 64),
                                            decideLowMemory: { _ in .allowOnce })

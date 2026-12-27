@@ -15,7 +15,7 @@
   "Packages/UI/Sources/DWorkbench/Models/ModelACEPreparation.swift": 10,
   "Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift": 666,
   "Packages/UI/Sources/DWorkbench/Models/ModelLibraryFiles.swift": 20,
-  "Packages/UI/Sources/DWorkbench/Models/ModelLibraryTypes.swift": 28,
+  "Packages/UI/Sources/DWorkbench/Models/ModelLibraryTypes.swift": 25,
   "Packages/UI/Sources/DWorkbench/Models/ModelVideoPreparation.swift": 4,
   "Packages/UI/Sources/DWorkbench/Models/ModelWanPreparation.swift": 16,
   "Packages/UI/Sources/DWorkbench/Models/TextModelProfiles.swift": 6,

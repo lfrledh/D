@@ -159,16 +159,16 @@ public enum WorkbenchModelAvailability {
         (catalogID != FluxDevRegistration.id || FluxDevRegistration.offered) &&
         CompiledTextRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         CompiledImageRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
-        KleinRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
+        DeclaredModel.supplied.first(where: { $0.id == catalogID })?.offered != false &&
             catalogID != "stable-audio-small-music" &&
             TextModelProfiles.definitions.first(where: { $0.catalogID == catalogID })?.offered != false
     }
 
     public static func offers(descriptorID: String) -> Bool {
+        if let model = DeclaredModel.supplied.first(where: { $0.id == descriptorID }) { return model.offered }
         if descriptorID == FluxDevRegistration.id { return FluxDevRegistration.offered }
         if let text = CompiledTextRegistration.all.first(where: { $0.id == descriptorID }) { return text.offered }
         if let image = CompiledImageRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
-        if let image = KleinRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
         switch descriptorID {
         case "sm-music", "sm-sfx", "medium", "audio.singing.qixuan": return false
@@ -179,9 +179,9 @@ public enum WorkbenchModelAvailability {
     // Old sound-editor references used the pinned SA3 revision across its three profiles.
     // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
     public static func offers(configurationIdentity: String) -> Bool {
+        if let offered = DeclaredModel.availability[configurationIdentity] { return offered }
         if configurationIdentity == "image:" + FluxDevRegistration.revision { return FluxDevRegistration.offered }
         if let image = CompiledImageRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
-        if let image = KleinRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if configurationIdentity.hasPrefix("text:") {
             if let text = CompiledTextRegistration.identity(configurationIdentity) { return text.offered }
             return TextModelProfiles.byRevision[String(configurationIdentity.dropFirst(5))]?.offered != false

@@ -72,13 +72,13 @@ public actor InferenceRuntime: InferenceEngine {
         guard !isClosed else { throw InferenceFailure.runtimeClosed }
         try request.validate()
         let budget = try configuration.budget(for: request)
+        guard let backend = backends[backendID] else { throw InferenceFailure.unknownBackend(backendID) }
         let admitted: InferenceRequest
-        if case .declared = request.input, request.memoryBudgetBytes == nil {
+        if backend is any DeclaredEngineBackend, request.memoryBudgetBytes == nil {
             // Resolve the host default only on the execution copy, including pressure retries.
             admitted = .init(id: request.id, model: request.model, input: request.input, memoryBudgetBytes: budget,
                              priority: request.priority, loadingSelection: request.loadingSelection)
         } else { admitted = request }
-        guard let backend = backends[backendID] else { throw InferenceFailure.unknownBackend(backendID) }
         guard backend.descriptor.capabilities.contains(request.input.capability) else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }

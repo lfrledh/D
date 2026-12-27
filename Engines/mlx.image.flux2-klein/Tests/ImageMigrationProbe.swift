@@ -13,8 +13,8 @@ struct ImageMigrationProbe {
         let textTokens: Int
     }
     @Test func exactProjectionWithoutWeights() throws {
-        let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]),
-                      isDirectory: true)
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]
+                      ?? FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path, isDirectory: true)
         let host = try MLXImageBackend(configuration: .init(artifactDirectory: dir, profile: .scalableKlein4B))
         for spec in host.declarations where spec.offered {
             let source = ModelReference(directory: dir.appendingPathComponent("model"), revision: spec.revision,
@@ -29,6 +29,20 @@ struct ImageMigrationProbe {
             guard case .declared(let call) = bound.input else { throw InferenceFailure.invalidRequest("Unbound image") }
             #expect(call.modelID == spec.id && call.seed == UInt64.max)
             #expect(try KleinEngine.arguments(call, residency: call.residency) == image)
+            let standalone = InferenceRequest(model: .init(directory: source.directory, revision: spec.revision),
+                input: .image(image), memoryBudgetBytes: 123)
+            #expect(try host.projected(standalone).model.installationID == nil)
+            #expect(throws: InferenceFailure.self) {
+                _ = try host.projected(standalone.replacingInput(bound.input))
+            }
+            for profile in [ImageExecutionCapability.verified512, .referenceKlein4B] {
+                #expect(throws: InferenceFailure.self) {
+                    _ = try spec.invocation(for: .image, inputs: call.inputs, parameters: [
+                        "executionProfile": .text(profile.profile.identifier), "height": .number(256)
+                    ], outputDirectory: call.outputDirectory)
+                }
+            }
+            #expect(try host.projected(bound) == bound)
             let reduced = try host.projected(request.lowMemoryRequest(method: .layered))
             #expect(try reduced == bound.lowMemoryRequest(method: .layered))
             #expect(throws: InferenceFailure.self) {

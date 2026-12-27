@@ -176,6 +176,7 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
     public struct Condition: Codable, Sendable, Equatable {
         public let when: [String: EngineScalar]
         public let require, hide, forbid: [String]?
+        public let fixed: [String: EngineScalar]?
     }
     public struct Product: Codable, Sendable, Equatable {
         public let factors: [String]
@@ -206,10 +207,13 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
         let allowed = ids.union(inputs.keys)
         for rule in conditions ?? [] {
             let targets = (rule.require ?? []) + (rule.hide ?? []) + (rule.forbid ?? [])
-            try requireModel(!targets.isEmpty && !rule.when.isEmpty && Set(targets).isSubset(of: allowed)
+            let fixed = Set((rule.fixed ?? [:]).keys)
+            try requireModel((!targets.isEmpty || !fixed.isEmpty) && fixed.isSubset(of: ids)
+                && fixed.isDisjoint(with: rule.forbid ?? []) && !rule.when.isEmpty && Set(targets).isSubset(of: allowed)
                 && Set(rule.when.keys).isSubset(of: ids), "condition")
             for p in parameters {
                 if let v = rule.when[p.id] { try p.check(v) }
+                if let v = rule.fixed?[p.id] { try p.check(v) }
             }
         }
         for limit in maxProduct ?? [] {
@@ -238,6 +242,10 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
         var required = Set(inputs.filter { $0.value.required }.keys)
         var forbidden = Set<String>()
         for rule in conditions ?? [] where rule.when.allSatisfy({ result[$0] == $1 }) {
+            for (key, fixed) in rule.fixed ?? [:] {
+                try requireModel(result[key] == fixed, key)
+                required.insert(key)
+            }
             required.formUnion(rule.require ?? [])
             forbidden.formUnion(rule.forbid ?? [])
         }
