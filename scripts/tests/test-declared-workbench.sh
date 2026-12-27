@@ -60,3 +60,7 @@ swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$bin" -F "$bin" \
 for mode in create reopen; do
     HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" "$mode"
 done
+# The only edits are to the throwaway resource copy above. A catalog error
+# must not prevent the registry from providing editors for saved projects.
+printf '{}' > "$root/UI_DWorkbench.bundle/Contents/Resources/release-model-catalog.json"
+HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" corrupt-index

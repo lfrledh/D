@@ -1,4 +1,5 @@
 import DInference
+import DRuntime
 import Flux2
 import Foundation
 import MLX
@@ -53,8 +54,8 @@ public actor DevImageEngine: ModelEngine {
         try Task.checkCancellation()
         let input = try NativeImageParameters.arguments(request.invocation, residency: request.invocation.residency)
         let inventory = try LocalFluxDevInventory.inspect(.init(model: request.model, input: .image(input)))
-        guard request.invocation.outputDirectory == configuration.artifactDirectory,
-              request.invocation.modelID == declaration.id, request.memoryBudgetBytes >= inventory.estimatedPeakBytes,
+        _ = try request.invocation.reservedTaskName(under: configuration.artifactDirectory, owner: request.id)
+        guard request.invocation.modelID == declaration.id, request.memoryBudgetBytes >= inventory.estimatedPeakBytes,
               try ModelExecutionSeal.capture(request.model, backend: Self.descriptor,
                 names: inventory.admittedPaths).token == request.seal else {
             throw InferenceFailure.inputIntegrityChanged("Approved image execution changed before loading.")
@@ -150,7 +151,8 @@ public actor DevImageEngine: ModelEngine {
                                       width: input.width, height: input.height, state: state)
         try await checkpoint(.publishing)
         let data = try ImagePNG.encode(rgb: rgb, width: input.width, height: input.height)
-        let transaction = try ImageArtifactTransaction(root: configuration.artifactDirectory, requestID: request.id)
+        let transaction = try ImageArtifactTransaction(root: configuration.artifactDirectory, requestID: request.id,
+                                                       invocation: request.invocation)
         unpublished.append(transaction)
         let artifact = try transaction.publish(data, width: input.width, height: input.height)
         unpublished.removeAll { $0 === transaction }

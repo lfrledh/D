@@ -36,11 +36,6 @@ extension CompiledTextRegistration {
 public enum WorkflowModelRoutes {
     public static let qwen35 = "d.model.qwen35-9b"
     public static let qwen38 = "d.model.qwen38-27b"
-    // Preserve the exact operation ID signed into the catalog. A missing row
-    // cannot authorize an installation or be substituted with a different one.
-    public static let fluxDev = (try? FrozenModelCatalog.entries().first {
-        $0.id == FluxDevRegistration.id && $0.revision == FluxDevRegistration.revision
-    }?.workflowProfileID) ?? ""
     public static let ace = "d.music.ace-step-1.5-xl-sft"
     public static func acceptsOrderedMessages(_ id: String) -> Bool {
         DeclaredModel.route(id)?.ordered ?? CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)

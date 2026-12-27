@@ -37,7 +37,14 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
                 guard request.model.directory.isFileURL, request.model.directory.path.hasPrefix("/") else {
                     throw InferenceFailure.inputIntegrityChanged("Invalid execution scope")
                 }
-                return (directory, request.model.installationID == nil ? .folder(request.model.directory) : .installation)
+                guard case .declared(let call) = request.input else {
+                    throw InferenceFailure.invalidRequest("Missing invocation")
+                }
+                if try call.reservedTaskName(under: directory, owner: request.id) != nil,
+                   request.model.installationID == nil {
+                    throw InferenceFailure.inputIntegrityChanged("Missing workspace owner")
+                }
+                return (call.outputDirectory, request.model.installationID == nil ? .folder(request.model.directory) : .installation)
             }
         bind = { request in
             try request.validate()
@@ -50,9 +57,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
                     // A text result travels in memory. Never pass the caller's path to the engine.
                     call = try frozen.withTextWorkspace(directory)
                 } else {
-                    guard frozen.outputDirectory.absoluteURL == directory.absoluteURL else {
-                        throw InferenceFailure.inputIntegrityChanged("Changed workspace")
-                    }
+                    _ = try frozen.reservedTaskName(under: directory, owner: request.id)
                     call = frozen
                 }
             } else {

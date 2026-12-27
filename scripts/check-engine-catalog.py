@@ -81,7 +81,14 @@ def main():
     # release catalog. Join on immutable facts, never register duplicate nodes.
     release = read((ROOT / INDEX).with_name("release-model-catalog.json"))
     by_id = {e["id"]: e for e in release["entries"]}
+    # Until the last pre-declaration manifests retire, withdrawal must agree
+    # across the signed index and every existing image manifest.
+    legacy = [read(p) for p in (ROOT / NATIVE.parent).glob("*-model.json")]
     for model in payload["catalog"]["models"]:
+        for manifest in legacy:
+            if (manifest["repository"], manifest["revision"]) == (model["repository"], model["revision"]):
+                if model["offered"] is not manifest.get("offered", True):
+                    raise ValueError("conflicting availability: " + model["id"])
         row = by_id.get(model["id"])
         if row is None:
             continue

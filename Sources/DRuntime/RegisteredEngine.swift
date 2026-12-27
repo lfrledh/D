@@ -4,6 +4,21 @@ import Foundation
 /// The scheduler must bind its own budget even while the editor still sends typed inputs.
 public protocol DeclaredEngineBackend: InferenceExecutionPlanning {}
 
+public extension EngineInvocation {
+    /// A host can allocate the task directory itself, or the workbench may
+    /// reserve its exact name. Never interpret a caller's arbitrary path.
+    func reservedTaskName(under root: URL, owner: UUID) throws -> String? {
+        if outputDirectory.absoluteURL == root.absoluteURL { return nil }
+        let name = outputDirectory.lastPathComponent
+        guard task.resultMediaType != nil, name.utf8.count == 73,
+              name.lowercased().hasPrefix(owner.uuidString.lowercased() + "-"),
+              UUID(uuidString: String(name.suffix(36))) != nil,
+              outputDirectory.absoluteURL == root.appendingPathComponent(name, isDirectory: true).absoluteURL
+        else { throw InferenceFailure.inputIntegrityChanged("Changed workspace") }
+        return name
+    }
+}
+
 /// One adapter per engine in the existing scheduler. Only application assembly supplies
 /// the engine instance. Neither a saved request nor a model directory can register code.
 public actor RegisteredEngine: DeclaredEngineBackend {

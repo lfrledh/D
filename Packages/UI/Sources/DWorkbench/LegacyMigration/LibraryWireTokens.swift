@@ -1,5 +1,11 @@
 // Schema 1–3 stores operation identities as frozen display strings.
 // These bytes are needed to open and re-save existing projects, never for routing.
+public extension WorkflowModelRoutes {
+    // The operation stored in older graphs must survive a missing catalog.
+    // It identifies those nodes, never a permission to create new jobs.
+    static let fluxDev = "d.image.flux2-dev"
+}
+
 enum LibraryWireTokens {
     static let operations: [String: String] = [
         // Added after the legacy wire set; never derive identity from a translated title.
@@ -17,7 +23,7 @@ enum LibraryWireTokens {
         "d.control.loop": "重复到满足条件",
         "d.control.map": "逐项执行",
         "d.image.convert": "转换图像",
-        "d.image.flux2-dev": "FLUX.2-dev · BF16",
+        WorkflowModelRoutes.fluxDev: "FLUX.2-dev · BF16",
         "d.image.generate": "FLUX.2-klein-4B",
         "d.image.resize": "调整图像尺寸",
         "d.model.language": "Qwen2.5 Instruct · 兼容",

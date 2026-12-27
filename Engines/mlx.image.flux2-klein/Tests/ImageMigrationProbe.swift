@@ -43,6 +43,28 @@ struct ImageMigrationProbe {
                 }
             }
             #expect(try host.projected(bound) == bound)
+            func reserved(_ path: URL) throws -> InferenceRequest {
+                var fields = call.parameters
+                fields["seed"] = .number(Decimal(UInt64.max))
+                let child = try spec.invocation(for: .image, inputs: call.inputs, parameters: fields, outputDirectory: path)
+                return bound.replacingInput(.declared(child))
+            }
+            let name = (request.id.uuidString + "-" + UUID().uuidString).lowercased()
+            let path = dir.appendingPathComponent(name, isDirectory: true)
+            let job = try reserved(path)
+            #expect(try host.projected(job) == job)
+            guard case .declared(let frozen) = job.input else { throw InferenceFailure.invalidRequest("No task") }
+            let first = try ImageArtifactTransaction(root: dir, requestID: job.id, invocation: frozen)
+            defer { try? first.cleanupUnpublished() }
+            #expect(first.directory == path)
+            #expect(throws: InferenceFailure.self) {
+                _ = try ImageArtifactTransaction(root: dir, requestID: job.id, invocation: frozen)
+            }
+            for invalid in [dir.appendingPathComponent(UUID().uuidString + "-" + UUID().uuidString, isDirectory: true),
+                            path.appendingPathComponent(name, isDirectory: true), dir.deletingLastPathComponent()
+                                .appendingPathComponent(name, isDirectory: true)] {
+                #expect(throws: InferenceFailure.self) { _ = try host.projected(reserved(invalid)) }
+            }
             let reduced = try host.projected(request.lowMemoryRequest(method: .layered))
             #expect(try reduced == bound.lowMemoryRequest(method: .layered))
             #expect(throws: InferenceFailure.self) {

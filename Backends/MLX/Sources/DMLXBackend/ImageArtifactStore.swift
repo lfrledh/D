@@ -2,6 +2,7 @@ import DCore
 import CoreGraphics
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -80,9 +81,10 @@ internal final class ImageArtifactTransaction {
         close(fd)
     }
 
-    init(root: URL, requestID: UUID) throws {
+    init(root: URL, requestID: UUID, invocation: EngineInvocation? = nil) throws {
         self.root = root.standardizedFileURL
-        name = requestID.uuidString + "-" + UUID().uuidString
+        name = try invocation?.reservedTaskName(under: root, owner: requestID)
+            ?? (requestID.uuidString + "-" + UUID().uuidString)
         directory = root.appendingPathComponent(name, isDirectory: true)
         let parent = try Self.openDirectory(root)
         guard mkdirat(parent, name, 0o700) == 0 else {

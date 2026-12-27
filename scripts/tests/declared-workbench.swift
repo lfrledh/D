@@ -102,6 +102,17 @@ private actor ProbeEngine: ModelEngine {
     @MainActor static func test() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let media = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        if CommandLine.arguments[3] == "corrupt-index" {
+            let history = WorkflowRegistry.standard
+            try check(history.operation(WorkflowModelRoutes.fluxDev) != nil, "missing legacy editor")
+            try check(history.operation("") == nil, "empty operation ID")
+            do {
+                _ = try ModelCatalog.entries()
+                throw Failure("invalid model index accepted")
+            } catch is Failure { throw Failure("invalid model index accepted") }
+            catch { print("OK index unavailable, history remains readable") }
+            return
+        }
         let reopen = CommandLine.arguments[3] == "reopen"
         let catalog = try DeclaredModel.catalog.get()
         try catalog.validate(languageKeys: ["purpose", "option"])

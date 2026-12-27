@@ -81,7 +81,7 @@ struct AppModelModules: Sendable {
         let textBackend = try MLXTextBackend(configuration: .init(maximumPromptTokens: 32768, maximumOutputTokens: 8192), observer: { await stages.record($0) })
         let vlmBackend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: artifactDirectory,
             maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
-        let devBackend = FluxDevRegistration.offered ? try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev)) : nil
+        let devBackend = try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev))
         var modelAdapters: [WorkflowModelAdapter] = []
         let profiles = try TextModelProfiles.registeredVLM()
         for registration in vlmBackend.declarations where registration.offered {
@@ -103,7 +103,7 @@ struct AppModelModules: Sendable {
                 validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
         }
         var primary: [any InferenceBackend] = [backend, textBackend, vlmBackend]
-        if let devBackend {
+        if devBackend.declarations.contains(where: \.offered) {
             primary.append(devBackend)
             for registration in devBackend.declarations where registration.offered {
                 modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
@@ -115,7 +115,7 @@ struct AppModelModules: Sendable {
         return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters, backends: primary) {
             var firstError: (any Error)?
             do { try await backend.cleanupUnpublishedArtifacts() } catch { firstError = error }
-            do { try await devBackend?.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
+            do { try await devBackend.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
             if let firstError { throw firstError }
         }
     }
