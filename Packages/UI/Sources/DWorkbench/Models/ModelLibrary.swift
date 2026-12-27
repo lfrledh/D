@@ -4442,7 +4442,7 @@ extension ModelLibrary {
         try await registerPreparedResource(.init(rawValue: result.rawValue), additionOwner: additionOwner, validate: validate)
         return result
     }
-    private static func localVideoProfile(_ entry: ModelCatalogEntry) -> ExternalVideoExecutionProfile? {
+    static func localVideoProfile(_ entry: ModelCatalogEntry) -> ExternalVideoExecutionProfile? {
         guard entry.localPreparedOnly else { return nil }
         return [ExternalVideoExecutionProfile.ltx23BF16Full, .ltx23Q8GemmaQ4].first {
             entry.workflowIdentity == "video:" + $0.modelIdentity && entry.revision == $0.modelRevision

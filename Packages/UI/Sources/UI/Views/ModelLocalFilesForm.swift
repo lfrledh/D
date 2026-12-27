@@ -65,6 +65,37 @@ struct ModelLocalFilesForm: View {
     }
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     private var entry: ModelCatalogEntry? { model.catalog.first { $0.id == model.localFileSelection?.catalogID } }
+    private func folderRow(_ option: ModelLibraryModel.LocalCandidateOption) -> some View {
+        let item = option.selection
+        let added = model.addedFromFolder(item)
+        let catalogItem = model.catalog.first { $0.id == item.catalogID && $0.revision == item.revision }
+        return Button {
+            storage = item.supportsOriginal ? .external : .managed
+            model.selectLocalCandidate(option.id)
+        } label: {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                HStack {
+                    Text(option.title)
+                    Spacer()
+                    if let size = item.estimatedBytes { Text(ModelLibraryModel.formatBytes(size)) }
+                    Text(t(added ? "registered" : "unregistered")).foregroundStyle(.workbenchDetail)
+                }
+                if item.supportsOriginal {
+                    Text(t("local.directUse"))
+                    if catalogItem?.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
+                        Text(t("local.aceOriginal")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                    }
+                } else if let copySize = catalogItem?.folderCopyBytes {
+                    Text(workflowText(language, "modelManagement.local.needsCopySize",
+                        arguments: ["size": ModelLibraryModel.formatBytes(copySize)]))
+                } else {
+                    Text(t("local.originalUnsupported"))
+                }
+            }.contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("model-folder-item-" + option.id)
+        .disabled(model.globalOperation != nil || model.isChoosingLocation)
+    }
     private func cancelManualInspection() {
         manualInspection?.cancel()
         manualInspection = nil
@@ -183,22 +214,12 @@ struct ModelLocalFilesForm: View {
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }
             if model.browsingFolder, model.localFileSelection == nil {
-                ForEach(model.localCandidateOptions) { option in
-                    let item = option.selection
-                    let added = model.addedFromFolder(item)
-                    Button {
-                        storage = .external
-                        model.selectLocalCandidate(option.id)
-                    } label: {
-                        HStack {
-                            Text(option.title)
-                            Spacer()
-                            if let size = item.estimatedBytes { Text(ModelLibraryModel.formatBytes(size)) }
-                            Text(t(added ? "registered" : "unregistered")).foregroundStyle(.workbenchDetail)
-                        }.contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("model-folder-item-" + option.id)
-                    .disabled(model.globalOperation != nil || model.isChoosingLocation)
+                let rows = ModelLibraryModel.folderRows(model.localCandidateOptions)
+                ForEach(rows.main) { option in folderRow(option) }
+                if !rows.others.isEmpty {
+                    DisclosureGroup(t("local.otherVersions")) {
+                        ForEach(rows.others) { option in folderRow(option) }
+                    }.accessibilityIdentifier("model-folder-alternatives")
                 }
             } else if model.browsingFolder {
                 WorkbenchActionRow(t("local.chooseModel"), icon: "chevron.left") {

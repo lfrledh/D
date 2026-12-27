@@ -744,6 +744,23 @@ public struct ModelFilePreparationProposal: Identifiable, Sendable {
 }
 
 extension ModelCatalogEntry {
+    /// Logical size of a new prepared installation, before reuse and volume
+    /// accounting. For a split video input this includes the companion encoder.
+    public var folderCopyBytes: UInt64? {
+        if localPreparedOnly {
+            guard let profile = ModelLibrary.localVideoProfile(self),
+                  let marker = try? JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)) else { return nil }
+            let (bytes, overflow) = totalBytes.addingReportingOverflow(UInt64(marker.count))
+            return overflow ? nil : bytes
+        }
+        if ModelACEPreparation.supports(self) {
+            guard let extra = additionalPreparationBytes else { return nil }
+            let (size, overflow) = totalBytes.addingReportingOverflow(extra)
+            return overflow ? nil : size
+        }
+        return preparation == .required ? additionalPreparationBytes : totalBytes
+    }
+
     /// Additional managed output retained beside downloaded source files.
     /// ACE: fixed F32 data plus bounded headers. H3/LTX: unchanged source files
     /// plus the exact marker. Wan: fixed converted tensor/tokenizer closure.

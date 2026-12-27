@@ -68,6 +68,36 @@ struct ModelLibraryPresentationTests {
         #expect(try Data(contentsOf: index) == bytes)
     }
 
+    @Test func rc03FolderRowsPreferDirectFilesWithoutHidingOtherRevisions() throws {
+        typealias Row = ModelLibraryModel.LocalCandidateOption
+        let entries = try ModelCatalog.entries()
+        func item(_ id: String, direct: Bool, revision: String = "1") -> Row {
+            let key = id + "/" + revision + (direct ? "-pack" : "-raw")
+            return Row(id: key, title: key, selection: ModelLocalFileSelection(
+                directory: URL(fileURLWithPath: "/fixture/" + key), catalogID: id, revision: revision,
+                prepared: direct, supportsOriginal: direct, estimatedBytes: 123, rootIdentity: ModelFileIdentity(stat())))
+        }
+        let raw = item("ltx", direct: false), ready = item("ltx", direct: true)
+        let h3 = item("h3", direct: false), other = item("ltx", direct: false, revision: "2")
+        let ace = item("ace", direct: true)
+        let rows = ModelLibraryModel.folderRows([raw, h3, ready, other, ace])
+        #expect(rows.main.map(\.id) == [ready.id, ace.id, h3.id, other.id])
+        #expect(rows.others.map(\.id) == [raw.id])
+        for id in ["minimax-h3-fl2va-bf16", "wan21-t2v-1.3b-bf16", "ltx-2.5-bf16"] {
+            let entry = try #require(entries.first { $0.id == id })
+            let bytes = try #require(entry.folderCopyBytes)
+            #expect(bytes > 0)
+            #expect(entry.folderCopyBytes == entry.additionalPreparationBytes)
+        }
+        let split = try #require(entries.first { $0.id == "local-ltx-2.3-dev-q8-gemma3-q4-test-v1" })
+        let marker = try JSONEncoder().encode(ExternalVideoModelManifest(profile: .ltx23Q8GemmaQ4))
+        #expect(split.folderCopyBytes == split.totalBytes + UInt64(marker.count))
+        #expect(split.totalBytes > split.files.filter { $0.path.hasPrefix("model/") }.reduce(UInt64(0)) { $0 + $1.size })
+        let music = try #require(entries.first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
+        #expect(music.preparation == .none)
+        #expect(music.folderCopyBytes == music.totalBytes + 16_679_782_656)
+    }
+
     @Test func start03PickerRequiresAbsentFilesAndDownloadRoute() {
         func snapshot(_ records: [ModelRecord]) -> ModelLibrarySnapshot {
             ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [], records: records,
