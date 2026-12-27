@@ -6,15 +6,17 @@ import Foundation
 /// Read-only description of a fixed inference engine bundled with an application.
 struct BundledAudioEngine: Sendable {
     enum Family: Sendable, Equatable {
-        case stableAudio, video, externalVideo, aceMusic
+        case stableAudio, externalVideo, aceMusic
         case registered(EnginePackageLayout)
         var maximumManifestBytes: Int { self == .aceMusic ? 16 * 1024 * 1024 : 4 * 1024 * 1024 }
-        var maximumFiles: Int { self == .aceMusic ? 40_000 : (self == .video ? 20_000 : 10_000) }
+        var maximumFiles: Int {
+            if case .registered(let layout) = self { return layout.maximumFiles }
+            return self == .aceMusic ? 40_000 : 10_000
+        }
         var directory: String {
             switch self {
             case .stableAudio: "AudioEngine.dengine"
             case .registered(let layout): layout.directory
-            case .video: "VideoEngine.dengine"
             case .externalVideo: "ExternalVideoEngine.dengine"
             case .aceMusic: "ACEMusicEngine.dengine"
             }
@@ -23,7 +25,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "d-audio-engine"
             case .registered(let layout): layout.kind
-            case .video: "d-video-engine"
             case .externalVideo: "d-external-video-engine"
             case .aceMusic: "d-ace-music-engine"
             }
@@ -32,7 +33,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "provider/d_audio_backend.py"
             case .registered(let layout): layout.script
-            case .video: "provider/d_video_run.py"
             case .externalVideo: "provider/app_video_driver.py"
             case .aceMusic: "provider/d_audio_ace_backend.py"
             }
@@ -41,7 +41,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .stableAudio: "model-manifests/sm-music.json"
             case .registered(let layout): layout.model
-            case .video: "model-manifests/wan21.json"
             case .externalVideo: "model-manifests/h3-fl2va-bf16.json"
             case .aceMusic: "model-manifests/ace-xl-sft.json"
             }
@@ -50,7 +49,6 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .registered(let layout): layout.vendor
             case .stableAudio, .aceMusic: "vendor"
-            case .video: "Vendor"
             case .externalVideo: "native"
             }
         }
@@ -75,11 +73,6 @@ struct BundledAudioEngine: Sendable {
                 ["python/bin/python3", script, "provider/d_audio_access.py", "provider/d_audio_contract.py", model,
                  "provider/d_audio_sa3.py"]
             case .registered(let layout): layout.required
-            case .video:
-                ["python/bin/python3", script, "provider/d_video_model.py", "provider/d_video_prepare.py",
-                 "provider/d_audio_access.py", model, "Vendor/wan21/__init__.py",
-                 "Vendor/wan21/PROVENANCE.json", "Vendor/wan21/LICENSE-MIT.txt",
-                 "Vendor/wan21/LICENSE-WAN-APACHE-2.0.txt"]
             }
         }
     }
@@ -96,10 +89,10 @@ struct BundledAudioEngine: Sendable {
     private let manifestDigest: String
     private let entries: [String: Entry]
 
-    var videoPreparationScript: URL? {
-        guard family == .video, entries["python/lib/python3.12/site-packages/torch/__init__.py"] != nil,
-              entries["python/lib/python3.12/site-packages/safetensors/__init__.py"] != nil else { return nil }
-        return root.appendingPathComponent("provider/d_video_prepare.py")
+    var preparationScript: URL? {
+        guard case .registered(let layout) = family, let script = layout.preparation,
+              entries[script] != nil, layout.preparationDependencies.allSatisfy({ entries[$0] != nil }) else { return nil }
+        return root.appendingPathComponent(script)
     }
 
     func externalVideoTool(_ name: String) -> URL? {
@@ -150,7 +143,7 @@ struct BundledAudioEngine: Sendable {
     /// we still check the complete directory snapshot after the last read.
     static func resolveForStartup(resourceDirectory: URL, family: Family) async throws -> BundledAudioEngine? {
         guard let plan = try inspect(resourceDirectory: resourceDirectory, family: family) else { return nil }
-        if (family == .aceMusic || family == .video) && plan.files.count >= 1024 {
+        if family.maximumFiles > 10_000 && plan.files.count >= 1024 {
             let middle = plan.files.count / 2
             async let first: Void = plan.check(plan.files[..<middle])
             try plan.check(plan.files[middle...])

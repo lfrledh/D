@@ -69,7 +69,7 @@ struct ModelNodeCatalogCrossContractTests {
     }
 
     @Test func videoProjectionUsesFixedJSONAndTypedDraftCapability() throws {
-        let source = try fixedModelSource("Backends/Video/Models/wan21.json")
+        let source = try fixedModelSource("Engines/mlx.video.wan21/Models/wan21.json")
         let node = try catalogNode("wan21-t2v-1.3b-bf16-v1")
         let capability = VideoExecutionCapability.wan21
         let draft = VideoCreationDraft(prompt: "fixture")

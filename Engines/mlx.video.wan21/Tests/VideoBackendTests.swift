@@ -22,7 +22,7 @@ struct VideoBackendTests {
         rows[0] = ["role": "text", "name": "shared", "shape": [UInt64.max / 2], "dtype": "BF16"]
         let data = try JSONSerialization.data(withJSONObject: ["tensors": rows])
         #expect(throws: InferenceFailure.invalidResourceEstimate) {
-            try MLXVideoBackend.streamingPeak(video(), manifest: data)
+            try WanEngine.streamingPeak(video(), manifest: data)
         }
     }
 
@@ -63,11 +63,11 @@ struct VideoBackendTests {
             ["role": "text", "name": "blocks.0.w\(index)", "shape": [1], "dtype": "BF16"]
         }
         let representative = video(width: 832, height: 480, frames: 17)
-        #expect(try MLXVideoBackend.streamingPeak(representative,
+        #expect(try WanEngine.streamingPeak(representative,
             manifest: JSONSerialization.data(withJSONObject: ["tensors": rows])) == 12_524_191_744)
         // The calibrated decoder cannot suppress a larger text-stage requirement.
         rows[0] = ["role": "text", "name": "shared", "shape": [7 * 1_073_741_824], "dtype": "BF16"]
-        #expect(try MLXVideoBackend.streamingPeak(representative,
+        #expect(try WanEngine.streamingPeak(representative,
             manifest: JSONSerialization.data(withJSONObject: ["tensors": rows])) > 15 * 1_073_741_824)
     }
 
@@ -130,32 +130,26 @@ struct VideoBackendTests {
     func stoppedProcesses() async throws {
         let root = try root()
         let provider = root.appendingPathComponent("provider.py")
-        let id = UUID()
         let source = """
-        import json,time,sys
-        print(json.dumps({"schema":"d.video.frames.v1","type":"progress","runID":sys.argv[1],"stage":"denoise","completed":1,"total":1}),flush=True)
-        time.sleep(30)
+        import time
+        def run(spec, payload, emit):
+            emit({"progress":{"completed":1,"total":1}})
+            time.sleep(30)
+        def release(): pass
         """
         try source.write(to: provider, atomically: false, encoding: .utf8)
         let slowProvider = root.appendingPathComponent("slow-provider.py")
-        try source.replacingOccurrences(of: "import json,time,sys\n", with: "import json,time,sys\ntime.sleep(0.6)\n")
-            .write(to: slowProvider, atomically: false, encoding: .utf8)
-        let consumerConfig = process(slowProvider, root: root, arguments: [id.uuidString.lowercased()], timeout: 10)
+        try ("import time\ntime.sleep(0.6)\n" + source).write(to: slowProvider, atomically: false, encoding: .utf8)
         let started = Date()
         do {
-            _ = try await consumerConfig.run { reader, control in
-                await VideoProviderProtocol.read(reader, control: control, runID: id, steps: 1) { _ in
-                    throw InferenceFailure.backendFailed("controlled consumer failure")
-                }
+            _ = try await process(slowProvider, root: root, timeout: 10) { _ in
+                throw InferenceFailure.backendFailed("controlled consumer failure")
             }
             Issue.record("consumer failure unexpectedly succeeded")
         } catch { #expect(error.localizedDescription.contains("controlled consumer failure")) }
         #expect(Date().timeIntervalSince(started) < 5)
-        let timeoutConfig = process(provider, root: root, arguments: [id.uuidString.lowercased()], timeout: 0.5)
         do {
-            _ = try await timeoutConfig.run { reader, control in
-                await VideoProviderProtocol.read(reader, control: control, runID: id, steps: 1) { _ in }
-            }
+            _ = try await process(provider, root: root, timeout: 0.5) { _ in }
             Issue.record("timeout unexpectedly succeeded")
         } catch { #expect(error.localizedDescription.contains("timed out")) }
     }
@@ -163,19 +157,16 @@ struct VideoBackendTests {
     @Test("Malformed output, missing terminal, wrong identity and trailing events fail")
     func badProtocols() async throws {
         let root = try root(), id = UUID()
-        let progress = "{\"schema\":\"d.video.frames.v1\",\"type\":\"progress\",\"runID\":\"\(id.uuidString.lowercased())\",\"stage\":\"denoise\",\"completed\":0,\"total\":1}"
-        let terminal = "{\"schema\":\"d.video.frames.v1\",\"type\":\"result\",\"runID\":\"\(id.uuidString.lowercased())\"}"
-        let lines = ["not-json", "{}", progress, terminal + "\n" + progress, "{\"schema\":\"d.video.frames.v1\",\"type\":\"result\",\"runID\":\"wrong\"}"]
+        let lines = ["not-json", "{}", "{\"type\":\"progress\"}",
+                     "{\"type\":\"result\"}\n{\"type\":\"progress\"}",
+                     "{\"schema\":\"d.video.frames.v1\",\"type\":\"result\",\"runID\":\"wrong\"}"]
         for (index, line) in lines.enumerated() {
             let script = root.appendingPathComponent("bad-\(index).py")
             let literal = String(data: try JSONEncoder().encode(line), encoding: .utf8)!
-            try ("print(" + literal + ")\n").write(to: script, atomically: false, encoding: .utf8)
-            do {
-                _ = try await process(script, root: root).run { reader, control in
-                    await VideoProviderProtocol.read(reader, control: control, runID: id, steps: 1) { _ in }
-                }
-                Issue.record("invalid protocol unexpectedly succeeded")
-            } catch { /* Frozen failure is expected; no artifact is published. */ }
+            try ("def run(spec, payload, emit): return " + literal + "\ndef release(): pass\n")
+                .write(to: script, atomically: false, encoding: .utf8)
+            let result = try await process(script, root: root) { _ in }
+            #expect(throws: InferenceFailure.self) { try VideoProviderProtocol.terminal(result, runID: id) }
         }
     }
 
@@ -189,8 +180,7 @@ struct VideoBackendTests {
         }
         try copyTokenizer(to: tokenizer)
         let manifest = model.appendingPathComponent("D-VIDEO-PREPARED.json")
-        try JSONSerialization.data(withJSONObject: ["complete": true, "revision": VideoBackendConfiguration.revision])
-            .write(to: manifest)
+        try installFixture(in: model)
         let before = try Data(contentsOf: manifest)
         let script = code.appendingPathComponent("fixture.py")
         for mode in ["normal", "consumer", "report-collision", "wrong-frames"] {
@@ -236,21 +226,12 @@ struct VideoBackendTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         try copyTokenizer(to: tokenizer)
-        try JSONSerialization.data(withJSONObject: ["complete": true, "revision": VideoBackendConfiguration.revision])
-            .write(to: model.appendingPathComponent("D-VIDEO-PREPARED.json"))
+        try installFixture(in: model)
         let script = code.appendingPathComponent("fixture.py")
-        var fixture = Self.fixture.replacingOccurrences(of: "MODE_VALUE", with: "normal")
-        fixture = fixture.replacingOccurrences(of: "a=p.parse_args();", with: "p.add_argument('--access-manifest');p.add_argument('--access-run-id');a=p.parse_args();")
-        fixture = fixture.replacingOccurrences(of: "o=pathlib.Path(a.output);", with: """
-        if a.access_manifest:
-            grant=json.loads(pathlib.Path(a.access_manifest).read_bytes())
-            assert grant['runID']==q['runID']==a.access_run_id
-            assert [g['path'] for g in grant['grants']]==[a.model,str(r.parent)]
-        o=pathlib.Path(a.output);
-        """)
+        let fixture = Self.fixture.replacingOccurrences(of: "MODE_VALUE", with: "normal")
         for selected: UInt64? in [nil, 15 * 1024 * 1024 * 1024] {
             for fail in [false, true] {
-                let source = fail ? fixture.replacingOccurrences(of: "o=pathlib.Path(a.output);", with: "raise RuntimeError('controlled child failure')\no=pathlib.Path(a.output);") : fixture
+                let source = fail ? fixture.replacingOccurrences(of: "o=pathlib.Path(a.output);", with: "raise RuntimeError('controlled child failure')\n    o=pathlib.Path(a.output);") : fixture
                 try source.write(to: script, atomically: false, encoding: .utf8)
                 let backend = try MLXVideoBackend(configuration: .init(
                     pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
@@ -264,7 +245,10 @@ struct VideoBackendTests {
                     #expect(!fail)
                     #expect(result.metadata["memoryGuidelineBytes"] == String(selected ?? 14 * 1024 * 1024 * 1024))
                     let wire = result.artifacts[0].url.deletingLastPathComponent().appendingPathComponent("request.json")
-                    let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: wire)) as? [String: Any])
+                    let packet = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: wire)) as? [String: Any])
+                    let fields = try #require(packet["payload"] as? [String: String])
+                    let original = try #require(fields["requestJSON"])
+                    let object = try #require(JSONSerialization.jsonObject(with: Data(original.utf8)) as? [String: Any])
                     #expect((object["memoryLimitBytes"] as? NSNumber)?.uint64Value == selected ?? 14 * 1024 * 1024 * 1024)
                 } catch {
                     #expect(fail, "\(error)")
@@ -283,8 +267,7 @@ struct VideoBackendTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         try copyTokenizer(to: tokenizer)
-        try JSONSerialization.data(withJSONObject: ["complete": true, "revision": VideoBackendConfiguration.revision])
-            .write(to: model.appendingPathComponent("D-VIDEO-PREPARED.json"))
+        try installFixture(in: model)
         let script = code.appendingPathComponent("never.py"), marker = code.appendingPathComponent("launched")
         try "from pathlib import Path\nPath(__file__).with_name('launched').write_text('bad')\n".write(to: script, atomically: false, encoding: .utf8)
         let confirm = VideoDeploymentConfirmationFixture()
@@ -292,10 +275,11 @@ struct VideoBackendTests {
             pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
             providerScript: script, artifactDirectory: output,
             memoryLimitBytes: 14 * 1024 * 1024 * 1024, timeoutSeconds: 10,
-            accessBootstrapRoot: access, confirmDeployment: { try confirm.check() }))
+            accessBootstrapRoot: access, confirmDeployment: { try confirm.check(access) }))
         let request = InferenceRequest(model: .init(directory: model, revision: VideoBackendConfiguration.revision), input: .video(video()))
         await #expect(throws: InferenceFailure.self) { try await backend.execute(request) { _ in } }
         await backend.release()
+        #expect(confirm.triggered)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
         #expect(try FileManager.default.contentsOfDirectory(atPath: access.path).isEmpty)
     }
@@ -307,13 +291,11 @@ struct VideoBackendTests {
         let code = root.appendingPathComponent("code"), outputs = root.appendingPathComponent("outputs")
         for d in [model, tokenizer, code, outputs] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
         try copyTokenizer(to: tokenizer)
-        try JSONSerialization.data(withJSONObject: ["complete": true, "revision": VideoBackendConfiguration.revision])
-            .write(to: model.appendingPathComponent("D-VIDEO-PREPARED.json"))
+        try installFixture(in: model)
         let access = root.appendingPathComponent("access")
         try FileManager.default.createDirectory(at: access, withIntermediateDirectories: false)
         let script = code.appendingPathComponent("fixture.py")
         try Self.fixture.replacingOccurrences(of: "MODE_VALUE", with: "normal")
-            .replacingOccurrences(of: "a=p.parse_args();", with: "p.add_argument('--access-manifest');p.add_argument('--access-run-id');a=p.parse_args();")
             .write(to: script, atomically: false, encoding: .utf8)
         let backend = try MLXVideoBackend(configuration: .init(
             pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
@@ -361,29 +343,34 @@ struct VideoBackendTests {
     }
 
     private static let fixture = #"""
-    import json,hashlib,pathlib,argparse
-    p=argparse.ArgumentParser()
-    for k in ("request","model","tokenizer","output"):p.add_argument("--"+k,required=True)
-    a=p.parse_args();r=pathlib.Path(a.request);data=r.read_bytes();q=json.loads(data)
-    o=pathlib.Path(a.output);o.mkdir();mode="MODE_VALUE"
-    if q["prompt"]=="WAIT":
-        import time,os
-        pathlib.Path(__file__).with_name("waiting-pid").write_text(str(os.getpid()))
-        print(json.dumps(dict(schema="d.video.frames.v1",type="progress",runID=q["runID"],stage="denoise",completed=0,total=1)),flush=True)
-        time.sleep(30)
-    else:
-        owned_pid=pathlib.Path(__file__).with_name("waiting-pid")
-        if owned_pid.exists():
-            import os
-            try:os.kill(int(owned_pid.read_text()),0)
-            except ProcessLookupError:pathlib.Path(__file__).with_name("previous-process-ended").write_text("confirmed")
-            else:raise RuntimeError("Queued provider started while previous owned provider still exists")
-    raw=bytes([180,40,20])*q["width"]*q["height"]*q["frameCount"];(o/"frames.rgb").write_bytes(raw)
-    if mode=="report-collision":(o.parent/"media.json").write_text("preserve")
-    m=(pathlib.Path(a.model)/"D-VIDEO-PREPARED.json").read_bytes()
-    stages=[dict(stage="released",completed=q["frameCount"],total=q["frameCount"],seconds=0.1,activeBytes=0,cacheBytes=0,peakBytes=0,peakRSSBytes=0)]
-    result=dict(schema="d.video.frames.v1",type="result",runID=q["runID"],request=q,requestSHA256=hashlib.sha256(data).hexdigest(),modelManifestSHA256=hashlib.sha256(m).hexdigest(),precision=dict(text="BF16",diffusion="BF16 with original FP32 time/head/modulation/norm tensors",vae="F32"),conditions=[dict(tokenCount=1,effectiveText=q[x]) for x in ("prompt","negativePrompt")],frames=dict(file="frames.rgb",width=q["width"]+(16 if mode=="wrong-frames" else 0),height=q["height"],frameCount=q["frameCount"],fpsNumerator=q["fpsNumerator"],fpsDenominator=q["fpsDenominator"],layout="RGB8-top-down",colorInterpretation="full-range Rec.709 display RGB",sha256=hashlib.sha256(raw).hexdigest(),byteCount=len(raw)),stages=stages,seconds=0.1)
-    (o/"result.json").write_text(json.dumps(result));print(json.dumps(result),flush=True)
+    import json,hashlib,pathlib,types
+    def release(): pass
+    def run(declaration, payload, emit):
+        a=types.SimpleNamespace(**payload)
+        r=pathlib.Path(a.request);data=a.requestJSON.encode();q=json.loads(data)
+        if 'access_manifest' in payload:
+            grant=json.loads(pathlib.Path(a.access_manifest).read_bytes())
+            assert grant['runID']==q['runID']==a.access_run_id
+            assert [g['path'] for g in grant['grants']]==[a.model,str(r.parent)]
+        o=pathlib.Path(a.output);o.mkdir();mode="MODE_VALUE"
+        if q["prompt"]=="WAIT":
+            import time,os
+            pathlib.Path(__file__).with_name("waiting-pid").write_text(str(os.getpid()))
+            emit({"progress": {"completed":0,"total":1}})
+            time.sleep(30)
+        else:
+            owned_pid=pathlib.Path(__file__).with_name("waiting-pid")
+            if owned_pid.exists():
+                import os
+                try:os.kill(int(owned_pid.read_text()),0)
+                except ProcessLookupError:pathlib.Path(__file__).with_name("previous-process-ended").write_text("confirmed")
+                else:raise RuntimeError("Queued provider started while previous owned provider still exists")
+        raw=bytes([180,40,20])*q["width"]*q["height"]*q["frameCount"];(o/"frames.rgb").write_bytes(raw)
+        if mode=="report-collision":(o.parent/"media.json").write_text("preserve")
+        m=(pathlib.Path(a.model)/"D-VIDEO-PREPARED.json").read_bytes()
+        stages=[dict(stage="released",completed=q["frameCount"],total=q["frameCount"],seconds=0.1,activeBytes=0,cacheBytes=0,peakBytes=0,peakRSSBytes=0)]
+        result=dict(schema="d.video.frames.v1",type="result",runID=q["runID"],request=q,requestSHA256=hashlib.sha256(data).hexdigest(),modelManifestSHA256=hashlib.sha256(m).hexdigest(),precision=dict(text="BF16",diffusion="BF16 with original FP32 time/head/modulation/norm tensors",vae="F32"),conditions=[dict(tokenCount=1,effectiveText=q[x]) for x in ("prompt","negativePrompt")],frames=dict(file="frames.rgb",width=q["width"]+(16 if mode=="wrong-frames" else 0),height=q["height"],frameCount=q["frameCount"],fpsNumerator=q["fpsNumerator"],fpsDenominator=q["fpsDenominator"],layout="RGB8-top-down",colorInterpretation="full-range Rec.709 display RGB",sha256=hashlib.sha256(raw).hexdigest(),byteCount=len(raw)),stages=stages,seconds=0.1)
+        (o/"result.json").write_text(json.dumps(result));return json.dumps(result)
     """#
 
     private func copyTokenizer(to destination: URL) throws {
@@ -400,19 +387,40 @@ struct VideoBackendTests {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
-    private func process(_ script: URL, root: URL, arguments: [String] = [], timeout: Double = 3) -> LocalProviderProcess {
-        LocalProviderProcess(executable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"] ?? "/usr/bin/python3"),
-            arguments: ["-B", script.path] + arguments,
+    private func installFixture(in model: URL) throws {
+        var rows = [[String: Any]]()
+        for (role, count) in [("text", 242), ("diffusion", 825), ("vae", 194)] {
+            try FileManager.default.createDirectory(at: model.appendingPathComponent(role), withIntermediateDirectories: false)
+            for index in 0..<count {
+                let path = String(format: "%@/%04d.safetensors", role, index)
+                try Data([1,2,3,4]).write(to: model.appendingPathComponent(path))
+                rows.append(["path": path, "name": "blocks.\(index)", "role": role, "shape": [1],
+                             "dtype": role == "vae" ? "F32" : "BF16", "size": 4])
+            }
+        }
+        try JSONSerialization.data(withJSONObject: ["complete": true, "revision": VideoBackendConfiguration.revision,
+            "tensors": rows]).write(to: model.appendingPathComponent("D-VIDEO-PREPARED.json"))
+    }
+
+    private func process(_ script: URL, root: URL, timeout: Double = 3,
+                         emit: @escaping EngineEmitter) async throws -> String {
+        let process = try SubprocessModelEngine(
+            interpreter: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"] ?? "/usr/bin/python3"),
+            host: SubprocessModelEngine.signedHost(), implementation: script, workspace: root,
             environment: ["PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": root.path],
-            currentDirectory: root, timeoutSeconds: timeout, cancellationGraceSeconds: 0.2, label: "Video fixture")
+            timeout: timeout, grace: 0.2)
+        let (_, specs) = try MLXVideoBackend.catalog(id: WanEngine.descriptor.id, mode: .subprocess)
+        return try await process.call("run", try #require(specs.first), [String: String](), emit)
     }
 }
 
 private final class VideoDeploymentConfirmationFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var calls = 0
-    func check() throws {
-        lock.lock(); calls += 1; let fail = calls == 2; lock.unlock()
+    var triggered: Bool { lock.withLock { calls > 0 } }
+    func check(_ access: URL) throws {
+        let fail = try !FileManager.default.contentsOfDirectory(atPath: access.path).isEmpty
+        if fail { lock.lock(); calls += 1; lock.unlock() }
         if fail { throw InferenceFailure.backendFailed("controlled deployment change after bootstrap") }
     }
 }

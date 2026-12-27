@@ -326,7 +326,7 @@ def _copy_inputs(
     prepare_engine._validate_tree(source_vendor, "Wan vendor")
     access = audio_provider / "d_audio_access.py"
 
-    declaration = Path(__file__).resolve().parents[1] / "Models" / MODEL_DECLARATION
+    declaration = video_root / "Models" / MODEL_DECLARATION
     _validate_model_declaration(declaration)
 
     target_python = staging / "python"
@@ -428,7 +428,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-root", required=True)
     parser.add_argument("--site-packages", required=True)
-    parser.add_argument("--video-root", required=True)
+    parser.add_argument("--video-root", required=True, help="Engine source directory containing Python, Vendor and Models")
     parser.add_argument("--audio-provider-directory", required=True)
     parser.add_argument("--tokenizer", help=argparse.SUPPRESS) # accepted only for old build command compatibility; never copied
     parser.add_argument("--output", required=True)

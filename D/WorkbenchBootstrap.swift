@@ -295,7 +295,7 @@ final class WorkbenchBootstrap {
             async let audio = scan(.stableAudio, accessRoot)
             async let music = scan(.registered(.mrt2Music), accessRoot)
             async let ace = scan(.aceMusic, accessRoot)
-            async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
+            async let video = scan(.registered(.video), videoAccessRoot, "app.engine.videoUnavailable")
             async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
             async let pitch = scan(.registered(.pitch), accessRoot, "app.engine.pitchUnavailable")
             let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
@@ -311,7 +311,7 @@ final class WorkbenchBootstrap {
             audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
             videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
             let wanPreparation: (@Sendable (URL, URL) async throws -> Void)?
-            if let videoEngine, let script = videoEngine.videoPreparationScript {
+            if let videoEngine, let script = videoEngine.preparationScript {
                 let preparer = try WanModelPreparation(configuration: .init(pythonExecutable: videoEngine.pythonExecutable,
                     providerScript: script, accessBootstrapRoot: videoAccessRoot))
                 wanPreparation = { source, destination in

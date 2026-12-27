@@ -1,0 +1,193 @@
+{
+  "files": [
+    {
+      "digestAlgorithm": "sha256",
+      "path": "models_t5_umt5-xxl-enc-bf16.pth",
+      "sha256": "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d",
+      "size": 11361920418
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "diffusion_pytorch_model.safetensors",
+      "sha256": "96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f",
+      "size": 5676070424
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "Wan2.1_VAE.pth",
+      "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
+      "size": 507609880
+    },
+    {
+      "path": "google/umt5-xxl/special_tokens_map.json",
+      "size": 6623,
+      "sha256": "7b8a9f5040adb67b5805abdfd42c1f8d0f3d0e711f10726580eb3789cd0ad61d"
+    },
+    {
+      "path": "google/umt5-xxl/spiece.model",
+      "size": 4548313,
+      "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458"
+    },
+    {
+      "path": "google/umt5-xxl/tokenizer.json",
+      "size": 16837417,
+      "sha256": "6e197b4d3dbd71da14b4eb255f4fa91c9c1f2068b20a2de2472967ca3d22602b"
+    },
+    {
+      "path": "google/umt5-xxl/tokenizer_config.json",
+      "size": 61728,
+      "sha256": "ed9a3a8b0faa71a70a32847e0435fe036e6e112d4df4edb7bb48a921e344dc05"
+    }
+  ],
+  "display": {
+    "family": "Wan",
+    "name": "Wan2.1 T2V 1.3B · BF16",
+    "precision": "BF16",
+    "purposeKey": "workflow.operation.d.video.generate.detail",
+    "parameterCount": 1300000000,
+    "engineLabel": "Wan 2.1 T2V · 1.3B BF16"
+  },
+  "engine": {
+    "minVersion": 1,
+    "config": {
+      "tensors": 1261,
+      "profile": "wan21-t2v-1.3b-bf16-v1",
+      "vae": "F32",
+      "blocks": "BF16",
+      "strategyVersion": 3
+    },
+    "id": "mlx.video.wan21"
+  },
+  "tasks": [
+    {
+      "task": "video.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        }
+      },
+      "output": {
+        "format": "video/mp4"
+      },
+      "parameters": [
+        {
+          "id": "negativePrompt",
+          "type": "text",
+          "default": "",
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.negativePrompt"
+        },
+        {
+          "id": "width",
+          "type": "integer",
+          "default": 320,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.width",
+          "min": 16,
+          "max": 16384,
+          "multipleOf": 16
+        },
+        {
+          "id": "height",
+          "type": "integer",
+          "default": 192,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.height",
+          "min": 16,
+          "max": 16384,
+          "multipleOf": 16
+        },
+        {
+          "id": "frameCount",
+          "type": "integer",
+          "default": 17,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.frameCount",
+          "min": 1,
+          "max": 4093,
+          "step": {
+            "base": 1,
+            "every": 4
+          }
+        },
+        {
+          "id": "frameRate",
+          "type": "integer",
+          "default": 16,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.frameRate",
+          "min": 1,
+          "max": 2147483647
+        },
+        {
+          "id": "frameRateDenominator",
+          "type": "integer",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+          "min": 1,
+          "max": 2147483647
+        },
+        {
+          "id": "steps",
+          "type": "integer",
+          "default": 50,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.video.generate.field.steps",
+          "min": 1,
+          "max": 1000
+        },
+        {
+          "id": "guidance",
+          "type": "decimal",
+          "default": 6,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.video.generate.field.guidance",
+          "min": 0
+        },
+        {
+          "id": "scheduleShift",
+          "type": "decimal",
+          "default": 8,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.video.generate.field.scheduleShift",
+          "min": 0
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.video.generate.field.seed",
+          "min": 0,
+          "max": 4294967295
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "residentFloor": 13958643712,
+    "stageMargin": 1073741824,
+    "bytesPerLatentToken": 196608
+  },
+  "residency": [
+    "full",
+    "low"
+  ],
+  "preparation": [
+    {
+      "engine": "mlx.video.wan21",
+      "converter": "original-names-tensor-shards",
+      "version": 1
+    }
+  ],
+  "verification": [
+    "WanMigrationProbe",
+    "VideoBackendTests",
+    "WanModelPreparationTests"
+  ],
+  "id": "wan21-t2v-1.3b-bf16",
+  "repository": "Wan-AI/Wan2.1-T2V-1.3B",
+  "revision": "37ec512624d61f7aa208f7ea8140a131f93afc9a",
+  "offered": true
+}

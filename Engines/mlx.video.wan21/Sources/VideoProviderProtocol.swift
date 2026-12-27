@@ -5,66 +5,20 @@ import Foundation
 enum VideoProviderProtocol {
     private static let stages: Set<String> = ["load-text", "encode-text", "release-text", "load-diffusion",
         "denoise", "release-diffusion", "load-vae", "decode", "released"]
-    struct Result: Sendable {
-        var snapshot: AudioJSONValue?
-        var failure: String?
-    }
-
-    static func read(_ reader: LocalDedicatedPipeReader, control: LocalOwnedProcessControl,
-                     runID: UUID, steps: Int,
-                     emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async -> Result {
-        var result = Result(), line = Data(), totalBytes = 0
-        func fail(_ message: String) {
-            if result.failure == nil { result.failure = message; control.requestStop(.protocolFailure(message)) }
+    static func terminal(_ text: String, runID: UUID) throws -> AudioJSONValue {
+        guard text.utf8.count <= 2 * 1024 * 1024 else {
+            throw InferenceFailure.backendFailed("Video event exceeded 2 MiB.")
         }
-        while true {
-            switch await reader.next() {
-            case .data(let data):
-                for byte in data {
-                    totalBytes += 1
-                    if totalBytes > 16 * 1024 * 1024 { fail("Video provider exceeded its 16 MiB protocol budget.") }
-                    if result.failure != nil { continue }
-                    if byte == 10 {
-                        do {
-                            var parser = AudioJSONParser(data: line, maximumDepth: 24)
-                            let value = try parser.parse()
-                            let object = try value.objectAny(context: "Video event")
-                            guard try object["schema"]?.requiredString(context: "schema") == "d.video.frames.v1",
-                                  try object["runID"]?.requiredString(context: "runID") == runID.uuidString.lowercased(),
-                                  result.snapshot == nil else {
-                                throw InferenceFailure.backendFailed("Video event identity or terminal ordering differs.")
-                            }
-                            switch try object["type"]?.requiredString(context: "type") {
-                            case "result": result.snapshot = value
-                            case "progress":
-                                guard let completed = try object["completed"]?.requiredInteger(context: "completed"),
-                                      let total = try object["total"]?.requiredInteger(context: "total"),
-                                      completed >= 0, total > 0, completed <= total,
-                                      let stage = try object["stage"]?.requiredString(context: "stage"), stages.contains(stage) else {
-                                    throw InferenceFailure.backendFailed("Invalid video progress values.")
-                                }
-                                if stage == "denoise" {
-                                    guard total == steps else { throw InferenceFailure.backendFailed("Video step total changed.") }
-                                    try await emit(.progress(completed: Int(completed), total: Int(total)))
-                                }
-                            default: throw InferenceFailure.backendFailed("Unknown video protocol event.")
-                            }
-                        } catch { fail(error.localizedDescription) }
-                        line.removeAll(keepingCapacity: true)
-                    } else {
-                        line.append(byte)
-                        if line.count > 2 * 1024 * 1024 { fail("Video event exceeded 2 MiB.") }
-                    }
-                }
-                reader.acknowledge()
-            case .end:
-                if !line.isEmpty { fail("Video protocol ended with an incomplete JSON line.") }
-                if result.snapshot == nil, result.failure == nil { fail("Video provider exited without a result.") }
-                return result
-            case .failure(let code, let message):
-                fail("Video stdout read failed: \(code) \(message)"); return result
-            }
+        var parser = AudioJSONParser(data: Data(text.utf8), maximumDepth: 24)
+        guard let value = try? parser.parse(),
+              let object = try? value.objectAny(context: "Video result") else {
+            throw InferenceFailure.backendFailed("Invalid video terminal event")
         }
+        guard object["schema"] == .string("d.video.frames.v1"), object["type"] == .string("result"),
+              object["runID"] == .string(runID.uuidString.lowercased()) else {
+            throw InferenceFailure.backendFailed("Video event identity or terminal ordering differs.")
+        }
+        return value
     }
 
     static func validate(_ snapshot: AudioJSONValue, requestData: Data, manifestData: Data,

@@ -28,7 +28,7 @@ struct QuickGenerationRealTests {
         defer { settings.removePersistentDomain(forName: suite) }
         let resources = try #require(Bundle.main.resourceURL)
         let musicEngine = kind == .music ? try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.mrt2Music)) : nil
-        let videoEngine = kind == .video ? try BundledAudioEngine.resolve(resourceDirectory: resources, family: .video) : nil
+        let videoEngine = kind == .video ? try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.video)) : nil
         if kind == .music {
             try #require(env["D_NODE_LANGUAGE_MUSIC_ACKNOWLEDGED"] == "1")
             let authorization = try #require(env["D_NODE_LANGUAGE_MUSIC_AUTHORIZATION_SOURCE"])

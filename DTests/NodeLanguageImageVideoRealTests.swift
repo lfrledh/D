@@ -392,7 +392,7 @@ struct NodeLanguageImageVideoRealTests {
 
         let resources = try #require(Bundle.main.resourceURL)
         let videoEngine = try #require(try BundledAudioEngine.resolve(
-            resourceDirectory: resources, family: .video))
+            resourceDirectory: resources, family: .registered(.video)))
         let store = try await ProjectStore.create(at: projectURL, name: "Node language real video")
         var runtime: WorkbenchSession?
         var controller: WorkflowController?

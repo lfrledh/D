@@ -399,12 +399,12 @@ class Fixture:
         audio_models = self.source / "Backends/Audio/Models"
         audio_models.mkdir(parents=True)
         (audio_models / "mrt2-small.json").write_text("{}\n", encoding="utf-8")
-        video_python = self.source / "Backends/Video/Python"
-        video_python.mkdir()
+        video_python = self.source / "Engines/mlx.video.wan21/Python"
+        video_python.mkdir(parents=True)
         for name in ("d_video_run.py", "d_video_model.py", "d_video_prepare.py"):
             (video_python / name).write_text("# synthetic provider\n", encoding="utf-8")
-        (self.source / "Backends/Video/Vendor/wan21").mkdir(parents=True)
-        video_models = self.source / "Backends/Video/Models"
+        (self.source / "Engines/mlx.video.wan21/Vendor/wan21").mkdir(parents=True)
+        video_models = self.source / "Engines/mlx.video.wan21/Models"
         video_models.mkdir()
         (video_models / "wan21.json").write_text(json.dumps({
             "schemaVersion": 1,
@@ -471,6 +471,29 @@ class Fixture:
 
 
 class ReleaseResourceTests(unittest.TestCase):
+    def test_migrated_provider_is_complete_and_belongs_to_one_engine(self):
+        mod = _load_coordinator(TARGET, "migrated_engines")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            engine = root / "Engines" / "example"
+            source = engine / "Python"
+            source.mkdir(parents=True)
+            (engine / "engine.json").write_text('{"mode":"subprocess"}')
+            rows = []
+            for name in ("run.py", "prepare.py"):
+                (source / name).write_text(name)
+                rows.append({"path": "provider/" + name, "sha256": hashlib.sha256(name.encode()).hexdigest()})
+            def check(first, second):
+                mod._validate_providers(root, {"engines": {"a": {"files": first}, "b": {"files": second}}})
+            check(rows, [])
+            with self.assertRaises(mod.BuildError):
+                check(rows[:1], rows[1:])
+            with self.assertRaises(mod.BuildError):
+                check(rows, rows)
+            (source / "run.py").write_text("updated")
+            with self.assertRaises(mod.BuildError):
+                check(rows, [])
+
     def test_source_paths_require_real_members(self):
         mod = _load_coordinator(TARGET, "source_paths")
         self.assertEqual(mod._nul_paths(b"one\0two\0", "stage"), [b"one", b"two"])

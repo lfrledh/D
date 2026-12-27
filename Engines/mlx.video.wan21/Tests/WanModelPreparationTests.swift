@@ -156,44 +156,57 @@ private struct Fixture {
             try handle.truncate(atOffset: size) // Sparse fixture; no model bytes are written.
             try handle.close()
         }
+        let tokenizer = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_WAN_TOKENIZER"]))
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("google"), withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: tokenizer, to: source.appendingPathComponent("google/umt5-xxl"))
         let code = "mode = " + String(reflecting: mode) + "\n" + #"""
 import hashlib, json, pathlib, sys, time
-def option(name): return pathlib.Path(sys.argv[sys.argv.index(name) + 1])
-source = option('--source'); destination = option('--destination')
-if mode == 'access-failure':
-    (pathlib.Path.cwd() / 'unknown').write_text('retain')
-    sys.exit(7)
-if mode == 'failure': sys.exit(7)
-if mode == 'wait':
-    (source / 'started').write_text('started')
-    time.sleep(30)
-destination.mkdir()
-if mode == 'invalid':
-    (destination / 'D-VIDEO-PREPARED.json').write_text(json.dumps({
-        'complete': True, 'revision': '37ec512624d61f7aa208f7ea8140a131f93afc9a',
-        'tensors': [{'name': 'synthetic'}]}))
-    sys.exit(0)
-fixed = [
-    ('text', 'models_t5_umt5-xxl-enc-bf16.pth', 11361920418, '7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d', 242),
-    ('diffusion', 'diffusion_pytorch_model.safetensors', 5676070424, '96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f', 825),
-    ('vae', 'Wan2.1_VAE.pth', 507609880, '38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981', 194)]
-manifest = {'schemaVersion': 1, 'complete': True, 'repository': 'Wan-AI/Wan2.1-T2V-1.3B',
-    'revision': '37ec512624d61f7aa208f7ea8140a131f93afc9a',
-    'preparation': 'original-names-tensor-shards-v1',
-    'precision': {'text': 'BF16', 'diffusion': 'BF16 with original FP32 time/head/modulation/norm tensors', 'vae': 'F32'},
-    'originals': [], 'tensors': []}
-for role, name, size, digest, count in fixed:
-    manifest['originals'].append({'path': name, 'size': size, 'sha256': digest})
-    (destination / role).mkdir()
-    for index in range(count):
-        relative = f'{role}/{index:04d}.safetensors'
-        content = b'synthetic fixture'
-        (destination / relative).write_bytes(content)
-        manifest['tensors'].append({'role': role, 'name': f'tensor_{index}', 'path': relative,
-            'shape': [1], 'dtype': 'F32' if role == 'vae' else 'BF16',
-            'size': len(content), 'sha256': hashlib.sha256(content).hexdigest()})
-if mode == 'invalid-bool': manifest['tensors'][0]['size'] = True
-(destination / 'D-VIDEO-PREPARED.json').write_text(json.dumps(manifest))
+def release(): pass
+def prepare(spec, payload, emit):
+    source = pathlib.Path(payload["source"])
+    destination = pathlib.Path(payload["destination"])
+    if mode == 'access-failure':
+        (pathlib.Path.cwd() / 'unknown').write_text('retain')
+        sys.exit(7)
+    if mode == 'failure': sys.exit(7)
+    if mode == 'wait':
+        (source / 'started').write_text('started')
+        time.sleep(30)
+    destination.mkdir()
+    if mode == 'invalid':
+        (destination / 'D-VIDEO-PREPARED.json').write_text(json.dumps({
+            'complete': True, 'revision': '37ec512624d61f7aa208f7ea8140a131f93afc9a',
+            'tensors': [{'name': 'synthetic'}]}))
+        return 1261
+    fixed = [
+        ('text', 'models_t5_umt5-xxl-enc-bf16.pth', 11361920418, '7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d', 242),
+        ('diffusion', 'diffusion_pytorch_model.safetensors', 5676070424, '96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f', 825),
+        ('vae', 'Wan2.1_VAE.pth', 507609880, '38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981', 194)]
+    manifest = {'schemaVersion': 1, 'complete': True, 'repository': 'Wan-AI/Wan2.1-T2V-1.3B',
+        'revision': '37ec512624d61f7aa208f7ea8140a131f93afc9a',
+        'preparation': 'original-names-tensor-shards-v1',
+        'precision': {'text': 'BF16', 'diffusion': 'BF16 with original FP32 time/head/modulation/norm tensors', 'vae': 'F32'},
+        'originals': [], 'tensors': []}
+    for role, name, size, digest, count in fixed:
+        manifest['originals'].append({'path': name, 'size': size, 'sha256': digest})
+        (destination / role).mkdir()
+        for index in range(count):
+            relative = f'{role}/{index:04d}.safetensors'
+            content = b'synthetic fixture'
+            (destination / relative).write_bytes(content)
+            manifest['tensors'].append({'role': role, 'name': f'tensor_{index}', 'path': relative,
+                'shape': [1], 'dtype': 'F32' if role == 'vae' else 'BF16',
+                'size': len(content), 'sha256': hashlib.sha256(content).hexdigest()})
+    if mode == 'invalid-bool': manifest['tensors'][0]['size'] = True
+    (destination / 'D-VIDEO-PREPARED.json').write_text(json.dumps(manifest))
+    import shutil
+    target = destination / 'tokenizer'
+    shutil.copytree(source / 'google/umt5-xxl', target)
+    for name in ['special_tokens_map.json', 'spiece.model', 'tokenizer.json', 'tokenizer_config.json']:
+        raw = (target / name).read_bytes()
+        manifest['originals'].append({'path': 'google/umt5-xxl/' + name, 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()})
+    (destination / 'D-VIDEO-PREPARED.json').write_text(json.dumps(manifest))
+    return len(manifest['tensors'])
 """#
         try Data(code.utf8).write(to: script)
     }

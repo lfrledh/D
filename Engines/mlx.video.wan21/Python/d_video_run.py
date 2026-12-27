@@ -5,7 +5,7 @@ download, audio track, UI, nested subprocess or implicit parameter adjustment.
 """
 from __future__ import annotations
 
-import argparse
+from types import SimpleNamespace
 from contextlib import contextmanager
 import gc
 import hashlib
@@ -16,12 +16,11 @@ import os
 from pathlib import Path
 import re
 import resource
-import signal
 import sys
 import time
 import uuid
 
-from d_video_model import PreparedModel, read_json, read_snapshot
+from d_video_model import PreparedModel, read_json, read_snapshot, unique_object
 from d_video_prepare import REVISION, checked_local, exclusive_json, identity, digest
 
 PROFILE = "wan21-t2v-1.3b-bf16-v1"
@@ -134,9 +133,15 @@ def tokenize_conditions(directory: Path, request: dict):
     return results
 
 
-def run(request_path: Path, model_path: Path, tokenizer_path: Path, output: Path,
-        *, access_run_id: str | None = None, emit_result: bool = True) -> dict:
-    request, request_digest, request_identity = read_snapshot(request_path)
+def _generate(request_path: Path, model_path: Path, tokenizer_path: Path, output: Path,
+        *, access_run_id: str | None, frozen: str, emit) -> dict:
+    packet, packet_digest, request_identity = read_snapshot(request_path)
+    if (not isinstance(packet, dict) or packet.get("protocol") != "d-engine/1" or packet.get("action") != "run"
+            or packet["payload"]["requestJSON"] != frozen or len(frozen.encode()) > 1_048_576):
+        raise ValueError("Unexpected video request")
+    request_digest = hashlib.sha256(frozen.encode()).hexdigest()
+    request = json.loads(frozen, object_pairs_hook=unique_object,
+                         parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON")))
     request = validate_request(request)
     if access_run_id is not None and request["runID"] != access_run_id:
         raise ValueError("Video request differs from the access run identity")
@@ -170,8 +175,8 @@ def run(request_path: Path, model_path: Path, tokenizer_path: Path, output: Path
                   "seconds": time.monotonic() - started, "activeBytes": mx.get_active_memory(),
                   "cacheBytes": mx.get_cache_memory(), "peakBytes": mx.get_peak_memory(),
                   "peakRSSBytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
-        if record_stage(stages, record):
-            print(json.dumps({"schema": SCHEMA, "type": "progress", "runID": request["runID"], **record}), flush=True)
+        if record_stage(stages, record) and stage == "denoise":
+            emit({"progress": {"completed": completed, "total": total}})
 
     def loading(role):
         def checkpoint(index, total):
@@ -268,7 +273,7 @@ def run(request_path: Path, model_path: Path, tokenizer_path: Path, output: Path
     if count != request["frameCount"]:
         raise ValueError("Decoded frame count differs; no cropping or padding is allowed")
     model.verify_loaded()
-    if identity(request_path) != request_identity or digest(request_path) != request_digest:
+    if identity(request_path) != request_identity or digest(request_path) != packet_digest:
         raise ValueError("Submitted request changed during execution")
     if identity(model.manifest_path) != model.manifest_identity or digest(model.manifest_path) != model.manifest_digest:
         raise ValueError("Model preparation manifest changed during execution")
@@ -284,8 +289,6 @@ def run(request_path: Path, model_path: Path, tokenizer_path: Path, output: Path
                          "byteCount": raw_path.stat().st_size},
               "stages": stages, "seconds": time.monotonic() - started}
     exclusive_json(output / "result.json", result)
-    if emit_result:
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False), flush=True)
     return result
 
 
@@ -327,32 +330,22 @@ def application_access(args):
         raise ValueError("Video file access failed: " + str(error)) from error
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("request", "model", "tokenizer", "output"):
-        parser.add_argument("--" + name, required=True, type=Path)
-    parser.add_argument("--access-manifest", type=Path)
-    parser.add_argument("--access-run-id")
-    args = parser.parse_args()
-    def cancel(signum, frame):
-        global _cancelled
-        _cancelled = True
-    signal.signal(signal.SIGTERM, cancel)
-    signal.signal(signal.SIGINT, cancel)
+def run(declaration, payload, emit):
+    required = {"request", "model", "tokenizer", "output"}
+    fields = required | {"requestJSON"}
+    if set(payload) not in (fields, fields | {"access_manifest", "access_run_id"}):
+        raise ValueError("Invalid video fields")
+    args = SimpleNamespace(**{key: Path(payload[key]) for key in required},
+                           access_manifest=Path(payload["access_manifest"]) if "access_manifest" in payload else None,
+                           access_run_id=payload.get("access_run_id"))
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
-    try:
-        with application_access(args):
-            result = run(args.request, args.model, args.tokenizer, args.output,
-                         access_run_id=args.access_run_id, emit_result=False)
-        # A cleanup failure cannot be followed by a successful terminal event.
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False), flush=True)
-        return 0
-    except (OSError, ValueError, RuntimeError) as error:
-        # Process termination and stderr are authoritative on errors; no result event
-        # is fabricated. Partial private files survive for the host to diagnose.
-        print("Video execution failed: " + str(error), file=sys.stderr, flush=True)
-        return 130 if isinstance(error, InterruptedError) else 1
+    with application_access(args):
+        result = _generate(args.request, args.model, args.tokenizer, args.output, access_run_id=args.access_run_id,
+                           frozen=payload["requestJSON"], emit=emit)
+    return json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def release():
+    gc.collect()
+    if "mlx.core" in sys.modules:
+        sys.modules["mlx.core"].clear_cache()

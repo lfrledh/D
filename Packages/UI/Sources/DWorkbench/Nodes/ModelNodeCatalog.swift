@@ -19,7 +19,7 @@ public enum ModelNodeCatalog {
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
                     maximumDuration: 380, availability: .backend,
                     validation: "modelNode.owned.c009"),
-    ] + declaredDetails + [singing, wan21] + externalVideoEntries + ReleaseModelDescriptors.entries
+    ] + declaredDetails + [singing] + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
@@ -458,68 +458,73 @@ public enum ModelNodeCatalog {
         ]
     )
 
-    private static let wan21 = ModelNodeDescriptor(
-        id: "wan21-t2v-1.3b-bf16-v1",
-        modality: .video,
-        title: "Wan 2.1 T2V · 1.3B BF16",
-        summary: "modelNode.owned.c189",
-        modelIdentity: "Wan-AI/Wan2.1-T2V-1.3B",
-        revision: "37ec512624d61f7aa208f7ea8140a131f93afc9a",
-        engine: "mlx.video.wan21 · Python MLX · software H.264 encode",
-        device: "modelNode.owned.c190",
-        precision: "modelNode.owned.c191",
-        availability: .workbench,
-        deploymentNote: "modelNode.owned.c192",
-        operations: [
-            ModelNodeOperation(
-                id: "video.generate/1",
-                title: "modelNode.owned.c193",
-                summary: "modelNode.owned.c194",
-                inputs: [
-                    ModelNodePort(id: "positivePrompt", title: "modelNode.owned.c195", dataType: "String",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c196"),
-                    ModelNodePort(id: "negativePrompt", title: "modelNode.owned.c197", dataType: "String",
-                                  requirement: .optional,
-                                  detail: "modelNode.owned.c198")
-                ],
-                outputs: [
-                    ModelNodePort(id: "video", title: "modelNode.owned.c199", dataType: "H.264 MP4 · Rec.709",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c200")
-                ],
-                parameters: [
-                    ModelNodeParameter(id: "geometry", title: "modelNode.owned.c201", defaultValue: "832 × 480",
-                                       acceptedValues: "modelNode.owned.c202",
-                                       detail: "modelNode.owned.c203", isAdjustable: true),
-                    ModelNodeParameter(id: "frames", title: "modelNode.owned.c204", defaultValue: "17",
-                                       acceptedValues: "modelNode.owned.c205",
-                                       detail: "modelNode.owned.c206", isAdjustable: true),
-                    ModelNodeParameter(id: "frameRate", title: "modelNode.owned.c207", defaultValue: "16/1 fps",
-                                       acceptedValues: "modelNode.owned.c208",
-                                       detail: "modelNode.owned.c209", isAdjustable: true),
-                    ModelNodeParameter(id: "steps", title: "modelNode.owned.c062", defaultValue: "50", acceptedValues: "1…1000",
-                                       detail: "modelNode.owned.c099", isAdjustable: true),
-                    ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "6", acceptedValues: "modelNode.owned.c210",
-                                       detail: "modelNode.owned.c211", isAdjustable: true),
-                    ModelNodeParameter(id: "shift", title: "Shift", defaultValue: "8", acceptedValues: "modelNode.owned.c210",
-                                       detail: "modelNode.owned.c212", isAdjustable: true),
-                    ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
-                                       detail: "modelNode.owned.c213", isAdjustable: true)
-                ]
-            )
-        ],
-        notes: [
-            "modelNode.owned.c214",
-            "modelNode.owned.c215",
-            "modelNode.owned.c216",
-            "modelNode.owned.c217"
-        ],
-        evidencePaths: [
-            "Backends/Video/Models/wan21.json",
-            "Backends/MLX/Sources/DMLXBackend/VideoBackendConfiguration.swift",
-            "Sources/DInference/VideoRequest.swift",
-            "Sources/DInference/VideoExecutionCapability.swift"
-        ]
-    )
+    private static let declaredVideoDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
+        guard let frozen = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id }),
+              frozen.workflowProfileID == WorkflowLanguageOperations.video.definition.id,
+              case .string(let profile)? = model.engine.config["profile"] else { return nil }
+        return ModelNodeDescriptor(
+            id: profile,
+            modality: .video,
+            title: model.display.engineLabel ?? model.display.name,
+            summary: "modelNode.owned.c189",
+            modelIdentity: model.repository,
+            revision: model.revision,
+            engine: "\(model.engine.id) · Python MLX · software H.264 encode",
+            device: "modelNode.owned.c190",
+            precision: "modelNode.owned.c191",
+            availability: .workbench,
+            deploymentNote: "modelNode.owned.c192",
+            operations: [
+                ModelNodeOperation(
+                    id: "video.generate/1",
+                    title: "modelNode.owned.c193",
+                    summary: "modelNode.owned.c194",
+                    inputs: [
+                        ModelNodePort(id: "positivePrompt", title: "modelNode.owned.c195", dataType: "String",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c196"),
+                        ModelNodePort(id: "negativePrompt", title: "modelNode.owned.c197", dataType: "String",
+                                      requirement: .optional,
+                                      detail: "modelNode.owned.c198")
+                    ],
+                    outputs: [
+                        ModelNodePort(id: "video", title: "modelNode.owned.c199", dataType: "H.264 MP4 · Rec.709",
+                                      requirement: .required,
+                                      detail: "modelNode.owned.c200")
+                    ],
+                    parameters: [
+                        ModelNodeParameter(id: "geometry", title: "modelNode.owned.c201", defaultValue: "832 × 480",
+                                           acceptedValues: "modelNode.owned.c202",
+                                           detail: "modelNode.owned.c203", isAdjustable: true),
+                        ModelNodeParameter(id: "frames", title: "modelNode.owned.c204", defaultValue: "17",
+                                           acceptedValues: "modelNode.owned.c205",
+                                           detail: "modelNode.owned.c206", isAdjustable: true),
+                        ModelNodeParameter(id: "frameRate", title: "modelNode.owned.c207", defaultValue: "16/1 fps",
+                                           acceptedValues: "modelNode.owned.c208",
+                                           detail: "modelNode.owned.c209", isAdjustable: true),
+                        ModelNodeParameter(id: "steps", title: "modelNode.owned.c062", defaultValue: "50", acceptedValues: "1…1000",
+                                           detail: "modelNode.owned.c099", isAdjustable: true),
+                        ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "6", acceptedValues: "modelNode.owned.c210",
+                                           detail: "modelNode.owned.c211", isAdjustable: true),
+                        ModelNodeParameter(id: "shift", title: "Shift", defaultValue: "8", acceptedValues: "modelNode.owned.c210",
+                                           detail: "modelNode.owned.c212", isAdjustable: true),
+                        ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
+                                           detail: "modelNode.owned.c213", isAdjustable: true)
+                    ]
+                )
+            ],
+            notes: [
+                "modelNode.owned.c214",
+                "modelNode.owned.c215",
+                "modelNode.owned.c216",
+                "modelNode.owned.c217"
+            ],
+            evidencePaths: [
+                "Models/\(model.id)/model.json",
+                "Engines/\(model.engine.id)/Sources/VideoBackendConfiguration.swift",
+                "Sources/DInference/VideoRequest.swift",
+                "Sources/DInference/VideoExecutionCapability.swift"
+            ]
+        )
+    }
 }

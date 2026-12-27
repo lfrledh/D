@@ -10,7 +10,7 @@ from unittest import mock
 import torch
 from safetensors.torch import load_file, save_file
 
-SCRIPT = Path(__file__).resolve().parents[1] / "Python/d_video_prepare.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "Engines/mlx.video.wan21/Python/d_video_prepare.py"
 spec = importlib.util.spec_from_file_location("d_video_prepare", SCRIPT)
 prepare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prepare)
@@ -22,6 +22,10 @@ class _UnsafePayload:
 
     def __reduce__(self):
         return os.mkdir, (self.path,)
+
+
+def convert(source, destination):
+    return prepare._convert(source, destination, lambda _: None)
 
 
 class PreparationTests(unittest.TestCase):
@@ -107,13 +111,13 @@ class PreparationTests(unittest.TestCase):
         original = prepare.validate_output
         with mock.patch.object(prepare, "validate_output", side_effect=ValueError("fixture failure before complete marker")):
             with self.assertRaisesRegex(ValueError, "fixture failure"):
-                prepare.prepare(self.source, destination)
+                convert(self.source, destination)
         self.assertFalse(destination.exists())
         self.assertOriginalsUnchanged()
 
     def testExactShardsAndMixedPrecisionWithoutOriginalModification(self):
         destination = self.root / "转换结果 🎬"
-        record = prepare.prepare(self.source, destination)
+        record = convert(self.source, destination)
         self.assertTrue(record["complete"])
         self.assertEqual(len(record["tensors"]), 7)
         self.assertEqual(json.loads((destination / "D-VIDEO-PREPARED.json").read_text()), record)
@@ -132,11 +136,11 @@ class PreparationTests(unittest.TestCase):
         sentinel = destination / "work.txt"
         sentinel.write_text("keep")
         with self.assertRaises(FileExistsError):
-            prepare.prepare(self.source, destination)
+            convert(self.source, destination)
         link = self.root / "source-link"
         link.symlink_to(self.source, target_is_directory=True)
         with self.assertRaises(ValueError):
-            prepare.prepare(link, self.root / "unused")
+            convert(link, self.root / "unused")
         self.assertFalse((self.root / "unused").exists())
         self.assertEqual(sentinel.read_text(), "keep")
         self.assertOriginalsUnchanged()
@@ -145,7 +149,7 @@ class PreparationTests(unittest.TestCase):
         name, expected, size, dtype = prepare.FILES["vae"]
         prepare.FILES["vae"] = name, "0" * 64, size, dtype
         with self.assertRaisesRegex(ValueError, "mismatch"):
-            prepare.prepare(self.source, self.root / "not-created")
+            convert(self.source, self.root / "not-created")
         self.assertFalse((self.root / "not-created").exists())
         self.assertOriginalsUnchanged()
 
@@ -155,7 +159,7 @@ class PreparationTests(unittest.TestCase):
         torch.save({"token_embedding.weight": torch.tensor([[float("nan")]])}, path)
         prepare.FILES["text"] = name, prepare.digest(path), path.stat().st_size, dtype
         with self.assertRaisesRegex(ValueError, "Nonfinite"):
-            prepare.prepare(self.source, self.root / "incomplete")
+            convert(self.source, self.root / "incomplete")
         self.assertFalse((self.root / "incomplete/D-VIDEO-PREPARED.json").exists())
 
     def testFiniteFloat32OverflowToBFloat16IsRejected(self):
@@ -164,7 +168,7 @@ class PreparationTests(unittest.TestCase):
         save_file({"blocks.0.self_attn.q.weight": torch.tensor([[torch.finfo(torch.float32).max]])}, path)
         prepare.FILES["diffusion"] = name, prepare.digest(path), path.stat().st_size, dtype
         with self.assertRaisesRegex(ValueError, "[Nn]onfinite"):
-            prepare.prepare(self.source, self.root / "overflow")
+            convert(self.source, self.root / "overflow")
         self.assertFalse((self.root / "overflow/D-VIDEO-PREPARED.json").exists())
 
     def testManifestSyncFailureDoesNotLeaveSuccessMarker(self):
@@ -181,7 +185,7 @@ class PreparationTests(unittest.TestCase):
         torch.save({"payload": _UnsafePayload(sentinel)}, path)
         prepare.FILES["text"] = name, prepare.digest(path), path.stat().st_size, dtype
         with self.assertRaises(prepare.pickle.UnpicklingError):
-            prepare.prepare(self.source, self.root / "rejected-checkpoint")
+            convert(self.source, self.root / "rejected-checkpoint")
         self.assertFalse(sentinel.exists())
         self.assertFalse((self.root / "rejected-checkpoint/D-VIDEO-PREPARED.json").exists())
 
@@ -189,14 +193,14 @@ class PreparationTests(unittest.TestCase):
         for src, dest in [(self.source, self.source / "nested"),
                           (self.source, self.root.parent), (Path("relative"), self.root / "new")]:
             with self.assertRaises((ValueError, FileExistsError)):
-                prepare.prepare(src, dest)
+                convert(src, dest)
         self.assertOriginalsUnchanged()
 
     def testPrecancelDoesNotCreateDestination(self):
         prepare._cancelled = True
         try:
             with self.assertRaises(InterruptedError):
-                prepare.prepare(self.source, self.root / "cancelled")
+                convert(self.source, self.root / "cancelled")
         finally:
             prepare._cancelled = False
         self.assertFalse((self.root / "cancelled").exists())
@@ -204,33 +208,31 @@ class PreparationTests(unittest.TestCase):
 
     def testEarlierOriginalMutationPreventsCompletion(self):
         destination = self.root / "changed-original"
-        original_print = print
-
-        def mutate_after_text(*args, **kwargs):
-            if args and '"component": "text"' in args[0]:
+        observed = []
+        def mutate_after_text(event):
+            if not observed:
+                observed.append(event["progress"]["completed"])
                 name = prepare.FILES["text"][0]
                 torch.save({"token_embedding.weight": torch.tensor([[2.0]])}, self.source / name)
-            return original_print(*args, **kwargs)
 
-        with mock.patch.object(prepare, "print", mutate_after_text, create=True):
-            with self.assertRaisesRegex(ValueError, "Original changed"):
-                prepare.prepare(self.source, destination)
+        with self.assertRaisesRegex(ValueError, "Original changed"):
+            prepare._convert(self.source, destination, mutate_after_text)
+        self.assertEqual(len(observed), 1)
         self.assertFalse((destination / "D-VIDEO-PREPARED.json").exists())
 
     def testTamperedEarlierShardPreventsCompletion(self):
         destination = self.root / "tampered-output"
-        original_print = print
-
-        def tamper_after_text(*args, **kwargs):
-            if args and '"component": "text"' in args[0]:
+        observed = []
+        def tamper_after_text(event):
+            if not observed:
+                observed.append(event["progress"]["completed"])
                 shard = destination / "text/0000.safetensors"
                 with shard.open("ab") as output:
                     output.write(b"tampered")
-            return original_print(*args, **kwargs)
 
-        with mock.patch.object(prepare, "print", tamper_after_text, create=True):
-            with self.assertRaisesRegex(ValueError, "resource changed"):
-                prepare.prepare(self.source, destination)
+        with self.assertRaisesRegex(ValueError, "resource changed"):
+            prepare._convert(self.source, destination, tamper_after_text)
+        self.assertEqual(len(observed), 1)
         self.assertFalse((destination / "D-VIDEO-PREPARED.json").exists())
         self.assertOriginalsUnchanged()
 
@@ -258,7 +260,7 @@ class PreparationTests(unittest.TestCase):
         with mock.patch.object(prepare, "digest", mutate_while_validating), \
                 mock.patch.object(prepare, "validate_output", validate):
             with self.assertRaisesRegex(ValueError, "Original changed before publication"):
-                prepare.prepare(self.source, destination)
+                convert(self.source, destination)
         self.assertTrue(changed)
         self.assertFalse((destination / "D-VIDEO-PREPARED.json").exists())
 
@@ -287,7 +289,7 @@ class PreparationTests(unittest.TestCase):
         with mock.patch.object(prepare, "digest", mutate_while_validating), \
                 mock.patch.object(prepare, "validate_output", validate):
             with self.assertRaisesRegex(ValueError, "Prepared tensor changed before publication"):
-                prepare.prepare(self.source, destination)
+                convert(self.source, destination)
         self.assertTrue(changed)
         self.assertFalse((destination / "D-VIDEO-PREPARED.json").exists())
         self.assertOriginalsUnchanged()
@@ -318,13 +320,13 @@ class PreparationTests(unittest.TestCase):
         with mock.patch.object(prepare, "digest", mutate_during_final_hash), \
                 mock.patch.object(prepare, "validate_output", validate):
             with self.assertRaisesRegex(ValueError, "Original changed before publication"):
-                prepare.prepare(self.source, destination)
+                convert(self.source, destination)
         self.assertTrue(changed)
         self.assertFalse((destination / "D-VIDEO-PREPARED.json").exists())
 
     def testProductionCountGateIsSeparateFromSyntheticFixture(self):
         destination = self.root / "synthetic-counts"
-        record = prepare.prepare(self.source, destination)
+        record = convert(self.source, destination)
         self.assertEqual(len(record["tensors"]), 7)
         with self.assertRaisesRegex(ValueError, "Production checkpoint tensor counts differ"):
             prepare.validate_output(destination, record, production=True)

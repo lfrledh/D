@@ -23,6 +23,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     }
 
     init(implementation: Implementation, id: String, directory: URL, mode: EngineRegistration.Mode = .native,
+         defaultBudget: UInt64 = ResourceBudgetPolicy().inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory),
          project: @escaping @Sendable (InferenceRequest, [EngineDeclaration]) throws -> EngineInvocation) throws {
         let (engine, models) = try Self.catalog(id: id, mode: mode)
         declarations = models
@@ -74,8 +75,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
             // replace an existing installation, or obtain access to another URL.
             let scoped = ModelReference(directory: request.model.directory, revision: spec.executionRevision,
                                         installationID: request.model.installationID)
-            let budget = request.memoryBudgetBytes ?? ResourceBudgetPolicy()
-                .inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
+            let budget = request.memoryBudgetBytes ?? defaultBudget
             return InferenceRequest(id: request.id, model: scoped, input: .declared(call),
                 memoryBudgetBytes: budget, priority: request.priority, loadingSelection: request.loadingSelection)
         }

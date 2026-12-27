@@ -47,6 +47,18 @@
       "version": 1
     },
     {
+      "converters": {
+        "original-names-tensor-shards": 1
+      },
+      "id": "mlx.video.wan21",
+      "implementationVersion": "2",
+      "mode": "subprocess",
+      "tasks": [
+        "video.generate"
+      ],
+      "version": 1
+    },
+    {
       "converters": {},
       "id": "mlx.vlm.qwen35",
       "mode": "native",
@@ -3230,6 +3242,199 @@
       "verification": [
         "PitchMigrationProbe",
         "PitchBackendLifecycleTests"
+      ]
+    },
+    {
+      "display": {
+        "engineLabel": "Wan 2.1 T2V · 1.3B BF16",
+        "family": "Wan",
+        "name": "Wan2.1 T2V 1.3B · BF16",
+        "parameterCount": 1300000000,
+        "precision": "BF16",
+        "purposeKey": "workflow.operation.d.video.generate.detail"
+      },
+      "engine": {
+        "config": {
+          "blocks": "BF16",
+          "profile": "wan21-t2v-1.3b-bf16-v1",
+          "strategyVersion": 3,
+          "tensors": 1261,
+          "vae": "F32"
+        },
+        "id": "mlx.video.wan21",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "sha256",
+          "path": "models_t5_umt5-xxl-enc-bf16.pth",
+          "sha256": "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d",
+          "size": 11361920418
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "diffusion_pytorch_model.safetensors",
+          "sha256": "96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f",
+          "size": 5676070424
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "Wan2.1_VAE.pth",
+          "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
+          "size": 507609880
+        },
+        {
+          "path": "google/umt5-xxl/special_tokens_map.json",
+          "sha256": "7b8a9f5040adb67b5805abdfd42c1f8d0f3d0e711f10726580eb3789cd0ad61d",
+          "size": 6623
+        },
+        {
+          "path": "google/umt5-xxl/spiece.model",
+          "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458",
+          "size": 4548313
+        },
+        {
+          "path": "google/umt5-xxl/tokenizer.json",
+          "sha256": "6e197b4d3dbd71da14b4eb255f4fa91c9c1f2068b20a2de2472967ca3d22602b",
+          "size": 16837417
+        },
+        {
+          "path": "google/umt5-xxl/tokenizer_config.json",
+          "sha256": "ed9a3a8b0faa71a70a32847e0435fe036e6e112d4df4edb7bb48a921e344dc05",
+          "size": 61728
+        }
+      ],
+      "id": "wan21-t2v-1.3b-bf16",
+      "memory": {
+        "bytesPerLatentToken": 196608,
+        "residentFloor": 13958643712,
+        "stageMargin": 1073741824
+      },
+      "offered": true,
+      "preparation": [
+        {
+          "converter": "original-names-tensor-shards",
+          "engine": "mlx.video.wan21",
+          "version": 1
+        }
+      ],
+      "repository": "Wan-AI/Wan2.1-T2V-1.3B",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "37ec512624d61f7aa208f7ea8140a131f93afc9a",
+      "tasks": [
+        {
+          "inputs": {
+            "prompt": {
+              "required": true
+            }
+          },
+          "output": {
+            "format": "video/mp4"
+          },
+          "parameters": [
+            {
+              "default": "",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.negativePrompt",
+              "id": "negativePrompt",
+              "type": "text"
+            },
+            {
+              "default": 320,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.width",
+              "id": "width",
+              "max": 16384,
+              "min": 16,
+              "multipleOf": 16,
+              "type": "integer"
+            },
+            {
+              "default": 192,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.height",
+              "id": "height",
+              "max": 16384,
+              "min": 16,
+              "multipleOf": 16,
+              "type": "integer"
+            },
+            {
+              "default": 17,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.frameCount",
+              "id": "frameCount",
+              "max": 4093,
+              "min": 1,
+              "step": {
+                "base": 1,
+                "every": 4
+              },
+              "type": "integer"
+            },
+            {
+              "default": 16,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRate",
+              "id": "frameRate",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+              "id": "frameRateDenominator",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 50,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.generate.field.steps",
+              "id": "steps",
+              "max": 1000,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 6,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.guidance",
+              "id": "guidance",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 8,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.scheduleShift",
+              "id": "scheduleShift",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.seed",
+              "id": "seed",
+              "max": 4294967295,
+              "min": 0,
+              "type": "seed"
+            }
+          ],
+          "task": "video.generate"
+        }
+      ],
+      "verification": [
+        "WanMigrationProbe",
+        "VideoBackendTests",
+        "WanModelPreparationTests"
       ]
     }
   ]

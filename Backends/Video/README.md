@@ -26,16 +26,9 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 
 ## 目录与准备
 
-`Python/d_video_prepare.py` 将已校验原始checkpoint逐张量转换到**全新**目录；`d_video_run.py`只读取已准备目录。`Vendor/wan21/PROVENANCE.json`记录固定源码、最小数值补丁及许可证；没有修改可变依赖检出。`requirements-tested.txt`是已授权隔离Python3.12环境的版本记录，不能据此擅自联网安装。
+Wan 的实现和出处在 [独立引擎目录](../../Engines/mlx.video.wan21)。其中 `Python/d_video_prepare.py` 把已核验的原始权重逐张量转换到全新目录，`Python/d_video_run.py` 只读准备完成的目录。`Vendor/wan21/PROVENANCE.json` 记录固定源码、数值补丁及许可。
 
-原件需包含DiT safetensors、T5 BF16 pth、Wan VAE pth及本地 `google/umt5-xxl` 分词器。准备入口：
-
-```sh
-"$VIDEO_PYTHON" -B Backends/Video/Python/d_video_prepare.py \
-  --source "$WAN_ORIGINAL" --destination "$WAN_PREPARED_NEW"
-```
-
-参数必须是明确的绝对路径，输出位置与模型/代码分开。Python环境、模型、准备目录均放外盘。不要从临时工作树删除唯一模型或证据。
+原件需包含 DiT safetensors、T5 BF16 pth、Wan VAE pth 和本地 `google/umt5-xxl` 分词器。从模型库按声明的准备步骤调用 `WanModelPreparation.prepare(source:destination:)`。由统一进程宿主传入请求和授权，准备完成后仍由模型库核验、发布及登记。两个 Python 模块都不再作为独立命令运行。测试使用隔离输出位置，模型、证据和 Python 环境都保留在工作树之外的外盘。
 
 ## 统一运行时入口
 
@@ -46,7 +39,7 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 ```sh
 "$D_INFER" --capability video --model "$WAN_PREPARED" \
   --revision 37ec512624d61f7aa208f7ea8140a131f93afc9a \
-  --video-python "$VIDEO_PYTHON" --video-script "$D_PROJECT/Backends/Video/Python/d_video_run.py" \
+  --video-python "$VIDEO_PYTHON" --video-script "$D_PROJECT/Engines/mlx.video.wan21/Python/d_video_run.py" \
   --prompt 'A small red toy car slowly rolling across a wooden desk, fixed camera, natural daylight, simple background.' \
   --negative-prompt 'blurry, overexposed, distorted, low quality, watermark' \
   --width 832 --height 480 --frames 17 --fps-numerator 16 --fps-denominator 1 \

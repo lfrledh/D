@@ -49,17 +49,14 @@ class VideoAccessTests(unittest.TestCase):
                 yield
                 raise AccessError('controlled cleanup failure')
             module = types.SimpleNamespace(acquire_file_access=broken, AudioAccessError=AccessError)
-            argv = ['video', '--request', str(args.request), '--model', str(args.model),
-                    '--tokenizer', str(args.tokenizer), '--output', str(args.output),
-                    '--access-manifest', str(args.access_manifest), '--access-run-id', args.access_run_id]
-            out, err = io.StringIO(), io.StringIO()
-            with patch.dict(sys.modules, d_audio_access=module), patch.object(sys, 'argv', argv), \
-                 patch.object(sys, 'stdout', out), patch.object(sys, 'stderr', err), \
-                 patch.object(runner, 'run', return_value={'type':'result'}) as run:
-                self.assertEqual(runner.main(), 1)
-                self.assertEqual(run.call_args.kwargs, {'access_run_id': args.access_run_id, 'emit_result': False})
+            fields = {name: str(val) for name, val in vars(args).items()} | {"requestJSON": "{}"}
+            out = io.StringIO()
+            with patch.dict(sys.modules, d_audio_access=module), patch.object(sys, 'stdout', out), \
+                 patch.object(runner, '_generate', return_value={'type':'result'}) as run:
+                with self.assertRaisesRegex(ValueError, 'controlled cleanup failure'):
+                    runner.run({}, fields, lambda _: None)
+                self.assertEqual(run.call_args.kwargs['access_run_id'], args.access_run_id)
             self.assertEqual(out.getvalue(), '')
-            self.assertIn('controlled cleanup failure', err.getvalue())
 
     def test_path_and_identity_reject_before_external_read(self):
         args = self.arguments(Path('/controlled'))
@@ -71,23 +68,28 @@ class VideoAccessTests(unittest.TestCase):
                 with runner.application_access(altered): self.fail('invalid capability entered')
 
     def test_request_identity_checked_before_model_or_tokenizer(self):
-        with patch.object(runner, 'read_snapshot', return_value=({'runID':'other'}, 'sha', ())), \
+        frozen = json.dumps({"runID": "other"})
+        packet = {"protocol": "d-engine/1", "action": "run", "payload": {"requestJSON": frozen}}
+        with patch.object(runner, 'read_snapshot', return_value=(packet, 'sha', ())), \
              patch.object(runner, 'validate_request', side_effect=lambda x:x), \
              patch.object(runner, 'PreparedModel') as model:
             with self.assertRaisesRegex(ValueError, 'access run identity'):
-                runner.run(Path('/request'), Path('/model'), Path('/tokenizer'), Path('/output'), access_run_id='expected')
+                runner._generate(Path('/request'), Path('/model'), Path('/tokenizer'), Path('/output'),
+                                 access_run_id='expected', frozen=frozen, emit=lambda _: None)
             model.assert_not_called()
 
-    def test_real_cli_missing_access_pair_fails_without_model_loading(self):
+    def test_real_host_missing_access_pair_fails_without_model_loading(self):
         with tempfile.TemporaryDirectory(dir=os.environ['D_TEST_TEMP_DIR']) as tmp:
             args = self.arguments(Path(tmp))
-            cmd = [sys.executable, '-B', runner.__file__, '--request', str(args.request),
-                '--model', str(args.model), '--tokenizer', str(args.tokenizer), '--output', str(args.output),
-                '--access-run-id', args.access_run_id]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            payload = {key: str(val) for key, val in vars(args).items() if key != "access_manifest"}
+            payload["requestJSON"] = "{}"
+            packet = {"protocol": "d-engine/1", "action": "run", "id": "test", "payload": payload, "declaration": {}}
+            host = Path(__file__).resolve().parents[3] / "Engines/_host/host.py"
+            result = subprocess.run([sys.executable, "-I", "-B", str(host), runner.__file__],
+                                    input=json.dumps(packet), capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout, '')
-            self.assertIn('supplied together', result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"id":"test", "protocol":"d-engine/1", "sequence":0, "error":"ValueError"})
+            self.assertNotIn(tmp, result.stderr)
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
 

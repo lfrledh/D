@@ -1,6 +1,7 @@
 import Darwin
 import DCore
 import DInference
+import DRuntime
 import Foundation
 import CoreFoundation
 
@@ -23,7 +24,39 @@ public struct WanModelPreparationConfiguration: Sendable {
     }
 }
 
-public actor WanModelPreparation {
+/// The legacy editor hands over only the authorized source and staging URL.
+/// Resolve the converter from the same signed catalog used by execution.
+public struct WanModelPreparation: Sendable {
+    private let engine: WanEngine
+    private let declaration: EngineDeclaration
+    private let step: EngineDeclaration.Preparation
+
+    public init(configuration: WanModelPreparationConfiguration) throws {
+        let (runtime, specs) = try MLXVideoBackend.catalog(id: WanEngine.descriptor.id, mode: .subprocess)
+        guard specs.count == 1, let spec = specs.first, spec.offered,
+              spec.preparation.count == 1, let action = spec.preparation.first,
+              action.engine == runtime.id, runtime.converters[action.converter] == action.version else {
+            throw InferenceFailure.invalidRequest("Missing video preparation contract")
+        }
+        declaration = spec
+        step = action
+        let package = configuration.providerScript.deletingLastPathComponent()
+        engine = try WanEngine(configuration: .init(pythonExecutable: configuration.pythonExecutable,
+            providerScript: package.appendingPathComponent("d_video_run.py"), artifactDirectory: package,
+            memoryLimitBytes: ResourceBudgetPolicy().inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)),
+            preparation: configuration)
+    }
+
+    public func prepare(source: URL, destination: URL) async throws {
+        try Task.checkCancellation()
+        let model = ModelReference(directory: source, revision: declaration.revision)
+        let request = try EnginePreparation(source: model, seal: WanEngine.originalSeal(model, declaration),
+            step: step, staging: destination, resume: nil)
+        _ = try await engine.prepare(request, declaration: declaration) { _ in }
+    }
+}
+
+actor WanConversion {
     private let configuration: WanModelPreparationConfiguration
     private var executing = false
     private var drained = true
@@ -39,14 +72,15 @@ public actor WanModelPreparation {
         self.configuration = configuration
     }
 
-    public func prepare(source: URL, destination: URL) async throws {
+    func convert(_ request: EnginePreparation, declaration: EngineDeclaration,
+                 emit: @escaping EngineEmitter) async throws {
         guard !executing, permit == nil, drained else {
             throw InferenceFailure.backendFailed("Previous Wan preparation has not fully drained.")
         }
         executing = true
         defer { executing = false }
         do {
-            try await prepareOwned(source: source, destination: destination)
+            try await prepareOwned(source: request.source.directory, destination: request.staging, declaration: declaration, emit: emit)
         } catch {
             let primary = error
             do { try await finishAfterDrain() }
@@ -75,7 +109,7 @@ public actor WanModelPreparation {
         if let cleanupFailure { throw cleanupFailure }
     }
 
-    private func prepareOwned(source: URL, destination: URL) async throws {
+    private func prepareOwned(source: URL, destination: URL, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws {
         try Task.checkCancellation()
         let source = try AudioFileSystem.absoluteLocal(source, label: "Wan original source")
         let destination = try AudioFileSystem.absoluteLocal(destination, label: "Wan private destination")
@@ -112,12 +146,11 @@ public actor WanModelPreparation {
         let temporary = run.appendingPathComponent("tmp")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        var arguments = ["-B", configuration.providerScript.path,
-                         "--source", source.path, "--destination", destination.path]
+        var payload = ["source": source.path, "destination": destination.path]
         if let root = configuration.accessBootstrapRoot {
             access = try AudioProviderAccess.prepare(root: root, runID: token, directories: [source, parent])
-            arguments += ["--access-manifest", access!.manifest.path,
-                          "--access-run-id", token.uuidString.lowercased()]
+            payload["access_manifest"] = access!.manifest.path
+            payload["access_run_id"] = token.uuidString.lowercased()
         }
         let environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8",
                            "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -126,24 +159,21 @@ public actor WanModelPreparation {
                            "XDG_CACHE_HOME": run.appendingPathComponent("cache").path,
                            "TMPDIR": temporary.path, "D_TEST_TEMP_DIR": temporary.path,
                            "PYTHONPYCACHEPREFIX": run.appendingPathComponent("pycache").path]
-        let terminal = try await OwnedEngineProcess(executable: configuration.pythonExecutable,
-            arguments: arguments, environment: environment, currentDirectory: access?.directory ?? run,
-            timeoutSeconds: configuration.timeoutSeconds,
-            cancellationGraceSeconds: configuration.cancellationGraceSeconds).run()
-        drained = terminal.fullyDrained
-        guard drained else {
-            throw InferenceFailure.resourceCleanupUnconfirmed(
-                "Wan preparation child cleanup is unconfirmed; permit retained. PID \(terminal.processID.map(String.init) ?? "unknown"). \(terminal.stderrTail)")
-        }
-        switch terminal.reason {
-        case .cancelled: throw CancellationError()
-        case .timedOut: throw InferenceFailure.backendFailed("Wan preparation timed out. \(terminal.stderrTail)")
-        case .cleanupUnconfirmed:
-            throw InferenceFailure.backendFailed("Wan preparation child contract failed. \(terminal.stderrTail)")
-        case .exited: break
-        }
-        guard terminal.exitCode == 0 else {
-            throw InferenceFailure.backendFailed("Wan preparation failed (exit \(terminal.exitCode.map(String.init) ?? "unknown")). \(terminal.stderrTail)")
+        do {
+            let process = try SubprocessModelEngine(interpreter: configuration.pythonExecutable,
+                host: SubprocessModelEngine.signedHost(), implementation: configuration.providerScript,
+                workspace: access?.directory ?? run, environment: environment,
+                timeout: configuration.timeoutSeconds, grace: configuration.cancellationGraceSeconds)
+            let count: Int = try await process.call("prepare", declaration, payload, maximumStreamBytes: 1_048_576) { event in
+                guard case .progress(let done, let total) = event, total == 1261, (0...total).contains(done) else {
+                    throw Self.invalidMarker()
+                }
+                try await emit(event)
+            }
+            guard count == 1261 else { throw Self.invalidMarker() }
+        } catch InferenceFailure.resourceCleanupUnconfirmed(let reason) {
+            drained = false
+            throw InferenceFailure.resourceCleanupUnconfirmed(reason)
         }
         try Task.checkCancellation()
         try Self.validatePreparedContract(source: source, destination: destination)
@@ -151,7 +181,7 @@ public actor WanModelPreparation {
     }
 }
 
-private extension WanModelPreparation {
+extension WanConversion {
     static let expectedOriginals: [(role: String, name: String, size: Int64, digest: String)] = [
         ("text", "models_t5_umt5-xxl-enc-bf16.pth", 11_361_920_418, "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d"),
         ("diffusion", "diffusion_pytorch_model.safetensors", 5_676_070_424, "96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f"),

@@ -6,7 +6,6 @@ PyTorch is preparation-only, and restricted weights_only loading is mandatory.
 """
 from __future__ import annotations
 
-import argparse
 import gc
 import hashlib
 import json
@@ -18,7 +17,6 @@ import time
 import uuid
 import pickle
 import re
-import signal
 import shutil
 import sys
 from contextlib import contextmanager
@@ -231,7 +229,7 @@ def _owned_preparation(root: Path):
         owned.close()
 
 
-def prepare(source: Path, destination: Path) -> dict:
+def _convert(source: Path, destination: Path, emit) -> dict:
     check_cancelled()
     source, destination = checked_local(source), checked_local(destination)
     if not source.is_dir() or not destination.parent.is_dir():
@@ -327,8 +325,7 @@ def prepare(source: Path, destination: Path) -> dict:
             if identity(path) != identities[role]:
                 raise ValueError("Original changed while converting: " + name)
             manifest["originals"].append({"path": name, "size": size, "sha256": expected})
-            print(json.dumps({"stage": "prepared", "component": role, "tensorCount": len(keys),
-                              "peakRSSBytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}), flush=True)
+            emit({"progress": {"completed": len(manifest["tensors"]), "total": 1261}})
 
         owned.mkdir("tokenizer")
         for name, (expected, size) in TOKENIZER_FILES.items():
@@ -464,28 +461,16 @@ def application_access(source: Path, destination: Path, manifest: Path | None, r
         raise ValueError("Video preparation file access failed: " + str(error)) from error
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--destination", type=Path, required=True)
-    parser.add_argument("--access-manifest", type=Path)
-    parser.add_argument("--access-run-id")
-    args = parser.parse_args()
-    def cancel(signum, frame):
-        global _cancelled
-        _cancelled = True
-    signal.signal(signal.SIGTERM, cancel)
-    signal.signal(signal.SIGINT, cancel)
-    try:
-        with application_access(args.source, args.destination, args.access_manifest, args.access_run_id):
-            result = prepare(args.source, args.destination)
-        print(json.dumps({"complete": True, "tensorCount": len(result["tensors"]),
-                          "peakRSSBytes": result["peakRSSBytes"]}), flush=True)
-        return 0
-    except (OSError, ValueError, RuntimeError, pickle.UnpicklingError) as error:
-        print("Video model preparation failed: " + str(error), file=sys.stderr, flush=True)
-        return 130 if isinstance(error, InterruptedError) else 1
+def prepare(declaration, payload, emit):
+    fields = {"source", "destination"}
+    if set(payload) not in (fields, fields | {"access_manifest", "access_run_id"}):
+        raise ValueError("Invalid conversion request")
+    source, target = Path(payload["source"]), Path(payload["destination"])
+    grants = Path(payload["access_manifest"]) if "access_manifest" in payload else None
+    with application_access(source, target, grants, payload.get("access_run_id")):
+        result = _convert(source, target, emit)
+    return len(result["tensors"])
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def release():
+    gc.collect()

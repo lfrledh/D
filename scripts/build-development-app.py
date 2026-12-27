@@ -437,7 +437,7 @@ def _validate_packaging_inputs(paths: dict[str, Path], source_root: Path) -> Non
     audio_models = source_root / "Backends/Audio/Models"
     _validate_plain_tree(audio_models, "audio model declarations")
     _regular(audio_models / "mrt2-small.json", "MRT2 model declaration")
-    video_root = source_root / "Backends/Video"
+    video_root = source_root / "Engines/mlx.video.wan21"
     _validate_plain_tree(video_root / "Python", "video provider source")
     for name in video_api["VIDEO_SCRIPTS"]:
         _regular(video_root / "Python" / name, f"video provider {name}")
@@ -771,7 +771,7 @@ def _preflight(config_path: Path, run_root: Path) -> dict[str, Any]:
     }
     for label, path in scripts.items():
         _regular(path, label, executable=label == "build-local")
-    _directory(source_root / "Backends/Video", "video source root")
+    _directory(source_root / "Engines/mlx.video.wan21", "video source root")
     _directory(source_root / "Backends/Audio/Python", "audio provider source")
     _validate_packaging_inputs(paths, source_root)
 
@@ -1204,7 +1204,7 @@ def _execute(preflight: dict[str, Any], config_path: Path, run_root: Path, timeo
                 str(preflight["tools"]["python"]), "-B", str(preflight["scripts"]["prepare-video"]),
                 "--python-root", str(paths["pythonRoot"]),
                 "--site-packages", str(paths["videoSitePackages"]),
-                "--video-root", str(paths["sourceRoot"] / "Backends/Video"),
+                "--video-root", str(paths["sourceRoot"] / "Engines/mlx.video.wan21"),
                 "--audio-provider-directory", str(paths["sourceRoot"] / "Backends/Audio/Python"),
                 "--tokenizer", str(paths["tokenizerDirectory"]),
                 "--output", str(video_engine),
@@ -1572,6 +1572,24 @@ def _edit_test_imports(root, name, rows, drop):
         row.update(sizeBytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
+def _validate_providers(root: Path, manifest: dict) -> None:
+    """An older resource set can still be internally consistent but speak a different protocol."""
+    packages = [{row["path"]: row["sha256"] for row in engine["files"] if row["path"].startswith("provider/")}
+                for engine in manifest["engines"].values()]
+    for descriptor in (root / "Engines").glob("*/engine.json"):
+        if json.loads(descriptor.read_bytes())["mode"] != "subprocess":
+            continue
+        scripts = sorted((descriptor.parent / "Python").glob("*.py"))
+        if not scripts:
+            raise BuildError(f"missing provider source for {descriptor.parent.name}")
+        expected = {}
+        for script in scripts:
+            _regular(script, "provider source")
+            expected["provider/" + script.name] = _sha256(script)
+        if sum(expected.items() <= package.items() for package in packages) != 1:
+            raise BuildError(f"prepared provider missing, ambiguous or stale for {descriptor.parent.name}")
+
+
 def _test_resources(inventory):
     return sorted((row["path"], row["sha256"]) for row in inventory["files"]
                   if _TEST_PATH.fullmatch(row["path"]) and not row["path"].endswith(_RUNTIME_IMPORTS))
@@ -1588,9 +1606,9 @@ _REVIEWED_TESTS = {
     "ACEMusicEngine.dengine": "f1cc22064268b6b58872d7107c8ce1c39b92c481dcfc552b2bbdec1637df1e48",
     "AudioEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
     "ExternalVideoEngine.dengine": "b8186a6a4c7d7419e888e346d90e495f8473f05cd86a05925e8f7e73039737e6",
-    "MRT2MusicEngine.dengine": "5d3a18ba494e9b78d36d89df60717dbe73cf380870930cc6fe087a1f19bb3370",
-    "PitchEngine.dengine": "b802100101bd793ebdd5758d2555ccde8ba6712c1ba9949e7a488ab3d2ca9b4b",
-    "VideoEngine.dengine": "c7e5c59a83217d745e1860fe594345710dd5d794604e3d7aeed1524d8d87ac11"
+    "MRT2MusicEngine.dengine": "eb9194227b6037ad1bc2e365a9e20e1a63b65e3d66af049420895c67f6dbc665",
+    "PitchEngine.dengine": "37f83b137b7d622b70e47c8dfb62d7953079c1ea1ce14d0ca980b5dfd94c6387",
+    "VideoEngine.dengine": "909409c1adf771c4afbe88a10cb9ab8484b8f410d09c90fc5d5d0d2b98c5218f"
 }
 
 
@@ -1792,6 +1810,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         original = manifest = core.validate_prepared(resources, inspect_macho=scan)
     except core.ResourceError as exc:
         raise BuildError(str(exc)) from exc
+    _validate_providers(root, manifest)
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
     info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"],

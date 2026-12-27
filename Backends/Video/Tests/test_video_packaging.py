@@ -99,7 +99,7 @@ class VideoFixture(unittest.TestCase):
             path.write_bytes(("fixture:" + name).encode("utf-8"))
             self.tokenizer_digests[name] = digest(path)
 
-        self.video_root = ROOT / "Backends/Video"
+        self.video_root = ROOT / "Engines/mlx.video.wan21"
         self.audio_provider = ROOT / "Backends/Audio/Python"
         self.output = self.base / "Video Engine 输出.dengine"
 
@@ -450,7 +450,7 @@ class PackageVideoAppTests(VideoFixture):
                 manifest_path.write_bytes(original)
 
         declaration = self.base / "wan-schema.json"
-        fixed = json.loads((ROOT / "Backends/Video/Models/wan21.json").read_text(encoding="utf-8"))
+        fixed = json.loads((ROOT / "Engines/mlx.video.wan21/Models/wan21.json").read_text(encoding="utf-8"))
         for schema in (True, 1.0):
             with self.subTest(schema=schema):
                 changed = dict(fixed)

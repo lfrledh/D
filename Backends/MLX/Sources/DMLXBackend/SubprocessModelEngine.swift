@@ -103,7 +103,7 @@ public struct SubprocessModelEngine: ModelEngine {
     /// use this transport. They release it only after postprocessing and drain.
     func call<Payload: Encodable, Result: Decodable & Sendable>(
         _ action: String, _ spec: EngineDeclaration, _ value: Payload, record: URL? = nil,
-        _ emit: EngineEmitter? = nil
+        maximumStreamBytes: Int = .max, _ emit: EngineEmitter? = nil
     ) async throws -> Result {
         try Task.checkCancellation()
         let id = UUID()
@@ -126,10 +126,12 @@ public struct SubprocessModelEngine: ModelEngine {
             var received: Result?
             var failure: (any Error)?
             var sequence = 0
-            var pending = Data()
+            var pending = Data(), remaining = maximumStreamBytes
             do {
                 for try await block in bytes {
                     try Task.checkCancellation()
+                    guard block.count <= remaining else { throw InferenceFailure.backendFailed("Engine stream exceeds limit") }
+                    remaining -= block.count
                     var remainder = block[...]
                     while !remainder.isEmpty {
                         let end = remainder.firstIndex(of: 10) ?? remainder.endIndex
@@ -170,6 +172,11 @@ public struct SubprocessModelEngine: ModelEngine {
             if let failure { throw failure }
             guard status.reason == .exited, status.exitCode == 0, pending.isEmpty, let received else {
                 throw InferenceFailure.backendFailed("Incomplete d-engine/1 reply (\(status.reason.rawValue))")
+            }
+            if let record {
+                let (current, _) = try AudioFileSystem.readRegularFile(record, label: "engine request",
+                                                                     maximumBytes: UInt64(data.count))
+                guard current == data else { throw InferenceFailure.inputIntegrityChanged("Changed engine request") }
             }
             return received
         } onCancel: { transport.cancel() }

@@ -1,0 +1,12 @@
+{
+  "id": "mlx.video.wan21",
+  "version": 1,
+  "implementationVersion": "2",
+  "mode": "subprocess",
+  "tasks": [
+    "video.generate"
+  ],
+  "converters": {
+    "original-names-tensor-shards": 1
+  }
+}

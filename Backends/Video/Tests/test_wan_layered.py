@@ -13,7 +13,7 @@ ENABLED = os.environ.get("D_WAN_LAYERED_NUMERICS") == "1"
 if ENABLED:
     import mlx.core as mx
     from mlx.utils import tree_flatten
-    BASE = Path(__file__).resolve().parents[1]
+    BASE = Path(__file__).resolve().parents[3] / "Engines/mlx.video.wan21"
     sys.path[:0] = [str(BASE / "Python"), str(BASE / "Vendor")]
     from d_video_model import PreparedModel
     from d_video_prepare import identity
