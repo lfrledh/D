@@ -27,9 +27,9 @@
 Qwen固定revision依尺寸0.5/1.5/7/32/72B分别为 `a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3` / `8b403126fc14f14cfc99bb4cfa72ecbc129ea677` / `c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed` / `2938092373e5f97b95538884112085364c2da315` / `36a74b07390031bb18c9f12fb7c06699bc6273c4`。FLUX `ef52ee019fd1d0e75ae4deb40476ba65989716d7`；SA3 `da6edc54ddba10bfd79a077102ded687f80e882b`；MRT2 `010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc`；BigVGAN `95a9d1dcb12906c03edd938d77b9333d6ded7dfb`；Wan2.1 `37ec512624d61f7aa208f7ea8140a131f93afc9a`；Wan2.2 `921dbaf3f1674a56f47e83fb80a34bac8a8f203e`。SwiftF0 ONNX SHA256 `fa91bb45512b90339cf4b00a599ba8fe3a253c46419fcfe6b46df77a8a8336a5`。
 
 - 源接口：`Packages/UI/Sources/DWorkbench/Models/TextModelProfiles.swift`、`Backends/MLX/Sources/DMLXBackend/LocalModelInventory.swift`、`AudioExecutionCapabilities.swift`、`Sources/DInference/ImageExecutionCapability.swift`；静态登记中旧awaiting不覆盖更新的实际证据，不能把它当全功能通过。
-- [统一App](tasks/D-MULTIMODAL-BASELINE-01.md)受测/接纳 `aba1326f72f33ada028e35a8e799ef04965e7afa`，包括7B问答、参考图、SA3/MRT2、Wan；[文字质量](tasks/D-TEXT-SOURCES-01.md)、[参考图](tasks/D-IMAGE-REFERENCE-01.md)。
+- [统一App](history/tasks/D-MULTIMODAL-BASELINE-01.md)受测/接纳 `aba1326f72f33ada028e35a8e799ef04965e7afa`，包括7B问答、参考图、SA3/MRT2、Wan；[文字质量](history/tasks/D-TEXT-SOURCES-01.md)、[参考图](history/tasks/D-IMAGE-REFERENCE-01.md)。
 - 外机证据：`D-Development/AgentTrials/D-PORTABLE-KIT-01/run-20260912T142949Z-field-review/现场测试报告.zh-CN.md`，包`3fb99d334fc0217191814cc5fb5d04523ea2b1ef`、CLI`f743909647c83cb99d4d9f0dee0a939f80388576`。8次日志均报告M4 Max、36GiB/macOS26.6.1；用户记忆48GB，差异未解。32条通过覆盖24种case；不是32个独立型号，也没有96GiB以上实机。现场音频取消未命中/恢复未启动。
-- [HUM](tasks/D-HUM-PITCH-01.md)源受测`9c8e7247b090f617517d043eda3e3124abd2f2e7`；[歌声设备](tasks/D-SINGING-DEVICE-01.md)源受测`dc849c6327e59f1a297d598362a5d15b09d53279`；[AP1](tasks/D-AUDIO-PROJECT-01.md)候选受测`54721d91a535e71d01c9caeba86c04277fbbb933`。H23/H24已关闭；H22用户延期UI重构，不是修复通过。
+- [HUM](history/tasks/D-HUM-PITCH-01.md)源受测`9c8e7247b090f617517d043eda3e3124abd2f2e7`；[歌声设备](history/tasks/D-SINGING-DEVICE-01.md)源受测`dc849c6327e59f1a297d598362a5d15b09d53279`；[AP1](history/tasks/D-AUDIO-PROJECT-01.md)候选受测`54721d91a535e71d01c9caeba86c04277fbbb933`。H23/H24已关闭；H22用户延期UI重构，不是修复通过。
 
 ## 距离首次发布
 
@@ -50,7 +50,7 @@ Qwen固定revision依尺寸0.5/1.5/7/32/72B分别为 `a5339a4131f135d0fdc6a5c8b5
 
 ## 既有证据绑定与适用范围
 
-- 表中图文/SA3/MRT2/T2V的统一App证据绑定`aba1326f72f33ada028e35a8e799ef04965e7afa`及[D-MULTIMODAL-BASELINE-01](tasks/D-MULTIMODAL-BASELINE-01.md)，开发机M4/16GiB；表内未列规模不外推。32B/大图/medium等外机CLI另绑定上述便携包/CLI版本，日志36GiB与用户48GB记忆差异保留unknown，不编造高内存实测。
+- 表中图文/SA3/MRT2/T2V的统一App证据绑定`aba1326f72f33ada028e35a8e799ef04965e7afa`及[D-MULTIMODAL-BASELINE-01](history/tasks/D-MULTIMODAL-BASELINE-01.md)，开发机M4/16GiB；表内未列规模不外推。32B/大图/medium等外机CLI另绑定上述便携包/CLI版本，日志36GiB与用户48GB记忆差异保留unknown，不编造高内存实测。
 - 源R9实际验证`8fb7d48e14ba4e140177925905ddb8130751617d`，到b334只有文档。参考full50使用CORE冻结外部脚本/输入清单，guard及data/result位于`D-Development/AgentTrials/D-CORE-CLOSE-01/run-20260921T175000Z/video/full50/`；50步、原attention容差及首步对照、取消恢复通过；约39247.6秒，释放后PyTorch MPS active为0，driver记录不是整个系统零占用。输出仅FP32 latent，摘要与当时读取依据在整理任务。
 - 歌声/HUM的AP1包与schema15没有源接纳；CORE将AP1和GPU部署组合后的全构建/真实App仍未验。包装夹具、Swift parse、CLI、旧App不能相加成一个不存在的最终产品版本。
 - 已注册、当前宿主可部署、该配置真实通过、进入哪一App分别判断：32B是登记+CLI，72B仅容量试验，SA3 medium是profile+CLI，sm-sfx无真实验收；不存在一张通用“安装完成=可运行”目录可替代这些边界。

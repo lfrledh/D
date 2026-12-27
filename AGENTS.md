@@ -4,6 +4,8 @@
 
 ## 先定位，再按需阅读
 
+默认不读 [历史目录](docs/history/README.md)。仅为追溯已有证据或兼容约束时按链接读相关段落。早期记录中的旧路径以原提交为准。
+
 1. 核对真实 Git 根、分支、HEAD、索引、个人改动和已知任务。项目名相同不等于同一仓库；外盘未挂载时停止相关写入，不建伪目录、不改存内盘。
 2. 读 [当前行动](docs/CURRENT_ACTIONS.zh-CN.md)：源、应用、候选、当前授权、保护与下一步。只信聊天摘要或旧“下一阶段”会走错基线。
 3. 产品决定读 [原则](docs/PRODUCT_PRINCIPLES.zh-CN.md) 和 [目标](docs/PRODUCT_GOALS.zh-CN.md) 相关行；定位代码/测试读 [实际导航](docs/REPOSITORY_MAP.zh-CN.md)。执行任务再读该任务规格及相关接口，不默认全读历史。
@@ -46,13 +48,13 @@ D 是面向创作者、艺术家和学生、兼顾初学者的本地 AI **统一
 
 构建、CPU夹具、真实模型、原生UI、真人、组合与交付分别报告；跳过/超时/读取旧证据不等于本轮通过。XCTest可能修改宿主签名，后续普通沙盒验收须重建核对；禁签名构建仅证明编译。大日志/样本留工作树之外的外盘证据区，任务记录留脱敏索引、版本、失败、保护与恢复点。未测试的新路径不默认替换已有行为。
 
-旧规则的去向与明确替代见[历史规则整理表](docs/tasks/D-CONTEXT-RESET-01.md#规则去向)；历史不是当前开工指令。
+旧规则的去向与明确替代见[历史规则整理表](docs/history/tasks/D-CONTEXT-RESET-01.md#规则去向)；历史不是当前开工指令。
 
 ## UI 一致性护栏（D-UI-I18N-PRINCIPLES-01）
 
 - 修复通用问题前先列出同类的全部成员（全部模型、全部模态、全部节点、全部语言），在提交或 PR 说明中逐一核对。新增模型或节点按同一清单补齐功能标题、模型 · 精度、参数量、蒸馏、设备、能力与边界；无证据的信息不编造。
 - 新增用户可见文字先进入统一语言包再引用；禁止新增按原句反查的对照表、哈希 key 或一句双语字符串。用户内容、稳定技术身份和外部原始诊断不作机械翻译。
-- `scripts/test-workbench.sh` 开头运行 `scripts/check-ui-consistency.py`。每批迁移结束运行 `--lower-baseline` 并一同提交基线；计数只能调低，不能调高。范围与验收见 [阶段 1 任务](docs/tasks/D-UI-I18N-PRINCIPLES-01.md)。
+- `scripts/test-workbench.sh` 开头运行 `scripts/check-ui-consistency.py`。每批迁移结束运行 `--lower-baseline` 并一同提交基线；计数只能调低，不能调高。范围与验收见 [阶段 1 任务](docs/history/tasks/D-UI-I18N-PRINCIPLES-01.md)。
 
 ## 模型接入边界（D-RC-03 起）
 

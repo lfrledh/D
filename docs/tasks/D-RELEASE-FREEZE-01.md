@@ -66,7 +66,7 @@ A先形成实际调用的共用契约，再接UI展示；B按固定家族实施�
 | B 适配补齐 | Qwen3.5/3.8固定BF16/Q4分别登记；Klein BF16与Dev独立库存/后端；LTX2.5单阶段配方和校验；H3首尾帧；ACE XL原始F32/no-LM薄适配与正常开发引擎包装；沿用安装租约/运行时/Store | Dev与LTX2.5资源401；27B、Klein BF16、ACE真实未验；不能写九个整模型均已支持 |
 | C 最小QA与整理 | 每家族代表契约/映射、相关共享机制、真实Qwen9B与H3、正常App构建及资源签名检查；矩阵与短指南各一份 | Klein严格旧PNG基准失败，保留原标准；完整冻结和发行均未通过，不清理未知候选/历史 |
 
-精确输入输出、量化/蒸馏、profile、revision、未支持条件见[单一能力矩阵](../RELEASE_MODEL_MATRIX.zh-CN.md)。试用入口和同树Xcode Run见[精简指南](../RELEASE_FREEZE_TRY.zh-CN.md)。没有增加插件市场、通用注册框架、新模态研究或新的并行资产/调度系统。
+精确输入输出、量化/蒸馏、profile、revision、未支持条件见[单一能力矩阵](../RELEASE_MODEL_MATRIX.zh-CN.md)。试用入口和同树Xcode Run见[精简指南](../history/RELEASE_FREEZE_TRY.zh-CN.md)。没有增加插件市场、通用注册框架、新模态研究或新的并行资产/调度系统。
 
 ### 验证摘要（分组，不相加成全模型通过率）
 
@@ -161,7 +161,7 @@ H3原生：固定38文件144,023,606,861字节原件的独立APFS clone，通过
 
 最终b315ffa仅上述视频实名及对应测试变化。推荐启动器已成功启动最终包；随后CUA明确返回Mac锁屏，未继续界面操作。**不能说最终b315ffa已完成与父版相同的原生复验**；下一次解锁只补受影响标题/登记恢复及未验GUI，不无理由重跑全部模型。H32追加 `native-final/lock-after-final-build.json`；未修改锁屏策略，不轮询/催促。
 
-唯一推荐启动器与同树Xcode Run说明：[精简试用](../RELEASE_FREEZE_TRY.zh-CN.md)。`delivery/samples/首发文字试用.dproject`是本次测试项目快照，其Qwen/H3生成权重不在App/项目内；既有Pitch评估引擎的包内ONNX例外仍按MODEL_SUPPORT_AND_RELEASE保留发行责任，不能称本包已经实现最终无权重分发。真实首尾帧H3、旧Wan/MRT2、H3 Store修复沿r1证据复用，不冒称最终同包全验。画布滚轮100→50%、中键视口移动、恢复100%已观察；空白平移/端口/拖放全矩阵和真人IME尚未关闭。
+唯一推荐启动器与同树Xcode Run说明：[精简试用](../history/RELEASE_FREEZE_TRY.zh-CN.md)。`delivery/samples/首发文字试用.dproject`是本次测试项目快照，其Qwen/H3生成权重不在App/项目内；既有Pitch评估引擎的包内ONNX例外仍按MODEL_SUPPORT_AND_RELEASE保留发行责任，不能称本包已经实现最终无权重分发。真实首尾帧H3、旧Wan/MRT2、H3 Store修复沿r1证据复用，不冒称最终同包全验。画布滚轮100→50%、中键视口移动、恢复100%已观察；空白平移/端口/拖放全矩阵和真人IME尚未关闭。
 
 ### 实施来源、审核与剩余预算
 
@@ -1002,7 +1002,7 @@ align_layout_diagnosis为只读非实现者，先指出临时根入口，再核�
 - Lead实施；只读非实现者审阅固定差异，指出新生命周期测试的旧空controller关闭可能覆盖新图，以及需要真正重开Store。已修夹具关闭次序，并关闭各owner后ProjectStore.open，再分别加载Quick/Canvas；不是重写生产存储。审阅没有测试或原生操作，不称独立模型已验。文档审阅还补正27B原始四帧视频已有实测、LTX保留290个F32调制表。
 - **先失败后通过**：原SwiftPM命令因既有Package.resolved缺swift-jinja pin未到测试，未改依赖。复用现成离线Xcode入口；初始64px夹具另受合法尺寸拒绝，保留失败记录；改为合法256px后，旧生产代码两个方法明确失败于Dev SSD遗漏（`dev-route-red-valid.*`）。修补后选定9个CPU方法通过（`dev-route-green.*`）；审阅仅改生命周期夹具后重跑该1方法通过（`dev-route-reviewed.*`），不相加为10项。8个未变方法结果复用。测试使用xctest进程/受控engine/隔离Store，不启动窗口；通过双入口staged/SSD请求捕获、原参数/身份、缺字段兼容、未知值拒绝、保存重开，无真实GPU或App选项操作。
 - 本轮最终代码/测试提交`9b6c982b8c7188164279abc6760fef6f7a97c376`。普通D Nodes签名构建33.770秒成功；独立副本`RPrep/delivery/D Chat Candidate 9b6c982b.app`四关键文件相同，签名验证通过，无手补/重签、未启动。测试与最终源码对应、命令/耗时和审阅在`lead/validation-summary.json`；原生未验不能由编译替代。
-- D归档用户[UI v0.2](../D_Quick_Generation_UI_Design_Decisions_v0.2_2026-10-07.md)，字节摘要与附件一致；来源文件自带研究陈述不作为本轮独立网页验证。[九模型能力/后端/节点/Quick及区域接线映射](../UI_CAPABILITY_WIRING.zh-CN.md)是人工派生索引，不是可执行schema。覆盖真实字段/默认/单位/条件、四种操作对象与控制器；只准备后续UI，不新建注册器、不实施视觉、不新增冻结门槛。
+- D归档用户[UI v0.2](../history/D_Quick_Generation_UI_Design_Decisions_v0.2_2026-10-07.md)，字节摘要与附件一致；来源文件自带研究陈述不作为本轮独立网页验证。[九模型能力/后端/节点/Quick及区域接线映射](../history/UI_CAPABILITY_WIRING.zh-CN.md)是人工派生索引，不是可执行schema。覆盖真实字段/默认/单位/条件、四种操作对象与控制器；只准备后续UI，不新建注册器、不实施视觉、不新增冻结门槛。
 - 恢复点：当前Xcode构建9b6；唯一推荐启动器仍3cc，main不变。最终仅文档提交和推送SHA写外部回执，不反复自引用。旧源scheme保持原内容/摘要及未暂存状态。本人条件改变后，Lead用现有40节项目验证可见链接确认/取消及Reader回归；先建立Finder真实跨窗命中再验预览/保存重开/原件和不自动发送。原集中H32队列承载操作，不新增本人清单；本轮所有自有命令进程结束，不推断旧Finder/Terminal窗口已关闭。
 - 成本：CPU/构建墙钟按各命令json保存；未重算历史token。Lead完整token/订阅费用与隐藏服务端模型解析unknown；只读协作不是写隔离或经济性试验。
 

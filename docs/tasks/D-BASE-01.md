@@ -101,3 +101,22 @@ DDesign 只依赖 DCore。设计常量、通用控件、菜单、滚动、子面
 | 项目加载、媒体预览、安装使用、目标目录、任务与保存协调 | ProjectSession | 各入口协调当前项目与服务，关闭后释放访问、观察者及当前状态。型号解析仍在原位置，等统一声明接入 |
 
 原有图像提示词和种子在关闭成功后仍留在内存，新增隔离反例确实失败（`switch-prior.log`）。修后按图像项目、文字项目、第二个文字项目切换，确认迟到保存失败、新文稿不变、重开原文逐字一致、最近项目三项身份有序。两组进程合计 115 项通过（`session2.log`）。ProjectSession 4,062→3,888 行，服务/UI 双向对 18/11，测试专用 64。
+
+## B5 · 现行入口与归档
+
+归档前共 243 份 Markdown，含原历史目录 7 份及本记录。移入历史目录 211 份 Markdown 和 287 份配套材料，后者与提交前逐字节一致。重算 489 个相对路径，原已退役的分发材料改链到原提交。原始脚本、补丁和证据清单保留原文，复算时按原提交定位。现行 Markdown 共 25 份。
+
+| 位置 | 用途 |
+|---|---|
+| 根目录 CURRENT_ACTIONS、REPOSITORY_MAP | 当前工作与接手点、代码入口 |
+| PRODUCT_PRINCIPLES、PRODUCT_GOALS、EXECUTION_DEVICE_POLICY | 产品决定、目标、设备准入 |
+| MULTI_AGENT_WORKFLOW、TASK_SPEC_TEMPLATE、TESTING_POLICY、STORAGE_RULES | 协作、任务、测试、存储与打包规则 |
+| FAILURE_AND_PERMISSION_AUDIT、MODEL_SUPPORT_AND_RELEASE、RELEASE_MODEL_MATRIX | 已知风险与权限、支持边界、实测范围 |
+| investigations/README | 既有调查的入口 |
+| tasks/D-VIDEO-MODELS-01、D-RELEASE-FREEZE-01 | 生产描述符指向的两处原始证据 |
+| tasks/D-RC-03、D-BASE-01 | 回退与本轮验收 |
+| release/archive、crypto、product-name、sensitive-content、tips | 构建、加密依据、产品名约束、敏感内容、打赏 |
+| release/商店文字、支持页面、隐私说明 | 保留的发行草案，未提交商店 |
+| images/ | README 实际引用的 18 张图 |
+
+[历史索引](../history/README.md) 默认不读。历史路径变更清单和链接记录在本地 `evidence/moves.json`。

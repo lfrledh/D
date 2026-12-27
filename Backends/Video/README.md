@@ -1,6 +1,6 @@
 # Wan V0 本地视频后端
 
-D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视频工作台。阶段验收、代码版本与实际结果见 `docs/tasks/D-VIDEO-WORKBENCH-01.md`；最初数值/命令行验收仍保留于 V0 记录。
+D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视频工作台。阶段验收、代码版本与实际结果见 `docs/history/tasks/D-VIDEO-WORKBENCH-01.md`；最初数值/命令行验收仍保留于 V0 记录。
 
 ## 在工作台使用
 

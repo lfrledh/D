@@ -1,5 +1,7 @@
 # D 实际仓库导航
 
+2026-12-28 · 基础错误、校验及发布在 `Sources/DCore`。数据结构、媒体处理、设计控件分别在 `Packages/UI/Sources` 下的 DDocuments、DMedia、DDesign。项目切换的状态归属见 [D-BASE-01](tasks/D-BASE-01.md)。下方历史索引中的旧路径按其原提交查阅。
+
 2026-10-11有限核实，结构基线 `708e35f4531b0dfe2ec7a0ca1a11b335b12496c4`。当前任务/候选/停点只有[当前行动](CURRENT_ACTIONS.zh-CN.md)一个入口；表格定位实现，不证明原生或全模型已验。
 
 | 入口 | 当前职责与边界 |
@@ -48,7 +50,7 @@
 5. **执行与应用**：DRuntime与MLXExecutionLease→ModelLibrary/ModelLibraryFiles/ModelRangeDownload→BundledAudioEngine/AppSessionFactory/WorkbenchBootstrap→`Services/WorkbenchSession.swift`。安装与推理、操作与展示分别决定。
 6. **保存与呈现（仅确需时）**：ProjectSession、对应ProjectTextController/ProjectAudioController、ProjectStore、UI/WorkbenchModel/View；不要默认新增一套模态页。相关共享契约由Lead协调。
 
-图像MLX和ModelLibrary各有固定清单，test-workbench.sh要求字节一致；新增模型需同时核对。G5差异表达、联合条件校验、模型事实位置仍有债，见[审计映射](tasks/D-CONTEXT-RESET-01.md#审计状态映射)，没有通用registry；具体应用接线和扩展责任见[后端扩展与服务接线](BACKEND_EXTENSION_CONTRACT.zh-CN.md)。
+图像MLX和ModelLibrary各有固定清单，test-workbench.sh要求字节一致；新增模型需同时核对。G5差异表达、联合条件校验、模型事实位置仍有债，见[审计映射](history/tasks/D-CONTEXT-RESET-01.md#审计状态映射)，没有通用registry；具体应用接线和扩展责任见[后端扩展与服务接线](history/BACKEND_EXTENSION_CONTRACT.zh-CN.md)。
 
 ## 验证入口（现有，非本轮全部执行）
 
@@ -64,6 +66,6 @@
 | 图文真实推理 | `scripts/test-mlx.sh`、verify-mlx-cli.py、verify-image-cli.py；offline-only不能算真实推理 |
 | 所有权/上游补丁 | `scripts/test-mlx-ownership.sh`、verify-mlx-vendor.py、verify-flux2-vendor.py；按改动触发 |
 | 音视频/Python/包装 | 对应Backends的Tests/Packaging tests和任务中固定verify入口；fixture、CLI、App、真人分别举证 |
-| 部署/签名/UI完整性 | `scripts/build-development-app.py`及[DIAG](tasks/D-C01a-DIAG-01.md)/[RESULT](tasks/D-C01a-RESULT-01.md)；离线汇总不能替代真实UI/公证/TCC |
+| 部署/签名/UI完整性 | `scripts/build-development-app.py`及[DIAG](history/tasks/D-C01a-DIAG-01.md)/[RESULT](history/tasks/D-C01a-RESULT-01.md)；离线汇总不能替代真实UI/公证/TCC |
 
 本机输出/缓存设置按当前任务及脚本参数核验；不要从某个工作树的默认相对路径写进另一任务。真实模型回归保留实际输入/seed/profile/权重revision、设备精度、输出、耗时和内存；读旧记录不称重测。

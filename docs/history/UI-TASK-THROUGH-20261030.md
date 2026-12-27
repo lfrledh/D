@@ -95,9 +95,9 @@ v2完整替代v1，没有默认授权自动回退。实际起点完整`0a1a2eda7
 
 ### 实现与独立修正
 
-- R：headerOnly未打开过滤/详情时不构造完整资产投影；单模型摘要不构造整份显示定义。原精确写入校验、选择/编辑器/失效边界保持，无新无界缓存。原生同条件窗口边缘横纵基本未改善，角向变化不足以判稳定收益，**R部分完成**。详细前后数值及反证只见既有[性能记录](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md#b5窗口尺寸调整增量2026-10-30部分改善)，不称FPS。
+- R：headerOnly未打开过滤/详情时不构造完整资产投影；单模型摘要不构造整份显示定义。原精确写入校验、选择/编辑器/失效边界保持，无新无界缓存。原生同条件窗口边缘横纵基本未改善，角向变化不足以判稳定收益，**R部分完成**。详细前后数值及反证只见既有[性能记录](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md#b5窗口尺寸调整增量2026-10-30部分改善)，不称FPS。
 - M：Runtime有界评估→App唯一ask/allow/deny owner→proposal/entry token/准确文件封印→允许后复核再预留执行；无owner不能默许。关闭/拒绝/取消0加载，不记住；记住须勾选且affirmative Run。取消票据防迟到确认，固定方式不受全局allow覆盖。许可/实际方式/估算/可选实测与submissionID进入原保存账本；同logical ID不串派发。新增字段可选，旧无记录保持未知，重试保存0推理。
-- Q4：原packed U32/scales/bias直接按层安装，共享embedding/head，不重新量化、不将整模型解量化。config真实8 full/24 linear层、KV增长及重叠、Mamba状态/卷积、输入/视觉/分块投影分项估算；seal沿loader与每层检查，不用重新捕获的基线掩盖文件替换。现有Flux/ACE/video方式有限接线，适配及未验矩阵在[原支持入口](../UI_CAPABILITY_WIRING.zh-CN.md#2026-10-30-b5-v2准确权重的执行方式与许可)。
+- Q4：原packed U32/scales/bias直接按层安装，共享embedding/head，不重新量化、不将整模型解量化。config真实8 full/24 linear层、KV增长及重叠、Mamba状态/卷积、输入/视觉/分块投影分项估算；seal沿loader与每层检查，不用重新捕获的基线掩盖文件替换。现有Flux/ACE/video方式有限接线，适配及未验矩阵在[原支持入口](UI_CAPABILITY_WIRING.zh-CN.md#2026-10-30-b5-v2准确权重的执行方式与许可)。
 - C：正式5281键双语资源，当前采用/原文搜索精确版本、分支不自动发送、人工编辑与部分采用来源区分、预设未勾选保留配置、类型化进度及输入预览。没有新增文案镜像，用户文字/名称/模型身份不改。正常App发现节点phase和progress同时显示同阶段，fae7仅按稳定code+空arguments去重；独立进度与原文fallback保持，11定向方法通过并经非实施者复核。
 
 ### 原失败、真实Q4和知情许可

@@ -199,7 +199,7 @@
 
 唯一正常候选入口仍为原 `D-UI-CONSOLIDATED-01/run-20261020-01/delivery/review.py`，包在 `run-20261022-acceptance/normal-cycle-fix`，独立424861EE根。最终同版图片已直接展示会话；完整交付SHA由该入口回执和远端读回记录。当前没有需要用户解锁、退出或计时的操作。停在用户视觉判断与独立顾问审阅，不自动扩下一批UI。
 
-[本轮任务与18项增量回执](UI-TASK-THROUGH-20261030.md#ad-产品续验2026-10-22进行中)、[性能记录](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)、[唯一集中待办](UI-AUDIT-THROUGH-20261030.md)。以下为历史当时状态，不覆盖上方当前结论。
+[本轮任务与18项增量回执](UI-TASK-THROUGH-20261030.md#ad-产品续验2026-10-22进行中)、[性能记录](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)、[唯一集中待办](UI-AUDIT-THROUGH-20261030.md)。以下为历史当时状态，不覆盖上方当前结论。
 
 ## D-UI-CONSOLIDATED-01 · 节点拖动命中修正（2026-10-22，当前）
 
@@ -220,13 +220,13 @@
 
 本轮5项启动器测试（含既有21项存储情景）通过：拒绝优化Python跳过身份断言，验证built_source为交付祖先且产品差分为空。两位非实施者分别复核工具差分/测试边界、退出链/崩溃/项目快照；无确认的D退出缺陷，不绕过保存门禁。三次正常退出仅新增快照及项目revision，冻结图/运行/人工决定语义保持；普通D和个人scheme不动。
 
-[专项回执与图片](UI-TASK-THROUGH-20261030.md#实例桌面桥与正常退出专项2026-10-22)、[18项布局回执](UI-TASK-THROUGH-20261030.md#本轮18项回执)、[性能分区](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)及[唯一集中待办](UI-AUDIT-THROUGH-20261030.md)分开亲跑、历史沿用和未验。停在顾问审计与用户远程视觉反馈；不自动开展下一批功能。以下为各轮当时记录，不覆盖上方现状。
+[专项回执与图片](UI-TASK-THROUGH-20261030.md#实例桌面桥与正常退出专项2026-10-22)、[18项布局回执](UI-TASK-THROUGH-20261030.md#本轮18项回执)、[性能分区](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)及[唯一集中待办](UI-AUDIT-THROUGH-20261030.md)分开亲跑、历史沿用和未验。停在顾问审计与用户远程视觉反馈；不自动开展下一批功能。以下为各轮当时记录，不覆盖上方现状。
 
 ## D-UI-CONSOLIDATED-01 · P / U 续办（2026-10-22，部分修补）
 
 仍在原工作树 `D-Worktrees/D-UI-CONSOLIDATED-20261020` / 原分支；实际起点 `75fbf0954956aa4d2cd6ad62fe56aa2a657b9bbf`、生产43c2，fetch与累计祖先核对通过。新生产 **`5708fc49fbaa075ab22e654bdde86830af91e8cd`**：缩放观察限制到画布/缩放控件子视图，资料库在执行插入时取得当前中心；owner/context与旧回调防线保持。无布局/材质/文案/执行存储变更，前轮focusEffect/语言缓存/静态索引保留。
 
-[现有性能报告](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)新增有限计数反例与旧trace时钟对应。16次隐藏宿主onWheel的工作区/库构造48/64→0/0，真实zoom往返、32观察；13＋4定向方法通过，独立复核发现的旧pan记忆污染已修并补反例。这不是FPS或正常App迟滞收益；PAN/ZOOM与四动作整体目标继续OPEN。
+[现有性能报告](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)新增有限计数反例与旧trace时钟对应。16次隐藏宿主onWheel的工作区/库构造48/64→0/0，真实zoom往返、32观察；13＋4定向方法通过，独立复核发现的旧pan记忆污染已修并补反例。这不是FPS或正常App迟滞收益；PAN/ZOOM与四动作整体目标继续OPEN。
 
 U线固定43c2正常包，UI-01/02/03-r1、r2/04/06真实画面已在会话展示，图号/状态见[任务UI审阅待决](UI-TASK-THROUGH-20261030.md#p--u-续办与-ui审阅待决2026-10-22)。未收到需登记的具体意见，不开始UI整改。之后Viewer信息操作造成原生桥断开，有限重绑定仍失败；不是锁屏。保持旧实例，不强退、不要求用户做工具排错。新包在独立产物目录正常Apple Development构建及strict/deep验签通过，未启动，原生复验与UI-05缺图如实保留；准确产物、签名与完整交付统一至原delivery/review.py及README。
 
@@ -236,7 +236,7 @@ U线固定43c2正常包，UI-01/02/03-r1、r2/04/06真实画面已在会话展�
 
 仍为本树 `codex/ui-consolidated-20261020`；实际起点 `65d0edc540bef17f8cb6c2652a4c53e5a54f7cf0`、旧生产4775、累计6f5祖先检查通过；fetch无遗漏后继。正式生产 **`43c2cf1f6dfe94d4604bf2111bd6fb19442d2a81`**：明确工作区focusEffect形状，消除整页内容焦点位图路径；容量1语言解析缓存与静态功能索引。保留官方玻璃/动画/命中/子焦点、最新业务与保存保护。Lead单写，三名只读复核；个人scheme保持。
 
-[本轮报告](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)列同构建四动作对照与70段账本，旧调查预算/失败不改。SIDEBAR可重复改善；NODE部分改善；PAN/ZOOM仍未达标，**不能宣布严重回归全部消除或原有体验目标完成**。无最终呈现FPS，进程内事件与原生手感分开。没有收益依据的材质搬层、去显式backing layer、菜单留白实验均未进产品，诊断仅留本地。
+[本轮报告](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)列同构建四动作对照与70段账本，旧调查预算/失败不改。SIDEBAR可重复改善；NODE部分改善；PAN/ZOOM仍未达标，**不能宣布严重回归全部消除或原有体验目标完成**。无最终呈现FPS，进程内事件与原生手感分开。没有收益依据的材质搬层、去显式backing layer、菜单留白实验均未进产品，诊断仅留本地。
 
 43c2正常Apple Development构建/strict/deep验签通过，独立7E6012EA合成项目已启动。亲看完整工作区、一级/子菜单、150%节点、双栏收放和Viewer Cmd-W；实图已在会话展示。最终坐标拖动仍在输入前报windowNotFoundAtPosition，停止该路径，不误报锁屏。14语言+3定向方法通过；viewport测试止于key-window前置，未算通过。正常包/完整交付SHA/启动统一至原 `D-UI-CONSOLIDATED-01/run-20261020-01/delivery/README.md` 与 `review.py`。
 
@@ -264,7 +264,7 @@ U线固定43c2正常包，UI-01/02/03-r1、r2/04/06真实画面已在会话展�
 
 ## 2026-10-20 D 画布性能工程收尾（历史交付；体验目标未关闭）
 
-本轮明确允许有限产品修补，继续 `codex/rendering-workspace-20261017`。实际起点 `fa3253456cdff659845cd38d66535bc270e4900d`，生产起点 `9eae90e4adc4008c3894f09bcd07c71e23701045`；最终生产 `b217417220213ff2b9ba3ccb61d84a11b3e0fbd6`，后续仅去敏证据/文档。Lead单写、非实施者先核原始数据资格再审解释与回归。唯一当前报告：[Phase 2](../investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)。
+本轮明确允许有限产品修补，继续 `codex/rendering-workspace-20261017`。实际起点 `fa3253456cdff659845cd38d66535bc270e4900d`，生产起点 `9eae90e4adc4008c3894f09bcd07c71e23701045`；最终生产 `b217417220213ff2b9ba3ccb61d84a11b3e0fbd6`，后续仅去敏证据/文档。Lead单写、非实施者先核原始数据资格再审解释与回归。唯一当前报告：[Phase 2](investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)。
 
 持续NODE/PAN/ZOOM、同源码-O及组合实验均已完整取得局部接收/状态证据；组合包ZOOM无实质改善，Binding改动与测试已撤回。仅保留连线可见跟踪区复用及外部移除后的重建保护。最终33方法/53情景组件回归exit0，离线73/89；组件减少重复安装不等于原生性能收益。组合实验不等于最终包，最终无专属原生性能采样；平移/缩放接近单节点的目标未完成，不宣称FPS。
 
@@ -274,7 +274,7 @@ U线固定43c2正常包，UI-01/02/03-r1、r2/04/06真实画面已在会话展�
 
 ## 2026-10-19 D-PERFORMANCE-ATTRIBUTION-01 Phase 2（历史：工具资格后有界停止）
 
-从已审`dc772c8e18658b95790f53e6f09c37fe57a37c63`接续同线，生产仍为`9eae90e4adc4008c3894f09bcd07c71e23701045`。正式产品没有性能改动。唯一入口为[当前调查报告](../investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)及[集中待办](UI-AUDIT-THROUGH-20261030.md#d-performance-attribution-01-当前队列)。G1旧全线程/时间分段继续沿用，没有重跑。
+从已审`dc772c8e18658b95790f53e6f09c37fe57a37c63`接续同线，生产仍为`9eae90e4adc4008c3894f09bcd07c71e23701045`。正式产品没有性能改动。唯一入口为[当前调查报告](investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)及[集中待办](UI-AUDIT-THROUGH-20261030.md#d-performance-attribution-01-当前队列)。G1旧全线程/时间分段继续沿用，没有重跑。
 
 用户新增的一次修后资格机会已用：最终本地patch `978d2a229b27f039729698f08d317fa2ff7f0f8ce095d3d200473352a4b0e98c`，D内“开始本次测试”解除前台与聊天确认冲突。NODE/PAN/ZOOM各6/6/4事件在真实完整App生产接收路径通过身份、坐标、状态、提交/Undo及复位核验；非实施者审原始数据后才续接九段轮换计划。
 
@@ -288,7 +288,7 @@ U线固定43c2正常包，UI-01/02/03-r1、r2/04/06真实画面已在会话展�
 
 调查起点为 `e4aaea7159d2a975b4e3d0ef9b9fca0e72371dc4`，真实生产仍为 `9eae90e4adc4008c3894f09bcd07c71e23701045`。继续原隔离工作树和 `codex/rendering-workspace-20261017` 分支。采集阶段未改代码、未提交或推送；用户随后明确授权建立调查专属目录并将结果推送 GitHub。当前写入仅为去敏报告、小型证据摘要及既有导航/状态记录；不推送诊断代码，不进行性能修补、合并、部署或替换普通 D。提交身份以 Git 历史为准，不循环补写自身 SHA。
 
-调查入口：[docs/investigations/D-PERFORMANCE-ATTRIBUTION-01](../investigations/D-PERFORMANCE-ATTRIBUTION-01/README.md)。今后非开发实施类调查、审计和研究按[归档约定](../investigations/README.md)归类；旧材料保留原位。原始 trace/XML、用户相关信息与精确进程/包/路径/保护回执留在本地证据集 `D-PERFORMANCE-ATTRIBUTION-01/run-20261018-01`，未上传。
+调查入口：[docs/investigations/D-PERFORMANCE-ATTRIBUTION-01](investigations/D-PERFORMANCE-ATTRIBUTION-01/README.md)。今后非开发实施类调查、审计和研究按[归档约定](../investigations/README.md)归类；旧材料保留原位。原始 trace/XML、用户相关信息与精确进程/包/路径/保护回执留在本地证据集 `D-PERFORMANCE-ATTRIBUTION-01/run-20261018-01`，未上传。
 
 已完成同包无改码的节点拖动、手掌平移、连续滚轮和空闲采样，以及左库收起的探索性对照。缩放主线程实际出现Binding location深入完整资料库Entry数组的比较、操作库树构造和语言解析；左栏收起仍采到操作库树。尚未锁定具体Binding，不能宣称所有隐藏页刷新、唯一根因或性能提升。节点/平移段前半活动少，倍率/面积/输入频率未知，不能据总样本量给出速度倍率。玻璃GPU、输入到呈现和完整D帧链未归属，**没有FPS结论**。
 
@@ -618,13 +618,13 @@ DHA 增量：原 AX 方法的两次执行均保留失败（各 1 方法/2 语言
 
 本轮新增 **10 方法 / 26 参数情景**通过，其中附件 **4 方法 / 11 情景**先在隔离旧源码复现反例。最终无桌面回归 **148 方法 / 222 情景通过，exit 0**，3 个真实模型方法按环境明确跳过；不与上轮或重复运行相加。一次较宽筛选的离屏宿主测试未找到编辑器，保留失败，后续不重试该宿主，不改断言。正常开发签名构建 exit 0，codesign deep/strict 与 App Sandbox 核对通过，包未启动。构建的实际结果、命令、完整 SHA、完整差分、远端读回与独立评审入口统一在外盘 `D-Development/AgentTrials/D-DOWNLOAD-FINITE-REVIEW-20261013/run-01/delivery/receipt.md`，不为自引用追加提交。
 
-模型能力、依赖、下载框架、并发策略、Runtime、Store schema、A2 原图保护及原生未验边界保持。用户明确授权本轮必要无桌面工作及工作分支推送；**停在独立复审，不合并、不部署、不替换或启动普通 App，不尝试解锁**。后续只集中核验原生交互/体验；确定失败与文件故障由隔离测试覆盖，不交用户制造。详见[模型库检查点](../MODEL_LIBRARY_ACCEPTANCE.zh-CN.md#有限复审收尾2026-10-13)和[集中未验队列](UI-AUDIT-THROUGH-20261030.md)。
+模型能力、依赖、下载框架、并发策略、Runtime、Store schema、A2 原图保护及原生未验边界保持。用户明确授权本轮必要无桌面工作及工作分支推送；**停在独立复审，不合并、不部署、不替换或启动普通 App，不尝试解锁**。后续只集中核验原生交互/体验；确定失败与文件故障由隔离测试覆盖，不交用户制造。详见[模型库检查点](MODEL_LIBRARY_ACCEPTANCE.zh-CN.md#有限复审收尾2026-10-13)和[集中未验队列](UI-AUDIT-THROUGH-20261030.md)。
 
 ## 上轮下载管理交付记录
 
 最后核实：2026-10-13。当前任务 **D-DOWNLOAD-MANAGEMENT-01**，按用户附件 00/01、面板方案、状态与命令契约及 T01—T36 实施。固定起点与实际起点相同：`ad6383177a6a655c1a31c613008af61d44c88f02`；开工已核对原 metadata 候选无后继、索引及工作树干净。新隔离树 `D-Worktrees/D-DOWNLOAD-MANAGEMENT-20261013`，新分支 `codex/download-management-20261013`。Lead 单一写者，三个只读检查分工；不回写原候选、源树、个人 scheme 或其他 agent 的工作。用户明确授权完成后推送工作分支，**停在独立复审，不合并、不部署、不替换普通 D**。
 
-本轮状态、改动与验证更新到[既有模型库检查点](../MODEL_LIBRARY_ACCEPTANCE.zh-CN.md#d-download-management-01-2026-10-13)。私有模型索引迁移、资源/登记/任务分离、持久串行队列、取消/清历史/精确删除、有限重试及统一两工作面已接到真实服务。固定目录、模型配方、推理能力、下载框架、ProjectManifest/Store schema、Runtime 与依赖保持。已有精确配置只读展示；明确登记不覆盖既有同身份绑定，选用另行捕获目标。准备副本单独登记；当前备份格式不支持执行包时明确拒绝，原始包备份保留。
+本轮状态、改动与验证更新到[既有模型库检查点](MODEL_LIBRARY_ACCEPTANCE.zh-CN.md#d-download-management-01-2026-10-13)。私有模型索引迁移、资源/登记/任务分离、持久串行队列、取消/清历史/精确删除、有限重试及统一两工作面已接到真实服务。固定目录、模型配方、推理能力、下载框架、ProjectManifest/Store schema、Runtime 与依赖保持。已有精确配置只读展示；明确登记不覆盖既有同身份绑定，选用另行捕获目标。准备副本单独登记；当前备份格式不支持执行包时明确拒绝，原始包备份保留。
 
 外盘证据根 `D-Development/AgentTrials/D-DOWNLOAD-MANAGEMENT-01/run-20261013-01`（R）。完整最终 SHA、远端核实、源码/构建身份、完整差分、T01—T36 证据矩阵与各次命令退出码统一在 `R/delivery/receipt.md`、`receipt.json`；不为文档自引用循环追加提交。已完成无桌面定向回归，最终构建与补充结果以该外部回执为准。独立评审入口 `R/delivery/review.py` 只在后续明确执行时构建正常签名包/启动，使用全新会话、偏好、索引和小文件回环来源。当前用户无法操作或解锁 Mac，本轮不尝试 GUI；原生 M01—M09、中文组字/滚动、真实授权/Finder及普通签名冷开留在[集中队列](UI-AUDIT-THROUGH-20261030.md)。禁签名编译与 CPU fixture 不代表签名 App、真实模型/GPU或发行通过。
 
@@ -632,7 +632,7 @@ DHA 增量：原 AX 方法的两次执行均保留失败（各 1 方法/2 语言
 
 上轮核实：2026-10-12。该轮授权 **UI-PRESENTATION-REBUILD-01 / 元数据与标签整理**。实际及附件预期起点均为 `a6a50e6c4b8bc40a75b15e08a74a34902aeeb34c`，已核对远端 `codex/dha-01-20261012` 无后继。独立树 `D-Worktrees/D-UI-METADATA-20261012`，分支 `codex/ui-metadata-index-20261012`；Lead 单一写者，只读审查并行。按附件 S0—S4 完成左准备/右产出、标签单写、类型化检索和对象信息；允许现有 Library 格式及字段级注释命令的有限补齐，ProjectManifest20、运行/模型不扩展。用户授权完成后推送工作分支，**不合并、不发布、不替换现用 App**。
 
-唯一活动记录见[既有 UI 任务页](../tasks/UI-PRESENTATION-REBUILD-01.md#2026-10-12-元数据与标签整理)。本轮外盘证据根 `D-Development/AgentTrials/UI-PRESENTATION-REBUILD-01/run-20261012-metadata`（下称 R），附件固定副本及清单在 `R/input`；最终 SHA/完整差分和分级证据统一写入 `R/delivery/receipt.md`。S1—S3 的 `22a2c1ea` 有70个唯一方法/85情景通过。用户解锁后原生打开本轮独立包及副本，工作面全景1张、切素材页及文字检索已核实；发现嵌入侧栏重复标题、工具栏挤占及空态矩形底色，局部修补源码 **`054775ca08617372f9b124a2f2a2db048ce0467a`**，18项受影响检查与普通签名构建通过。点击素材详情时工具返回 `Sky Computer Use native pipe closed before response`，重建一次工具会话仍失败，暂停GUI；不是锁屏或App崩溃结论。修后包未启动、修后截图0，不把修前图算作最终原生通过。当前独立入口、精确包及状态见回执；旧 R16/A2/DHA 及本轮原生未验项保留在[集中队列](UI-AUDIT-THROUGH-20261030.md)。后续文档提交由回执关联，不自引用追加。以下版本记录保留历史范围。
+唯一活动记录见[既有 UI 任务页](tasks/UI-PRESENTATION-REBUILD-01.md#2026-10-12-元数据与标签整理)。本轮外盘证据根 `D-Development/AgentTrials/UI-PRESENTATION-REBUILD-01/run-20261012-metadata`（下称 R），附件固定副本及清单在 `R/input`；最终 SHA/完整差分和分级证据统一写入 `R/delivery/receipt.md`。S1—S3 的 `22a2c1ea` 有70个唯一方法/85情景通过。用户解锁后原生打开本轮独立包及副本，工作面全景1张、切素材页及文字检索已核实；发现嵌入侧栏重复标题、工具栏挤占及空态矩形底色，局部修补源码 **`054775ca08617372f9b124a2f2a2db048ce0467a`**，18项受影响检查与普通签名构建通过。点击素材详情时工具返回 `Sky Computer Use native pipe closed before response`，重建一次工具会话仍失败，暂停GUI；不是锁屏或App崩溃结论。修后包未启动、修后截图0，不把修前图算作最终原生通过。当前独立入口、精确包及状态见回执；旧 R16/A2/DHA 及本轮原生未验项保留在[集中队列](UI-AUDIT-THROUGH-20261030.md)。后续文档提交由回执关联，不自引用追加。以下版本记录保留历史范围。
 
 ## 版本与保护
 
@@ -655,6 +655,6 @@ R16布局/命中/运行保存、连续手感/组字、原生拖放及 A1—A3普
 
 ## 继承与历史
 
-UI-PRESENTATION-REBUILD-01 R1—R16属于历史实现及待验材料。用户认可R15实际性能改善；R16生产 `67b1472efed99bc63c87ced5152de62d75c5ba06` 的普通签名包保留，[试用入口](../RELEASE_FREEZE_TRY.zh-CN.md)仍明确指向它，不能当本轮修补包。过去拒收、输入失败、CUA失败、测试前置失败、预算及用户反馈未改写。
+UI-PRESENTATION-REBUILD-01 R1—R16属于历史实现及待验材料。用户认可R15实际性能改善；R16生产 `67b1472efed99bc63c87ced5152de62d75c5ba06` 的普通签名包保留，[试用入口](RELEASE_FREEZE_TRY.zh-CN.md)仍明确指向它，不能当本轮修补包。过去拒收、输入失败、CUA失败、测试前置失败、预算及用户反馈未改写。
 
-完整旧当前行动已固定为[2026-10-11整理前正文](https://github.com/lfrledh/D/blob/bb821f1fe31a263d33b1feeb33ee3cf3e7294d74/docs/CURRENT_ACTIONS.zh-CN.md)，R1—R16详见[原任务](../tasks/UI-PRESENTATION-REBUILD-01.md)。[历史索引](README.md#non-ui-20261011)列出固定 SHA、旧入口与替代关系；旧 UI-REFINEMENT 已被后继展示任务替代为活动任务，安全和未验责任继续有效。本段不重新授权 UI 或其他产品阶段。
+完整旧当前行动已固定为[2026-10-11整理前正文](https://github.com/lfrledh/D/blob/bb821f1fe31a263d33b1feeb33ee3cf3e7294d74/docs/CURRENT_ACTIONS.zh-CN.md)，R1—R16详见[原任务](tasks/UI-PRESENTATION-REBUILD-01.md)。[历史索引](README.md#non-ui-20261011)列出固定 SHA、旧入口与替代关系；旧 UI-REFINEMENT 已被后继展示任务替代为活动任务，安全和未验责任继续有效。本段不重新授权 UI 或其他产品阶段。

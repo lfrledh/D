@@ -457,7 +457,7 @@ e175正常退出44076→PID消失→冷开44373，保存前后quick-chat字节/�
 | NATIVE_UNVERIFIED_UNCHANGED | 4775外部背景像素对照PARTIAL、既有IME/边缘鼠标、其他长文阅读 | 无新的可靠前后层级/实际组字证据，本轮不关闭；不要求用户现在手势测试 | 仅对应原生正确性项目；不阻塞已完成源码/构建/Git交付 |
 | REVIEW | 原delivery续接5708独立新候选；UI-01/02/03/04/06图片仍固定43c2且已在会话展示 | 用户与独立顾问可远程看图/差分，不需保持D前台或回复开始 | 视觉判断不替代未完成工程；不自动恢复其他产品阶段 |
 
-完整同构建对照、拒绝实验、账本与证据等级见[本轮报告](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)。普通D与原数据保护保持，下方历史审计不改写。
+完整同构建对照、拒绝实验、账本与证据等级见[本轮报告](investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)。普通D与原数据保护保持，下方历史审计不改写。
 
 **本次P/U续办的原生阻塞**：43c2正常包PID25105、11:39:32启动、7E6012EA隔离根已核对；已补模型路径、批次、图像网格及搜索弹层实图。双击测试图像打开只读Viewer后，点信息返回 `native pipe closed before response`；一次重建CUA会话的清单可读，随后准确App路径绑定仍同错。停止桌面事件，保留实例和测试内容；不推定锁屏/权限、不强退、不要求用户排工具。暂停Viewer信息补图、正常切包与新完整App采样；既有trace复核、隐藏宿主检查及代码工程继续。UI-05截图未取得，不假造。当前没有需要用户立即操作的新请求。新5708正常包的四动作与画面未验；只保留新构建，不切换运行实例。最小续验是可靠原生路径恢复后，由Agent完成固定ZOOM短时间线与同条件四动作，不要求用户手势、计时或反复切前台。
 
@@ -505,7 +505,7 @@ e175正常退出44076→PID消失→冷开44373，保存前后quick-chat字节/�
 <a id="d-performance-attribution-01-当前队列"></a>
 ## 2026-10-20 D-PERFORMANCE-ATTRIBUTION-01 当前队列（有限工程交付）
 
-当前授权已允许有限性能修补。实际起点fa325345，生产起点9eae90e4，最终生产 `b217417220213ff2b9ba3ccb61d84a11b3e0fbd6`；[唯一当前证据报告](../investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)。三份诊断包均停止/导出后正常退出exit0，无普通D副实例。此次不再要求用户做手势、计时或诊断工具排错。
+当前授权已允许有限性能修补。实际起点fa325345，生产起点9eae90e4，最终生产 `b217417220213ff2b9ba3ccb61d84a11b3e0fbd6`；[唯一当前证据报告](investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)。三份诊断包均停止/导出后正常退出exit0，无普通D副实例。此次不再要求用户做手势、计时或诊断工具排错。
 
 |类别|当前事项|责任与下一步|
 |---|---|---|
@@ -525,7 +525,7 @@ e175正常退出44076→PID消失→冷开44373，保存前后quick-chat字节/�
 
 ## 2026-10-18 D-PERFORMANCE-ATTRIBUTION-01 Phase 1历史队列（已被上方Phase 2覆盖）
 
-生产 `9eae90e4adc4008c3894f09bcd07c71e23701045` 不变；调查及文档归档起点为 `e4aaea7159d2a975b4e3d0ef9b9fca0e72371dc4`。采集阶段没有提交或推送，之后用户明确授权把去敏调查结果归档并推送工作分支；没有正式修补、诊断包或诊断代码推送，不合并或部署。用户新增节点和未保存状态保留；调查前后普通八项/包十项保护摘要一致。报告与小型摘要见[调查专属目录](../investigations/D-PERFORMANCE-ATTRIBUTION-01/README.md)；原始私有材料仍在本地证据集 `D-PERFORMANCE-ATTRIBUTION-01/run-20261018-01`。
+生产 `9eae90e4adc4008c3894f09bcd07c71e23701045` 不变；调查及文档归档起点为 `e4aaea7159d2a975b4e3d0ef9b9fca0e72371dc4`。采集阶段没有提交或推送，之后用户明确授权把去敏调查结果归档并推送工作分支；没有正式修补、诊断包或诊断代码推送，不合并或部署。用户新增节点和未保存状态保留；调查前后普通八项/包十项保护摘要一致。报告与小型摘要见[调查专属目录](investigations/D-PERFORMANCE-ATTRIBUTION-01/README.md)；原始私有材料仍在本地证据集 `D-PERFORMANCE-ATTRIBUTION-01/run-20261018-01`。
 
 |类别|事项|责任、证据与停点|
 |---|---|---|
@@ -833,7 +833,7 @@ A/B/C 清理、下载冷开、C 显式恢复、模型面板拉伸、中英深浅
 
 ## 旧 UI 门槛保留（2026-10-11 基线，本轮状态见上表）
 
-当前执行任务见[当前行动](UI-CURRENT-THROUGH-20261030.md)。本轮非 UI 候选的源码/受控/构建层结果另见[任务记录](../tasks/D-NON-UI-REPAIR-20261011.md)；不得据此关闭下表普通 App 与体验门槛。A2 运行中副本内部导航和登记目录反馈已完成受控修补，原生应用行为尚未验证。此表继续保留旧 UI 门槛，非本轮开工许可。
+当前执行任务见[当前行动](UI-CURRENT-THROUGH-20261030.md)。本轮非 UI 候选的源码/受控/构建层结果另见[任务记录](tasks/D-NON-UI-REPAIR-20261011.md)；不得据此关闭下表普通 App 与体验门槛。A2 运行中副本内部导航和登记目录反馈已完成受控修补，原生应用行为尚未验证。此表继续保留旧 UI 门槛，非本轮开工许可。
 
 ### 2026-10-12 元数据与标签候选：合并待验
 
@@ -874,7 +874,7 @@ R15同版输入/历史查询、媒体和代表节点操作/静态图已由Lead�
 
 证据边界：R16没有原生截图，旧轮成功截图不改写旧-3812参数错误、明确报告锁屏、-3811捕捉失败、-10005超时各自事实。viewport/key-window前置失败不是产品失败或行为通过，无明确驱动修正不重复重跑。H22输入法、F31英语/朗读、旧左侧拖入及8cf阅读代表证据按原版本保留。
 
-[试用入口与截图](../RELEASE_FREEZE_TRY.zh-CN.md) · [当前行动](UI-CURRENT-THROUGH-20261030.md) · [任务回执](../tasks/UI-PRESENTATION-REBUILD-01.md) · [旧成功、失败与权限固定归档](README.md#ui-presentation-takeover)。
+[试用入口与截图](RELEASE_FREEZE_TRY.zh-CN.md) · [当前行动](UI-CURRENT-THROUGH-20261030.md) · [任务回执](tasks/UI-PRESENTATION-REBUILD-01.md) · [旧成功、失败与权限固定归档](README.md#ui-presentation-takeover)。
 
 <a id="当前集中待办2026-09-14"></a>
 历史H21锚点保留，原日期全文不作为现行权限或任务门槛。

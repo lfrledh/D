@@ -1,6 +1,6 @@
 # B1：FLUX.2 Klein 图像硬件探针
 
-这是固定模型的可执行实验，用来验证 D 下一条图像推理链路的数学路径和本机资源需求。它尚未接入 `DInference`、`DRuntime` 或旧 UI，不是新增的生产框架库。完整结果见 [硬件报告](../../docs/IMAGE_PROBE_RESULTS.zh-CN.md)，旧路径问题见 [源码审阅](../../docs/research/IMAGE_BACKEND_REVIEW.zh-CN.md)。
+这是固定模型的可执行实验，用来验证 D 下一条图像推理链路的数学路径和本机资源需求。它尚未接入 `DInference`、`DRuntime` 或旧 UI，不是新增的生产框架库。完整结果见 [硬件报告](../../docs/history/IMAGE_PROBE_RESULTS.zh-CN.md)，旧路径问题见 [源码审阅](../../docs/history/research/IMAGE_BACKEND_REVIEW.zh-CN.md)。
 
 ## 固定输入与来源
 

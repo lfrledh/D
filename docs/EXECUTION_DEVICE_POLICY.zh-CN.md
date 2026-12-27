@@ -4,7 +4,7 @@
 
 ## 2026-09-17 E02的BigVGAN切片已接纳
 
-[D-SINGING-DEVICE-01](tasks/D-SINGING-DEVICE-01.md#2026-09-17-后端设备切片结案)已在源受测`dc849c6327e59f1a297d598362a5d15b09d53279`提供显式MPS FP32/原CPU两个profile；同条件数值、实际设备/禁止回退、重复释放、正式CLI取消恢复与源生成通过。GPU为已验证的推荐后端选择，旧CPU请求不被自动更改；普通App新入口与试听未在本阶段验收。Qixuan原样ONNX仍CPU，ORT/CoreML支持、许可及转换未核完，故不将整个E02或E03关闭。小样速度有改善，但不扩大为所有Mac/时长的排序。性能优化仍按下一节后置，不继续新增全模态设备框架。
+[D-SINGING-DEVICE-01](history/tasks/D-SINGING-DEVICE-01.md#2026-09-17-后端设备切片结案)已在源受测`dc849c6327e59f1a297d598362a5d15b09d53279`提供显式MPS FP32/原CPU两个profile；同条件数值、实际设备/禁止回退、重复释放、正式CLI取消恢复与源生成通过。GPU为已验证的推荐后端选择，旧CPU请求不被自动更改；普通App新入口与试听未在本阶段验收。Qixuan原样ONNX仍CPU，ORT/CoreML支持、许可及转换未核完，故不将整个E02或E03关闭。小样速度有改善，但不扩大为所有Mac/时长的排序。性能优化仍按下一节后置，不继续新增全模态设备框架。
 
 ## 2026-09-16 本人返回后的优先级调整（当前有效）
 
@@ -22,7 +22,7 @@
 
 ### 偏差来源
 
-已定位的具体旧决策在`docs/tasks/D-VIDEO-I2V-01.md`原“精度”、IMAGE及RUN章节：先用原版PyTorch CPU/FP32建立数值参考，随后冻结`CPUImageVAE`与`…cpuvae-v1`为唯一候选执行路径，并注明慢CPU解码。它确实是神经网络VAE，不是MP4读取。CPU参考的验证价值保留；把该首轮取舍延续为未来唯一产品方案，现在由用户最新设备原则明确替代。歌声CPU也来自分阶段接口/数值先行选择，不能因此被当作长期性能最优结论。修正的是后续实现/默认取舍，不倒改原记录、精度和失败事实。
+已定位的具体旧决策在`docs/history/tasks/D-VIDEO-I2V-01.md`原“精度”、IMAGE及RUN章节：先用原版PyTorch CPU/FP32建立数值参考，随后冻结`CPUImageVAE`与`…cpuvae-v1`为唯一候选执行路径，并注明慢CPU解码。它确实是神经网络VAE，不是MP4读取。CPU参考的验证价值保留；把该首轮取舍延续为未来唯一产品方案，现在由用户最新设备原则明确替代。歌声CPU也来自分阶段接口/数值先行选择，不能因此被当作长期性能最优结论。修正的是后续实现/默认取舍，不倒改原记录、精度和失败事实。
 
 ## 可维护的最小契约
 
@@ -48,7 +48,7 @@ P1为优先关闭的契约/硬编码问题；P2为需测量后判断的优化候
 
 辅助CPU工作：FLUX权重读取/转换、NumPy整理、PNG/WAV/MP4封装、AVAudioConverter、普通正弦音符试听不等于“AI改用CPU”。单重任务许可、分阶段卸载、完整校验属于现有可靠性约束；优化需独立对照，不因这次要求移除。
 
-代码定位：图文`Backends/MLX/Sources/DMLXBackend/{MLXTextBackend,MLXImageBackend,MLXDiagnostics}.swift`、`Vendor/flux2-swift/.../Flux2WeightsLoader.swift`；音频`Backends/Audio/Python/{d_audio_sa3,d_mrt2_export,d_singing_qixuan,d_pitch_analysis_backend}.py`；视频`Backends/Video/Python/d_video_run.py`；历史HUM测量`docs/tasks/D-HUM-PITCH-01.md`。两名只读核查者分别审图文与音频，Lead核视频/原则，未将审核当新模型实测。
+代码定位：图文`Backends/MLX/Sources/DMLXBackend/{MLXTextBackend,MLXImageBackend,MLXDiagnostics}.swift`、`Vendor/flux2-swift/.../Flux2WeightsLoader.swift`；音频`Backends/Audio/Python/{d_audio_sa3,d_mrt2_export,d_singing_qixuan,d_pitch_analysis_backend}.py`；视频`Backends/Video/Python/d_video_run.py`；历史HUM测量`docs/history/tasks/D-HUM-PITCH-01.md`。两名只读核查者分别审图文与音频，Lead核视频/原则，未将审核当新模型实测。
 
 ## 验证与性能口径
 

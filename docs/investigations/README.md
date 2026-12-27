@@ -4,13 +4,13 @@
 
 |日期|任务|类别|状态与入口|
 |---|---|---|---|
-|2026-12-20|D-1.0-NONVISUAL-R5.1|R5 独立验收与后端收尾|[模型误配、23 项组合与复建](D-1.0-NONVISUAL-R5.1/README.md) · [收尾计划](../tasks/D-1.0-nonvisual-r5.1.zh-CN.md) · [验收回执](../tasks/D-1.0-nonvisual-r5.1-results.zh-CN.md)|
-|2026-12-19|D-1.0-NONVISUAL-R5|第六轮独立验收与模型扩展实验|[复现方法与脚本](D-1.0-NONVISUAL-R5/README.md) · [R5 后端五阶段计划](../tasks/D-1.0-nonvisual-r5.zh-CN.md) · [模型验收](../tasks/D-1.0-nonvisual-r5-models.zh-CN.md) · [逐项回填](../tasks/D-1.0-nonvisual-r5-results.zh-CN.md)|
-|2026-12-19|D-1.0-NONVISUAL-R4|第五轮验收与九项图像节点实验|[复现方法和审计附件](D-1.0-NONVISUAL-R4/README.md) · [R4 v2 五阶段计划](../tasks/D-1.0-nonvisual-r4.zh-CN.md) · [清理后交接](../tasks/D-1.0-nonvisual-r4-ssd.zh-CN.md) · [模型扩展](../tasks/D-1.0-nonvisual-r4-models.zh-CN.md) · [验收清单](../tasks/D-1.0-nonvisual-r4-results.zh-CN.md) · [给 Claude 的交接稿](../tasks/D-1.0-nonvisual-r4-claude.zh-CN.md)|
-|2026-12-18|D-1.0-NONVISUAL-R3|第四轮验收与 START-01 后端复核|[审计、工作簿与离线复现](D-1.0-NONVISUAL-R3/README.md) · [已批准计划](../tasks/D-1.0-nonvisual-r3.zh-CN.md) · [先清理外盘](../tasks/D-1.0-nonvisual-r3-ssd.zh-CN.md) · [七项接口](../tasks/D-1.0-nonvisual-r3-interfaces.zh-CN.md) · [验收清单](../tasks/D-1.0-nonvisual-r3-results.zh-CN.md)|
-|2026-12-16|D-1.0-NONVISUAL-R2|1.0 第三轮非视觉审计|[725fcff 验收、16 个风险场景、Excel 和离线复现脚本](D-1.0-NONVISUAL-R2/README.md) · [实施计划](../tasks/D-1.0-nonvisual-r2.zh-CN.md)|
-|2026-11-13|D-UI-CONSOLIDATED-01 / SSD清理|获准维护与恢复审计|[精确删除范围、实际空间与恢复依据](20261113-SSD-CLEANUP/README.md)；175缓存、12旧App、4旧模型根已清理；当前候选/源码/有效模型保留|
-|2026-10-18|D-PERFORMANCE-ATTRIBUTION-01|性能归因调查|[Phase 2报告、数据与复算](D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)：旧证据全线程/时间切片与有限显示关联已复算；原生及因果实验未通过准入，待独立复核，未批准性能修补；[Phase 1历史](D-PERFORMANCE-ATTRIBUTION-01/README.md)保留|
+|2026-12-20|D-1.0-NONVISUAL-R5.1|R5 独立验收与后端收尾|[模型误配、23 项组合与复建](../history/investigations/D-1.0-NONVISUAL-R5.1/README.md) · [收尾计划](../history/tasks/D-1.0-nonvisual-r5.1.zh-CN.md) · [验收回执](../history/tasks/D-1.0-nonvisual-r5.1-results.zh-CN.md)|
+|2026-12-19|D-1.0-NONVISUAL-R5|第六轮独立验收与模型扩展实验|[复现方法与脚本](../history/investigations/D-1.0-NONVISUAL-R5/README.md) · [R5 后端五阶段计划](../history/tasks/D-1.0-nonvisual-r5.zh-CN.md) · [模型验收](../history/tasks/D-1.0-nonvisual-r5-models.zh-CN.md) · [逐项回填](../history/tasks/D-1.0-nonvisual-r5-results.zh-CN.md)|
+|2026-12-19|D-1.0-NONVISUAL-R4|第五轮验收与九项图像节点实验|[复现方法和审计附件](../history/investigations/D-1.0-NONVISUAL-R4/README.md) · [R4 v2 五阶段计划](../history/tasks/D-1.0-nonvisual-r4.zh-CN.md) · [清理后交接](../history/tasks/D-1.0-nonvisual-r4-ssd.zh-CN.md) · [模型扩展](../history/tasks/D-1.0-nonvisual-r4-models.zh-CN.md) · [验收清单](../history/tasks/D-1.0-nonvisual-r4-results.zh-CN.md) · [给 Claude 的交接稿](../history/tasks/D-1.0-nonvisual-r4-claude.zh-CN.md)|
+|2026-12-18|D-1.0-NONVISUAL-R3|第四轮验收与 START-01 后端复核|[审计、工作簿与离线复现](../history/investigations/D-1.0-NONVISUAL-R3/README.md) · [已批准计划](../history/tasks/D-1.0-nonvisual-r3.zh-CN.md) · [先清理外盘](../history/tasks/D-1.0-nonvisual-r3-ssd.zh-CN.md) · [七项接口](../history/tasks/D-1.0-nonvisual-r3-interfaces.zh-CN.md) · [验收清单](../history/tasks/D-1.0-nonvisual-r3-results.zh-CN.md)|
+|2026-12-16|D-1.0-NONVISUAL-R2|1.0 第三轮非视觉审计|[725fcff 验收、16 个风险场景、Excel 和离线复现脚本](../history/investigations/D-1.0-NONVISUAL-R2/README.md) · [实施计划](../history/tasks/D-1.0-nonvisual-r2.zh-CN.md)|
+|2026-11-13|D-UI-CONSOLIDATED-01 / SSD清理|获准维护与恢复审计|[精确删除范围、实际空间与恢复依据](../history/investigations/20261113-SSD-CLEANUP/README.md)；175缓存、12旧App、4旧模型根已清理；当前候选/源码/有效模型保留|
+|2026-10-18|D-PERFORMANCE-ATTRIBUTION-01|性能归因调查|[Phase 2报告、数据与复算](../history/investigations/D-PERFORMANCE-ATTRIBUTION-01/phase-02/REPORT.zh-CN.md)：旧证据全线程/时间切片与有限显示关联已复算；原生及因果实验未通过准入，待独立复核，未批准性能修补；[Phase 1历史](../history/investigations/D-PERFORMANCE-ATTRIBUTION-01/README.md)保留|
 
 ## 归档约定
 
