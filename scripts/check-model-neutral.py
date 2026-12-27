@@ -34,7 +34,8 @@ def vocabulary(root):
         ids.add(key)
         for desc in (row["display"].get("family"), row["display"].get("name")):
             if desc:
-                phrases.add(desc.casefold())
+                if not desc.isascii() or not desc.isalnum():
+                    phrases.add(desc.casefold())
                 terms.add(re.sub('[^a-z0-9]', '', desc.casefold()))
     # The old catalog is a migration input until its removal. Never use the
     # absence of a declaration as evidence that a shipping model has gone.
@@ -65,7 +66,26 @@ def symbols(code, words, literal):
     return found
 
 
-def scan(root):
+def separated(line, words):
+    # Family names can span separators inside a path or a quoted value.
+    for match in re.finditer(r"[A-Za-z0-9]+(?:[-_ ]+[A-Za-z0-9]+)+", line):
+        components = re.split(r"[-_ ]+", match.group().casefold())
+        for i in range(len(components)):
+            joined = components[i]
+            for item in components[i+1:]:
+                joined += item
+                if len(joined) > 128:
+                    break
+                if joined in words:
+                    yield joined
+
+
+def additional_hits(code, words):
+    yield from separated(code, words)
+    yield from re.findall(r"sm-music|sm-sfx|new9BLimits|[0-9a-fA-F]{40,64}", code)
+
+
+def scan(root, *, indirect=False):
     words, literal = vocabulary(root)
     for tree in PUBLIC:
         folder = root / tree
@@ -79,7 +99,10 @@ def scan(root):
                 continue
             for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
                 code = re.split(r'(?<!:)//', line, 1)[0].strip()
-                if code and (hits := symbols(code, words, literal)):
+                if not code:
+                    continue
+                hits = set(additional_hits(code, words)) if indirect else symbols(code, words, literal)
+                if hits:
                     yield path, n, sorted(hits)
 
 
@@ -96,15 +119,21 @@ def main():
     args = cli.parse_args()
     before = json.loads(BASELINE.read_text())
     hits = list(scan(ROOT))
+    secondary = list(scan(ROOT, indirect=True))
+    supplemental = Counter("identity:" + p for p, _, _ in secondary)
     counts = Counter(p for p, _, _ in hits)
+    print(f"Union: {len({(p, n) for p, n, _ in hits + secondary})} source lines")
     if args.details:
-        for path, number, matches in hits:
+        for path, number, matches in hits + secondary:
             print(f"{path}:{number}: {', '.join(matches)}")
     print(f"Model references: {len(hits)} lines in {len(counts)} files")
+    print(f"Separated names and pinned identities: {len(secondary)} in {len(supplemental)} files")
     errors = list(regressions(counts, before))
+    errors.extend(regressions(supplemental, before))
     if errors:
         raise SystemExit("\n".join(errors))
     if args.lower_baseline:
+        counts.update(supplemental)
         BASELINE.write_text(json.dumps(dict(counts), sort_keys=True, indent=2) + "\n")
 
 

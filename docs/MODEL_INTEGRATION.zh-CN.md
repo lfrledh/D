@@ -120,3 +120,25 @@
 | `D/AppSessionFactory.swift` 16, 24–26, 31, 33, 35, 45, 47, 70–71, 87, 104, 138, 163, 205, 213 | 17 | 逐个绑定实现、验证示例和供应状态 | engine.id、minVersion、offered、tasks，inspect 核验，按注册表装配 |
 | `D/BundledAudioEngine.swift` 9–11, 14–15, 19, 24–25, 29, 34–35, 39, 44–49, 54, 62, 64–66, 69–76, 80, 82–83, 85, 88–90, 115, 150, 161 | 41 | 独立引擎资源、许可、文件核验及转换器选择 | 签名资源清单、preparation、宿主和 inspect/prepare |
 | `D/WorkbenchBootstrap.swift` 295–297, 301–302, 311, 313, 315, 317, 321, 324–327, 329, 331, 335, 343, 345, 364, 389 | 21 | 独立引擎资源、许可、文件核验及转换器选择 | 签名资源清单、preparation、宿主和 inspect/prepare |
+
+### 独立复查补录
+
+主检查保留上述逐文件上限。另对分隔符写法、固定修订和摘要分别设第二组逐文件计数，不能用两组间的增减抵消。固定版本 140 行，其中 110 行与前表重合，以下为另 30 行。总计 1,491 个位置。该组也覆盖没有型号名但写死 9B 结构的预算入口；对应的结构和估算方法在 WorkflowLanguageOperations.swift 19–44 行，整段应归估算实现。
+
+| 位置 | 含义及归属 |
+|---|---|
+| `Sources/DInference/PitchAnalysis.swift` 34 | 固定修订或文件摘要 → revision、files、inspect |
+| `Sources/DInference/VideoExecutionCapability.swift` 7 | 固定修订或文件摘要 → revision、files、inspect |
+| `Sources/DInference/WanTokenizerResource.swift` 10, 11, 12, 13 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Models/ModelACEPreparation.swift` 9, 14 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift` 433, 6633, 6635, 6637 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Models/ModelLibraryTypes.swift` 189, 207, 217, 230 | 停供摘要、来源与执行校验 → offered、files、inspect 及旧身份迁移 |
+| `Packages/UI/Sources/DWorkbench/Models/ModelWanPreparation.swift` 8 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Models/TextNodeIndex.generated.swift` 81 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Nodes/ModelNodeCatalog.swift` 101, 186, 272, 456 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Nodes/ModelParameterScale.swift` 33 | 权重和解码精度 → display |
+| `Packages/UI/Sources/DWorkbench/Nodes/ReleaseModelDescriptors.swift` 38 | 固定修订或文件摘要 → revision、files、inspect |
+| `Packages/UI/Sources/DWorkbench/Workflow/Operations/WorkflowLanguageOperations.swift` 22 | 固定内存几何与预算默认值 → estimate |
+| `Packages/UI/Sources/DWorkbench/Workflow/WorkflowController.swift` 951, 952 | 固定内存几何与预算默认值 → estimate |
+| `D/AppSessionFactory.swift` 32 | 固定修订或文件摘要 → revision、files、inspect |
+| `D/BundledAudioEngine.swift` 55, 79 | 运行包路径 → 引擎资源清单 |

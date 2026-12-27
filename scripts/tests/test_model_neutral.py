@@ -30,6 +30,14 @@ class ModelNeutralTests(unittest.TestCase):
         self.assertEqual([(path, line) for path, line, _ in GATE["scan"](self.root)],
                          [(prefix + "/Bindings.generated.swift", i) for prefix in GATE["PUBLIC"] for i in (1, 2, 3)])
 
+    def test_family_boundaries_and_non_literal_identities(self):
+        self.model.write_text(json.dumps({"id": "new-family-4", "display": {"family": "ACE"}}))
+        source = self.root / "D/Route.swift"
+        source.write_text('let x = "WORKSPACE-TRACE"\nlet y = "swift_f0/core.py"\n'
+                          'struct ACEAdapter {}\nlet fixed = "' + ('a' * 40) + '"\n')
+        self.assertEqual([i for _, i, _ in GATE["scan"](self.root)], [3])
+        self.assertEqual([i for _, i, _ in GATE["scan"](self.root, indirect=True)], [2, 4])
+
     def test_existing_compounds_and_quoted_urls(self):
         source = self.root / "D/Route.swift"
         source.write_text('let x = referenceKlein4B\nclass MLXMRT2Backend {}\nlet name = "swift-f0"\n'
