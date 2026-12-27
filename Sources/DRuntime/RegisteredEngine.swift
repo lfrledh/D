@@ -99,6 +99,8 @@ public actor RegisteredEngine: InferenceExecutionPlanning {
     }
 
     public func execute(_ request: InferenceRequest, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        // A direct (non-scheduler) caller must still pass the same checks.
+        if admission == nil { _ = try await estimate(request) }
         let (spec, inspection, job) = try await inspect(request)
         guard let prior = admission, prior.job == job, prior.inspection == inspection,
               !inspection.needsCopy,

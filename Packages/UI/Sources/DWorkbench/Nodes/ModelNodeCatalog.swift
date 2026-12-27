@@ -4,7 +4,7 @@ import Foundation
 /// Reviewed, descriptive projections of adapters already present in the source tree.
 /// This catalog neither discovers installations nor validates or submits inference requests.
 public enum ModelNodeCatalog {
-    public static let entries: [ModelNodeDescriptor] = [flux] + TextModelProfiles.legacySpecifications.compactMap { spec -> ModelNodeDescriptor? in
+    public static let entries: [ModelNodeDescriptor] = DeclaredModel.supplied.filter { $0.id == ModelCatalog.flux2ID }.map(imageDetails) + TextModelProfiles.legacySpecifications.compactMap { spec -> ModelNodeDescriptor? in
         guard let validation = spec.validationKey else { return nil }
         return qwen(id: spec.profile.id, repository: spec.profile.repository, title: spec.profile.displayTitle, revision: spec.profile.revision,
              availability: .workbench, validation: validation)
@@ -92,16 +92,17 @@ public enum ModelNodeCatalog {
                            detail: "modelNode.owned.c035", isAdjustable: true)
     ]
 
-    private static let flux = ModelNodeDescriptor(
-        id: "flux2-klein-4b-q8",
+    private static func imageDetails(_ model: EngineDeclaration) -> ModelNodeDescriptor {
+        ModelNodeDescriptor(
+        id: model.id,
         modality: .image,
-        title: "FLUX.2 Klein 4B · Q8",
+        title: model.display.name,
         summary: "modelNode.owned.c036",
-        modelIdentity: "mzbac/FLUX.2-klein-4B-q8",
-        revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7",
-        engine: "mlx.image.flux2-klein · MLX / fixed Flux2",
+        modelIdentity: model.repository,
+        revision: model.revision,
+        engine: model.display.engineLabel ?? model.engine.id,
         device: "modelNode.owned.c037",
-        precision: "modelNode.owned.c038",
+        precision: model.display.precisionKey ?? model.display.precision,
         availability: .workbench,
         deploymentNote: "modelNode.owned.c039",
         operations: [
@@ -123,14 +124,15 @@ public enum ModelNodeCatalog {
         evidencePaths: [
             "Packages/UI/Sources/DWorkbench/Models/ModelLibraryTypes.swift",
             "Backends/MLX/Sources/DMLXBackend/ImageExecutionProfile.swift",
-            "Backends/MLX/Sources/DMLXBackend/MLXImageBackend.swift",
+            "Models/\(model.id)/model.json",
             "Backends/MLX/Sources/DMLXBackend/ImageArtifactStore.swift",
             "Sources/DInference/ImageExecutionCapability.swift",
             "Sources/DInference/ImageReference.swift",
             "Packages/UI/Sources/DMedia/ImageReferencePixels.swift",
             "docs/MODEL_SUPPORT_AND_RELEASE.zh-CN.md"
         ]
-    )
+        )
+    }
 
     private static func fluxOperation(id: String, title: String, reference: Bool,
                                       geometryDefault: String, geometryAccepted: String,

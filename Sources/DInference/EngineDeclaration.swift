@@ -32,6 +32,8 @@ public enum EngineResidency: String, Codable, Sendable { case full, low }
 /// Plain JSON, not an expression language. No executable path can be supplied by a project.
 public struct EngineDeclaration: Codable, Equatable, Sendable {
     public struct File: Codable, Equatable, Sendable {
+        public enum Digest: String, Codable, Sendable { case sha256, gitBlobSHA1 }
+        public let digestAlgorithm: Digest?
         public let path: String
         public let size: UInt64
         public let sha256: String
@@ -39,6 +41,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     }
     public struct Display: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
+        public let engineLabel, precisionKey: String?
         public let parameterCount: UInt64?
         public let distilled: Bool?
     }
@@ -72,12 +75,13 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             try requireModel(!file.path.contains("\\") && !file.path.utf8.contains(0)
                 && file.path.split(separator: "/", omittingEmptySubsequences: false)
                     .allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
-                && file.size > 0 && file.sha256.utf8.count == 64 && Self.pin(file.sha256)
+                && file.size > 0 && file.sha256.utf8.count == (file.digestAlgorithm == .gitBlobSHA1 ? 40 : 64) && Self.pin(file.sha256)
                 && (file.repository == nil) == (file.revision == nil)
                 && file.repository?.isEmpty != true && Self.pin(file.revision ?? revision), "source file")
         }
         try requireModel(!display.name.isEmpty && !display.family.isEmpty && !display.precision.isEmpty
-            && display.parameterCount != 0 && keys.contains(display.purposeKey), "display")
+            && display.parameterCount != 0 && keys.contains(display.purposeKey)
+            && display.precisionKey.map(keys.contains) != false && display.engineLabel?.isEmpty != true, "display")
         try requireModel(!verification.isEmpty && verification.allSatisfy { !$0.isEmpty }
             && !memory.isEmpty && !residency.isEmpty && Set(residency).count == residency.count, "evidence or residency")
         for step in preparation {

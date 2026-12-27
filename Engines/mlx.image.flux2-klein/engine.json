@@ -1,0 +1,9 @@
+{
+  "id": "mlx.image.flux2-klein",
+  "mode": "native",
+  "version": 1,
+  "tasks": [
+    "image.generate"
+  ],
+  "converters": {}
+}

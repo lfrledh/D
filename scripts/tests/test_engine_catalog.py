@@ -63,6 +63,16 @@ class EngineCatalogTests(unittest.TestCase):
         payload["catalog"]["engines"][0]["tasks"] = ["music.generate"]
         self.reject(payload)
 
+    def test_digest_must_match_algorithm(self):
+        payload = GATE["collect"](self.root)
+        file = payload["catalog"]["models"][0]["files"][0]
+        file["digestAlgorithm"] = "gitBlobSHA1"
+        self.reject(payload)
+        file["sha256"] = "f" * 40
+        GATE["validate"](payload, self.compiler)
+        del file["digestAlgorithm"]
+        self.reject(payload)
+
     def reject(self, payload):
         result = subprocess.run([str(self.compiler)], input=json.dumps(payload).encode(), capture_output=True)
         self.assertEqual(result.returncode, 1)

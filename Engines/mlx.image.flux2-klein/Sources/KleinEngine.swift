@@ -4,37 +4,11 @@ import Foundation
 import MLX
 import MLXNN
 
-public struct MLXImageBackendConfiguration: Sendable {
-    /// Existing, host-owned local directory. Each execution creates its own unique child.
-    public let artifactDirectory: URL
-    public let cacheLimitBytes: Int
-    public let profile: ImageExecutionProfile
-    public let memoryLimitBytes: Int?
-    public init(artifactDirectory: URL, cacheLimitBytes: Int = 256 * 1024 * 1024,
-                profile: ImageExecutionProfile = .verified512, memoryLimitBytes: Int? = nil) {
-        self.artifactDirectory = artifactDirectory.standardizedFileURL
-        self.cacheLimitBytes = cacheLimitBytes
-        self.profile = profile
-        self.memoryLimitBytes = memoryLimitBytes
-    }
-
-    func allocatorMemoryLimit(estimatedPeakBytes: UInt64) throws -> Int {
-        if let memoryLimitBytes { return memoryLimitBytes }
-        guard estimatedPeakBytes <= UInt64(Int.max) else {
-            throw InferenceFailure.invalidRequest("The image allocator limit exceeds platform Int capacity.")
-        }
-        return Int(estimatedPeakBytes)
-    }
-}
-
 /// Fixed local FLUX.2 Klein 4B q8 or original BF16 pipeline. One instance belongs to one runtime.
 /// Encoder, transformer and decoder have separate lifetimes; only evaluated arrays bridge stages.
-public actor MLXImageBackend: InferenceExecutionPlanning {
-    public nonisolated static let fullRevision = LocalImageModelInventory.fullRevision
-    public nonisolated let descriptor = BackendDescriptor(
-        id: "mlx.image.flux2-klein", version: "0.2.0+flux2-959a4af.d1.ir1", capabilities: [.imageGeneration])
+public actor KleinEngine: ModelEngine {
     public nonisolated let executionCapability: ImageExecutionCapability
-    private let configuration: MLXImageBackendConfiguration
+    let configuration: MLXImageBackendConfiguration
     private let observer: @Sendable (MLXLifecycleEvent) async -> Void
     private var lease: UUID?
     private var runID: UUID?
@@ -44,7 +18,7 @@ public actor MLXImageBackend: InferenceExecutionPlanning {
     private var previousMemoryLimit: Int?
     private var unpublished: [ImageArtifactTransaction] = []
 
-    public init(configuration: MLXImageBackendConfiguration,
+    init(configuration: MLXImageBackendConfiguration,
                 observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
         guard configuration.profile != .flux2Dev else {
             throw InferenceFailure.invalidRequest("The FLUX.2 Dev profile is incompatible with the Klein image backend.")
@@ -68,69 +42,30 @@ public actor MLXImageBackend: InferenceExecutionPlanning {
         return model
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        let inventory = try LocalImageModelInventory.inspect(request, profile: configuration.profile)
-        try ImageArtifactTransaction.validateRoot(configuration.artifactDirectory, model: inventory.directory)
-        return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes)
-    }
-
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        let inventory = try LocalImageModelInventory.inspect(request, profile: configuration.profile)
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: inventory.admittedPaths)
-    }
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let revision = request.model.revision ?? LocalImageModelInventory.revision
-        guard LocalImageModelInventory.kleinBundles[revision]?.offered == true else { return [] }
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
-            strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .layered, plan.strategyVersion == 1,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved model or execution plan changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ request: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
         guard !executing, !releasing, lease == nil else {
             throw InferenceFailure.backendFailed("Image execution requires release of the preceding run.")
         }
         executing = true
         defer { executing = false }
         try Task.checkCancellation()
-        let inventory = try LocalImageModelInventory.inspect(request, profile: configuration.profile)
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.admittedPaths).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed before loading.")
-            }
-        }
-        try ImageArtifactTransaction.validateRoot(configuration.artifactDirectory, model: inventory.directory)
-        guard case .image(let input) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
+        let input = try Self.arguments(request.invocation, residency: request.invocation.residency)
+        let inventory = try LocalImageModelInventory.inspect(model: request.model, image: input, profile: configuration.profile)
+        guard request.invocation.outputDirectory == configuration.artifactDirectory,
+              request.invocation.modelID == declaration.id, request.memoryBudgetBytes >= inventory.estimatedPeakBytes,
+              try ModelExecutionSeal.capture(request.model, backend: Self.descriptor,
+                names: inventory.admittedPaths).token == request.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Approved image execution changed before loading.")
         }
         let allocatorMemoryLimit = try configuration.allocatorMemoryLimit(
             estimatedPeakBytes: inventory.estimatedPeakBytes)
         let token = UUID()
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.admittedPaths).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed while waiting for compute.")
-            }
+        guard try ModelExecutionSeal.capture(request.model, backend: Self.descriptor,
+            names: inventory.admittedPaths).token == request.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Approved model files changed while waiting for compute.")
         }
         runID = request.id
         previousCacheLimit = Memory.cacheLimit
@@ -193,7 +128,7 @@ public actor MLXImageBackend: InferenceExecutionPlanning {
     }
 
     @inline(never)
-    private func generate(request: InferenceRequest, input: ImageRequest, inventory: LocalImageModelInventory,
+    private func generate(request: EngineJob, input: ImageRequest, inventory: LocalImageModelInventory,
                           emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
         let references = try input.resolvedReferences()
         let state = MLXRandom.RandomState(seed: input.seed)

@@ -220,20 +220,16 @@ public enum ModelCatalog {
     public static let flux2ID = "flux2-klein-4b-q8"
     public static func entries() throws -> [ModelCatalogEntry] { try FrozenModelCatalog.entries() + DeclaredModel.entries() }
     public static func flux2() throws -> ModelCatalogEntry {
-        struct Manifest: Decodable { let schemaVersion: Int; let repository: String; let revision: String; let files: [ModelFile] }
-        guard let url = Bundle.module.url(forResource: "flux2-klein-model", withExtension: "json") else {
+        guard let row = try FrozenModelCatalog.entries().first(where: { $0.id == flux2ID }),
+              let declaration = try DeclaredModel.catalog.get().models.first(where: { $0.id == row.id }) else {
             throw ModelLibraryError.invalidCatalog("缺少固定模型清单。", presentationCode: "model.failure.fixedManifestMissing")
         }
-        let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
-        guard manifest.schemaVersion == 1,
-              manifest.repository == "mzbac/FLUX.2-klein-4B-q8",
-              manifest.revision == "ef52ee019fd1d0e75ae4deb40476ba65989716d7", manifest.files.count == 18 else {
+        guard row.repository == declaration.repository, row.revision == declaration.revision,
+              let task = declaration.tasks.first, row.imageProfile == .flux2Klein,
+              row.files == DeclaredModel(model: declaration, schema: task).entry.files else {
             throw ModelLibraryError.invalidCatalog("模型清单与已验证版本不符。", presentationCode: "model.failure.fixedManifestMismatch")
         }
-        return ModelCatalogEntry(id: flux2ID, title: "FLUX.2 Klein 4B q8", repository: manifest.repository,
-            revision: manifest.revision, files: manifest.files, imageProfile: .flux2Klein,
-            workflowProfileID: "d.image.generate", workflowIdentity: "image:" + manifest.revision,
-            modelSpec: "蒸馏 Klein 4B · 8 位量化", memoryGuidance: "M4 / 16 GiB 上已有有限实测；约需 8 GiB 单任务预算。")
+        return row
     }
 }
 

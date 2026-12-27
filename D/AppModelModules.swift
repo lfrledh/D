@@ -94,9 +94,9 @@ struct AppModelModules: Sendable {
                     return reference
                 }))
         }
-        for registration in KleinRegistration.all where registration.offered && registration.id != ModelCatalog.flux2ID {
+        for registration in backend.declarations where registration.offered && registration.id != ModelCatalog.flux2ID {
             modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
-                operationID: "d.image.generate", title: registration.title, backendID: backend.descriptor.id,
+                operationID: "d.image.generate", title: registration.display.name, backendID: backend.descriptor.id,
                 imageRecipe: .klein(capability: backend.executionCapability),
                 validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
         }

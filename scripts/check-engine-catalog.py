@@ -11,6 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = Path("Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json")
+NATIVE = Path("Backends/MLX/Sources/DMLXBackend/Resources/engine-catalog.json")
 
 
 def unique(items):
@@ -76,14 +77,30 @@ def main():
             check = Path(folder) / "catalog-check"
             compile_check(check)
             validate(payload, check)
-    index = ROOT / INDEX
-    encoded = (json.dumps(payload["catalog"], indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()
-    if index.is_symlink():
-        raise ValueError("invalid catalog destination")
-    if args.generate:
-        index.write_bytes(encoded)
-    elif index.read_bytes() != encoded:
-        raise SystemExit("Stale engine catalog. Regenerate with scripts/check-engine-catalog.py --generate.")
+    # During S2, installed entries already have a presentation/operation in the
+    # release catalog. Join on immutable facts, never register duplicate nodes.
+    release = read((ROOT / INDEX).with_name("release-model-catalog.json"))
+    by_id = {e["id"]: e for e in release["entries"]}
+    for model in payload["catalog"]["models"]:
+        row = by_id.get(model["id"])
+        if row is None:
+            continue
+        def exact(files):
+            return sorted((f["path"], f["size"], f["sha256"], f.get("digestAlgorithm", "sha256"),
+                          f.get("repository", f.get("sourceRepository")), f.get("revision", f.get("sourceRevision")))
+                         for f in files)
+        if (any(model[key] != row[key] for key in ("repository", "revision"))
+                or exact(model["files"]) != exact(row["files"])):
+            raise ValueError("UI and engine source mismatch: " + model["id"])
+    for path, data in [(INDEX, payload["catalog"]), (NATIVE, payload["catalog"])]:
+        index = ROOT / path
+        encoded = (json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()
+        if index.is_symlink():
+            raise ValueError("invalid catalog destination")
+        if args.generate:
+            index.write_bytes(encoded)
+        elif index.read_bytes() != encoded:
+            raise SystemExit(f"Stale {path}. Regenerate with scripts/check-engine-catalog.py --generate.")
     print("Engine declarations checked:", {key: len(rows) for key, rows in payload["catalog"].items()})
 
 

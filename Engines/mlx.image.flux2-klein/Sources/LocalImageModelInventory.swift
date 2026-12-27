@@ -105,26 +105,33 @@ struct LocalImageModelInventory: Sendable {
                         profile: ImageExecutionProfile = .verified512) throws -> Self {
         try requireKleinProfile(profile)
         try Task.checkCancellation()
-        let manifest = try injected ?? Manifest.bundled(revision: request.model.revision)
         try request.validate()
         guard case .image(let image) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
+        return try inspect(model: request.model, image: image, profile: profile, manifest: injected)
+    }
+
+    static func inspect(model: ModelReference, image: ImageRequest, profile: ImageExecutionProfile,
+                        manifest injected: Manifest? = nil) throws -> Self {
+        try requireKleinProfile(profile)
+        try Task.checkCancellation()
+        let manifest = try injected ?? Manifest.bundled(revision: model.revision)
         let resolvedCapability = try profile.resolvedCapability(for: image)
         let estimatedPeakBytes = try resolvedCapability.estimatedPeakBytes(for: image)
         guard image.prompt.utf8.count <= 1_048_576,
               !image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw InferenceFailure.invalidRequest("Image prompt must be nonempty and no larger than 1 MiB of UTF-8.")
         }
-        guard request.model.revision == nil || request.model.revision == manifest.revision else {
+        guard model.revision == nil || model.revision == manifest.revision else {
             throw InferenceFailure.invalidRequest("Unsupported image model revision; use the pinned FLUX.2 Klein snapshot.")
         }
-        guard request.model.directory.host == nil || request.model.directory.host == ""
-                || request.model.directory.host == "localhost" else {
+        guard model.directory.host == nil || model.directory.host == ""
+                || model.directory.host == "localhost" else {
             throw InferenceFailure.invalidRequest("Image model directory must be a local file URL.")
         }
         try manifest.validate()
-        let directory = request.model.directory.standardizedFileURL
+        let directory = model.directory.standardizedFileURL
         var metadata: [String: Data] = [:]
         let identities = try withRoot(directory) { root in
             let initial = try snapshot(root: root, manifest: manifest)

@@ -3,6 +3,12 @@
 set -euo pipefail
 bin="$1"
 temp="$2"
+for object in "$bin/DRuntime.o" "$bin/libDWorkbench.a"; do
+    if [[ ! -f "$object" || "$bin/DInference.o" -nt "$object" ]]; then
+        echo "Build the matching DRuntime and DWorkbench test targets before running this probe." >&2
+        exit 1
+    fi
+done
 root="$(mktemp -d "$temp/declared.XXXXXXXX")"
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root/home" "$root/files"

@@ -1,0 +1,232 @@
+{
+  "id": "flux2-klein-4b-bf16",
+  "repository": "black-forest-labs/FLUX.2-klein-4B",
+  "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+  "files": [
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "model_index.json",
+      "sha256": "554a39bf1019138dd0b28809b745df8ef33657c8",
+      "size": 446
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "scheduler/scheduler_config.json",
+      "sha256": "7e53605e2643440b310fa554f087641893883c5f",
+      "size": 486
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "text_encoder/config.json",
+      "sha256": "86f951d170cfd1fdc1c8a57a041e05c27b7b789b",
+      "size": 1536
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "text_encoder/generation_config.json",
+      "sha256": "f5af93d0c7764fa38e3b1cd3aaba1b6307246d3b",
+      "size": 214
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "text_encoder/model-00001-of-00002.safetensors",
+      "sha256": "8c0506e7f4936fa7e26183a4fd8da4e2bdbc5990ba64ae441f965d51228f36ea",
+      "size": 4967215360
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "text_encoder/model-00002-of-00002.safetensors",
+      "sha256": "82f2bd839378541b0557bfabaf37c7d3d637071fdcb73302dedd7cf61162ce07",
+      "size": 3077766632
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "text_encoder/model.safetensors.index.json",
+      "sha256": "b65d8063815c8679d85bb919337b36fae8de75cf",
+      "size": 32855
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/added_tokens.json",
+      "sha256": "b54f9135e44c1e81047e8d05cb027af8bc039eed",
+      "size": 707
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/chat_template.jinja",
+      "sha256": "01be9b307daa2d425f7c168c9fb145a286e0afb4",
+      "size": 4168
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/merges.txt",
+      "sha256": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+      "size": 1671853
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/special_tokens_map.json",
+      "sha256": "ac23c0aaa2434523c494330aeb79c58395378103",
+      "size": 613
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "tokenizer/tokenizer.json",
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "size": 11422654
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/tokenizer_config.json",
+      "sha256": "ddaf69808214a44fdd26d3785b66c1367c78277a",
+      "size": 5404
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "tokenizer/vocab.json",
+      "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "size": 2776833
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "transformer/config.json",
+      "sha256": "f21592ae2bc9f43052e78785bde7414f219ae369",
+      "size": 541
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "transformer/diffusion_pytorch_model.safetensors",
+      "sha256": "9f29f9edcfdae452a653ffb51a534ca4decd389952c225724ff3b94042612a6e",
+      "size": 7751109744
+    },
+    {
+      "digestAlgorithm": "gitBlobSHA1",
+      "path": "vae/config.json",
+      "sha256": "c3f38eb4c188a96a462519159356bd0fcc28cd14",
+      "size": 821
+    },
+    {
+      "digestAlgorithm": "sha256",
+      "path": "vae/diffusion_pytorch_model.safetensors",
+      "sha256": "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+      "size": 168120878
+    }
+  ],
+  "display": {
+    "family": "FLUX.2 Klein",
+    "name": "FLUX.2 Klein 4B · BF16",
+    "precision": "BF16",
+    "purposeKey": "workflow.start.generate",
+    "distilled": true,
+    "engineLabel": "mlx.image.flux2-klein · Flux2",
+    "precisionKey": "consistency.model.precision.distilled4B"
+  },
+  "engine": {
+    "id": "mlx.image.flux2-klein",
+    "minVersion": 1,
+    "config": {
+      "quantized": false,
+      "maximumTextTokens": 512
+    }
+  },
+  "tasks": [
+    {
+      "task": "image.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        },
+        "references": {
+          "required": false,
+          "maximum": 2147483647
+        }
+      },
+      "output": {
+        "format": "image/png"
+      },
+      "parameters": [
+        {
+          "id": "width",
+          "type": "integer",
+          "default": 512,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.image.generate.field.width",
+          "min": 256,
+          "max": 2048,
+          "multipleOf": 32,
+          "unit": "px"
+        },
+        {
+          "id": "height",
+          "type": "integer",
+          "default": 512,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.image.generate.field.height",
+          "min": 256,
+          "max": 2048,
+          "multipleOf": 32,
+          "unit": "px"
+        },
+        {
+          "id": "steps",
+          "type": "integer",
+          "default": 4,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.image.generate.field.steps",
+          "fixed": 4
+        },
+        {
+          "id": "guidance",
+          "type": "decimal",
+          "default": 1,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.image.generate.field.guidance",
+          "fixed": 1
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "basic",
+          "helpKey": "chat.requestSection.seed"
+        },
+        {
+          "id": "executionProfile",
+          "type": "text",
+          "group": "advanced",
+          "default": "scalableKlein4B",
+          "oneOf": [
+            "scalableKlein4B",
+            "referenceKlein4B",
+            "verified512"
+          ],
+          "helpKey": "chat.memoryPanel.revision"
+        }
+      ],
+      "maxProduct": [
+        {
+          "factors": [
+            "width",
+            "height"
+          ],
+          "limit": 4194304
+        }
+      ]
+    }
+  ],
+  "residency": [
+    "full",
+    "low"
+  ],
+  "memory": {
+    "baseBytes": 8589934592,
+    "workspaceBytes": 1073741824,
+    "basePixels": 262144
+  },
+  "preparation": [],
+  "offered": true,
+  "verification": [
+    "D-ARCH-01/S2: signed file list and admission, fixed revision",
+    "RELEASE_MODEL_MATRIX.zh-CN.md"
+  ]
+}

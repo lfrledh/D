@@ -36,7 +36,14 @@ struct DeclaredModel: Sendable {
         }
         return try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
     }
-    static let routes: [DeclaredModel] = (try? catalog.get().models.flatMap { model in
+    // S2 uses the original form and operation for existing installations until
+    // S3 replaces those projections. Never give one model two operations.
+    static let supplied = (try? catalog.get().models) ?? []
+    private static let newEntries = Result<[EngineDeclaration], Error> {
+        let existing = Set(try FrozenModelCatalog.entries().map(\.id))
+        return try catalog.get().models.filter { !existing.contains($0.id) }
+    }
+    static let routes: [DeclaredModel] = (try? newEntries.get().flatMap { model in
         model.tasks.map { DeclaredModel(model: model, schema: $0) }
     }) ?? []
     static func route(_ id: String) -> Self? { routes.first { $0.id == id } }
@@ -45,12 +52,13 @@ struct DeclaredModel: Sendable {
         .init(id: model.id, title: model.display.name, repository: model.repository, revision: model.revision,
               files: model.files.map {
                   .init(path: $0.path, size: $0.size, sha256: $0.sha256,
+                        digestAlgorithm: $0.digestAlgorithm == .gitBlobSHA1 ? .gitBlobSHA1 : .sha256,
                         sourceRepository: $0.repository, sourceRevision: $0.revision)
               }, workflowProfileID: id, workflowIdentity: identity, modelSpec: model.display.precision)
     }
 
     static func entries() throws -> [ModelCatalogEntry] {
-        try catalog.get().models.map { model in
+        try newEntries.get().map { model in
             guard let first = model.tasks.first else { throw InferenceFailure.invalidRequest("Missing task") }
             return DeclaredModel(model: model, schema: first).entry
         }

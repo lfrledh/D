@@ -1,0 +1,94 @@
+import DInference
+import DRuntime
+import Foundation
+
+/// Only the editor still speaks in task-specific values. Normalize them before
+/// asking the registered engine anything. No secondary admission or compute path.
+public struct NativeEngineHost<Implementation: ModelEngine>: InferenceExecutionPlanning {
+    public var descriptor: BackendDescriptor { registration.descriptor }
+    let implementation: Implementation
+    private let registration: RegisteredEngine
+    private let bind: @Sendable (InferenceRequest) throws -> InferenceRequest
+    public let declarations: [EngineDeclaration]
+
+    static func catalog(id: String) throws -> (EngineRegistration, [EngineDeclaration]) {
+        guard let url = Bundle.module.url(forResource: "engine-catalog", withExtension: "json") else {
+            throw InferenceFailure.unknownBackend(id)
+        }
+        let catalog = try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
+        guard let row = catalog.engines.first(where: { $0.id == id && $0.mode == .native }) else {
+            throw InferenceFailure.unknownBackend(id)
+        }
+        return (row, catalog.models.filter { $0.engine.id == id })
+    }
+
+    init(implementation: Implementation, id: String, directory: URL,
+         project: @escaping @Sendable (InferenceRequest, [EngineDeclaration]) throws -> EngineInvocation) throws {
+        let (engine, models) = try Self.catalog(id: id)
+        declarations = models
+        self.implementation = implementation
+        // The build checks these keys against both language bundles. The backend
+        // itself deliberately does not link UI or load a user's language pack.
+        let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey) + models.flatMap { model in
+            model.tasks.flatMap { $0.parameters.map(\.helpKey) }
+        })
+        registration = try RegisteredEngine(id: id, versions: [id: engine.version], engine: implementation,
+            models: models, languageKeys: keys) { request in
+                guard request.model.directory.isFileURL, request.model.directory.path.hasPrefix("/"),
+                      request.model.installationID != nil else {
+                    throw InferenceFailure.inputIntegrityChanged("Invalid execution scope")
+                }
+                return directory
+            }
+        bind = { request in
+            try request.validate()
+            let call = try project(request, models)
+            guard let spec = models.first(where: { $0.id == call.modelID }),
+                  request.model.revision == nil || request.model.revision == spec.revision,
+                  call.method == request.explicitLowMemoryMethod, call.task.capability == request.input.capability else {
+                throw InferenceFailure.inputIntegrityChanged("Frozen execution binding changed")
+            }
+            // Standalone CLI and pre-installation inspection have no durable ID.
+            // Scope those references to this call only. Never persist that scope,
+            // replace an existing installation, or obtain access to another URL.
+            let scoped = ModelReference(directory: request.model.directory, revision: spec.revision,
+                                        installationID: request.model.installationID ?? request.id)
+            let budget = request.memoryBudgetBytes ?? ResourceBudgetPolicy()
+                .inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
+            return InferenceRequest(id: request.id, model: scoped, input: .declared(call),
+                memoryBudgetBytes: budget, priority: request.priority, loadingSelection: request.loadingSelection)
+        }
+    }
+
+    func projected(_ request: InferenceRequest) throws -> InferenceRequest { try bind(request) }
+
+    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        try await registration.estimate(bind(request))
+    }
+    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
+        try await registration.lowMemoryPlans(for: bind(request)).map { plan in
+            let original = try request.lowMemoryRequest(method: plan.method)
+            guard try bind(original) == plan.request else {
+                throw InferenceFailure.inputIntegrityChanged("Residency changed the projection")
+            }
+            return .init(request: original, method: plan.method, strategyVersion: plan.strategyVersion,
+                         modelIdentityToken: plan.modelIdentityToken)
+        }
+    }
+    private func bound(_ plan: InferenceExecutionPlan, _ original: InferenceRequest) throws -> InferenceExecutionPlan {
+        try plan.validateSemantics(original: original)
+        return .init(request: try bind(plan.request), method: plan.method, strategyVersion: plan.strategyVersion,
+                     modelIdentityToken: plan.modelIdentityToken)
+    }
+    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
+        try await registration.validate(bound(plan, original), for: bind(original))
+    }
+    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
+                        emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        try await registration.execute(bound(plan, original), for: bind(original), emit: emit)
+    }
+    public func execute(_ request: InferenceRequest, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        try await registration.execute(bind(request), emit: emit)
+    }
+    public func release() async { await registration.release() }
+}

@@ -1,3 +1,4 @@
+import DInference
 import Foundation
 
 /// UI-only projection of typed operation definitions and pinned model registrations.
@@ -25,10 +26,13 @@ enum ReleaseModelDescriptors {
                 engine: module.backendID, operation: module.operation, device: module.device,
                 specification: "modelManagement.catalog." + module.id + ".spec"))
         }
-        for registration in KleinRegistration.all where registration.id != ModelCatalog.flux2ID {
-            values.append(descriptor(id: registration.id, mode: .image, title: registration.title,
-                model: registration.repository, revision: registration.revision,
-                precision: registration.q8 ? "modelNode.owned.c038" : "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
+        for spec in DeclaredModel.supplied where spec.id != ModelCatalog.flux2ID && spec.tasks.contains(where: { $0.task == .image }) {
+            guard let row = try? FrozenModelCatalog.entries().first(where: { $0.id == spec.id }),
+                  let operation = row.workflowProfileID else { continue }
+            values.append(descriptor(id: spec.id, mode: .image, title: spec.display.name,
+                model: spec.repository, revision: spec.revision,
+                precision: spec.display.precisionKey ?? spec.display.precision,
+                engine: spec.display.engineLabel ?? spec.engine.id, operation: operation))
         }
         values.append(descriptor(id: FluxDevRegistration.id, mode: .image, title: "FLUX.2-dev · BF16",
             model: "black-forest-labs/FLUX.2-dev", revision: FluxDevRegistration.revision,

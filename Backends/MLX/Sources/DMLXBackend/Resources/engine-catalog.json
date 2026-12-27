@@ -1,0 +1,479 @@
+{
+  "engines": [
+    {
+      "converters": {},
+      "id": "mlx.image.flux2-klein",
+      "mode": "native",
+      "tasks": [
+        "image.generate"
+      ],
+      "version": 1
+    }
+  ],
+  "models": [
+    {
+      "display": {
+        "distilled": true,
+        "engineLabel": "mlx.image.flux2-klein · Flux2",
+        "family": "FLUX.2 Klein",
+        "name": "FLUX.2 Klein 4B · BF16",
+        "precision": "BF16",
+        "precisionKey": "consistency.model.precision.distilled4B",
+        "purposeKey": "workflow.start.generate"
+      },
+      "engine": {
+        "config": {
+          "maximumTextTokens": 512,
+          "quantized": false
+        },
+        "id": "mlx.image.flux2-klein",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "model_index.json",
+          "sha256": "554a39bf1019138dd0b28809b745df8ef33657c8",
+          "size": 446
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "scheduler/scheduler_config.json",
+          "sha256": "7e53605e2643440b310fa554f087641893883c5f",
+          "size": 486
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "text_encoder/config.json",
+          "sha256": "86f951d170cfd1fdc1c8a57a041e05c27b7b789b",
+          "size": 1536
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "text_encoder/generation_config.json",
+          "sha256": "f5af93d0c7764fa38e3b1cd3aaba1b6307246d3b",
+          "size": 214
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/model-00001-of-00002.safetensors",
+          "sha256": "8c0506e7f4936fa7e26183a4fd8da4e2bdbc5990ba64ae441f965d51228f36ea",
+          "size": 4967215360
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/model-00002-of-00002.safetensors",
+          "sha256": "82f2bd839378541b0557bfabaf37c7d3d637071fdcb73302dedd7cf61162ce07",
+          "size": 3077766632
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "text_encoder/model.safetensors.index.json",
+          "sha256": "b65d8063815c8679d85bb919337b36fae8de75cf",
+          "size": 32855
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/added_tokens.json",
+          "sha256": "b54f9135e44c1e81047e8d05cb027af8bc039eed",
+          "size": 707
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/chat_template.jinja",
+          "sha256": "01be9b307daa2d425f7c168c9fb145a286e0afb4",
+          "size": 4168
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/merges.txt",
+          "sha256": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+          "size": 1671853
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/special_tokens_map.json",
+          "sha256": "ac23c0aaa2434523c494330aeb79c58395378103",
+          "size": 613
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/tokenizer.json",
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+          "size": 11422654
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/tokenizer_config.json",
+          "sha256": "ddaf69808214a44fdd26d3785b66c1367c78277a",
+          "size": 5404
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer/vocab.json",
+          "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+          "size": 2776833
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "transformer/config.json",
+          "sha256": "f21592ae2bc9f43052e78785bde7414f219ae369",
+          "size": 541
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "transformer/diffusion_pytorch_model.safetensors",
+          "sha256": "9f29f9edcfdae452a653ffb51a534ca4decd389952c225724ff3b94042612a6e",
+          "size": 7751109744
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "vae/config.json",
+          "sha256": "c3f38eb4c188a96a462519159356bd0fcc28cd14",
+          "size": 821
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae/diffusion_pytorch_model.safetensors",
+          "sha256": "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+          "size": 168120878
+        }
+      ],
+      "id": "flux2-klein-4b-bf16",
+      "memory": {
+        "baseBytes": 8589934592,
+        "basePixels": 262144,
+        "workspaceBytes": 1073741824
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "black-forest-labs/FLUX.2-klein-4B",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+      "tasks": [
+        {
+          "inputs": {
+            "prompt": {
+              "required": true
+            },
+            "references": {
+              "maximum": 2147483647,
+              "required": false
+            }
+          },
+          "maxProduct": [
+            {
+              "factors": [
+                "width",
+                "height"
+              ],
+              "limit": 4194304
+            }
+          ],
+          "output": {
+            "format": "image/png"
+          },
+          "parameters": [
+            {
+              "default": 512,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.width",
+              "id": "width",
+              "max": 2048,
+              "min": 256,
+              "multipleOf": 32,
+              "type": "integer",
+              "unit": "px"
+            },
+            {
+              "default": 512,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.height",
+              "id": "height",
+              "max": 2048,
+              "min": 256,
+              "multipleOf": 32,
+              "type": "integer",
+              "unit": "px"
+            },
+            {
+              "default": 4,
+              "fixed": 4,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.steps",
+              "id": "steps",
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "fixed": 1,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.guidance",
+              "id": "guidance",
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "basic",
+              "helpKey": "chat.requestSection.seed",
+              "id": "seed",
+              "type": "seed"
+            },
+            {
+              "default": "scalableKlein4B",
+              "group": "advanced",
+              "helpKey": "chat.memoryPanel.revision",
+              "id": "executionProfile",
+              "oneOf": [
+                "scalableKlein4B",
+                "referenceKlein4B",
+                "verified512"
+              ],
+              "type": "text"
+            }
+          ],
+          "task": "image.generate"
+        }
+      ],
+      "verification": [
+        "D-ARCH-01/S2: signed file list and admission, fixed revision",
+        "RELEASE_MODEL_MATRIX.zh-CN.md"
+      ]
+    },
+    {
+      "display": {
+        "distilled": true,
+        "engineLabel": "mlx.image.flux2-klein · MLX / fixed Flux2",
+        "family": "FLUX.2 Klein",
+        "name": "FLUX.2 Klein 4B · Q8",
+        "precision": "Q8",
+        "precisionKey": "modelNode.owned.c038",
+        "purposeKey": "workflow.start.generate"
+      },
+      "engine": {
+        "config": {
+          "maximumTextTokens": 512,
+          "quantized": true
+        },
+        "id": "mlx.image.flux2-klein",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "sha256",
+          "path": "model_index.json",
+          "sha256": "51a76cb1cf3ed37423a1128c79c22faee8e6fbe7f5aaeb737f0a258930dbaac0",
+          "size": 446
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "quantization.json",
+          "sha256": "c5677332fdcfa4700faf1cfc43727164288d571a5d8cfc6c01d312e44554102d",
+          "size": 87581
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "scheduler/scheduler_config.json",
+          "sha256": "067afb012cef64553a763447d1efd93daeffcc0123ca7e25b09f8de20b90762e",
+          "size": 486
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/config.json",
+          "sha256": "214b4c29a0d975e9fddf9994a5673f22cb2c4c5750352f9227c2c3251ebeab40",
+          "size": 1536
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/generation_config.json",
+          "sha256": "4347b1aeed2b2b78bc059920a0b7f5fec71482e1344952b76d7665d638d71f13",
+          "size": 214
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/model-00001-of-00002.safetensors",
+          "sha256": "10a014829174ef9d0b418968b40aceb01e383a2ed1967932102c9f3a53cac203",
+          "size": 3134533437
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder/model-00002-of-00002.safetensors",
+          "sha256": "7e806e70be0c3ed85a40cfcccd7a16ceda2a307d08d0ace8a94fce8e2f4506b9",
+          "size": 1731352978
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/added_tokens.json",
+          "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680",
+          "size": 707
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/chat_template.jinja",
+          "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+          "size": 4168
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/merges.txt",
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+          "size": 1671853
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/special_tokens_map.json",
+          "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+          "size": 613
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/tokenizer.json",
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+          "size": 11422654
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/tokenizer_config.json",
+          "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0",
+          "size": 5404
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer/vocab.json",
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+          "size": 2776833
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "transformer/config.json",
+          "sha256": "09733c74a3da6d17dd0a0472a091a8950c7c6935889c32c16cc800ede05029de",
+          "size": 541
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "transformer/diffusion_pytorch_model.safetensors",
+          "sha256": "fdfeceb12ae2eeb71a4c264e9bf85680645e2d99e859189e15c3192ecdaf59bc",
+          "size": 4376555784
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae/config.json",
+          "sha256": "0d6dfb69ae95a5e2ac9836284bbb63d8b38ce67b25ba2dff380752b2a10ab948",
+          "size": 821
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae/diffusion_pytorch_model.safetensors",
+          "sha256": "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+          "size": 168120878
+        }
+      ],
+      "id": "flux2-klein-4b-q8",
+      "memory": {
+        "baseBytes": 8589934592,
+        "basePixels": 262144,
+        "workspaceBytes": 1073741824
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "mzbac/FLUX.2-klein-4B-q8",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "ef52ee019fd1d0e75ae4deb40476ba65989716d7",
+      "tasks": [
+        {
+          "inputs": {
+            "prompt": {
+              "required": true
+            },
+            "references": {
+              "maximum": 2147483647,
+              "required": false
+            }
+          },
+          "maxProduct": [
+            {
+              "factors": [
+                "width",
+                "height"
+              ],
+              "limit": 4194304
+            }
+          ],
+          "output": {
+            "format": "image/png"
+          },
+          "parameters": [
+            {
+              "default": 512,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.width",
+              "id": "width",
+              "max": 2048,
+              "min": 256,
+              "multipleOf": 32,
+              "type": "integer",
+              "unit": "px"
+            },
+            {
+              "default": 512,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.height",
+              "id": "height",
+              "max": 2048,
+              "min": 256,
+              "multipleOf": 32,
+              "type": "integer",
+              "unit": "px"
+            },
+            {
+              "default": 4,
+              "fixed": 4,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.steps",
+              "id": "steps",
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "fixed": 1,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.image.generate.field.guidance",
+              "id": "guidance",
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "basic",
+              "helpKey": "chat.requestSection.seed",
+              "id": "seed",
+              "type": "seed"
+            },
+            {
+              "default": "scalableKlein4B",
+              "group": "advanced",
+              "helpKey": "chat.memoryPanel.revision",
+              "id": "executionProfile",
+              "oneOf": [
+                "scalableKlein4B",
+                "referenceKlein4B",
+                "verified512"
+              ],
+              "type": "text"
+            }
+          ],
+          "task": "image.generate"
+        }
+      ],
+      "verification": [
+        "D-ARCH-01/S2: signed file list and admission, fixed revision",
+        "RELEASE_MODEL_MATRIX.zh-CN.md"
+      ]
+    }
+  ]
+}
