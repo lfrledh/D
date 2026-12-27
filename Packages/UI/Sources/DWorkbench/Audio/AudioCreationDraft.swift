@@ -84,33 +84,6 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
         rejectedAssetIDs = try values.decode([UUID].self, forKey: .rejectedAssetIDs)
     }
 
-    /// Read the same duration that will be submitted, including the full source for edits.
-    /// Does not acquire file access, change the draft, or prepare a task directory.
-    public func validateDuration(capability: AudioExecutionCapability, sourceFormat: AudioFormatInfo?) throws {
-        let seconds: Double
-        if operation == .generate {
-            guard let value = Double(durationText) else {
-                throw InferenceFailure.invalidRequest("请输入有效的音频时长；输入保持不变。", presentationCode: "media.request.invalidRequest.audioDurationInputInvalid")
-            }
-            seconds = value
-        } else {
-            guard let format = sourceFormat, format.sampleRate.isFinite, format.sampleRate > 0 else {
-                throw InferenceFailure.invalidRequest("无法读取原声时长；原件保持不变。", presentationCode: "media.request.invalidRequest.sourceAudioDurationUnavailable")
-            }
-            seconds = Double(format.frameCount) / format.sampleRate
-        }
-        do {
-            try capability.validateDuration(seconds)
-        } catch InferenceFailure.invalidRequest(let reason, _, _) {
-            let maximum = capability.maximumDurationSeconds
-            if !maximum.isFinite || maximum <= 0 {
-                throw InferenceFailure.invalidRequest(reason, presentationCode: "audio.creation.durationRangeUnavailable")
-            }
-            throw InferenceFailure.invalidRequest(reason, presentationCode: "audio.creation.durationOutOfRange",
-                arguments: ["maximum": String(maximum)])
-        }
-    }
-
     public func makeRequest(source: AudioSourceReference?) throws -> AudioRequest {
         if profile == .conditionedMusic {
             guard operation == .generate, source == nil, editRegion == nil, let music else {

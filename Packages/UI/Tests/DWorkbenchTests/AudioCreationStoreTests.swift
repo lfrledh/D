@@ -380,6 +380,35 @@ struct AudioCreationStoreTests {
         }
     }
 
+    @Test func equivalentUnicodeEditInsideMusicNoteDoesNotGetOverwritten() async throws {
+        try await withCreationFixture { _, project in
+            let store = try await ProjectStore.create(at: project, name: "note conflict")
+            let manifest = try await store.createAudioCreation()
+            let document = try #require(manifest.activeDocument)
+            var draft = try #require(document.audioCreation)
+            let initial = draft.revision
+            draft.profile = .conditionedMusic
+            draft.music = .init(notes: [.init(pitchText: "é")], hasNoteCondition: true)
+            draft.revision = UUID()
+            _ = try await store.saveAudioCreation(draft, documentID: document.id, expectedRevision: initial)
+            let file = project.appendingPathComponent(ProjectStore.manifestFilename)
+            let original = try Data(contentsOf: file)
+            let changed = Data(String(decoding: original, as: UTF8.self)
+                .replacingOccurrences(of: "é", with: "e\u{301}").utf8)
+            try #require(changed != original)
+            try changed.write(to: file, options: .atomic)
+            let revision = draft.revision
+            draft.revision = UUID()
+            draft.prompt = "new"
+            await #expect(throws: ProjectStoreError.externalModification) {
+                try await store.saveAudioCreation(draft, documentID: document.id, expectedRevision: revision)
+            }
+            #expect(try Data(contentsOf: file) == changed)
+            try original.write(to: file, options: .atomic)
+            try await store.close()
+        }
+    }
+
     @Test func audioCompleteExternalManifestChangePreservesManifestOutputAndMemoryState() async throws {
         try await withCreationFixture { _, project in
             let store = try await ProjectStore.create(at: project, name: "complete conflict")

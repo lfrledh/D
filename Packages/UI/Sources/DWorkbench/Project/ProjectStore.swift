@@ -2211,12 +2211,7 @@ public actor ProjectStore {
             }
             switch (persisted.audioCreation, expected.audioCreation) {
             case let (.some(actual), .some(saved)):
-                guard actual.prompt.utf8.elementsEqual(saved.prompt.utf8),
-                      actual.durationText.utf8.elementsEqual(saved.durationText.utf8),
-                      actual.seedText.utf8.elementsEqual(saved.seedText.utf8),
-                      actual.stepsText.utf8.elementsEqual(saved.stepsText.utf8),
-                      actual.guidanceText.utf8.elementsEqual(saved.guidanceText.utf8),
-                      actual.strengthText.utf8.elementsEqual(saved.strengthText.utf8) else {
+                guard actual.hasSameEditableRepresentation(as: saved) else {
                     throw ProjectStoreError.externalModification
                 }
             case (.none, .none):
