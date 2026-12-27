@@ -1,0 +1,9 @@
+{
+  "id": "mlx.vlm.qwen35",
+  "version": 1,
+  "mode": "native",
+  "tasks": [
+    "text.generate"
+  ],
+  "converters": {}
+}

@@ -5,11 +5,14 @@ import Foundation
 /// Execution always validates the original operation contract; these strings are never parsed.
 enum ReleaseModelDescriptors {
     static var entries: [ModelNodeDescriptor] {
-        var values = ((try? TextModelProfiles.registeredVLM()) ?? []).map { profile in
-            descriptor(id: profile.id, mode: .text, title: profile.displayTitle,
+        var values = ((try? TextModelProfiles.registeredVLM()) ?? []).compactMap { profile -> ModelNodeDescriptor? in
+            guard let spec = DeclaredModel.supplied.first(where: {
+                $0.repository == profile.repository && $0.revision == profile.revision
+            }) else { return nil }
+            return descriptor(id: profile.id, mode: .text, title: spec.display.name,
                 model: profile.repository, revision: profile.revision,
                 precision: profile.quantizationBits == 0 ? "consistency.model.precision.originalBF16" : "modelNode.precision.affineBits",
-                arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.operationID)
+                arguments: ["bits": String(profile.quantizationBits)], engine: spec.display.engineLabel ?? spec.engine.id, operation: profile.operationID)
         }
         for module in CompiledTextRegistration.all {
             // Keep withdrawn definitions visible for old drafts. A missing

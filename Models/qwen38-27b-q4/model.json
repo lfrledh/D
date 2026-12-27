@@ -1,0 +1,341 @@
+{
+  "id": "qwen38-27b-q4",
+  "repository": "mlx-community/Qwen3.8-27B-4bit",
+  "revision": "10c35caafbb80f7dc6a7a432cdd11af10a6d4818",
+  "files": [
+    {
+      "path": "README.md",
+      "size": 632,
+      "sha256": "43eb816caadebce9a7fac44466053d32e1c0acd9",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "chat_template.jinja",
+      "size": 8952,
+      "sha256": "c0c686f9c38d70d179fb7b5f5aa7530bc913dda3",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "config.json",
+      "size": 4932,
+      "sha256": "3fb03e916f494e6745aa23df751da26f79e06470",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "generation_config.json",
+      "size": 202,
+      "sha256": "023756cfadf88e5bf69eefeee3e172f38c448d64",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "model-00001-of-00003.safetensors",
+      "size": 5343268662,
+      "sha256": "6cc1508e96fb5d0865dfd5753a79f4ec60651bf3e2a82844a7e8ae9c60528c0d",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model-00002-of-00003.safetensors",
+      "size": 5354185130,
+      "sha256": "83f2a20ca8058f486a3634a27faf99587f4cd3c156a83dee34fb99e6ac178670",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model-00003-of-00003.safetensors",
+      "size": 5357087557,
+      "sha256": "31b8c91ef899f79efaaa69e3d2c096f6e2ebeb2ff20e29222abbd9ebc79e560a",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "size": 218281,
+      "sha256": "05a3a3a17368d54d2887783e96b3a8191e9655f0",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 390,
+      "sha256": "2ea84a437d448ff71b08df68fdd949d5cc4ebb64",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "processor_config.json",
+      "size": 991,
+      "sha256": "4bbac788e2cf449e619d7fee64f206c793a4695e",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 19989325,
+      "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 1165,
+      "sha256": "1d134cd298be1e3be25db393d93a1cefe80e3214",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "video_preprocessor_config.json",
+      "size": 385,
+      "sha256": "3ba673a5ad7d4d13f54155ecd38b2a94a6dac8fe",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "vocab.json",
+      "size": 6722759,
+      "sha256": "0aa0ce0658d60ac4a5d609f4eadb0e8e43514176",
+      "digestAlgorithm": "gitBlobSHA1"
+    }
+  ],
+  "display": {
+    "family": "Qwen3.8",
+    "name": "Qwen3.8-27B · 4-bit",
+    "precision": "MLX 4-bit · 视觉语言",
+    "purposeKey": "workflow.operation.d.model.language.title",
+    "engineLabel": "mlx.vlm.qwen35 · MLX LM 3.31.4",
+    "parameterCount": 27000000000
+  },
+  "engine": {
+    "id": "mlx.vlm.qwen35",
+    "minVersion": 1,
+    "config": {
+      "size": "27B",
+      "bits": 4
+    }
+  },
+  "tasks": [
+    {
+      "task": "text.generate",
+      "inputs": {
+        "prompt": {
+          "required": false
+        },
+        "messages": {
+          "required": false,
+          "maximum": 2147483647
+        },
+        "images": {
+          "required": false,
+          "maximum": 2147483647
+        },
+        "videos": {
+          "required": false,
+          "maximum": 2147483647
+        },
+        "tools": {
+          "required": false,
+          "maximum": 2147483647
+        }
+      },
+      "output": {
+        "format": "text/plain",
+        "reasoning": true,
+        "toolCalls": true
+      },
+      "parameters": [
+        {
+          "id": "maximumPromptTokens",
+          "type": "integer",
+          "default": 2048,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.maximumPromptTokens",
+          "min": 1,
+          "max": 262144,
+          "unit": "tokens",
+          "optional": true
+        },
+        {
+          "id": "maximumOutput",
+          "type": "integer",
+          "default": 256,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.maximumOutputTokens",
+          "min": 1,
+          "max": 262144,
+          "unit": "tokens"
+        },
+        {
+          "id": "temperature",
+          "type": "decimal",
+          "default": 0.7,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.temperature",
+          "min": 0
+        },
+        {
+          "id": "topP",
+          "type": "decimal",
+          "default": 0.95,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.topP",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "topK",
+          "type": "integer",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.topK",
+          "min": 0,
+          "optional": true
+        },
+        {
+          "id": "minP",
+          "type": "decimal",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.minP",
+          "min": 0,
+          "max": 1,
+          "optional": true
+        },
+        {
+          "id": "presencePenalty",
+          "type": "decimal",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.presencePenalty",
+          "min": -2,
+          "max": 2,
+          "optional": true
+        },
+        {
+          "id": "repetitionPenalty",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.repetitionPenalty",
+          "min": 0,
+          "optional": true
+        },
+        {
+          "id": "thinking",
+          "type": "boolean",
+          "default": true,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.thinking",
+          "optional": true
+        },
+        {
+          "id": "thinkingBudget",
+          "type": "integer",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.thinkingBudgetTokens",
+          "min": 0,
+          "max": 262144,
+          "unit": "tokens",
+          "optional": true
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "chat.requestSection.seed",
+          "optional": true
+        },
+        {
+          "id": "chatTemplate",
+          "type": "text",
+          "default": "",
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.chatTemplateOverride",
+          "optional": true
+        },
+        {
+          "id": "minimumPixels",
+          "type": "integer",
+          "default": 16384,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.minimumPixels",
+          "min": 1,
+          "unit": "px",
+          "optional": true
+        },
+        {
+          "id": "maximumPixels",
+          "type": "integer",
+          "default": 262144,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.maximumPixels",
+          "min": 1,
+          "unit": "px",
+          "optional": true
+        },
+        {
+          "id": "maximumVideoFrames",
+          "type": "integer",
+          "default": 64,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.maximumVideoFrames",
+          "min": 1,
+          "unit": "frames",
+          "optional": true
+        },
+        {
+          "id": "videoSamplingFPS",
+          "type": "integer",
+          "default": 2,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.maximumVideoFrames",
+          "fixed": 2,
+          "unit": "fps",
+          "optional": true
+        },
+        {
+          "id": "reasoningEffort",
+          "type": "text",
+          "default": "medium",
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.reasoningEffort",
+          "oneOf": [
+            "low",
+            "medium",
+            "xhigh"
+          ],
+          "optional": true
+        },
+        {
+          "id": "preserveThinking",
+          "type": "boolean",
+          "default": false,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen38-27b.field.preserveThinking",
+          "optional": true
+        }
+      ],
+      "conditions": [
+        {
+          "when": {
+            "thinking": false
+          },
+          "forbid": [
+            "reasoningEffort"
+          ],
+          "hide": [
+            "reasoningEffort"
+          ]
+        }
+      ]
+    }
+  ],
+  "residency": [
+    "full",
+    "low"
+  ],
+  "memory": {
+    "reserveBytes": 536870912,
+    "retainedBytesPerPixel": 24,
+    "residentMarginBytes": 1073741824,
+    "prefillTokens": 512
+  },
+  "preparation": [],
+  "offered": true,
+  "verification": [
+    "RELEASE_MODEL_MATRIX.zh-CN.md",
+    "ModelNodes/Text/qwen38-27b-q4/node.json@01ca8d30ffe46cd3e347ab25d6a0d5fbd061e4cac4418c54ed13bd2a36974509"
+  ]
+}

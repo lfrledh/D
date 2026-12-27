@@ -4,6 +4,8 @@ import Foundation
 public enum EngineInputValue: Codable, Sendable, Equatable {
     case text(String)
     case message(TextMessage)
+    case image(TextImageReference)
+    case video(TextVideoReference)
     case tool(TextToolDefinition)
     case analysis(PitchAnalysisRequest)
     case rgb(ImageReference)
@@ -14,6 +16,8 @@ public enum EngineInputValue: Codable, Sendable, Equatable {
         case (let key, .text) where ["prompt", "lyrics", "text", "notes", "chords"].contains(key): break
         case ("audio", .analysis(let source)): try source.validate()
         case ("references", .rgb(let source)): try source.validate()
+        case ("images", .image(let source)): try source.validate()
+        case ("videos", .video(let source)): try source.validate()
         case ("messages", .message), ("tools", .tool): break
         case (let key, .file(let url, let digest)) where ["references", "images", "videos", "files", "firstFrame",
             "lastFrame", "audio", "sourceAudio", "referenceAudio"].contains(key):
@@ -99,9 +103,11 @@ public extension EngineDeclaration {
             guard case .message(let message) = item else { throw InferenceFailure.invalidRequest("message") }
             for part in message.parts {
                 switch part {
-                case .image:
+                case .image(let image):
+                    try image.validate()
                     counts["images", default: 0] += 1
-                case .video:
+                case .video(let video):
+                    try video.validate()
                     counts["videos", default: 0] += 1
                 case .text: break
                 }

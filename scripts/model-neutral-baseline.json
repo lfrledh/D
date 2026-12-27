@@ -1,5 +1,5 @@
 {
-  "D/AppModelModules.swift": 9,
+  "D/AppModelModules.swift": 8,
   "D/AppSessionFactory.swift": 16,
   "D/BundledAudioEngine.swift": 41,
   "D/WorkbenchBootstrap.swift": 21,
@@ -23,7 +23,7 @@
   "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeCatalog.swift": 46,
   "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeExternalVideoCatalog.swift": 6,
   "Packages/UI/Sources/DWorkbench/Nodes/ModelParameterScale.swift": 33,
-  "Packages/UI/Sources/DWorkbench/Nodes/ReleaseModelDescriptors.swift": 8,
+  "Packages/UI/Sources/DWorkbench/Nodes/ReleaseModelDescriptors.swift": 7,
   "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 17,
   "Packages/UI/Sources/DWorkbench/Quick/QuickAudioPresentation.swift": 7,
   "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 3,

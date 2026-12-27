@@ -1,7 +1,6 @@
 import DCore
 import DInference
 import Foundation
-import MLXVLM
 
 /// A bounded seal of files already selected by the backend's model inventory.
 /// ModelLibrary's full integrity check remains authoritative. No weight bytes are
@@ -9,17 +8,6 @@ import MLXVLM
 struct ModelExecutionSeal: Sendable {
     let token: String
     let files: [String: String]
-    static func qwen(_ request: InferenceRequest, backend: BackendDescriptor,
-                     inventory: QwenVLMModelInventory) throws -> Self {
-        let names: [String]
-        if let fileSet = inventory.fileSet { names = fileSet.files.keys.sorted() }
-        else {
-            names = try FileManager.default.contentsOfDirectory(atPath: inventory.directory.path).filter {
-                ["json", "safetensors", "jinja", "txt"].contains(URL(fileURLWithPath: $0).pathExtension)
-            }.sorted()
-        }
-        return try capture(request.model, backend: backend, names: names)
-    }
     static func capture(_ model: ModelReference, backend: BackendDescriptor, names: [String]) throws -> Self {
         guard !names.isEmpty, names.count <= 4096, Set(names).count == names.count else {
             throw InferenceFailure.invalidRequest("The admitted model file set is not bounded.")

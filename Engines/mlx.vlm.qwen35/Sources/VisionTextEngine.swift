@@ -24,12 +24,13 @@ public struct QwenVLMConfiguration: Sendable {
 }
 
 /// Local Qwen3.5 vision-language execution. Runtime serialization extends through release().
-public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
-    public nonisolated let descriptor = BackendDescriptor(
-        id: "mlx.vlm.qwen35", version: "0.1.0+mlx-0.31.4.d1.lm-3.31.4", capabilities: [.textGeneration])
+public actor VisionTextEngine: ModelEngine {
+    static let id = "mlx.vlm.qwen35"
+    static let descriptor = BackendDescriptor(
+        id: id, version: "1", capabilities: [.textGeneration])
     public nonisolated let executionCapability: TextExecutionCapability
 
-    private let configuration: QwenVLMConfiguration
+    let configuration: QwenVLMConfiguration
     private let observer: @Sendable (MLXLifecycleEvent) async -> Void
     private var container: ModelContainer?
     private var snapshot: QwenVLMInputSnapshot?
@@ -39,7 +40,7 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
     private var executing = false
     private var releasing = false
 
-    public init(configuration: QwenVLMConfiguration,
+    init(configuration: QwenVLMConfiguration,
                 observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
         guard (1...262_144).contains(configuration.maximumPromptTokens),
               (1...262_144).contains(configuration.maximumOutputTokens),
@@ -54,10 +55,6 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
             profile: TextExecutionCapability.qwen35VLMProfile)
     }
 
-    public nonisolated static func validateModel(at directory: URL, revision: String? = nil) throws -> QwenVLMModelInventory {
-        try QwenVLMModelInventory.validateModel(at: directory, revision: revision)
-    }
-
     static func samplingParameters(for input: TextRequest, seed: UInt64) -> GenerateParameters {
         GenerateParameters(maxTokens: input.maxTokens, temperature: input.temperature,
             topP: input.topP, topK: input.topK ?? 0, minP: input.minP ?? 0,
@@ -66,7 +63,7 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
             normalizedTopKFirst: (input.topK ?? 0) > 0, seed: seed)
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+    func resources(_ request: InferenceRequest) async throws -> ResourceEstimate {
         try Task.checkCancellation()
         let inventory = try QwenVLMModelInventory.inspect(request, capability: executionCapability)
         guard case .text(let input) = request.input else {
@@ -126,33 +123,8 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                                 safetyMarginBytes: measuredResident ? 1024 * 1024 * 1024 : 0)
     }
 
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let inventory = try QwenVLMModelInventory.inspect(request, capability: executionCapability)
-        let seal = try ModelExecutionSeal.qwen(request, backend: descriptor, inventory: inventory)
-        return [.init(request: try request.lowMemoryRequest(method: .layered),
-                      method: .layered, strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        let inventory = try QwenVLMModelInventory.inspect(original, capability: executionCapability)
-        guard plan.strategyVersion == 1, plan.method == .layered,
-              try ModelExecutionSeal.qwen(original, backend: descriptor, inventory: inventory).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("The approved model files or loading plan changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        try Task.checkCancellation()
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let request = try arguments(for: job, mode: job.invocation.residency)
         let backendStarted = ProcessInfo.processInfo.systemUptime
         guard !executing, lease == nil else {
             throw InferenceFailure.backendFailed("VLM execution requires release of the previous run.")
@@ -160,12 +132,9 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
         executing = true
         defer { executing = false }
         let inventory = try QwenVLMModelInventory.inspect(request, capability: executionCapability)
-        let seal = try expectedPlan.map { plan in
-            let seal = try ModelExecutionSeal.qwen(request, backend: descriptor, inventory: inventory)
-            guard seal.token == plan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed before loading.")
-            }
-            return seal
+        let seal = try Self.seal(request.model, declaration)
+        guard seal.token == job.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Approved model files changed before loading.")
         }
         guard case .text(let input) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
@@ -206,7 +175,12 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                                           processorRegistry: registry, modelRegistry: VLMRegistry.shared,
                                           layeredQwen35: input.loadingStrategy == .ssdLayered,
                                           fileSelection: inventory.fileSet?.selection,
-                                          expectedModelIdentities: seal?.files)
+                                          // The vendor's per-file hook is specific to layer streaming.
+                                          // For both modes, seal the entire load transaction below.
+                                          expectedModelIdentities: input.loadingStrategy == .ssdLayered ? seal.files : nil)
+            guard try Self.seal(request.model, declaration).token == job.seal else {
+                throw InferenceFailure.inputIntegrityChanged("Model files changed during preprocessing.")
+            }
             let loadStarted = ProcessInfo.processInfo.systemUptime
             let loaded = try await withRandomState(randomState) {
                 try await factory.loadContainer(from: inventory.directory,
@@ -215,6 +189,9 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                                                     hasTools: !(input.tools ?? []).isEmpty))
             }
             let loadSeconds = ProcessInfo.processInfo.systemUptime - loadStarted
+            guard try Self.seal(request.model, declaration).token == job.seal else {
+                throw InferenceFailure.inputIntegrityChanged("Model files changed during loading.")
+            }
             container = loaded
             await observer(MLXLifecycleEvent(runID: request.id, phase: .loaded))
             try Task.checkCancellation()

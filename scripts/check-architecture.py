@@ -43,11 +43,16 @@ def measure(root, details=False):
             for path in sorted(folder.rglob("*.swift")):
                 yield path.relative_to(root), path.read_text(encoding="utf-8")
 
-    product = dict(source_files(("D", "Sources", "Packages/UI/Sources", "Backends/MLX/Sources")))
+    # pathlib.rglob does not traverse the SwiftPM links into engine modules.
+    # Count each implementation and its tests at their physical source paths.
+    def engines(leaf):
+        return sorted(p.relative_to(root) for p in (root / "Engines").glob("*/" + leaf) if p.is_dir())
+
+    product = dict(source_files(("D", "Sources", "Packages/UI/Sources", "Backends/MLX/Sources", *engines("Sources"))))
     if not all(any(f.parts[:4] == ("Packages", "UI", "Sources", key) for f in product)
                for key in ("DWorkbench", "UI")):
         raise SystemExit("Missing workbench or UI modules")
-    tests = dict(source_files(("DTests", "Tests", "Packages/UI/Tests", "Backends/MLX/Tests")))
+    tests = dict(source_files(("DTests", "Tests", "Packages/UI/Tests", "Backends/MLX/Tests", *engines("Tests"))))
     # Conservative lower bound. A production reference with a homonymous member
     # prevents classification as test-only. Confirm actual ownership before removal.
     api, use, trial = defaultdict(list), Counter(), set()

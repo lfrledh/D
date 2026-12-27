@@ -83,14 +83,16 @@ struct AppModelModules: Sendable {
             maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
         let devBackend = FluxDevRegistration.offered ? try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev)) : nil
         var modelAdapters: [WorkflowModelAdapter] = []
-        for profile in try TextModelProfiles.registeredVLM()
-            where WorkbenchModelAvailability.offers(descriptorID: profile.id) {
-            let operation = profile.operationID
-            modelAdapters.append(.init(kind: .text, modelRevision: profile.revision, operationID: operation,
-                title: profile.displayTitle, backendID: vlmBackend.descriptor.id, textCapability: vlmBackend.executionCapability,
+        let profiles = try TextModelProfiles.registeredVLM()
+        for registration in vlmBackend.declarations where registration.offered {
+            guard let profile = profiles.first(where: {
+                $0.revision == registration.revision && $0.repository == registration.repository
+            }), WorkbenchModelAvailability.offers(descriptorID: profile.id) else { continue }
+            modelAdapters.append(.init(kind: .text, modelRevision: registration.revision, operationID: profile.operationID,
+                title: registration.display.name, backendID: vlmBackend.descriptor.id, textCapability: vlmBackend.executionCapability,
                 validateModel: { directory in
                     let reference = try await TextModelProfiles.verifyVLM(at: directory, profileID: profile.id)
-                    _ = try MLXQwenVLMBackend.validateModel(at: directory, revision: reference.revision)
+                    try await vlmBackend.checkInstallation(reference, against: registration)
                     return reference
                 }))
         }

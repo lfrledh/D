@@ -1,0 +1,2 @@
+# Preserve the exact signed upstream bytes, including CRLF license files.
+*/LICENSE -text whitespace=cr-at-eol
