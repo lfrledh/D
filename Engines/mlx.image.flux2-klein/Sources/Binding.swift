@@ -11,22 +11,8 @@ public extension NativeEngineHost where Implementation == KleinEngine {
          observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
         let engine = try KleinEngine(configuration: configuration, observer: observer)
         try self.init(implementation: engine, id: KleinEngine.id, directory: configuration.artifactDirectory) { request, models in
-            guard case .image(let image) = request.input else {
-                throw InferenceFailure.unsupportedCapability(request.input.capability)
-            }
-            let revision = request.model.revision ?? LocalImageModelInventory.revision
-            guard let model = models.first(where: { $0.revision == revision && $0.offered }) else {
-                throw InferenceFailure.invalidRequest("Unsupported image model revision.")
-            }
-            let capability = try configuration.profile.resolvedCapability(for: image)
-            let references = try image.resolvedReferences()
-            var ports: [String: [EngineInputValue]] = ["prompt": [.text(image.prompt)]]
-            if !references.isEmpty { ports["references"] = references.map(EngineInputValue.rgb) }
-            return try model.invocation(for: .image, inputs: ports, parameters: [
-                "width": .number(Decimal(image.width)), "height": .number(Decimal(image.height)),
-                "steps": .number(Decimal(image.steps)), "guidance": .number(Decimal(Double(image.guidanceScale))),
-                "seed": .number(Decimal(image.seed)), "executionProfile": .text(capability.profile.identifier)
-            ], method: request.explicitLowMemoryMethod, outputDirectory: configuration.artifactDirectory)
+            try NativeImageParameters.project(request, models: models, defaultRevision: LocalImageModelInventory.revision,
+                                              configuration: configuration)
         }
     }
 
@@ -37,39 +23,13 @@ public extension NativeEngineHost where Implementation == KleinEngine {
         try await implementation.cleanupUnpublishedArtifacts()
     }
     internal static func executionProfileMetadata(_ profile: ExecutionProfileReference) -> [String: String] {
-        KleinEngine.executionProfileMetadata(profile)
+        NativeImageParameters.executionProfileMetadata(profile)
     }
 }
 
 extension KleinEngine {
     static let id = "mlx.image.flux2-klein"
     static let descriptor = BackendDescriptor(id: id, version: "1", capabilities: [.imageGeneration])
-
-    /// This is the final set of arguments for the MLX functions, independent of
-    /// the document/CLI representation and shared by estimation and execution.
-    static func arguments(_ call: EngineInvocation, residency: EngineResidency) throws -> ImageRequest {
-        func integer(_ key: String) throws -> Int {
-            guard case .number(let value)? = call.parameters[key], let n = Int(value.description) else {
-                throw InferenceFailure.invalidRequest(key)
-            }
-            return n
-        }
-        guard call.task == .image, call.method == nil || call.method == .layered,
-              case .text(let prompt)? = call.inputs["prompt"]?.first, let seed = call.seed,
-              case .number(let scale)? = call.parameters["guidance"],
-              case .text(let profile)? = call.parameters["executionProfile"],
-              Set(call.parameters.keys) == ["width", "height", "steps", "guidance", "executionProfile"] else {
-            throw InferenceFailure.invalidRequest("Invalid image arguments")
-        }
-        let references = try call.inputs["references"]?.map { item -> ImageReference in
-            guard case .rgb(let value) = item else { throw InferenceFailure.invalidRequest("Expected frozen RGB") }
-            return value
-        }
-        return try ImageRequest(prompt: prompt, width: integer("width"), height: integer("height"),
-            steps: integer("steps"), guidanceScale: NSDecimalNumber(decimal: scale).floatValue, seed: seed,
-            executionProfile: .init(identifier: profile), referenceImages: references,
-            loadingStrategy: residency == .low ? .ssdLayered : .staged)
-    }
 
     public func inspect(_ model: ModelReference, residency: EngineResidency,
                         declaration: EngineDeclaration) throws -> EngineInspection {
@@ -94,7 +54,7 @@ extension KleinEngine {
 
     public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
         try declaration.residency.map { mode in
-            let image = try Self.arguments(job.invocation, residency: mode)
+            let image = try NativeImageParameters.arguments(job.invocation, residency: mode)
             let inventory = try LocalImageModelInventory.inspect(model: job.model, image: image, profile: configuration.profile)
             return EngineEstimate(method: mode == .low ? .layered : nil, version: 1,
                                   resources: .init(peakBytes: inventory.estimatedPeakBytes))

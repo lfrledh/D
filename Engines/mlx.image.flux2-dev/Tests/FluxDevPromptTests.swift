@@ -7,7 +7,7 @@ import Tokenizers
 @Suite("FLUX Dev complete prompt budget")
 struct FluxDevPromptTests {
     @Test func completeTemplateRejectsOverflowAndKeepsLegacyDefault() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let tokenizer = try await AutoTokenizer.from(modelFolder: root

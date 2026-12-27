@@ -37,9 +37,6 @@ enum ReleaseModelDescriptors {
                 precision: spec.display.precisionKey ?? spec.display.precision,
                 engine: spec.display.engineLabel ?? spec.engine.id, operation: operation))
         }
-        values.append(descriptor(id: FluxDevRegistration.id, mode: .image, title: "FLUX.2-dev · BF16",
-            model: "black-forest-labs/FLUX.2-dev", revision: FluxDevRegistration.revision,
-            precision: "consistency.model.precision.originalBF16", engine: "mlx.image.flux2-dev · Flux2", operation: WorkflowModelRoutes.fluxDev))
         values.append(descriptor(id: "ace-step-1.5-xl-sft-f32-no-lm", mode: .audio,
             title: "ACE-Step 1.5 XL SFT · F32 / no-LM", model: "ACE-Step/acestep-v15-xl-sft",
             revision: "d06de46b4622f781cf07f4a013a67d591ca52819", precision: "consistency.model.precision.f32NoLM",

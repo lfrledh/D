@@ -105,10 +105,12 @@ struct AppModelModules: Sendable {
         var primary: [any InferenceBackend] = [backend, textBackend, vlmBackend]
         if let devBackend {
             primary.append(devBackend)
-            modelAdapters.append(.init(kind: .image, modelRevision: MLXFluxDevBackend.revision,
-                operationID: WorkflowModelRoutes.fluxDev, title: "FLUX.2-dev · BF16", backendID: devBackend.descriptor.id,
-                imageRecipe: .fluxDev(capability: devBackend.executionCapability),
-                validateModel: { try await devBackend.validateModel(at: $0) }))
+            for registration in devBackend.declarations where registration.offered {
+                modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
+                    operationID: WorkflowModelRoutes.fluxDev, title: registration.display.name, backendID: devBackend.descriptor.id,
+                    imageRecipe: .fluxDev(capability: devBackend.executionCapability),
+                    validateModel: { try await devBackend.validateModel(at: $0) }))
+            }
         }
         return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters, backends: primary) {
             var firstError: (any Error)?

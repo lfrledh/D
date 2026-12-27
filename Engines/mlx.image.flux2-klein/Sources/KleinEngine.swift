@@ -50,7 +50,7 @@ public actor KleinEngine: ModelEngine {
         executing = true
         defer { executing = false }
         try Task.checkCancellation()
-        let input = try Self.arguments(request.invocation, residency: request.invocation.residency)
+        let input = try NativeImageParameters.arguments(request.invocation, residency: request.invocation.residency)
         let inventory = try LocalImageModelInventory.inspect(model: request.model, image: input, profile: configuration.profile)
         guard request.invocation.outputDirectory == configuration.artifactDirectory,
               request.invocation.modelID == declaration.id, request.memoryBudgetBytes >= inventory.estimatedPeakBytes,
@@ -150,7 +150,7 @@ public actor KleinEngine: ModelEngine {
         // Publication precedes notification: an error from the consumer must not delete the image.
         try await emit(.artifact(artifact))
         try Task.checkCancellation()
-        var metadata = Self.executionProfileMetadata(inventory.executionProfile)
+        var metadata = NativeImageParameters.executionProfileMetadata(inventory.executionProfile)
         metadata.merge([
             "modelRepository": inventory.modelRepository,
             "modelRevision": inventory.modelRevision,
@@ -184,11 +184,6 @@ public actor KleinEngine: ModelEngine {
             metadata["referenceLatentTokenCount"] = String(denoised.referenceLatentTokenCount ?? 0)
         }
         return InferenceResult(artifacts: [artifact], metadata: metadata)
-    }
-
-    static func executionProfileMetadata(_ profile: ExecutionProfileReference) -> [String: String] {
-        ["imageExecutionProfile": profile.identifier,
-         "imageExecutionProfileRevision": String(profile.revision)]
     }
 
     private struct Denoised {

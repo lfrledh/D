@@ -28,7 +28,7 @@ struct ImageMigrationProbe {
             #expect(bound.id == request.id && bound.model == source && bound.memoryBudgetBytes == 1_234_567)
             guard case .declared(let call) = bound.input else { throw InferenceFailure.invalidRequest("Unbound image") }
             #expect(call.modelID == spec.id && call.seed == UInt64.max)
-            #expect(try KleinEngine.arguments(call, residency: call.residency) == image)
+            #expect(try NativeImageParameters.arguments(call, residency: call.residency) == image)
             let standalone = InferenceRequest(model: .init(directory: source.directory, revision: spec.revision),
                 input: .image(image), memoryBudgetBytes: 123)
             #expect(try host.projected(standalone).model.installationID == nil)
@@ -82,7 +82,7 @@ struct ImageMigrationProbe {
                 guard case .declared(let call) = try backend.projected(request).input else {
                     throw InferenceFailure.invalidRequest("Bypassed registration")
                 }
-                let input = try KleinEngine.arguments(call, residency: call.residency)
+                let input = try NativeImageParameters.arguments(call, residency: call.residency)
                 #expect(input == fields)
                 if mode == .staged {
                     let plans = try await backend.lowMemoryPlans(for: request)

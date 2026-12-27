@@ -5,13 +5,12 @@ import MLX
 import MLXNN
 
 /// Fixed official BF16 Dev installation. Each model stage has a separate lifetime.
-public actor MLXFluxDevBackend: InferenceExecutionPlanning {
-    public nonisolated static let revision = LocalFluxDevInventory.revision
-    public nonisolated let descriptor = BackendDescriptor(
-        id: "mlx.image.flux2-dev", version: "0.1.0+flux2-959a4af.dev-bf16", capabilities: [.imageGeneration])
+public actor DevImageEngine: ModelEngine {
+    static let id = "mlx.image.flux2-dev"
+    static let descriptor = BackendDescriptor(id: id, version: "1", capabilities: [.imageGeneration])
     public nonisolated let executionCapability: ImageExecutionCapability = .flux2Dev
 
-    private let configuration: MLXImageBackendConfiguration
+    let configuration: MLXImageBackendConfiguration
     private let observer: @Sendable (MLXLifecycleEvent) async -> Void
     private var lease: UUID?
     private var runID: UUID?
@@ -21,7 +20,7 @@ public actor MLXFluxDevBackend: InferenceExecutionPlanning {
     private var previousMemoryLimit: Int?
     private var unpublished: [ImageArtifactTransaction] = []
 
-    public init(configuration: MLXImageBackendConfiguration,
+    init(configuration: MLXImageBackendConfiguration,
                 observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
         guard configuration.profile == .flux2Dev,
               (0...1024 * 1024 * 1024).contains(configuration.cacheLimitBytes),
@@ -44,66 +43,29 @@ public actor MLXFluxDevBackend: InferenceExecutionPlanning {
         return model
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        let inventory = try LocalFluxDevInventory.inspect(request)
-        try ImageArtifactTransaction.validateRoot(configuration.artifactDirectory, model: inventory.directory)
-        return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes)
-    }
-
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        let inventory = try LocalFluxDevInventory.inspect(request)
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: inventory.admittedPaths)
-    }
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
-            strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .layered, plan.strategyVersion == 1,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved model or execution plan changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ request: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
         guard !executing, !releasing, lease == nil else {
-            throw InferenceFailure.backendFailed("Dev image execution requires release of the preceding run.")
+            throw InferenceFailure.backendFailed("Image execution requires release of the preceding run.")
         }
         executing = true
         defer { executing = false }
         try Task.checkCancellation()
-        let inventory = try LocalFluxDevInventory.inspect(request)
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.admittedPaths).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed before loading.")
-            }
-        }
-        try ImageArtifactTransaction.validateRoot(configuration.artifactDirectory, model: inventory.directory)
-        guard case .image(let input) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
+        let input = try NativeImageParameters.arguments(request.invocation, residency: request.invocation.residency)
+        let inventory = try LocalFluxDevInventory.inspect(.init(model: request.model, input: .image(input)))
+        guard request.invocation.outputDirectory == configuration.artifactDirectory,
+              request.invocation.modelID == declaration.id, request.memoryBudgetBytes >= inventory.estimatedPeakBytes,
+              try ModelExecutionSeal.capture(request.model, backend: Self.descriptor,
+                names: inventory.admittedPaths).token == request.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Approved image execution changed before loading.")
         }
         let allocatorLimit = try configuration.allocatorMemoryLimit(estimatedPeakBytes: inventory.estimatedPeakBytes)
         let token = UUID()
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.admittedPaths).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed while waiting for compute.")
-            }
+        guard try ModelExecutionSeal.capture(request.model, backend: Self.descriptor,
+            names: inventory.admittedPaths).token == request.seal else {
+            throw InferenceFailure.inputIntegrityChanged("Approved model files changed while waiting for compute.")
         }
         runID = request.id
         previousCacheLimit = Memory.cacheLimit
@@ -167,7 +129,7 @@ public actor MLXFluxDevBackend: InferenceExecutionPlanning {
     }
 
     @inline(never)
-    private func generate(request: InferenceRequest, input: ImageRequest, inventory: LocalFluxDevInventory,
+    private func generate(request: EngineJob, input: ImageRequest, inventory: LocalFluxDevInventory,
                           emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
         let references = try input.resolvedReferences()
         let state = MLXRandom.RandomState(seed: input.seed)
@@ -194,7 +156,7 @@ public actor MLXFluxDevBackend: InferenceExecutionPlanning {
         unpublished.removeAll { $0 === transaction }
         try await emit(.artifact(artifact))
         try Task.checkCancellation()
-        var metadata = MLXImageBackend.executionProfileMetadata(inventory.executionProfile)
+        var metadata = NativeImageParameters.executionProfileMetadata(inventory.executionProfile)
         metadata.merge([
             "modelRepository": LocalFluxDevInventory.repository,
             "modelRevision": LocalFluxDevInventory.revision,

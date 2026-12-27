@@ -36,7 +36,11 @@ extension CompiledTextRegistration {
 public enum WorkflowModelRoutes {
     public static let qwen35 = "d.model.qwen35-9b"
     public static let qwen38 = "d.model.qwen38-27b"
-    public static let fluxDev = "d.image.flux2-dev"
+    // Preserve the exact operation ID signed into the catalog. A missing row
+    // cannot authorize an installation or be substituted with a different one.
+    public static let fluxDev = (try? FrozenModelCatalog.entries().first {
+        $0.id == FluxDevRegistration.id && $0.revision == FluxDevRegistration.revision
+    }?.workflowProfileID) ?? ""
     public static let ace = "d.music.ace-step-1.5-xl-sft"
     public static func acceptsOrderedMessages(_ id: String) -> Bool {
         DeclaredModel.route(id)?.ordered ?? CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
@@ -45,7 +49,12 @@ public enum WorkflowModelRoutes {
         DeclaredModel.route(id)?.task == .text || id == "d.model.language" || TextModelProfiles.messageOperations.contains(id) ||
             CompiledTextRegistration.operation(id) != nil
     }
-    public static func isImage(_ id: String) -> Bool { DeclaredModel.route(id)?.task == .image || ["d.image.generate", fluxDev].contains(id) }
+    private static let imageIDs = Set(((try? FrozenModelCatalog.entries()) ?? []).compactMap { entry in
+        entry.workflowIdentity == "image:" + entry.revision ? entry.workflowProfileID : nil
+    })
+    public static func isImage(_ id: String) -> Bool {
+        !id.isEmpty && (DeclaredModel.route(id)?.task == .image || id == "d.image.generate" || imageIDs.contains(id))
+    }
     public static func operation(for choice: WorkflowModelChoice) -> String? {
         guard choice.id.hasPrefix(choice.kind.rawValue + ":") else { return nil }
         if choice.kind == .text, let module = CompiledTextRegistration.identity(choice.id) {
