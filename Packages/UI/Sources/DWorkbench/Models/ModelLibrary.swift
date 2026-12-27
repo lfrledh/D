@@ -1238,7 +1238,7 @@ public actor ModelLibrary {
                 verifiedRoot: content.identity, publicationRoot: content.identity,
                 control: copiedControl)
             try stageLocalPublication(publishedRecord, stagePath: "Staging/" + id.description + "/Content")
-            guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0 else {
+            guard DFileIO.publish(stage.descriptor, "Content", installations.descriptor, id.description) else {
                 throw ModelDirectory.failure("原子发布复制模型", presentationCode: "model.fileFailure.publishCopiedModel")
             }
             publishedFiles = verified
@@ -1909,7 +1909,7 @@ public actor ModelLibrary {
         try persist()
         let stage = try root.child("Staging/" + id.description)
         try validateManagedRoot(root); try content.validateLocation()
-        guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0,
+        guard DFileIO.publish(stage.descriptor, "Content", installations.descriptor, id.description),
               fsync(installations.descriptor) == 0, fsync(stage.descriptor) == 0 else {
             throw ModelDirectory.failure("原子发布模型（不会覆盖已有内容）", presentationCode: "model.fileFailure.publishModelWithoutOverwrite")
         }
@@ -2431,7 +2431,7 @@ public actor ModelLibrary {
         let recipe = Recipe(id: entry.id, repository: entry.repository, revision: entry.revision,
                             files: entry.files, preparation: entry.preparation,
                             workflowProfileID: entry.workflowProfileID, workflowIdentity: entry.workflowIdentity)
-        return SHA256.hash(data: try encoder.encode(recipe)).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(try encoder.encode(recipe))
     }
     private static func exists(_ path: String, in directory: ModelDirectory) throws -> Bool {
         let (parent, name) = try directory.parent(path); defer { Darwin.close(parent) }
@@ -4536,7 +4536,7 @@ extension ModelLibrary {
         do {
         let descriptor = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
         let markerFile = ModelFile(path: ExternalVideoModelManifest.filename, size: UInt64(descriptor.count),
-            sha256: SHA256.hash(data: descriptor).map { String(format: "%02x", $0) }.joined())
+            sha256: DChecksum.sha256(descriptor))
         let required = entry.files + [markerFile]
         // The existing serialized local-addition task owns this bounded copy.
         // Failure retains only this owned stage; originals are read-only.
@@ -4592,7 +4592,7 @@ extension ModelLibrary {
             verifiedFiles: verified, verifiedRoot: content.identity, localSourceRoots: sourceRoots, publicationRoot: content.identity, control: control)
         try stageLocalPublication(record, stagePath: "Staging/" + id.description + "/Content", afterRename: { try copyCheckpoint("localVideo.journalPublished") })
         journaled = true
-        guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0,
+        guard DFileIO.publish(stage.descriptor, "Content", installations.descriptor, id.description),
               fsync(stage.descriptor) == 0, fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("Publish prepared model", presentationCode: "model.fileFailure.publishPreparedModel") }
         try commitLocalPublication(record)
         try? cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil)
@@ -4616,7 +4616,7 @@ extension ModelLibrary {
             guard entry.workflowIdentity == "video:" + manifest.profile.modelIdentity, entry.revision == manifest.modelRevision else {
                 throw ModelLibraryError.integrity("Prepared pack differs from the exact local recipe.", presentationCode: "model.failure.preparedLocalRecipeMismatch")
             }
-            return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())]
+            return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: DChecksum.sha256(data))]
         }
         if ModelWanPreparation.supports(entry) { return try ModelWanPreparation.requiredFiles(in: directory, entry: entry) }
         return try ModelVideoPreparation.requiredFiles(in: directory, entry: entry)
@@ -4660,7 +4660,7 @@ extension ModelLibrary {
                   try stage.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else { throw ModelLibraryError.integrity("Model recovery files changed; all files retained.", presentationCode: "model.failure.modelRecoveryFilesChanged") }
             let (parent, leaf) = try root.parent(stagePath); defer { Darwin.close(parent) }
             let destination = try root.child("Installations")
-            guard renameatx_np(parent, leaf, destination.descriptor, record.record.id.description, UInt32(RENAME_EXCL)) == 0,
+            guard DFileIO.publish(parent, leaf, destination.descriptor, record.record.id.description),
                   fsync(parent) == 0, fsync(destination.descriptor) == 0 else { throw ModelDirectory.failure("Recover model publication", presentationCode: "model.fileFailure.recoverModelPublication") }
         }
         let directory = try root.child(final)
@@ -4705,7 +4705,7 @@ extension ModelLibrary {
                   try stage.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else {
                 throw ModelLibraryError.integrity("Prepared recovery files changed; all files retained.", presentationCode: "model.failure.preparedRecoveryFilesChanged")
             }
-            guard renameatx_np(parent.descriptor, pending.stageLeaf, parent.descriptor, pending.finalLeaf, UInt32(RENAME_EXCL)) == 0,
+            guard DFileIO.publish(parent.descriptor, pending.stageLeaf, parent.descriptor, pending.finalLeaf),
                   fsync(parent.descriptor) == 0 else { throw ModelDirectory.failure("Recover prepared model publication", presentationCode: "model.fileFailure.recoverPreparedPublication") }
         }
         let directory = try parent.child(pending.finalLeaf)
@@ -5650,7 +5650,7 @@ private extension ModelLibrary {
         guard let current, restoring ? Self.sameSetAsideVersion(current, item.identity) : item.identity == current else {
             throw ModelLibraryError.integrity("A Set Aside item changed before the move.")
         }
-        guard renameatx_np(source.descriptor, item.name, destination.descriptor, item.name, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(source.descriptor, item.name, destination.descriptor, item.name) else {
             if errno == EXDEV { throw POSIXError(.EXDEV) }
             throw ModelDirectory.failure(restoring ? "Restore the Set Aside item" : "Move the Set Aside item")
         }
@@ -5962,7 +5962,7 @@ private extension ModelLibrary {
               parent.identity.device == expected.identity.device, destination.identity.device == expected.identity.device else {
             throw ModelLibraryError.integrity("ACE directory move owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
         }
-        guard renameatx_np(parent.descriptor, leaf, destination.descriptor, target, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(parent.descriptor, leaf, destination.descriptor, target) else {
             throw ModelDirectory.failure("Move owned ACE directory", presentationCode: code)
         }
     }

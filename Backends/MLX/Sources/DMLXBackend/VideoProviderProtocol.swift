@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import DInference
 import Foundation
 
@@ -146,5 +146,5 @@ enum VideoProviderProtocol {
         return sequence
     }
 
-    static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    static func sha256(_ data: Data) -> String { DChecksum.sha256(data) }
 }

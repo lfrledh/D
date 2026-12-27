@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public enum ChatQuoteSelectionError: Error, Sendable, Equatable, LocalizedError {
@@ -57,7 +56,7 @@ public struct ChatQuoteSource: Codable, Sendable, Equatable {
     }
 
     private static func digest(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        DChecksum.sha256(Data(text.utf8))
     }
 }
 

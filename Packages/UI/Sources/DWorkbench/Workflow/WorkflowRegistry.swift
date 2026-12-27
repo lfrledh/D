@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import DInference
 
@@ -376,7 +375,7 @@ public struct WorkflowRegistry: Sendable {
             canonical.append(connection.targetPort)
         }
 
-        return SHA256.hash(data: Data(canonical.bytes)).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(Data(canonical.bytes))
     }
 
     public func validateInputs(

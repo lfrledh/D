@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import DInference
@@ -351,6 +352,6 @@ struct ACEModelInventory: Sendable {
             if count == 0 { break }
             hash.update(data: Data(buffer.prefix(count)))
         }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return DChecksum.hex(hash.finalize())
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import StoreKit
-import CryptoKit
+import DCore
 import Security
 
 /// Proposed consumable IDs, pending App Store Connect creation. Currency is never
@@ -692,7 +692,7 @@ enum TipCredentialEvidence {
     static func adding(_ credential: String, for fact: TipReceipt, to values: [String: String]) throws -> [String: String] {
         guard credential.utf8.count <= 65_536 else { throw TipIssue.credentialUnavailable }
         if [":purchase", ":revoked"].contains(where: { values[fact.key + $0] == credential }) { return values }
-        let digest = SHA256.hash(data: Data(credential.utf8)).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(Data(credential.utf8))
         let key = fact.key + ":jws:" + digest
         var next = values; next[key] = credential
         guard next.count <= 4096, try JSONEncoder().encode(next).count <= 2_097_152 else { throw TipIssue.credentialUnavailable }
@@ -704,7 +704,7 @@ enum TipCredentialEvidence {
 private actor TipKeychainVault: TipCredentialVault {
     private let query: [String: Any]
     init(bundleID: String, journalURL: URL) {
-        let scope = SHA256.hash(data: Data(journalURL.standardizedFileURL.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let scope = DChecksum.sha256(Data(journalURL.standardizedFileURL.path.utf8))
         query = [kSecClass as String: kSecClassGenericPassword,
                  kSecAttrService as String: bundleID + ".verified-support-receipts",
                  kSecAttrAccount as String: scope]

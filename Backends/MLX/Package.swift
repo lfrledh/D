@@ -21,6 +21,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "DMLXBackend", dependencies: [
+            .product(name: "DCore", package: "DPlatform"),
             .product(name: "DInference", package: "DPlatform"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),

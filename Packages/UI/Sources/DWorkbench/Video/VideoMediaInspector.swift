@@ -995,7 +995,7 @@ private enum VideoSafeFile {
             hasher.update(data: Data(buffer[..<count]))
             offset += UInt64(count)
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return DChecksum.hex(hasher.finalize())
     }
 
     private static func readExact(descriptor: Int32, offset: UInt64, count: Int) throws -> [UInt8] {

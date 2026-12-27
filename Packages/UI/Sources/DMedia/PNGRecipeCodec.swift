@@ -1,6 +1,5 @@
 import DCore
 import DDocuments
-import CryptoKit
 import Foundation
 
 public struct PNGRecipeInspection: Sendable {
@@ -144,7 +143,7 @@ private enum PNG {
         guard seenIHDR, seenIEND else { throw PNGRecipeError.invalidPNG }
         guard colorType != 3 || seenPLTE else { throw PNGRecipeError.invalidPNG }
         if recipeCount == 1 && recipeJSON == nil { throw PNGRecipeError.unsupportedRecipe }
-        return Parsed(chunks: chunks, width: width, height: height, digest: SHA256.hash(data: digestInput).map { String(format: "%02x", $0) }.joined(), recipeJSON: recipeJSON, hasPrivateMetadata: hasPrivateMetadata)
+        return Parsed(chunks: chunks, width: width, height: height, digest: DChecksum.sha256(digestInput), recipeJSON: recipeJSON, hasPrivateMetadata: hasPrivateMetadata)
     }
 
     static func verify(_ recipe: GenerationRecipe, digest: String, width: Int, height: Int) throws {

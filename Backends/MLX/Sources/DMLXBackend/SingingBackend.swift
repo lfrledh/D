@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -80,7 +80,7 @@ public actor SingingBackend: InferenceBackend {
             let output = runDirectory.appendingPathComponent("output", isDirectory: true)
             let requestURL = runDirectory.appendingPathComponent("request.json")
             let requestData = try SingingRequestWire.encode(request)
-            let requestSHA = SHA256.hash(data: requestData).map { String(format: "%02x", $0) }.joined()
+            let requestSHA = DChecksum.sha256(requestData)
             try AudioFileSystem.writeExclusive(requestData, to: requestURL)
             requestSeal = try SingingSealedFile.capture(
                 requestURL, label: "Frozen singing request", maximumBytes: 2 * 1024 * 1024,

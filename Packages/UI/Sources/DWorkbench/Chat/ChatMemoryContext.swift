@@ -126,7 +126,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
             try feed(encoder.encode(attempt))
         }
         try feed(shell[split...])
-        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.hex(hasher.finalize())
         let source = Self(sessionID: session.id, selectedLeafID: leaf, sha256: digest,
                           pathMessageIDs: pathIDs, coveredMessageIDs: coveredMessageIDs)
         try source.validate(limits: limits)

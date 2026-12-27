@@ -1,3 +1,4 @@
+import DCore
 import CoreGraphics
 import Darwin
 import DInference
@@ -113,14 +114,7 @@ internal final class ImageArtifactTransaction {
         guard fstat(fd, &identity) == 0 else { throw Self.ioFailure("Inspect temporary image") }
         temporaryIdentity = identity
         try png.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                try Task.checkCancellation()
-                let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if count < 0 && errno == EINTR { continue }
-                guard count > 0 else { throw Self.ioFailure("Write generated image (check disk space and external drive)") }
-                offset += count
-            }
+            try DFileIO.writeAll(bytes, to: fd, checkpoint: { try Task.checkCancellation() }) { _ in Self.ioFailure("Write generated image (check disk space and external drive)") }
         }
         guard fsync(fd) == 0 else { throw Self.ioFailure("Flush generated image to disk") }
         let savedIdentity = try readAndValidate(temporaryName, expected: identity, png: png, width: width, height: height)
@@ -131,7 +125,7 @@ internal final class ImageArtifactTransaction {
               Self.sameVersion(savedIdentity, currentTemporary), currentTemporary.st_mode & S_IFMT == S_IFREG else {
             throw InferenceFailure.backendFailed("Temporary image changed before publication.")
         }
-        guard renameatx_np(directoryFD, temporaryName, directoryFD, "image.png", UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(directoryFD, temporaryName, directoryFD, "image.png") else {
             throw Self.ioFailure("Publish image without overwriting an existing file")
         }
         // Ownership changes immediately at rename, including if later notification/cleanup fails.

@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import DInference
@@ -213,19 +214,13 @@ struct QwenVLMInputSnapshot: Sendable {
             if count < 0, errno == EINTR { continue }
             guard count > 0 else { throw InferenceFailure.invalidRequest("Visual source ended while copying.") }
             hasher.update(data: Data(buffer.prefix(count)))
-            var offset = 0
-            while offset < count {
-                let written = buffer.withUnsafeBytes {
-                    Darwin.write(output, $0.baseAddress!.advanced(by: offset), count - offset)
+            try buffer.withUnsafeBytes {
+                    try DFileIO.writeAll(UnsafeRawBufferPointer(rebasing: $0[..<count]), to: output) { _ in InferenceFailure.backendFailed("Cannot write private visual snapshot.") }
                 }
-                if written < 0, errno == EINTR { continue }
-                guard written > 0 else { throw InferenceFailure.backendFailed("Cannot write private visual snapshot.") }
-                offset += written
-            }
             copied += UInt64(count)
         }
         guard Darwin.fsync(output) == 0 else { throw InferenceFailure.backendFailed("Cannot flush visual snapshot.") }
-        let value = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let value = DChecksum.hex(hasher.finalize())
         guard value == digest else { throw InferenceFailure.invalidRequest("Visual source digest mismatch.") }
         let (_, after) = try openSource(source, expectedBytes: bytes, closeDescriptor: true)
         guard before == after else { throw InferenceFailure.invalidRequest("Visual source changed during copying.") }
@@ -247,7 +242,7 @@ struct QwenVLMInputSnapshot: Sendable {
         }
         let (_, after) = try openSource(source, expectedBytes: expectedBytes, closeDescriptor: true)
         guard before == after else { throw InferenceFailure.invalidRequest("Visual source replaced after inference.") }
-        return (hasher.finalize().map { String(format: "%02x", $0) }.joined(), before)
+        return (DChecksum.hex(hasher.finalize()), before)
     }
 
     private static func openSource(_ url: URL, expectedBytes: UInt64, closeDescriptor: Bool = false)

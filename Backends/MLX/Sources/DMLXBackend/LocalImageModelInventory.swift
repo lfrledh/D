@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import DInference
@@ -56,7 +57,7 @@ struct LocalImageModelInventory: Sendable {
             }
             do {
                 let data = try Data(contentsOf: url)
-                if SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() != row.sha256 {
+                if DChecksum.sha256(data) != row.sha256 {
                     throw InferenceFailure.invalidRequest("Klein manifest differs from its reviewed registration.")
                 }
                 let value = try JSONDecoder().decode(Self.self, from: data)
@@ -585,8 +586,8 @@ struct LocalImageModelInventory: Sendable {
             throw InferenceFailure.invalidRequest("Image model file changed during SHA-256 verification: \(file.path)")
         }
         let checksum = file.algorithm == "git-blob-sha1"
-            ? gitDigest.finalize().map { String(format: "%02x", $0) }.joined()
-            : digest.finalize().map { String(format: "%02x", $0) }.joined()
+            ? DChecksum.hex(gitDigest.finalize())
+            : DChecksum.hex(digest.finalize())
         guard checksum == file.sha256 else {
             throw InferenceFailure.invalidRequest("Image model SHA-256 mismatch: \(file.path)")
         }

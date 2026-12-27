@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// A reference into retained frozen run content. It does not store a second copy
@@ -49,7 +48,7 @@ public struct WorkflowRuntimeAssetSource: Codable, Sendable, Equatable {
     }
     public static func digest(_ value: WorkflowValue) throws -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return SHA256.hash(data: try encoder.encode(value)).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(try encoder.encode(value))
     }
     public func validateForCollection(in runs: [WorkflowRun]) throws {
         guard let record = runs.first(where: { $0.id == call.address.runID })?.planCheckpoint?.records.first(where: { $0.address == call.address && $0.id == call.stepID }),
@@ -91,7 +90,7 @@ public enum WorkflowLibrarySource: Codable, Sendable, Equatable {
         case .asset(let reference): return "asset:" + reference.assetID.uuidString
         case .runtime(let source):
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            return "value:" + SHA256.hash(data: (try? encoder.encode(source)) ?? Data()).map { String(format: "%02x", $0) }.joined()
+            return "value:" + DChecksum.sha256((try? encoder.encode(source)) ?? Data())
         }
     }
 }
@@ -177,7 +176,7 @@ public struct WorkflowAssetCollectionRequest: Codable, Sendable, Equatable, Iden
     public init(trigger: String, owner: WorkflowAssetLibraryOwner, sources: [WorkflowLibrarySource], folderID: UUID?, tagIDs: Set<UUID>? = nil, origin: WorkflowCallReference? = nil, manualID: UUID? = nil) throws {
         guard !sources.isEmpty, sources.count <= 4096 else { throw DIssue("Invalid collection request size.", code: "container.issue.collectionLimit") }
         self.owner = owner; self.sources = sources; self.folderID = folderID; self.tagIDs = tagIDs; self.origin = origin; self.manualID = manualID
-        id = SHA256.hash(data: Data(trigger.utf8)).map { String(format: "%02x", $0) }.joined()
+        id = DChecksum.sha256(Data(trigger.utf8))
     }
     private enum CodingKeys: String, CodingKey { case id, owner, sources, folderID, tagIDs, origin, manualID, completed, error, errorCode, errorArguments }
     public func encode(to encoder: any Encoder) throws {

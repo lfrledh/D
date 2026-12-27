@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public enum WorkflowMusicSnap: String, Codable, Sendable, Equatable, CaseIterable {
@@ -342,7 +341,7 @@ func workflowMusicTimelineSeconds(_ value: Double, clock: WorkflowMusicClock,
 private func derivedNoteID(sourceID: String, pattern: WorkflowChordPattern,
                            index: Int) -> String {
     let payload = "\(sourceID.utf8.count):\(sourceID)|\(pattern.rawValue.utf8.count):\(pattern.rawValue)|\(index)"
-    let digest = SHA256.hash(data: Data(payload.utf8)).map { String(format: "%02x", $0) }.joined()
+    let digest = DChecksum.sha256(Data(payload.utf8))
     return "d.music.note.\(digest)"
 }
 

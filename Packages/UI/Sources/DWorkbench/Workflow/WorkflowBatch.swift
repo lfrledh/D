@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// A durable authorization, not a live task or a second project owner.
@@ -53,7 +52,7 @@ enum WorkflowBatchValidation {
         // the one such field explicitly so cold decoding cannot change the proof.
         let inputs = Dictionary(uniqueKeysWithValues: checkpoint.externalInputs.map { ($0.key.uuidString, $0.value) })
         var bytes = try encoder.encode(body); bytes.append(0); bytes.append(try encoder.encode(inputs))
-        return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(bytes)
     }
 
     static func acceptedPrefix(_ parent: WorkflowRun) throws -> WorkflowPlanCheckpoint {

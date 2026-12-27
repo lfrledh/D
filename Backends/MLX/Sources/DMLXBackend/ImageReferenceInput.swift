@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -49,7 +49,7 @@ struct ImageReferenceInput: Sendable, Equatable {
         }
 
         let immutable = Data(mutable)
-        let digest = SHA256.hash(data: immutable).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(immutable)
         guard digest == reference.sha256 else {
             throw InferenceFailure.invalidRequest("The frozen image reference SHA-256 does not match the submitted request.")
         }

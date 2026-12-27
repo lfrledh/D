@@ -1,3 +1,4 @@
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -221,13 +222,7 @@ enum AudioFileSystem {
         guard descriptor >= 0 else { throw backendFile("Cannot create \(url.lastPathComponent)") }
         defer { Darwin.close(descriptor) }
         try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let count = Darwin.write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { throw backendFile("Cannot write \(url.lastPathComponent)") }
-                offset += count
-            }
+            try DFileIO.writeAll(bytes, to: descriptor) { _ in backendFile("Cannot write \(url.lastPathComponent)") }
         }
         guard Darwin.fsync(descriptor) == 0 else { throw backendFile("Cannot flush \(url.lastPathComponent)") }
     }

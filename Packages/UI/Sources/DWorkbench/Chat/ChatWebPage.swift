@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import dnssd
@@ -129,7 +128,7 @@ public struct ChatWebPageClient: Sendable {
         }
         try Task.checkCancellation()
         guard ContinuousClock.now < deadline else { throw ChatWebPageError.timedOut }
-        let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(body)
         return ChatWebPageSource(url: url, resolvedURL: fetchURL, title: parsed.title, text: parsed.text,
                                  fetchedAt: now(), contentSHA256: digest,
                                  extractorVersion: "d.static-html.v1")

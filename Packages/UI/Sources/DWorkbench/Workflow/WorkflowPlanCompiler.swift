@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public struct WorkflowPlanCompiler {
@@ -20,9 +19,7 @@ public struct WorkflowPlanCompiler {
     public static func digest(_ tool: WorkflowToolDefinition) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return SHA256.hash(data: try encoder.encode(tool))
-            .map { String(format: "%02x", $0) }
-            .joined()
+        return DChecksum.sha256(try encoder.encode(tool))
     }
 
     public func compile(

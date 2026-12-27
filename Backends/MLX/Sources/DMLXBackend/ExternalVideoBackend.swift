@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -224,7 +224,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         let input = run.appendingPathComponent("request.json")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let wire = try ExternalVideoWireRequest(id: request.id, profile: configuration.profile, video: video,
-                                              manifestSHA256: Self.digest(manifest),
+                                              manifestSHA256: DChecksum.sha256(manifest),
                                               firstFrame: firstFrame?.wire, lastFrame: lastFrame?.wire)
         let bytes = try encoder.encode(wire)
         guard bytes.count <= 1_048_576 else { throw InferenceFailure.invalidRequest("Video request exceeds 1 MiB.") }
@@ -291,8 +291,8 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         let result = try parser.parse().objectAny(context: "video result")
         guard result["schema"] == .string("d.external-video.app-result.v2"),
               result["run_id"] == .string(request.id.uuidString.lowercased()),
-              result["request_sha256"] == .string(Self.digest(bytes)),
-              result["manifest_sha256"] == .string(Self.digest(manifest)),
+              result["request_sha256"] == .string(DChecksum.sha256(bytes)),
+              result["manifest_sha256"] == .string(DChecksum.sha256(manifest)),
               result["profile"] == .string(configuration.profile.rawValue),
               result["published"] == .bool(false), result["error"] == nil,
               result["video_file"] == .string("frames.rgb"),
@@ -361,7 +361,6 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         lease = nil; await MLXExecutionLease.shared.relinquish(token)
     }
 
-    private static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
     private struct FrozenFrame: Sendable {
         let reference: VideoFrameReference
         let sourceIdentity: AudioFileSystem.Identity
@@ -387,11 +386,11 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
                     label: "video frozen frame", maximumBytes: nil)
                 let (prepared, preparedNow) = try AudioFileSystem.readRegularFile(preparedURL,
                     label: "prepared video frame", maximumBytes: 64 * 1_048_576)
-                guard preparedNow == preparedIdentity, ExternalVideoBackend.digest(prepared) == preparedDigest,
+                guard preparedNow == preparedIdentity, DChecksum.sha256(prepared) == preparedDigest,
                       sourceNow == sourceIdentity, frozenNow == frozenIdentity,
                       namedSource == sourceIdentity, namedFrozen == frozenIdentity,
                       source == frozen, UInt64(source.count) == reference.byteCount,
-                      ExternalVideoBackend.digest(source) == reference.contentSHA256 else {
+                      DChecksum.sha256(source) == reference.contentSHA256 else {
                     throw InferenceFailure.inputIntegrityChanged("Video frame condition changed during execution.")
                 }
             } catch {
@@ -410,7 +409,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         let namedSource = try AudioFileSystem.regularFile(reference.url,
             label: "video \(role) frame", maximumBytes: nil)
         guard namedSource == identity,
-              UInt64(data.count) == reference.byteCount, digest(data) == reference.contentSHA256 else {
+              UInt64(data.count) == reference.byteCount, DChecksum.sha256(data) == reference.contentSHA256 else {
             throw InferenceFailure.inputIntegrityChanged("Video \(role) frame differs from its frozen reference.")
         }
         try ImagePNG.validate(data, width: reference.width, height: reference.height)
@@ -432,7 +431,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             throw InferenceFailure.inputIntegrityChanged("Prepared video frame changed before launch.")
         }
         return .init(reference: reference, sourceIdentity: identity, frozenURL: frozenURL, frozenIdentity: savedIdentity,
-                     preparedURL: target, preparedIdentity: preparedIdentity, preparedDigest: digest(prepared))
+                     preparedURL: target, preparedIdentity: preparedIdentity, preparedDigest: DChecksum.sha256(prepared))
     }
     private func makeRunDirectory(_ id: UUID) throws -> URL {
         let root = try AudioFileSystem.openDirectory(configuration.artifactDirectory, label: "video artifact root")

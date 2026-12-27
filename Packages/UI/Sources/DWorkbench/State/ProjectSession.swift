@@ -1,5 +1,4 @@
 import DInference
-import CryptoKit
 import Foundation
 import Observation
 
@@ -4047,7 +4046,7 @@ extension ProjectSession {
         let bookmarks = WorkflowModelBookmarks(settings: settings)
         var result: [ModelReadOnlyConfiguration] = []
         for entry in try bookmarks.entries() where try bookmarks.installation(for: entry.identity) == nil {
-            let fingerprint = SHA256.hash(data: entry.bookmark).map { String(format: "%02x", $0) }.joined()
+            let fingerprint = DChecksum.sha256(entry.bookmark)
             result.append(.init(id: "bookmark:" + entry.identity + ":" + fingerprint, title: entry.name, identity: entry.identity, location: nil, selectable: true))
         }
         for (kind, reference) in [("text", textReference), ("audio", audioReference), ("music", musicReference), ("video", videoReference)] {

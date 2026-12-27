@@ -1,3 +1,4 @@
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -111,13 +112,7 @@ struct AudioProviderAccess: Sendable {
 
     private static func writeManifest(_ fd: Int32, data: Data) throws {
         try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { throw InferenceFailure.backendFailed("Cannot write audio access manifest.") }
-                offset += count
-            }
+            try DFileIO.writeAll(bytes, to: fd) { _ in InferenceFailure.backendFailed("Cannot write audio access manifest.") }
         }
         guard Darwin.fsync(fd) == 0 else {
             throw InferenceFailure.backendFailed("Cannot flush audio access manifest.")

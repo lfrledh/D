@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -25,8 +25,7 @@ struct MRT2MetadataExpectation: Sendable {
         let data = try encoder.encode(canonical)
         var conditionParser = AudioJSONParser(data: data, maximumDepth: 16)
         condition = try conditionParser.parse()
-        conditionSHA256 = SHA256.hash(data: data)
-            .map { String(format: "%02x", $0) }.joined()
+        conditionSHA256 = DChecksum.sha256(data)
         prompt = audio.prompt
         seed = audio.seed
         weights = inventory.weights
@@ -334,9 +333,7 @@ enum MRT2ReportCommit {
         try validateJobPath(
             job, anchoredDescriptor: jobDescriptor, expected: expectedJobIdentity)
         try Task.checkCancellation()
-        guard renameatx_np(
-            jobDescriptor, pendingName, jobDescriptor, finalName,
-            UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(jobDescriptor, pendingName, jobDescriptor, finalName) else {
             throw ioFailure("Promote MRT2 pending result without overwriting")
         }
         do {

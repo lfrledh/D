@@ -732,7 +732,7 @@ private extension ProjectBackup {
                                   stagingParent: staging.fd, stagingURL: staging.url,
                                   stage: stage, stageName: stageName, stageIdentity: ownedStage)
         if let excluded { try ProjectStore.requireExternalParent(parent, outside: excluded) }
-        guard renameatx_np(staging.fd, stageName, parent, target.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(staging.fd, stageName, parent, target.lastPathComponent) else {
             let failure = errno
             if failure == EEXIST { throw ProjectBackupError.alreadyExists(target.path) }
             throw io("publish backup package", code: failure)
@@ -824,7 +824,7 @@ private extension ProjectBackup {
         try checkPublicationRoute(parent: parent, parentURL: target.deletingLastPathComponent(),
                                   stagingParent: staging.fd, stagingURL: staging.url,
                                   stage: stage, stageName: stageName, stageIdentity: ownedStage)
-        guard renameatx_np(staging.fd, stageName, parent, target.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(staging.fd, stageName, parent, target.lastPathComponent) else {
             let failure = errno
             if failure == EEXIST { throw ProjectBackupError.alreadyExists(target.path) }
             throw io("publish restore", code: failure)
@@ -1025,7 +1025,7 @@ private extension ProjectBackup {
                     guard file.size <= 32 * 1024 * 1024 else { return false }
                     let data = try readSmall(prefix + file.path, in: root, limit: Int(file.size))
                     var hash = Insecure.SHA1(); hash.update(data: Data("blob \(file.size)\0".utf8)); hash.update(data: data)
-                    guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == file.digest else { return false }
+                    guard DChecksum.hex(hash.finalize()) == file.digest else { return false }
                 }
             }
             return true
@@ -1243,14 +1243,8 @@ private extension ProjectBackup {
     }
     static func write(_ data: Data, to fd: Int32) throws {
         try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                try Task.checkCancellation()
-                let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), min(chunkSize, bytes.count - offset))
-                if count < 0 && errno == EINTR { continue }
-                if count < 0 { throw io("write file") }
-                guard count > 0 else { throw ProjectBackupError.io("write file returned zero bytes") }
-                offset += count
+            try DFileIO.writeAll(bytes, to: fd, chunkSize: chunkSize, checkpoint: { try Task.checkCancellation() }) { written in
+                written < 0 ? io("write file") : ProjectBackupError.io("write file returned zero bytes")
             }
         }
     }
@@ -1271,7 +1265,7 @@ private extension ProjectBackup {
             try write(Data(buffer.prefix(count)), to: target)
         }
         guard total == expectedSize else { throw ProjectBackupError.integrity("source size changed") }
-        return hex(hasher.finalize())
+        return DChecksum.hex(hasher.finalize())
     }
     static func digestFile(_ fd: Int32, expectedSize: UInt64) throws -> String {
         guard lseek(fd, 0, SEEK_SET) == 0 else { throw io("seek file") }
@@ -1289,7 +1283,7 @@ private extension ProjectBackup {
             hasher.update(data: Data(buffer.prefix(count)))
         }
         guard total == expectedSize else { throw ProjectBackupError.integrity("file size changed") }
-        return hex(hasher.finalize())
+        return DChecksum.hex(hasher.finalize())
     }
     static func readSmall(_ name: String, in root: Int32, limit: Int) throws -> Data {
         // Package metadata names are reserved and cannot enter validRelative;
@@ -1320,10 +1314,7 @@ private extension ProjectBackup {
         let (available, overflow) = UInt64(volume.f_bavail).multipliedReportingOverflow(by: UInt64(volume.f_bsize))
         guard !requiredOverflow, !overflow, available >= required else { throw ProjectBackupError.insufficientSpace }
     }
-    static func digest(_ data: Data) -> String { hex(SHA256.hash(data: data)) }
-    static func hex<D: Sequence>(_ bytes: D) -> String where D.Element == UInt8 {
-        bytes.map { String(format: "%02x", $0) }.joined()
-    }
+    static func digest(_ data: Data) -> String { DChecksum.sha256(data) }
     static func io(_ action: String, code: Int32 = errno, published: Bool = false) -> ProjectBackupError {
         .posix(.init(operation: action, code: code, published: published, existingBackup: false))
     }

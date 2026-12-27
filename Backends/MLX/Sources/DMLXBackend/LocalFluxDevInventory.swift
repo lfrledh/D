@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import DInference
@@ -526,7 +527,7 @@ struct LocalFluxDevInventory: Sendable {
         }
         let bytes: [UInt8] = file.digestAlgorithm == "sha256"
             ? Array(sha256.finalize()) : Array(blob.finalize())
-        let checksum = bytes.map { String(format: "%02x", $0) }.joined()
+        let checksum = DChecksum.hex(bytes)
         guard checksum == file.digest else {
             throw InferenceFailure.invalidRequest("Image model \(file.digestAlgorithm) mismatch: \(file.path)")
         }

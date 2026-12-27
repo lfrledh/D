@@ -1,5 +1,5 @@
 import Darwin
-import CryptoKit
+import DCore
 import DInference
 import Foundation
 
@@ -147,7 +147,7 @@ public actor MLXVideoBackend: InferenceExecutionPlanning {
         for resource in WanTokenizerResource.files {
             let (bytes, _) = try AudioFileSystem.readRegularFile(request.model.directory.appendingPathComponent(resource.preparedPath),
                 label: "Wan tokenizer", maximumBytes: resource.size)
-            guard bytes.count == resource.size, SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == resource.sha256 else {
+            guard bytes.count == resource.size, DChecksum.sha256(bytes) == resource.sha256 else {
                 throw InferenceFailure.invalidRequest("Wan tokenizer is missing or differs from the selected prepared model. Prepare this installation again.")
             }
         }

@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 /// Frozen catalog facts for an exact variant, not a grant of rights or an access credential.
 /// Localized summaries are presentation keys; decisions never compare translated text.
@@ -44,6 +43,6 @@ public struct ModelAcquisitionSnapshot: Codable, Sendable, Equatable {
         self.catalogID = entry.id; self.revision = entry.revision; self.recipeIdentity = recipeIdentity
         disclosure = entry.acquisitionDisclosure ?? .unknown
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        disclosureSHA256 = SHA256.hash(data: try encoder.encode(disclosure)).map { String(format: "%02x", $0) }.joined()
+        disclosureSHA256 = DChecksum.sha256(try encoder.encode(disclosure))
     }
 }

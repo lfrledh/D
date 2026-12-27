@@ -1825,7 +1825,7 @@ public enum ChatGenerationPhase: String, Sendable {
     private func memoryFingerprint() throws -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode((state.memoryEntries ?? []).filter { $0.scope != .personal } + personalMemories)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(data)
     }
     private func assistanceIsCurrent(_ execution: ChatAssistanceExecution, sessionID: UUID) throws -> Int {
         let i = try index(sessionID), current = state.sessions[i]
@@ -1950,7 +1950,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try owner.requireLoaded()
             var memoryCandidate = owner.state
             for (offset, text) in values.enumerated() {
-                let digest = Array(SHA256.hash(data: Data("\(execution.id.uuidString):\(offset)".utf8)).prefix(16))
+                let digest = Array(DChecksum.digest(Data("\(execution.id.uuidString):\(offset)".utf8)).prefix(16))
                 let id = UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
                     digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
                 memoryCandidate.memoryEntries = (memoryCandidate.memoryEntries ?? []) + [try .init(id: id, text: text,
@@ -2986,7 +2986,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard allowsSubmission(), !isDiscarding else { throw DIssue("会话正在关闭。", code: "chat.error.sessionClosing") }
         let preview = try ChatInterchange.previewImport(data, selectedConversationIndex: selectedConversationIndex)
         let imported = try preview.accept(allowingLosses: allowingLosses)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         if let existing = state.sessions.first(where: { $0.id == importID }) {
             guard !existing.messages.isEmpty, existing.messages.allSatisfy({ $0.importedSource?.sourceSHA256 == digest &&
                 $0.importedSource?.format == imported.format && $0.importedSource?.version == imported.version &&
@@ -3045,7 +3045,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard result.outputs.indices.contains(outputIndex) else { throw DIssue("分析成果不存在。", code: "chat.error.missingAnalysisArtifact") }
         let item = result.outputs[outputIndex]
         func identifier(_ suffix: String) -> UUID {
-            let bytes = Array(SHA256.hash(data: Data("d.chat.python:\(activityID):\(suffix)".utf8)).prefix(16))
+            let bytes = Array(DChecksum.digest(Data("d.chat.python:\(activityID):\(suffix)".utf8)).prefix(16))
             return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
                                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
         }
@@ -3063,7 +3063,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         let receipt = Receipt(code: code, inputSHA256: inputs.map(\.sha256), pythonVersion: result.pythonVersion,
                               runtimeVersion: result.runtimeVersion, engine: result.engine,
-                              resultSHA256: SHA256.hash(data: Data(json.utf8)).map { String(format: "%02x", $0) }.joined())
+                              resultSHA256: DChecksum.sha256(Data(json.utf8)))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         let data = try encoder.encode(receipt)
         guard data.count <= 1_048_576 else { throw DIssue("完整执行来源超过素材预算；未截断。", code: "chat.error.executionProvenanceBudget") }
@@ -3105,7 +3105,7 @@ public enum ChatGenerationPhase: String, Sendable {
               previous == nil || previous?.source == content.source else {
             throw DIssue("成果版本或来源已变化；未覆盖已有版本。", code: "chat.error.artifactVersionChanged")
         }
-        let digest = Array(SHA256.hash(data: Data("d.chat.artifact:\(content.id):\(content.revision)".utf8)).prefix(16))
+        let digest = Array(DChecksum.digest(Data("d.chat.artifact:\(content.id):\(content.revision)".utf8)).prefix(16))
         let assetID = UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
             digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
         let parents = Array(Set([content.source, previous?.output].compactMap { $0 }))
@@ -3122,7 +3122,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         var prospective = content
         prospective.output = .init(projectID: await store.snapshot().id, assetID: assetID,
-            kind: .text, sha256: SHA256.hash(data: Data(content.text.utf8)).map { String(format: "%02x", $0) }.joined())
+            kind: .text, sha256: DChecksum.sha256(Data(content.text.utf8)))
         _ = try budgetedState(prospective)
 
         // All formats remain inert UTF-8 source assets. The saved kind determines
@@ -3162,7 +3162,7 @@ public enum ChatGenerationPhase: String, Sendable {
         // The provenance envelope adds structure: validate its complete budget
         // before publishing either answer or field, without loosening core limits.
         let prospective = WorkflowAssetReference(projectID: await store.snapshot().id, assetID: assetID,
-            kind: .text, sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+            kind: .text, sha256: DChecksum.sha256(bytes))
         _ = try field.envelope(source: prospective)
         try Task.checkCancellation()
         let source = try await publishAnswer(field.answer, messageID: field.messageID, sessionID: field.sessionID, name: sourceName)

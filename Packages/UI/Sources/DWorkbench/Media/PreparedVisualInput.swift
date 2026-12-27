@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import DInference
 import Foundation
@@ -34,7 +33,7 @@ struct PreparedVisualInput: Sendable {
         try Task.checkCancellation()
         let target = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("d-visual-\(UUID().uuidString).png")
-        let digest = SHA256.hash(data: product.data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(product.data)
         let reference = TextImageReference(url: target, width: product.metadata.width ?? 0,
             height: product.metadata.height ?? 0, byteCount: UInt64(product.data.count), contentSHA256: digest)
         try reference.validate()

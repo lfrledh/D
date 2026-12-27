@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -464,7 +464,7 @@ enum AudioWAV {
               parsed.frameCount == reference.frameCount else {
             throw InferenceFailure.invalidRequest("Audio source WAV metadata does not match its frozen reference.")
         }
-        let digest = sha256(data)
+        let digest = DChecksum.sha256(data)
         guard digest == reference.sha256 else {
             throw InferenceFailure.invalidRequest("Audio source SHA-256 does not match its frozen reference.")
         }
@@ -487,7 +487,7 @@ enum AudioWAV {
                                                             maximumBytes: maximum)
         let parsed = try parse(data, outputOnly: true, expectedSampleRate: expectedSampleRate,
                                expectedChannels: expectedChannels, requireNonzero: requireNonzero)
-        let digest = sha256(data)
+        let digest = DChecksum.sha256(data)
         guard claim.path == url.path, claim.sha256 == digest,
               claim.byteCount == UInt64(data.count), claim.frameCount == expectedFrames,
               claim.sampleRate == expectedSampleRate, claim.channels == expectedChannels, claim.encoding == "float32",
@@ -575,9 +575,6 @@ enum AudioWAV {
                       frameCount: Int64(pcmRange.count / Int(format.align)), encoding: encoding)
     }
 
-    private static func sha256(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
 
     private static func u16(_ data: Data, _ offset: Int) -> UInt16 {
         UInt16(data[offset]) | UInt16(data[offset + 1]) << 8

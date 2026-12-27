@@ -100,7 +100,7 @@ struct ModelNodeCatalogTests {
         #expect(flux.notes.contains { $0.modelNodeSourceText.contains("控制保真度") && $0.modelNodeSourceText.contains("approximate") })
         #expect(flux.notes.contains { $0.modelNodeSourceText.contains("不保证未提及区域像素保持不变") })
         #expect(flux.evidencePaths.contains("Sources/DInference/ImageReference.swift"))
-        #expect(flux.evidencePaths.contains("Packages/UI/Sources/DWorkbench/Media/ImageReferencePixels.swift"))
+        #expect(flux.evidencePaths.contains("Packages/UI/Sources/DMedia/ImageReferencePixels.swift"))
     }
 
     @Test func audioEntriesPreserveOperationAndPortSemantics() throws {

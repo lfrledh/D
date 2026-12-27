@@ -22,7 +22,7 @@ let package = Package(
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
                 .product(name: "MCP", package: "DMCPSDK")],
                 resources: [.process("Models/Resources")]),
-        .target(name: "UI", dependencies: ["DWorkbench", .product(name: "DInference", package: "DPlatform"),
+        .target(name: "UI", dependencies: ["DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform"),
                 .product(name: "SwiftStreamingMarkdown", package: "SwiftStreamingMarkdown")],
                 resources: [.process("Resources/Localization"), .process("Resources/Shaders"), .copy("Resources/Chat-Third-Party-Notices.txt"), .copy("Resources/Mermaid")]),
         .testTarget(name: "DWorkbenchTests", dependencies: ["DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),

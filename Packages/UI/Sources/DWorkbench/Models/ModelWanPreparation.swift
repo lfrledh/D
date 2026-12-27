@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import DInference
 import Foundation
@@ -62,7 +61,7 @@ enum ModelWanPreparation {
             return .init(path: row.path, size: row.size, sha256: row.sha256)
         }
         guard counts == ["text": 242, "diffusion": 825, "vae": 194] else { throw ModelLibraryError.integrity("Wan 模型张量不完整。", presentationCode: "model.failure.wanTensorsIncomplete") }
-        let markerFile = ModelFile(path: marker, size: UInt64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        let markerFile = ModelFile(path: marker, size: UInt64(data.count), sha256: DChecksum.sha256(data))
         let tokenizerFiles = WanTokenizerResource.files.map { ModelFile(path: $0.preparedPath, size: $0.size, sha256: $0.sha256) }
         return files + tokenizerFiles + [markerFile]
     }
@@ -101,7 +100,7 @@ enum ModelWanPreparation {
             try source.validateLocation(); try parent.validateLocation(); try stage.validateLocation()
             try Task.checkCancellation()
             try beforePublish(stage, verified)
-            guard renameatx_np(parent.descriptor, stageName, parent.descriptor, name, UInt32(RENAME_EXCL)) == 0 else { throw ModelDirectory.failure("发布 Wan 执行包", presentationCode: "model.fileFailure.publishWanPackage") }
+            guard DFileIO.publish(parent.descriptor, stageName, parent.descriptor, name) else { throw ModelDirectory.failure("发布 Wan 执行包", presentationCode: "model.fileFailure.publishWanPackage") }
             guard fsync(parent.descriptor) == 0 else { throw ModelLibraryError.storage("Wan 执行包已发布但目录同步失败，文件保留。", presentationCode: "model.failure.wanPreparedSyncFailed") }
             let published = try parent.child(name)
             guard published.identity.sameNode(stage.identity), try published.entries(expectedPaths: Set(verified.keys)) == verified else { throw ModelLibraryError.integrity("发布后身份改变，保留文件但拒绝登记。", presentationCode: "model.failure.publishedIdentityChanged") }

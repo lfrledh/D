@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The container selects within one frozen call. A batch is an ordered set of
@@ -116,7 +115,7 @@ public struct WorkflowContainerScope: Codable, Sendable, Equatable {
     }
     public var key: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        return SHA256.hash(data: (try? encoder.encode(self)) ?? Data()).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256((try? encoder.encode(self)) ?? Data())
     }
 }
 

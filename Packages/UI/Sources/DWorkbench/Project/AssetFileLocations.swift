@@ -1,5 +1,4 @@
 import DInference
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -222,7 +221,7 @@ enum AssetLocationFiles {
     @TaskLocal static var didHash: (@Sendable () -> Void)?
     static func hash(_ data: Data) -> String {
         didHash?()
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(data)
     }
     static func register(_ url: URL, read: Read, role: AssetLocationRole) throws -> AssetFileLocation {
         // A generation in another project's private snapshot store can be

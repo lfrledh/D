@@ -351,7 +351,7 @@ public actor ProjectStore {
         }
         guard fsync(inputs) == 0 else { throw ProjectFiles.error() }
         let reference = ImageReference(url: rootURL.appendingPathComponent("ImageInputs/\(runID.uuidString)/reference.rgb"),
-            sha256: SHA256.hash(data: pixels.rgb).map { String(format: "%02x", $0) }.joined(),
+            sha256: DChecksum.sha256(pixels.rgb),
             byteCount: UInt64(pixels.rgb.count), width: pixels.width, height: pixels.height)
         preparedImageReferences[runID] = (assetID, reference)
         return reference
@@ -428,7 +428,7 @@ public actor ProjectStore {
                 guard fstat(fd, &written) == 0 else { throw ProjectFiles.error() }
             }
             result.append(ImageReference(url: rootURL.appendingPathComponent("ImageInputs/\(runName)/\(name)"),
-                sha256: Self.workflowHash(value.pixels.rgb),
+                sha256: DChecksum.sha256(value.pixels.rgb),
                 byteCount: UInt64(value.pixels.rgb.count), width: value.pixels.width, height: value.pixels.height))
         }
         guard fsync(inputs) == 0 else { throw ProjectFiles.error() }
@@ -596,7 +596,7 @@ public actor ProjectStore {
             try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: output) }
         }
         let request = PitchAnalysisRequest(source: source, inputURL: location.appendingPathComponent("input.f32"),
-            inputSHA256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), sampleCount: data.count / 4)
+            inputSHA256: DChecksum.sha256(data), sampleCount: data.count / 4)
         try request.validate()
         // Re-read the registered original and manifest after conversion. Stale source is never admitted.
         let current = try inspectAudio(documentID: documentID)
@@ -658,7 +658,7 @@ public actor ProjectStore {
         }
         _ = try workflowData(reference)
         let request = PitchAnalysisRequest(source: source, inputURL: location.appendingPathComponent("input.f32"),
-            inputSHA256: Self.workflowHash(data), sampleCount: data.count / 4)
+            inputSHA256: DChecksum.sha256(data), sampleCount: data.count / 4)
         try request.validate()
         return request
     }
@@ -669,7 +669,7 @@ public actor ProjectStore {
               case .pitch(let request) = job.request.input else { throw ProjectStoreError.missingAsset }
         try checkLocation()
         let data = try readAssetData(asset, limit: PitchAnalysisResult.maximumJSONBytes)
-        guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == metadata.contentSHA256 else {
+        guard DChecksum.sha256(data) == metadata.contentSHA256 else {
             throw ProjectStoreError.externalModification
         }
         let result = try PitchResultFile.decode(data)
@@ -809,7 +809,7 @@ public actor ProjectStore {
                 buffer.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<count])) }
                 offset += count
             }
-            return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            return DChecksum.hex(hasher.finalize())
         }
         guard digest == metadata.contentSHA256 else { throw ProjectStoreError.externalModification }
         if checkCancellation { try Task.checkCancellation() }
@@ -1237,7 +1237,7 @@ public actor ProjectStore {
                 let bytes = try ProjectFiles.read(relative: "ImageInputs/\(request.id.uuidString)/reference.rgb", in: rootFD,
                                                   limit: Int(reference.byteCount))
                 guard bytes.count == reference.byteCount,
-                      SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == reference.sha256 else {
+                      DChecksum.sha256(bytes) == reference.sha256 else {
                     throw ProjectStoreError.externalModification
                 }
             } else if capturedImageReferenceAssetID != nil {
@@ -1331,7 +1331,7 @@ public actor ProjectStore {
             let analysis = try PitchResultFile.decode(data)
             try Self.validatePitchResult(analysis, request: request, runID: id)
             guard !candidate.assets.contains(where: { $0.relativePath == expected }) else { throw ProjectStoreError.invalidTransition }
-            let metadata = PitchAssetMetadata(contentSHA256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+            let metadata = PitchAssetMetadata(contentSHA256: DChecksum.sha256(data),
                                                source: analysis.source)
             let asset = ProjectAsset(jobID: id, relativePath: expected, mediaType: PitchAnalysisResult.mediaType,
                                      metadata: .init(pitch: metadata), name: names.pitchCandidate)
@@ -1632,7 +1632,7 @@ public actor ProjectStore {
             let pendingURL = rootURL.appendingPathComponent("Audio/\(assetID.uuidString)/\(pendingName)")
             let inspection = try AudioMediaInspector.inspect(at: pendingURL)
             let finalName = inspection.format.container == .wav ? "source.wav" : "source.caf"
-            guard renameatx_np(directory, pendingName, directory, finalName, UInt32(RENAME_EXCL)) == 0 else {
+            guard DFileIO.publish(directory, pendingName, directory, finalName) else {
                 if errno == EEXIST { throw ProjectStoreError.alreadyExists(finalName) }
                 throw ProjectFiles.error()
             }
@@ -2823,13 +2823,7 @@ enum ProjectFiles {
     }
 
     static func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
-        var offset = 0
-        while offset < bytes.count {
-            let count = Darwin.write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-            if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw error() }
-            offset += count
-        }
+        try DFileIO.writeAll(bytes, to: descriptor) { _ in error() }
     }
 
     static func regularFingerprint(_ name: String, in parent: Int32) throws -> AssetFileFingerprint {
@@ -2879,9 +2873,9 @@ enum ProjectFiles {
             var info = stat()
             guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
                   info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
-            guard renameat(parent, temporary, parent, name) == 0 else { throw error() }
+            guard DFileIO.publish(parent, temporary, parent, name, replacingVerifiedFile: true) else { throw error() }
         } else {
-            guard renameatx_np(parent, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 else {
+            guard DFileIO.publish(parent, temporary, parent, name) else {
                 if errno == EEXIST { throw ProjectStoreError.alreadyExists(name) }
                 throw error()
             }
@@ -2934,7 +2928,7 @@ enum ProjectFiles {
         try validate?(temporaryFile)
         try checkpoint?(.contentDurable(temporaryFile))
         try validate?(temporaryFile)
-        guard renameatx_np(directory, name, parent, destination.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(directory, name, parent, destination.lastPathComponent) else {
             if errno == EEXIST { throw ProjectStoreError.alreadyExists(destination.path) }
             throw error()
         }
@@ -3560,9 +3554,6 @@ enum ProjectFiles {
 
 // Workflow records extend the existing project owner. There is no second database or project lock.
 extension ProjectStore {
-    private static func workflowHash(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
 
     public func workflowState() throws -> WorkflowStoredState {
         try checkLocation(); try verifyUnchangedManifest()
@@ -3574,7 +3565,7 @@ extension ProjectStore {
         guard pointer.byteCount > 0, pointer.byteCount <= ProjectStorageBudget.workflowBytes,
               PitchSourceIdentity.isDigest(pointer.sha256) else { throw DIssue("流程快照索引无效。", code: "project.failure.workflowSnapshotIndexInvalid") }
         let diskBytes = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
-        guard diskBytes.count == pointer.byteCount, Self.workflowHash(diskBytes) == pointer.sha256 else {
+        guard diskBytes.count == pointer.byteCount, DChecksum.sha256(diskBytes) == pointer.sha256 else {
             throw DIssue("流程快照与已保存摘要不符；已停止写入，不覆盖原记录。", code: "project.failure.workflowSnapshotDigestMismatch")
         }
         if let cached = validatedWorkflowRead, cached.pointer == pointer,
@@ -4067,7 +4058,7 @@ extension ProjectStore {
         #endif
         let cache = base.appendingPathComponent("D/WorkflowReceipts-v1", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        return cache.appendingPathComponent(Self.workflowHash(Data(binding.utf8)) + ".json")
+        return cache.appendingPathComponent(DChecksum.sha256(Data(binding.utf8)) + ".json")
     }
 
     private func ledgerEntries(_ url: URL) throws -> [OwnedWorkflowSnapshot] {
@@ -4160,7 +4151,7 @@ extension ProjectStore {
                   !requirePlain || plainSnapshot(file),
                   let bytes = try? ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount),
                   bytes.count == pointer.byteCount else { return false }
-            return Self.workflowHash(bytes) == pointer.sha256
+            return DChecksum.sha256(bytes) == pointer.sha256
         }
         guard all.suffix(2).allSatisfy({ valid($0, requirePlain: false) }) else { throw ProjectStoreError.externalModification }
         var selected = [OwnedWorkflowSnapshot](), bytes = 0
@@ -4209,7 +4200,7 @@ extension ProjectStore {
         for item in selected {
             let pointer = item.pointer
             let raw = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
-            guard Self.workflowHash(raw) == pointer.sha256 else { throw ProjectStoreError.externalModification }
+            guard DChecksum.sha256(raw) == pointer.sha256 else { throw ProjectStoreError.externalModification }
             for segment in try workflowHistoryInputs(raw) where included.insert(segment.relativePath).inserted {
                 extra.append(segment)
             }
@@ -4268,13 +4259,13 @@ extension ProjectStore {
             var info = stat()
             guard fstatat(dir, file, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_nlink == 1,
                   AssetFileFingerprint(info) == item.identity,
-                  renameatx_np(dir, file, stage, file, UInt32(RENAME_EXCL)) == 0 else { return count }
+                  DFileIO.publish(dir, file, stage, file) else { return count }
             do {
                 let fd = try ProjectFiles.openRelativeFile(file, in: stage)
                 defer { Darwin.close(fd) }
                 guard fstat(fd, &info) == 0, info.st_dev == item.identity.device, info.st_ino == item.identity.inode,
                       plainSnapshot(fd),
-                      try Self.workflowHash(ProjectFiles.read(relative: file, in: stage, limit: item.pointer.byteCount)) == item.pointer.sha256 else {
+                      try DChecksum.sha256(ProjectFiles.read(relative: file, in: stage, limit: item.pointer.byteCount)) == item.pointer.sha256 else {
                     throw ProjectStoreError.externalModification
                 }
                 let captured = AssetFileFingerprint(info)
@@ -4289,7 +4280,7 @@ extension ProjectStore {
                       info.st_dev == item.identity.device, info.st_ino == item.identity.inode else {
                     throw ProjectStoreError.externalModification
                 }
-                guard renameatx_np(stage, file, dir, file, UInt32(RENAME_EXCL)) == 0,
+                guard DFileIO.publish(stage, file, dir, file),
                       fsync(stage) == 0, fsync(dir) == 0 else { throw ProjectFiles.error() }
                 return count
             }
@@ -4316,7 +4307,7 @@ extension ProjectStore {
         else { (data, history) = try WorkflowHistory.publish(archive, encoded: full, in: rootFD,
                                                             prior: validatedWorkflowRead?.history) }
         try archive.unpackTextHistory()
-        let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: Self.workflowHash(data))
+        let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: DChecksum.sha256(data))
         let directory = try ProjectFiles.openOrCreateDirectory("Workflows", in: rootFD)
         defer { Darwin.close(directory) }
         var written: AssetFileFingerprint?
@@ -4359,7 +4350,7 @@ extension ProjectStore {
                 if destination != nil { try Task.checkCancellation() }
                 guard let asset = assets.first(where: { $0.id == id }),
                       let format = WorkflowMediaFormat.descriptor(asset.mediaType),
-                      Self.workflowHash(try readAssetData(asset, limit: format.maximumBytes)) == reference.sha256 else {
+                      DChecksum.sha256(try readAssetData(asset, limit: format.maximumBytes)) == reference.sha256 else {
                     throw ProjectStoreError.externalModification
                 }
             }
@@ -4401,7 +4392,7 @@ extension ProjectStore {
         try checkLocation()
         var metadata = metadata
         var archive = try editableWorkflow()
-        let hash = Self.workflowHash(data)
+        let hash = DChecksum.sha256(data)
         if let externalLocation {
             guard operationID == "d.asset.import", let source = externalLocation.url,
                   try AssetLocationFiles.read(source, maximum: data.count).data == data else { throw ProjectStoreError.externalModification }
@@ -4585,7 +4576,7 @@ extension ProjectStore {
                 guard let collection else { return }
                 var created = stat()
                 guard fstat(held, &created) == 0 else { throw ProjectFiles.error() }
-                collection.files.append((assetID, filename, held, AssetFileFingerprint(created), Self.workflowHash(data)))
+                collection.files.append((assetID, filename, held, AssetFileFingerprint(created), DChecksum.sha256(data)))
                 held = -1
             }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
@@ -4610,7 +4601,7 @@ extension ProjectStore {
         let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes)
         let inspected = try await VideoMediaInspector.inspect(at: url, expected: expected)
         try checkLocation()
-        guard inspected.contentSHA256 == Self.workflowHash(data) else { throw ProjectStoreError.externalModification }
+        guard inspected.contentSHA256 == DChecksum.sha256(data) else { throw ProjectStoreError.externalModification }
         if let request {
             guard case .video(let actual) = request.input, actual == expected else { throw DIssue("视频请求与检查期望不一致。", code: "project.failure.videoRequestInspectionMismatch") }
         }
@@ -4635,7 +4626,7 @@ extension ProjectStore {
     }
 
     private func verifyWorkflowDigest(_ data: Data, reference: WorkflowAssetReference) throws {
-        guard Self.workflowHash(data) == reference.sha256 else {
+        guard DChecksum.sha256(data) == reference.sha256 else {
             throw DIssue("原始资产已改变；停止执行，未重新绑定新内容。", code: "project.failure.originalAssetChanged")
         }
     }
@@ -4648,7 +4639,7 @@ extension ProjectStore {
         guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw DIssue("此素材格式尚不支持只读查看。", code: "project.failure.assetReadOnlyPreviewUnsupported") }
         let bytes = try readAssetData(snapshot.asset, limit: format.maximumBytes, cancellable: true)
         try Task.checkCancellation()
-        let digest = Self.workflowHash(bytes)
+        let digest = DChecksum.sha256(bytes)
         let expected = reference?.sha256 ?? snapshot.record?.reference.sha256 ?? snapshot.asset.metadata.imageContentSHA256
             ?? snapshot.asset.metadata.audio?.contentSHA256 ?? snapshot.asset.metadata.video?.contentSHA256 ?? snapshot.asset.metadata.pitch?.contentSHA256
         guard expected == nil || expected == digest else { throw DIssue("素材内容与固定版本不符；未登记或替换内容。", code: "project.failure.assetFixedVersionMismatch") }
@@ -4739,14 +4730,14 @@ extension ProjectStore {
                 if let asset = manifest.assets.first(where: { $0.id == assetID }) {
                     guard let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue("素材格式不支持。", code: "project.failure.assetFormatUnsupported") }
                     let bytes = try readAssetData(asset, limit: format.maximumBytes)
-                    guard (assetID != id || expected == nil || (expected?.sha256 == Self.workflowHash(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), Self.workflowHash(bytes) == record.reference.sha256 else { throw DIssue("已发布素材改变，拒绝重新绑定。", code: "project.failure.publishedAssetChangedRebindingRefused") }
+                    guard (assetID != id || expected == nil || (expected?.sha256 == DChecksum.sha256(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), DChecksum.sha256(bytes) == record.reference.sha256 else { throw DIssue("已发布素材改变，拒绝重新绑定。", code: "project.failure.publishedAssetChangedRebindingRefused") }
                 } else { throw DIssue("素材不存在。", code: "project.failure.assetMissing") }
                 return record.reference
             }
             guard let asset = manifest.assets.first(where: { $0.id == assetID }),
                   let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue("此素材不属于当前已适配的格式。", code: "project.failure.assetFormatNotAdapted") }
             let data = try readAssetData(asset, limit: format.maximumBytes)
-            let digest = Self.workflowHash(data)
+            let digest = DChecksum.sha256(data)
             guard assetID != id || expected == nil || (expected?.sha256 == digest && expected?.registeredReference == nil) else { throw DIssue("Dragged original bytes changed before registration.", code: "project.failure.draggedOriginalBytesChangedBeforeRegistration") }
             if let expected = asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ?? asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256, expected != digest {
                 throw DIssue("已登记原件的摘要改变；未将新内容冒充原件。", code: "project.failure.registeredOriginalDigestChanged")
@@ -4806,7 +4797,7 @@ extension ProjectStore {
         let id = UUID(), url = try stageWorkflowMedia(data, assetID: id, suffix: format.suffix, limit: format.maximumBytes)
         let metadata = try await VideoMediaInspector.inspectImported(at: url)
         try checkLocation()
-        guard metadata.contentSHA256 == Self.workflowHash(data) else { throw ProjectStoreError.externalModification }
+        guard metadata.contentSHA256 == DChecksum.sha256(data) else { throw ProjectStoreError.externalModification }
         return try publishWorkflowAsset(data: data, mediaType: "video/mp4", metadata: .init(), name: source.lastPathComponent,
             parents: [], operationID: "d.asset.import", stepID: nil, request: nil, details: ["origin": "explicit-file-snapshot"],
             assetID: id, checkpoint: nil, verifiedVideo: metadata, externalLocation: placement)
@@ -5051,7 +5042,7 @@ extension ProjectStore {
         let packageName = name + "-" + exportID.uuidString + ".dexport"
         let destination = directory.appendingPathComponent(packageName, isDirectory: true)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let receipt = WorkflowExportReceipt(id: exportID, names: files.map(\.0), hashes: files.map { Self.workflowHash($0.1) })
+        let receipt = WorkflowExportReceipt(id: exportID, names: files.map(\.0), hashes: files.map { DChecksum.sha256($0.1) })
         let receiptData = try encoder.encode(receipt)
         var info = stat()
         if fstatat(parent, packageName, &info, AT_SYMLINK_NOFOLLOW) == 0 {
@@ -5112,7 +5103,7 @@ extension ProjectStore {
               before.st_dev == now.st_dev, before.st_ino == now.st_ino else {
             throw ProjectStoreError.externalModification
         }
-        guard renameatx_np(staging, "content", parent, packageName, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(staging, "content", parent, packageName) else {
             if errno == EEXIST { throw ProjectStoreError.alreadyExists(packageName) }
             throw ProjectFiles.error()
         }
@@ -5312,7 +5303,7 @@ extension ProjectStore {
         guard try ProjectFiles.chatEntry(in: rootFD) == entry else {
             throw ProjectStoreError.externalModification
         }
-        guard renameatx_np(rootFD, "quick-chat.json", rootFD, saved, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(rootFD, "quick-chat.json", rootFD, saved) else {
             throw ProjectFiles.error()
         }
         unreadableChatEntry = nil
@@ -5686,7 +5677,7 @@ extension ProjectStore {
         // Notes and chords encode the destination versions of their parents.
         fileprivate func version(assetID: UUID, source: String?, hash: String) -> UUID {
             let key = "\(target.instanceID)/\(target.sourceInstanceID)/\(assetID)/\(source ?? "")/\(hash)"
-            var bytes = Array(SHA256.hash(data: Data(key.utf8)))
+            var bytes = Array(DChecksum.digest(Data(key.utf8)))
             bytes[6] = (bytes[6] & 0x0f) | 0x80
             bytes[8] = (bytes[8] & 0x3f) | 0x80
             return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
@@ -5707,7 +5698,7 @@ extension ProjectStore {
             guard fstat(file.fd, &held) == 0, held.st_nlink == 1, held.st_mode & S_IFMT == S_IFREG,
                   AssetFileFingerprint(held) == file.identity, plainSnapshot(file.fd),
                   let bytes = try? ProjectFiles.read(relative: file.name, in: folder, limit: Int(held.st_size)),
-                  Self.workflowHash(bytes) == file.hash,
+                  DChecksum.sha256(bytes) == file.hash,
                   fstatat(folder, file.name, &named, AT_SYMLINK_NOFOLLOW) == 0, named.st_nlink == 1,
                   named.st_mode & S_IFMT == S_IFREG, AssetFileFingerprint(named) == file.identity else { continue }
             if unlinkat(folder, file.name, 0) == 0 { _ = fsync(folder) }
@@ -5947,7 +5938,7 @@ extension ProjectStore {
                             let data = try root.read(file.path, maximum: 32 * 1024 * 1024)
                             var git = Insecure.SHA1(); git.update(data: Data("blob \(file.size)\0".utf8)); git.update(data: data)
                             guard data.count == file.size,
-                                  git.finalize().map({ String(format: "%02x", $0) }).joined() == file.sha256.lowercased() else {
+                                  DChecksum.hex(git.finalize()) == file.sha256.lowercased() else {
                                 throw ModelLibraryError.integrity("模型配置与固定版本不符：\(file.path)", presentationCode: "model.failure.fixedConfigurationMismatch", arguments: ["path": String(describing: file.path)])
                             }
                             digest = AssetLocationFiles.hash(data)

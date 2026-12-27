@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -414,7 +414,7 @@ enum SingingProviderProtocol {
     ) throws -> ArtifactReference {
         let (data, identity) = try AudioFileSystem.readRegularFile(
             url, label: "Singing output WAV", maximumBytes: 512 * 1024 * 1024)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         guard identity.size >= 0, digest == record.audio.sha256 else {
             throw InferenceFailure.backendFailed("Singing WAV SHA-256 does not match result.json.")
         }

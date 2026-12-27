@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -151,6 +150,6 @@ enum ModelACEPreparation {
         }
         guard keys == Set(tensors.keys) else { throw invalid() }
         return manifest.files.map { .init(path: $0.name, size: $0.size, sha256: $0.sha256) } + [
-            .init(path: "manifest.json", size: UInt64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())]
+            .init(path: "manifest.json", size: UInt64(data.count), sha256: DChecksum.sha256(data))]
     }
 }

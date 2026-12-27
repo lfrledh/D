@@ -529,17 +529,11 @@ private enum AudioSafeFile {
             hasher.update(data: Data(buffer[..<count]))
             offset += count
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return DChecksum.hex(hasher.finalize())
     }
 
     static func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
-        var offset = 0
-        while offset < bytes.count {
-            let count = Darwin.write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-            if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
-            offset += count
-        }
+        try DFileIO.writeAll(bytes, to: descriptor) { _ in AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
     }
 
     private static func open(_ url: URL) throws -> (Int32, AudioFileIdentity) {

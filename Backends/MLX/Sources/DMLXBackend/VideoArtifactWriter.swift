@@ -1,3 +1,4 @@
+import DCore
 import AVFoundation
 import CoreMedia
 import CoreVideo
@@ -151,7 +152,7 @@ internal enum VideoArtifactWriter {
                 frame += 1
                 advanced = true
                 if frame == video.frameCount {
-                    try source.verifyEnd(digest: hexDigest(videoHash.finalize()), expected: video.sha256)
+                    try source.verifyEnd(digest: DChecksum.hex(videoHash.finalize()), expected: video.sha256)
                     input.markAsFinished()
                 }
             }
@@ -167,7 +168,7 @@ internal enum VideoArtifactWriter {
                 offset += count
                 advanced = true
                 if offset == audioCount {
-                    try pcm.source.verifyEnd(digest: hexDigest(pcmHash.finalize()), expected: pcm.sequence.sha256)
+                    try pcm.source.verifyEnd(digest: DChecksum.hex(pcmHash.finalize()), expected: pcm.sequence.sha256)
                     audioInput.markAsFinished()
                 }
             }
@@ -768,9 +769,6 @@ internal enum VideoArtifactWriter {
         reader.error.map { "\(fallback) \($0.localizedDescription)" } ?? fallback
     }
 
-    fileprivate static func hexDigest<D: Sequence>(_ digest: D) -> String where D.Element == UInt8 {
-        digest.map { String(format: "%02x", $0) }.joined()
-    }
 }
 
 private actor FinishSignal {
@@ -1003,7 +1001,7 @@ private final class AnchoredReadFile {
             hasher.update(data: Data(buffer.prefix(amount)))
         }
         guard total == size else { throw VideoMediaError.verification("The MP4 changed length while it was being hashed.") }
-        return VideoArtifactWriter.hexDigest(hasher.finalize())
+        return DChecksum.hex(hasher.finalize())
     }
 
     func validateUnchanged() throws {
@@ -1162,7 +1160,7 @@ internal final class VideoPublication {
             throw VideoMediaError.invalidInput("The destination appeared before publication; it was not overwritten.")
         }
         try deadline.check()
-        guard renameatx_np(directoryFD, temporaryName, parentFD, destination.leaf, UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(directoryFD, temporaryName, parentFD, destination.leaf) else {
             throw VideoMediaError.io("Could not publish the MP4 exclusively: \(SecurePath.errnoText).")
         }
         published = true
@@ -1281,7 +1279,7 @@ internal final class VideoPublication {
               SecurePath.sameVersion(stableVersion, after) else {
             throw VideoMediaError.verification("The published MP4 changed while its digest was calculated.")
         }
-        return VideoArtifactWriter.hexDigest(hasher.finalize())
+        return DChecksum.hex(hasher.finalize())
     }
 
     /// rename(2) legitimately updates ctime. Every content/ownership field that must remain stable

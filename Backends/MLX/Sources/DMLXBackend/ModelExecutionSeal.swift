@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import DInference
 import Foundation
 import MLXVLM
@@ -56,7 +56,7 @@ struct ModelExecutionSeal: Sendable {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(Payload(revision: model.revision, backend: backend, directory: model.directory,
             device: root.device, inode: root.inode, mode: root.mode, files: files))
-        return Self(token: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), files: files)
+        return Self(token: DChecksum.sha256(data), files: files)
     }
     private static func identityToken(_ value: AudioFileSystem.Identity) -> String {
         "\(value.device):\(value.inode):\(value.size):" +

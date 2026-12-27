@@ -195,8 +195,7 @@ final class ModelDirectory: Sendable {
         if replace, try destinationIdentity() != previous {
             throw ModelLibraryError.unsafePath("State destination changed before publication.", presentationCode: "model.failure.stateReplacementRejected")
         }
-        let flags: UInt32 = replace && previous != nil ? 0 : UInt32(RENAME_EXCL)
-        guard renameatx_np(parent, temporary, parent, name, flags) == 0 else { throw Self.failure("提交状态文件", presentationCode: "model.fileFailure.commitState") }
+        guard DFileIO.publish(parent, temporary, parent, name, replacingVerifiedFile: replace && previous != nil) else { throw Self.failure("提交状态文件", presentationCode: "model.fileFailure.commitState") }
         do { try afterRename?() }
         catch { throw ModelAtomicWriteError.publishedButUnsynced(.storage("状态文件已替换，但目录同步未确认：\(error.localizedDescription)")) }
         guard fsync(parent) == 0 else {
@@ -460,8 +459,8 @@ final class ModelDirectory: Sendable {
                 remaining -= UInt64(n)
             }
             let digest: String = file.digestAlgorithm == .sha256
-                ? sha256.finalize().map { String(format: "%02x", $0) }.joined()
-                : gitBlob.finalize().map { String(format: "%02x", $0) }.joined()
+                ? DChecksum.hex(sha256.finalize())
+                : DChecksum.hex(gitBlob.finalize())
             guard digest == file.sha256.lowercased(),
                   try Self.identity(fd, regular: true) == initial else {
                 throw ModelLibraryError.integrity("\(file.digestAlgorithm == .sha256 ? "SHA-256" : "Git blob SHA-1") 校验失败或文件发生变化：\(file.path)", presentationCode: "model.failure.modelDigestMismatch", arguments: ["algorithm": String(describing: file.digestAlgorithm == .sha256 ? "SHA-256" : "Git blob SHA-1"), "path": String(describing: file.path)])
@@ -581,12 +580,7 @@ final class ModelDirectory: Sendable {
     }
     static func write(_ data: Data, to fd: Int32) throws {
         try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if n < 0 && errno == EINTR { continue }
-                guard n > 0 else { throw failure("写入文件，请检查磁盘空间", presentationCode: "model.fileFailure.writeFileCheckSpace") }; offset += n
-            }
+            try DFileIO.writeAll(bytes, to: fd) { _ in failure("写入文件，请检查磁盘空间", presentationCode: "model.fileFailure.writeFileCheckSpace") }
         }
     }
     static func failure(_ action: String, code: Int32 = errno, presentationCode: String? = nil, arguments: [String: String] = [:]) -> ModelLibraryError {

@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import Darwin
 import DInference
 import Foundation
@@ -227,8 +227,7 @@ public actor PitchAnalysisBackend: InferenceBackend {
         try AudioFileSystem.writeExclusive(data, to: pending)
         let runFD = try AudioFileSystem.openDirectory(run, label: "Pitch run directory")
         defer { Darwin.close(runFD) }
-        guard renameatx_np(runFD, "pitch.pending.json", runFD, "pitch.json",
-                           UInt32(RENAME_EXCL)) == 0 else {
+        guard DFileIO.publish(runFD, "pitch.pending.json", runFD, "pitch.json") else {
             throw InferenceFailure.backendFailed(
                 "Cannot atomically publish pitch.json without overwrite: \(String(cString: strerror(errno)))")
         }
@@ -245,7 +244,7 @@ public actor PitchAnalysisBackend: InferenceBackend {
         guard observed == data else {
             throw InferenceFailure.backendFailed("Published pitch candidate bytes changed.")
         }
-        let digest = SHA256.hash(data: observed).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(observed)
         return PublishedCandidate(url: artifact, identity: identity, sha256: digest)
     }
 
@@ -258,7 +257,7 @@ public actor PitchAnalysisBackend: InferenceBackend {
         let (data, identity) = try AudioFileSystem.readRegularFile(
             candidate.url, label: "Failed pitch candidate",
             maximumBytes: UInt64(PitchAnalysisResult.maximumJSONBytes))
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         guard identity == candidate.identity, digest == candidate.sha256,
               Darwin.unlinkat(runFD, "pitch.json", 0) == 0 else {
             throw InferenceFailure.backendFailed(
@@ -413,7 +412,7 @@ struct PitchAdmission: Sendable {
         let (inputData, inputIdentity) = try AudioFileSystem.readRegularFile(
             input, label: "Prepared pitch input", maximumBytes: 7_680_000)
         guard inputData.count == pitch.sampleCount * 4,
-              sha256(inputData) == pitch.inputSHA256 else {
+              DChecksum.sha256(inputData) == pitch.inputSHA256 else {
             throw InferenceFailure.invalidRequest("Prepared pitch input size or digest is incorrect.")
         }
         let finite = inputData.withUnsafeBytes { bytes -> Bool in
@@ -487,13 +486,10 @@ struct PitchAdmission: Sendable {
     static func validateModel(in directory: URL) throws -> AudioFileSystem.Identity {
         let (data, identity) = try AudioFileSystem.readRegularFile(
             directory.appendingPathComponent("model.onnx"), label: "SwiftF0 model.onnx", maximumBytes: 399_114)
-        guard data.count == 399_114, sha256(data) == PitchAnalysisRequest.modelSHA256 else {
+        guard data.count == 399_114, DChecksum.sha256(data) == PitchAnalysisRequest.modelSHA256 else {
             throw InferenceFailure.invalidRequest("SwiftF0 model.onnx digest is incorrect.")
         }
         return identity
     }
 
-    private static func sha256(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
 }

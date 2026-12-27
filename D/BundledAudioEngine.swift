@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import Foundation
@@ -477,13 +478,6 @@ struct BundledAudioEngine: Sendable {
             digest.update(data: block)
         }
         guard count == expected.size else { throw DeploymentError.invalid("file size changed while hashing") }
-        let alphabet = Array("0123456789abcdef".utf8)
-        var encoded = [UInt8]()
-        encoded.reserveCapacity(64)
-        for byte in digest.finalize() {
-            encoded.append(alphabet[Int(byte >> 4)])
-            encoded.append(alphabet[Int(byte & 15)])
-        }
-        return String(decoding: encoded, as: UTF8.self)
+        return DChecksum.hex(digest.finalize())
     }
 }

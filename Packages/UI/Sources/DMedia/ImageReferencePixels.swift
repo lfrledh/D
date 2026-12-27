@@ -1,7 +1,6 @@
 import DCore
 import DDocuments
 import CoreGraphics
-import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -116,7 +115,7 @@ public struct ImageReferencePixels: Sendable {
         let srgb = try colorSpace(CGColorSpace(name: CGColorSpace.sRGB))
         try tagUnprofiled(&image, hasColorDescription: container.hasColorDescription, srgb: srgb)
         let rgb = try render(image, orientation: container.orientation, fit: fit, srgb: srgb)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         return (.init(width: fit.width, height: fit.height, rgb: rgb, sourceSHA256: digest), fit)
     }
 

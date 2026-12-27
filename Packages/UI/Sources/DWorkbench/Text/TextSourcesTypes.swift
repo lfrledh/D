@@ -1,4 +1,3 @@
-import CryptoKit
 import DInference
 import Foundation
 
@@ -51,7 +50,7 @@ public struct TextSourceSnapshot: Codable, Sendable, Equatable, Identifiable {
             throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
         self.id = id; self.revision = revision; self.displayName = displayName; self.bytes = bytes
-        sha256 = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        sha256 = DChecksum.sha256(bytes)
         _ = try validatedText()
     }
 
@@ -69,7 +68,7 @@ public struct TextSourceSnapshot: Codable, Sendable, Equatable, Identifiable {
               }) else {
             throw TextSourcesError.invalid("资料名称无效；这里只保存文件名，不保存绝对路径。", presentationCode: "media.sources.invalid.textSourceNameInvalid")
         }
-        guard sha256 == SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() else {
+        guard sha256 == DChecksum.sha256(bytes) else {
             throw TextSourcesError.invalid("资料摘要与原始内容不符。", presentationCode: "media.sources.invalid.textSourceDigestMismatch")
         }
         let content = bytes.starts(with: [0xEF, 0xBB, 0xBF]) ? bytes.dropFirst(3) : bytes[...]

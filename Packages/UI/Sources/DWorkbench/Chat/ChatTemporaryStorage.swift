@@ -79,7 +79,7 @@ import Foundation
         return data
     }
     nonisolated static func markTemporaryFile(_ file: Int32, in root: Int32, bytes: Data) {
-        guard let tag = proof(file, root, Int64(bytes.count), SHA256.hash(data: bytes)), tag.withUnsafeBytes({
+        guard let tag = proof(file, root, Int64(bytes.count), DChecksum.digest(bytes)), tag.withUnsafeBytes({
             fsetxattr(file, receiptName, $0.baseAddress, $0.count, 0, XATTR_CREATE)
         }) == 0 else {
             log.error("Temporary cache ownership unavailable. Keep files on interrupted close.")

@@ -43,7 +43,7 @@ final class ModelRangeValidator: Sendable {
             guard value.utf8.count >= 2, value.first == "\"", value.last == "\"",
                   value.utf8.dropFirst().dropLast().allSatisfy({ $0 == 33 || (35...126).contains($0) || $0 >= 128 })
             else { return nil }
-            return Data(SHA256.hash(data: Data(value.utf8)))
+            return Data(DChecksum.digest(Data(value.utf8)))
         }
         return digest.withLock { saved in
             if let saved { return saved == strong }

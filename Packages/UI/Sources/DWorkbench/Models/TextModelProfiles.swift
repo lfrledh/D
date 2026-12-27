@@ -478,9 +478,9 @@ public enum TextModelProfiles {
         }
         let digest: String
         if file.algorithm == "sha256" {
-            digest = sha256.finalize().map { String(format: "%02x", $0) }.joined()
+            digest = DChecksum.hex(sha256.finalize())
         } else {
-            digest = gitSHA1.finalize().map { String(format: "%02x", $0) }.joined()
+            digest = DChecksum.hex(gitSHA1.finalize())
         }
         guard digest == file.checksum else { throw VerificationMismatch.digest }
     }

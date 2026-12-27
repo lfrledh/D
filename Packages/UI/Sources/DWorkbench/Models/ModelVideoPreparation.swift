@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -22,7 +21,7 @@ enum ModelVideoPreparation {
               descriptor["schemaVersion"] as? Int == 1, descriptor["profile"] as? String == profile,
               descriptor["modelRevision"] as? String == entry.revision else { throw ModelLibraryError.integrity("Prepared model descriptor differs from its fixed recipe.", presentationCode: "model.failure.preparedDescriptorMismatch") }
         return entry.files.map { ModelFile(path: "model/" + $0.path, size: $0.size, sha256: $0.sha256, digestAlgorithm: $0.digestAlgorithm) }
-            + [.init(path: marker, size: UInt64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())]
+            + [.init(path: marker, size: UInt64(data.count), sha256: DChecksum.sha256(data))]
     }
 
     static func prepare(source: ModelDirectory, entry: ModelCatalogEntry, parent: ModelDirectory,
@@ -87,7 +86,7 @@ enum ModelVideoPreparation {
             try source.validateLocation(); try parent.validateLocation(); try stage.validateLocation()
             try Task.checkCancellation()
             try beforePublish(stage, publishedFiles)
-            guard renameatx_np(parent.descriptor, stageName, parent.descriptor, name, UInt32(RENAME_EXCL)) == 0 else {
+            guard DFileIO.publish(parent.descriptor, stageName, parent.descriptor, name) else {
                 throw ModelDirectory.failure("发布执行包", presentationCode: "model.fileFailure.publishPreparedPackage")
             }
             published = true

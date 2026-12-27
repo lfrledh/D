@@ -1,5 +1,4 @@
 import CoreGraphics
-import CryptoKit
 import Foundation
 import PDFKit
 import Vision
@@ -133,7 +132,7 @@ public enum DocumentTextExtractor {
         let suffix = (fileName as NSString).pathExtension.lowercased()
         let isPDF = data.starts(with: [0x25, 0x50, 0x44, 0x46, 0x2D]) // %PDF-
         let isZIP = data.starts(with: [0x50, 0x4B, 0x03, 0x04])
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
 
         if suffix == "pdf" {
             guard isPDF else { throw DocumentTextExtractionError.formatMismatch }

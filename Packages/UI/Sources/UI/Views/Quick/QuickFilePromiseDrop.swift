@@ -1,3 +1,4 @@
+import DCore
 import AppKit
 import Darwin
 import DWorkbench
@@ -81,12 +82,7 @@ final class QuickDropStagingDirectory: Sendable {
             let n = buffer.withUnsafeMutableBytes { Darwin.read(file, $0.baseAddress, min(remaining, $0.count)) }
             guard n > 0 else { throw n < 0 ? fileError() as Error : CocoaError(.fileReadCorruptFile) }
             try buffer.withUnsafeBytes {
-                var offset = 0
-                while offset < n {
-                    let count = Darwin.write(output, $0.baseAddress?.advanced(by: offset), n - offset)
-                    guard count > 0 else { throw fileError() }
-                    offset += count
-                }
+                try DFileIO.writeAll(UnsafeRawBufferPointer(rebasing: $0[..<n]), to: output) { _ in fileError() }
             }
             remaining -= n
         }

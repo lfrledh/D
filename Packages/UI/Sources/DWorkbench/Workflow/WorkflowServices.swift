@@ -1,4 +1,3 @@
-import CryptoKit
 import DInference
 import Darwin
 import Foundation
@@ -1097,7 +1096,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             try Task.checkCancellation()
             let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent("d-frame-\(UUID().uuidString).png")
-            let digest = SHA256.hash(data: product.data).map { String(format: "%02x", $0) }.joined()
+            let digest = DChecksum.sha256(product.data)
             let reference = VideoFrameReference(url: url, width: product.metadata.width ?? 0,
                 height: product.metadata.height ?? 0, byteCount: UInt64(product.data.count), contentSHA256: digest)
             try reference.validate()

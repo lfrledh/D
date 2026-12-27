@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import DInference
@@ -549,7 +550,7 @@ struct SingingSealedFile: Sendable {
         }
         return (Self(url: location.url, parentURL: location.parent, label: label,
                      parentIdentity: parentIdentity, identity: before,
-                     sha256: hash.finalize().map { String(format: "%02x", $0) }.joined()), retained)
+                     sha256: DChecksum.hex(hash.finalize())), retained)
     }
 
     func confirmUnchanged(

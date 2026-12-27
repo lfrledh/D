@@ -1,6 +1,6 @@
 #if DEBUG
 import AppKit
-import CryptoKit
+import DCore
 import Foundation
 import SwiftUI
 import UI
@@ -44,7 +44,7 @@ struct AudioDeploymentCheck: View {
                     userInfo: [NSLocalizedDescriptionKey: "所选路径不是本次明确指定的引擎，未执行。"])
             }
             let data = try Data(contentsOf: selected, options: .mappedIfSafe)
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let digest = DChecksum.sha256(data)
             guard digest == expectedDigest else {
                 throw NSError(domain: "D.AudioDeployment", code: 2,
                     userInfo: [NSLocalizedDescriptionKey: "执行文件摘要与本次准备不符，未执行。"])

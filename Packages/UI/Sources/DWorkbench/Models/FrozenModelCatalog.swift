@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One bundled, normalized frozen catalog. Missing or damaged resources fail closed.
@@ -26,7 +25,7 @@ enum FrozenModelCatalog {
     // Check the exact release resource separately from the size-independent
     // schema. A partial catalog or a same-count substitution must fail closed.
     static func decode(_ data: Data, expectedSHA256: String) throws -> [ModelCatalogEntry] {
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         guard digest == expectedSHA256 else {
             throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
         }

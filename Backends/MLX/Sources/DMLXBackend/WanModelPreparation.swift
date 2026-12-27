@@ -1,5 +1,5 @@
 import Darwin
-import CryptoKit
+import DCore
 import DInference
 import Foundation
 import CoreFoundation
@@ -265,7 +265,7 @@ private extension WanModelPreparation {
             let url = destination.appendingPathComponent(resource.preparedPath)
             let (data, identity) = try AudioFileSystem.readRegularFile(url, label: "Wan tokenizer", maximumBytes: resource.size)
             guard data.count == resource.size,
-                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == resource.sha256 else { throw invalidMarker() }
+                  DChecksum.sha256(data) == resource.sha256 else { throw invalidMarker() }
             files.append((url, identity))
         }
         guard try regularIdentity(marker, label: "Wan completion marker") == markerIdentity,

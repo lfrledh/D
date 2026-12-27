@@ -1,5 +1,5 @@
 import AppKit
-import CryptoKit
+import DCore
 import Foundation
 import SwiftUI
 
@@ -98,7 +98,7 @@ enum WorkbenchNoticeReader {
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? .max) <= 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         let bytes = try Data(contentsOf: url)
         guard bytes.count <= 1024 * 1024, file.byteCount.map({ $0 == bytes.count }) ?? true,
-              file.sha256.map({ $0 == SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }) ?? true,
+              file.sha256.map({ $0 == DChecksum.sha256(bytes) }) ?? true,
               let text = String(data: bytes, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
         return text
     }

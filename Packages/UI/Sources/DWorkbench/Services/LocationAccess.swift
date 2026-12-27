@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import Darwin
 
 /// Opaque local directory identity. A display label or a saved path cannot
@@ -19,7 +18,7 @@ enum WorkflowDirectoryIdentity {
             }
         }
         let key = [uuid, String(info.st_ino), String(info.st_birthtimespec.tv_sec), String(info.st_birthtimespec.tv_nsec)]
-        return SHA256.hash(data: Data(key.joined(separator: ":").utf8)).map { String(format: "%02x", $0) }.joined()
+        return DChecksum.sha256(Data(key.joined(separator: ":").utf8))
     }
 }
 

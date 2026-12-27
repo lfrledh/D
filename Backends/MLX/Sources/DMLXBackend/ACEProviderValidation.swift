@@ -1,4 +1,4 @@
-import CryptoKit
+import DCore
 import DInference
 import Foundation
 
@@ -50,7 +50,7 @@ enum ACEInputValidation {
                 index += 4
             }
         }
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = DChecksum.sha256(data)
         guard digest == reference.sha256 else {
             throw InferenceFailure.invalidRequest("ACE input SHA-256 changed.")
         }

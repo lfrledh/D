@@ -127,7 +127,7 @@ public enum ModelNodeCatalog {
             "Backends/MLX/Sources/DMLXBackend/ImageArtifactStore.swift",
             "Sources/DInference/ImageExecutionCapability.swift",
             "Sources/DInference/ImageReference.swift",
-            "Packages/UI/Sources/DWorkbench/Media/ImageReferencePixels.swift",
+            "Packages/UI/Sources/DMedia/ImageReferencePixels.swift",
             "docs/MODEL_SUPPORT_AND_RELEASE.zh-CN.md"
         ]
     )

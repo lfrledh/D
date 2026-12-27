@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Annotation ownership only. No field is written into a frozen run or its values.
@@ -22,7 +21,7 @@ public struct WorkflowValueIdentity: Sendable, Equatable {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(Payload(version: 1, project: projectID, instance: instanceID,
             call: call, port: port, candidate: candidateID, itemID: itemID, sourceVersion: sourceVersion, value: value))
-        storageKey = "runtime-value-v1:" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        storageKey = "runtime-value-v1:" + DChecksum.sha256(bytes)
     }
     public static func isStorageKey(_ key: String) -> Bool {
         let prefix = "runtime-value-v1:"
