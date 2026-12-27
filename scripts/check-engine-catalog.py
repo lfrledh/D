@@ -73,8 +73,8 @@ def main():
     args = parser.parse_args()
     payload = collect(ROOT)
     if any(payload["catalog"].values()):
-        # The Xcode script sandbox grants write access to this phase's declared
-        # output directory only. Keep swiftc's intermediates and cache under it.
+        # Keep ephemeral compiler files in the target's Xcode TEMP_DIR.
+        # DERIVED_FILE_DIR is reserved for declared outputs, not scratch space.
         scratch = os.environ.get("D_CATALOG_SCRATCH")
         if scratch:
             Path(scratch).mkdir(exist_ok=True)

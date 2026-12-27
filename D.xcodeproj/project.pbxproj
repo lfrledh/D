@@ -312,12 +312,10 @@
 				"$(D_DEVELOPMENT_RESOURCES)/",
 			);
 			name = "Verify development engines";
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/EngineCatalogCheck/",
-			);
+			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\nexport D_CATALOG_SCRATCH=\"$SCRIPT_OUTPUT_FILE_0\"\n/usr/bin/python3 \"$SRCROOT/scripts/check-engine-catalog.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
+			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\nexport D_CATALOG_SCRATCH=\"$TEMP_DIR/EngineCatalogCheck\"\n/usr/bin/python3 \"$SRCROOT/scripts/check-engine-catalog.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
