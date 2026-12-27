@@ -251,7 +251,9 @@ struct WorkflowBaseline02Tests {
         #expect(abs(initialDocument.frame.height - initialLayout.contentSize.height) < 1)
         #expect(initialProbe.navigationID == nil)
         if !outsideExtent {
-            host.frame.size = .init(width: 1240, height: 760)
+            // Resize the owner. Resizing just its content view gets undone when
+            // mount case 3 reattaches the host, invalidating the canvas AX tree.
+            window.setContentSize(NSSize(width: 1240, height: 760))
             for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
             #expect(abs(try #require(observed).visibleRawCenter.x - 520) < 1)
             #expect(abs(try #require(observed).visibleRawCenter.y - 280) < 1)
@@ -284,6 +286,7 @@ struct WorkflowBaseline02Tests {
             window.contentView = host
             HostingControlClick.pumpRunLoop(for: 0.3)
             try #require(probe.window === window)
+            #expect(host.bounds.size == (outsideExtent ? NSSize(width: 1080, height: 612) : NSSize(width: 1240, height: 760)))
         }
         let hand = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
         if hand.selected != true {
