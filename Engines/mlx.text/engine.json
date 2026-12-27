@@ -1,0 +1,9 @@
+{
+  "id": "mlx.text",
+  "version": 1,
+  "mode": "native",
+  "tasks": [
+    "text.generate"
+  ],
+  "converters": {}
+}

@@ -139,6 +139,9 @@ public struct EngineParameter: Codable, Equatable, Sendable {
     public let type: Kind
     public let group: Group
     public let unit: String?
+    /// An opt-in field has an initial editor value but remains absent until selected.
+    /// A missing seed or sampling penalty is not the same operation as sending zero.
+    public let optional: Bool?
     public let `default`: EngineScalar
     public let min, max: Decimal?
     public let multipleOf: Int64?
@@ -230,13 +233,13 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
 
     private var defaults: [String: EngineScalar] {
         var result = [String: EngineScalar]()
-        for p in parameters { result[p.id] = p.default }
+        for p in parameters where p.optional != true { result[p.id] = p.default }
         return result
     }
 
     func resolve(_ values: [String: EngineScalar], counts: [String: Int], checkingDefaults: Bool = false) throws -> [String: EngineScalar] {
         let defaults = self.defaults
-        try requireModel(Set(values.keys).isSubset(of: defaults.keys)
+        try requireModel(Set(values.keys).isSubset(of: parameters.map(\.id))
             && Set(counts.keys).isSubset(of: inputs.keys), "unsupported field")
         var result = defaults.merging(values) { _, new in new }
         var required = Set(inputs.filter { $0.value.required }.keys)

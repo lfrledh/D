@@ -5,9 +5,10 @@ import Foundation
 /// This catalog neither discovers installations nor validates or submits inference requests.
 public enum ModelNodeCatalog {
     public static let entries: [ModelNodeDescriptor] = DeclaredModel.supplied.filter { $0.id == ModelCatalog.flux2ID }.map(imageDetails) + TextModelProfiles.legacySpecifications.compactMap { spec -> ModelNodeDescriptor? in
-        guard let validation = spec.validationKey else { return nil }
-        return qwen(id: spec.profile.id, repository: spec.profile.repository, title: spec.profile.displayTitle, revision: spec.profile.revision,
-             availability: .workbench, validation: validation)
+        guard let validation = spec.validationKey,
+              let model = DeclaredModel.supplied.first(where: { $0.id == spec.catalogID }),
+              model.revision == spec.profile.revision, model.repository == spec.profile.repository else { return nil }
+        return textDetails(model, id: spec.profile.id, availability: .workbench, validation: validation)
     } + [
         stableAudio(profile: "sm-music", title: "Stable Audio 3 · Small Music",
                     maximumDuration: 120, availability: .workbench,
@@ -24,16 +25,16 @@ public enum ModelNodeCatalog {
         wan21
     ] + externalVideoEntries + ReleaseModelDescriptors.entries
 
-    private static func qwen(id: String, repository: String, title: String, revision: String,
+    private static func textDetails(_ model: EngineDeclaration, id: String,
                              availability: ModelNodeAvailability, validation: String) -> ModelNodeDescriptor {
         ModelNodeDescriptor(
             id: id,
             modality: .text,
-            title: title,
+            title: model.display.name,
             summary: "modelNode.owned.c010",
-            modelIdentity: repository,
-            revision: revision,
-            engine: "mlx.text · MLX / MLXLLM / MLXLMCommon 3.31.4 · qwen2-text/1",
+            modelIdentity: model.repository,
+            revision: model.revision,
+            engine: model.display.engineLabel ?? model.engine.id,
             device: "modelNode.owned.c011",
             precision: "modelNode.owned.c012",
             availability: availability,
@@ -70,8 +71,8 @@ public enum ModelNodeCatalog {
                 "Packages/UI/Sources/DWorkbench/Text/TextDraftSession.swift",
                 "Packages/UI/Sources/DWorkbench/Text/TextSourcesContext.swift",
                 "Sources/DInference/TextExecutionCapability.swift",
-                "Backends/MLX/Sources/DMLXBackend/MLXTextBackend.swift",
-                "Backends/MLX/Sources/DMLXBackend/LocalModelInventory.swift",
+                "Engines/\(model.engine.id)/Sources/TextEngine.swift",
+                "Models/\(model.id)/model.json",
                 "docs/MODEL_SUPPORT_AND_RELEASE.zh-CN.md"
             ]
         )

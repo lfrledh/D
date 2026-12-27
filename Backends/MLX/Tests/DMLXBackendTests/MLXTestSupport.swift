@@ -1,5 +1,5 @@
 import DInference
-import DMLXBackend
+@testable import DMLXBackend
 import DRuntime
 import Foundation
 import Testing
@@ -59,7 +59,7 @@ struct TemporaryModelDirectory {
 
 func mlxRequest(directory: URL, id: UUID = UUID(), maxTokens: Int = 16,
                 prompt: String = "Answer in one short sentence: What is two plus two?") -> InferenceRequest {
-    InferenceRequest(id: id, model: ModelReference(directory: directory, revision: "acceptance-fixture"),
+    InferenceRequest(id: id, model: ModelReference(directory: directory, revision: nil),
                      input: .text(TextRequest(prompt: prompt, maxTokens: maxTokens, temperature: 0)))
 }
 
@@ -243,6 +243,13 @@ func expectNoLateOutputs(_ entries: [MLXTraceEntry], sourceLocation: SourceLocat
 
 func expectAdmissionRejected(_ backend: MLXTextBackend, _ request: InferenceRequest,
                              sourceLocation: SourceLocation = #_sourceLocation) async {
+    // Check malformed metadata itself, not merely the lack of a signed declaration.
+    do {
+        _ = try LocalModelInventory.inspect(request, capability: backend.executionCapability,
+                                             cacheLimitBytes: MLXBackendConfiguration().cacheLimitBytes)
+        Issue.record("Invalid metadata passed inspection", sourceLocation: sourceLocation)
+    } catch InferenceFailure.invalidRequest {
+    } catch { Issue.record("Expected metadata rejection, received \(error)", sourceLocation: sourceLocation) }
     do {
         _ = try await backend.estimate(request)
         Issue.record("Invalid model/request unexpectedly passed admission", sourceLocation: sourceLocation)

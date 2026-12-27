@@ -6,12 +6,14 @@ import MLXLMCommon
 
 /// A local-only, per-run Qwen2 backend. One instance belongs to one InferenceRuntime.
 /// The runtime owns cancellation and calls release after execute has completely drained.
-public actor MLXTextBackend: InferenceExecutionPlanning {
-    public nonisolated let descriptor = BackendDescriptor(
-        id: "mlx.text", version: "0.1.3+mlx-0.31.4.d1.lm-3.31.4", capabilities: [.textGeneration])
+public actor TextEngine: ModelEngine {
+    static let id = "mlx.text"
+    static let descriptor = BackendDescriptor(
+        id: id, version: "1", capabilities: [.textGeneration])
     public nonisolated let executionCapability: TextExecutionCapability
 
-    private let configuration: MLXBackendConfiguration
+    private let nextSeed: @Sendable () -> UInt64
+    let configuration: MLXBackendConfiguration
     private let observer: @Sendable (MLXLifecycleEvent) async -> Void
     private var container: ModelContainer?
     private var lease: UUID?
@@ -20,8 +22,9 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
     private var executing = false
     private var releasing = false
 
-    public init(configuration: MLXBackendConfiguration = .init(),
-                observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
+    init(configuration: MLXBackendConfiguration,
+         nextSeed: @escaping @Sendable () -> UInt64 = { UInt64.random(in: .min ... .max) },
+         observer: @escaping @Sendable (MLXLifecycleEvent) async -> Void = { _ in }) throws {
         guard (1...32768).contains(configuration.maximumPromptTokens),
               (1...8192).contains(configuration.maximumOutputTokens),
               (0...1024 * 1024 * 1024).contains(configuration.cacheLimitBytes) else {
@@ -31,47 +34,12 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
             maximumPromptTokens: configuration.maximumPromptTokens,
             maximumOutputTokens: configuration.maximumOutputTokens)
         self.configuration = configuration
+        self.nextSeed = nextSeed
         self.observer = observer
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        return ResourceEstimate(peakBytes: try LocalModelInventory.inspect(
-            request, capability: executionCapability,
-            cacheLimitBytes: configuration.cacheLimitBytes).estimatedPeakBytes)
-    }
-
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        let inventory = try LocalModelInventory.inspect(request, capability: executionCapability,
-            cacheLimitBytes: configuration.cacheLimitBytes)
-        guard let files = inventory.fileSet else {
-            throw InferenceFailure.invalidRequest("Layered Qwen2 requires an exact supported revision.")
-        }
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: Array(files.files.keys))
-    }
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
-            strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .layered, plan.strategyVersion == 1,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved Qwen2 model files changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let request = try arguments(for: job, mode: job.invocation.residency)
         guard !executing, lease == nil else {
             throw InferenceFailure.backendFailed("Backend execution requires release of the preceding run.")
         }
@@ -85,18 +53,17 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
         let layered = input.loadingStrategy == .ssdLayered
-        let admitted = layered ? try planSeal(request) : nil
-        if let expectedPlan, admitted?.token != expectedPlan.modelIdentityToken {
-            throw InferenceFailure.inputIntegrityChanged("Approved Qwen2 model changed before execution.")
+        guard let files = inventory.fileSet, declaration.revision == job.model.revision else {
+            throw InferenceFailure.invalidRequest("Text model file identity")
         }
-        let selectedModel = request.model, selectedBackend = descriptor
-        let selectedNames = inventory.fileSet.map { Array($0.files.keys) } ?? []
+        let selectedModel = request.model, selectedNames = Array(files.files.keys)
         let confirm: @Sendable () throws -> Void = {
-            if let admitted, try ModelExecutionSeal.capture(selectedModel, backend: selectedBackend,
-                names: selectedNames).token != admitted.token {
-                throw InferenceFailure.inputIntegrityChanged("Qwen2 files changed during layered execution.")
+            if try ModelExecutionSeal.capture(selectedModel, backend: Self.descriptor,
+                names: selectedNames).token != job.seal {
+                throw InferenceFailure.inputIntegrityChanged("Text model changed during execution.")
             }
         }
+        try confirm()
         let token = UUID()
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
@@ -114,16 +81,15 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
             // Model initialization and stochastic sampling use a per-run RNG state.
             // The vendored MLX core separately fixes lazy-array assignment ownership;
             // per-run RNG isolation is not a substitute for that core lifetime fix.
-            let randomSeed = UInt64.random(in: .min ... .max)
+            let randomSeed = nextSeed()
             let randomState = MLXRandom.RandomState(seed: randomSeed)
-            let factory = inventory.fileSet.map {
-                LLMModelFactory(typeRegistry: LLMTypeRegistry.shared, modelRegistry: LLMRegistry.shared,
-                                fileSelection: $0.selection, layeredQwen2: layered, admissionValidator: confirm)
-            } ?? LLMModelFactory.shared
+            let factory = LLMModelFactory(typeRegistry: LLMTypeRegistry.shared, modelRegistry: LLMRegistry.shared,
+                                fileSelection: files.selection, layeredQwen2: layered, admissionValidator: confirm)
             let loaded = try await withRandomState(randomState) {
                 try await factory.loadContainer(
                     from: inventory.directory, using: LocalTokenizerLoader(fileSet: inventory.fileSet))
             }
+            try confirm()
             container = loaded
             await observer(MLXLifecycleEvent(runID: request.id, phase: .loaded))
             try Task.checkCancellation()
@@ -161,6 +127,7 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
                     return try await withTaskCancellationHandler {
                         do {
                             var completion: GenerateCompletionInfo?
+                            var answer = ""
                             var tokens = [Int]()
                             var decoder = IncrementalTextDecoder()
                             let toolCalls = ToolCallProcessor(format: context.configuration.toolCallFormat ?? .json)
@@ -171,6 +138,7 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
                                     tokens.append(token)
                                     if let delta = try decoder.consume(context.tokenizer.decode(tokenIds: tokens)),
                                        let text = toolCalls.processChunk(delta), !text.isEmpty {
+                                        answer += text
                                         try await emit(.textDelta(text))
                                     }
                                     if !toolCalls.toolCalls.isEmpty {
@@ -186,9 +154,11 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
                             }
                             if let delta = try decoder.consume(context.tokenizer.decode(tokenIds: tokens), final: true),
                                let text = toolCalls.processChunk(delta), !text.isEmpty {
+                                answer += text
                                 try await emit(.textDelta(text))
                             }
                             if let trailing = toolCalls.processEOS(returnBufferedText: true), !trailing.isEmpty {
+                                answer += trailing
                                 try await emit(.textDelta(trailing))
                             }
                             if !toolCalls.toolCalls.isEmpty {
@@ -213,7 +183,8 @@ public actor MLXTextBackend: InferenceExecutionPlanning {
                                 "executionProfileRevision": String(inventory.profile.revision),
                                 "maximumPromptTokens": String(inventory.maximumPromptTokens),
                                 "maximumOutputTokens": String(input.maxTokens),
-                            ])
+                            ], textResponse: TextResponse(rawText: answer, finalText: answer,
+                                finishReason: TextFinishReason(rawValue: stopReason) ?? .incomplete))
                         } catch {
                             generationTask.cancel()
                             await generationTask.value

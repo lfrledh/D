@@ -1,0 +1,190 @@
+{
+  "id": "qwen25-1.5b-q4",
+  "repository": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+  "revision": "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
+  "files": [
+    {
+      "path": "README.md",
+      "size": 748,
+      "sha256": "0a8005b4dede12c63ec8edfaa107c2e5af23cdef",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "added_tokens.json",
+      "size": 605,
+      "sha256": "482ced4679301bf287ebb310bdd1790eb4514232",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "config.json",
+      "size": 784,
+      "sha256": "d2741b5d6d48fa6f2ada841a2d6deb8a20137e5f",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "merges.txt",
+      "size": 1671853,
+      "sha256": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 868628559,
+      "sha256": "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "size": 51569,
+      "sha256": "87eb58d416654c6c0ef987be30f6981a3176ffae",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "special_tokens_map.json",
+      "size": 613,
+      "sha256": "ac23c0aaa2434523c494330aeb79c58395378103",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 7031673,
+      "sha256": "d24314ef7f0afd1b678c2e24c767e19f24f86b0e",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 7308,
+      "sha256": "482ccbc1096b0e9400e86e33f189681c2aebdab9",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "vocab.json",
+      "size": 2776833,
+      "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "digestAlgorithm": "gitBlobSHA1"
+    }
+  ],
+  "display": {
+    "family": "Qwen2.5",
+    "name": "Qwen2.5 1.5B Instruct · 4-bit",
+    "precision": "4-bit",
+    "purposeKey": "workflow.operation.d.model.language.title",
+    "engineLabel": "mlx.text · MLX / MLXLLM / MLXLMCommon 3.31.4 · qwen2-text/1",
+    "parameterCount": 1540000000
+  },
+  "engine": {
+    "id": "mlx.text",
+    "minVersion": 1,
+    "config": {
+      "bits": 4,
+      "groupSize": 64,
+      "profile": "qwen2-text"
+    }
+  },
+  "tasks": [
+    {
+      "task": "text.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        }
+      },
+      "output": {
+        "format": "text/plain"
+      },
+      "parameters": [
+        {
+          "id": "maximumPromptTokens",
+          "type": "integer",
+          "default": 2048,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.language.field.maximumPromptTokens",
+          "min": 1,
+          "max": 32768,
+          "unit": "tokens",
+          "optional": true
+        },
+        {
+          "id": "maximumOutputTokens",
+          "type": "integer",
+          "default": 256,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.maximumOutputTokens",
+          "min": 1,
+          "max": 8192,
+          "unit": "tokens"
+        },
+        {
+          "id": "temperature",
+          "type": "decimal",
+          "default": 0.7,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.temperature",
+          "min": 0
+        },
+        {
+          "id": "topP",
+          "type": "decimal",
+          "default": 0.95,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.topP",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "topK",
+          "type": "integer",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen35-9b.field.topK",
+          "min": 0,
+          "optional": true
+        },
+        {
+          "id": "minP",
+          "type": "decimal",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen35-9b.field.minP",
+          "min": 0,
+          "max": 1,
+          "optional": true
+        },
+        {
+          "id": "presencePenalty",
+          "type": "decimal",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen35-9b.field.presencePenalty",
+          "min": -2,
+          "max": 2,
+          "optional": true
+        },
+        {
+          "id": "repetitionPenalty",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.qwen35-9b.field.repetitionPenalty",
+          "min": 0,
+          "optional": true
+        }
+      ]
+    }
+  ],
+  "residency": [
+    "full",
+    "low"
+  ],
+  "memory": {
+    "baseBytes": 536870912,
+    "kvElementBytes": 4,
+    "prefillTokens": 512
+  },
+  "preparation": [],
+  "offered": true,
+  "verification": [
+    "RELEASE_MODEL_MATRIX.zh-CN.md",
+    "ModelNodes/Text/qwen25-1.5b-q4/node.json@02014c2ab43d63c63838376092e75a31343946a7156587182e8fedca34980eab"
+  ]
+}

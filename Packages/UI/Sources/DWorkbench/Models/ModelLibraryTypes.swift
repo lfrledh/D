@@ -165,7 +165,9 @@ public enum WorkbenchModelAvailability {
     }
 
     public static func offers(descriptorID: String) -> Bool {
-        if let model = DeclaredModel.supplied.first(where: { $0.id == descriptorID }) { return model.offered }
+        if let model = DeclaredModel.supplied.first(where: { $0.id == descriptorID || $0.repository == descriptorID }) {
+            return model.offered
+        }
         if descriptorID == FluxDevRegistration.id { return FluxDevRegistration.offered }
         if let text = CompiledTextRegistration.all.first(where: { $0.id == descriptorID }) { return text.offered }
         if let image = CompiledImageRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }

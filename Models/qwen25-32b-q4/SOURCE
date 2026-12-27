@@ -1,0 +1,54 @@
+{
+  "manifest": "https://huggingface.co/mlx-community/Qwen2.5-32B-Instruct-4bit/tree/2938092373e5f97b95538884112085364c2da315",
+  "acquisition": {
+    "version": 1,
+    "checkedAt": "2026-10-26",
+    "commercialUse": "permittedWithConditions",
+    "licenseFee": "royaltyFreeWithinTerms",
+    "access": "publicRepository",
+    "summaryKey": "modelAcquisition.summary.quantizedApache",
+    "components": [
+      {
+        "id": "weights",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.apache",
+        "sources": [
+          {
+            "url": "https://huggingface.co/mlx-community/Qwen2.5-32B-Instruct-4bit/raw/2938092373e5f97b95538884112085364c2da315/README.md",
+            "sha256": "bd83290d21af83f3d47149e1ddc44f0fdfb8e108bb7d6c68ae1e68b20334851b",
+            "revision": "2938092373e5f97b95538884112085364c2da315",
+            "evidence": "fixedPublisherModelCard"
+          }
+        ]
+      },
+      {
+        "id": "declared-upstream",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen2.5-32B-Instruct/raw/5ede1c97bbab6ce5cda5812749b4c0bdf79b18dd/LICENSE",
+            "revision": "5ede1c97bbab6ce5cda5812749b4c0bdf79b18dd",
+            "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      },
+      {
+        "id": "readme-disagreement",
+        "scopes": [
+          "weights"
+        ],
+        "license": null,
+        "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
+        "sources": []
+      }
+    ]
+  }
+}

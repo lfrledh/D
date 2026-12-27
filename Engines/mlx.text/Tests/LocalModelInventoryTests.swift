@@ -1,5 +1,5 @@
 import DInference
-import DMLXBackend
+@testable import DMLXBackend
 import Foundation
 import Testing
 
@@ -13,7 +13,9 @@ struct LocalModelInventoryTests {
         try fixture.writeFakeWeights()
         let trace = MLXTestTrace()
         let backend = try MLXTextBackend(observer: { await trace.lifecycle($0) })
-        let estimate = try await backend.estimate(mlxRequest(directory: fixture.url))
+        let request = mlxRequest(directory: fixture.url)
+        let estimate = ResourceEstimate(peakBytes: try LocalModelInventory.inspect(request, limits: .init()).estimatedPeakBytes)
+        await #expect(throws: InferenceFailure.self) { try await backend.estimate(request) }
         #expect(estimate.peakBytes > 1024)
         #expect(estimate.confidence == .estimated)
         #expect(await trace.entries().isEmpty)
@@ -147,7 +149,7 @@ struct LocalModelInventoryTests {
         if stringFactor {
             // The strict decoder must not coerce an upstream-accepted string to a numeric factor.
             do {
-                _ = try await backend.estimate(mlxRequest(directory: fixture.url))
+                _ = try LocalModelInventory.inspect(mlxRequest(directory: fixture.url), limits: .init())
                 Issue.record("String-valued rope factor unexpectedly passed admission")
             } catch DecodingError.typeMismatch(let type, _) {
                 #expect(ObjectIdentifier(type) == ObjectIdentifier(Float.self))

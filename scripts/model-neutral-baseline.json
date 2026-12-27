@@ -1,6 +1,6 @@
 {
   "D/AppModelModules.swift": 9,
-  "D/AppSessionFactory.swift": 17,
+  "D/AppSessionFactory.swift": 16,
   "D/BundledAudioEngine.swift": 41,
   "D/WorkbenchBootstrap.swift": 21,
   "Packages/UI/Sources/DWorkbench/Audio/AudioCreationDraft.swift": 3,
@@ -20,7 +20,7 @@
   "Packages/UI/Sources/DWorkbench/Models/ModelWanPreparation.swift": 16,
   "Packages/UI/Sources/DWorkbench/Models/TextModelProfiles.swift": 6,
   "Packages/UI/Sources/DWorkbench/Models/TextNodeIndex.generated.swift": 49,
-  "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeCatalog.swift": 49,
+  "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeCatalog.swift": 46,
   "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeExternalVideoCatalog.swift": 6,
   "Packages/UI/Sources/DWorkbench/Nodes/ModelParameterScale.swift": 33,
   "Packages/UI/Sources/DWorkbench/Nodes/ReleaseModelDescriptors.swift": 8,

@@ -155,6 +155,21 @@ private struct Fixture {
         #expect(job?.invocation.residency == (budget == 64 ? .low : .full))
     }
 
+    @Test func missingOptInIsDifferentFromExplicitZero() throws {
+        let spec = try definition(.image, model: "fixture", engine: "test") {
+            $0.replacingOccurrences(of: "\"type\":\"seed\"", with: "\"type\":\"seed\",\"optional\":true")
+        }
+        try spec.validate(engines: ["test": 2], keys: keys)
+        let folder = FileManager.default.temporaryDirectory
+        let ports: [String: [EngineInputValue]] = ["prompt": [.text("hello")]]
+        let unset = try spec.invocation(for: .image, inputs: ports, parameters: [:], outputDirectory: folder)
+        let zero = try spec.invocation(for: .image, inputs: ports, parameters: ["seed": .number(0)], outputDirectory: folder)
+        #expect(unset.seed == nil && zero.seed == 0)
+        #expect(throws: InferenceFailure.self) {
+            _ = try spec.invocation(for: .image, inputs: ports, parameters: ["seed": .number(-1)], outputDirectory: folder)
+        }
+    }
+
     @Test func explicitFolderNeverInventsAnInstallation() throws {
         let value = try Fixture(.image)
         let request = try InferenceRequest(

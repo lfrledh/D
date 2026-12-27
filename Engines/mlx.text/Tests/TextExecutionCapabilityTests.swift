@@ -29,8 +29,8 @@ struct TextExecutionCapabilityTests {
                 maxTokens: 16,
                 execution: TextExecutionSelection(profile: TextExecutionCapability.qwen2Profile,
                                                   maximumPromptTokens: 32))))
-        let legacyEstimate = try await backend.estimate(legacy)
-        let selectedEstimate = try await backend.estimate(selected)
+        let legacyEstimate = ResourceEstimate(peakBytes: try LocalModelInventory.inspect(legacy, limits: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256)).estimatedPeakBytes)
+        let selectedEstimate = ResourceEstimate(peakBytes: try LocalModelInventory.inspect(selected, limits: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256)).estimatedPeakBytes)
         #expect(selectedEstimate.peakBytes < legacyEstimate.peakBytes)
 
         let unknown = InferenceRequest(
@@ -41,6 +41,7 @@ struct TextExecutionCapabilityTests {
                 execution: TextExecutionSelection(
                     profile: ExecutionProfileReference(identifier: "unknown-text", revision: 1),
                     maximumPromptTokens: 32))))
+        #expect(throws: InferenceFailure.self) { try LocalModelInventory.inspect(unknown, limits: .init()) }
         await #expect(throws: (any Error).self) { try await backend.estimate(unknown) }
     }
 
