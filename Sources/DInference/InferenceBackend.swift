@@ -63,11 +63,13 @@ public struct ArtifactReference: Sendable, Codable, Equatable {
 }
 
 /// A real external-video transition, independent of the diffusion step count.
-public enum VideoGenerationPhase: Sendable, Equatable {
+public enum VideoGenerationPhase: Codable, Sendable, Equatable {
     case loading, decoding, writing
 }
 
-public enum InferenceOutput: Sendable, Equatable {
+public enum InferenceOutput: Codable, Sendable, Equatable {
+    case stage(String)
+    case measurement(name: String, value: Double)
     case textDelta(String)
     /// One atomic, append-only channel update. Raw includes control/tool text;
     /// text is only the safe display prefix. This is never a completed response.

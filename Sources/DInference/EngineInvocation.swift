@@ -1,0 +1,172 @@
+import Foundation
+
+/// Media access is always scoped by the caller. A stored URL or digest is not a grant.
+public enum EngineInputValue: Codable, Sendable, Equatable {
+    case text(String)
+    case message(TextMessage)
+    case tool(TextToolDefinition)
+    case file(url: URL, sha256: String)
+
+    fileprivate func check(port: String) throws {
+        switch (port, self) {
+        case (let key, .text) where ["prompt", "lyrics", "text", "notes", "chords"].contains(key): break
+        case ("messages", .message), ("tools", .tool): break
+        case (let key, .file(let url, let digest)) where ["references", "images", "videos", "files", "firstFrame",
+            "lastFrame", "audio", "sourceAudio", "referenceAudio"].contains(key):
+            try requireModel(url.isFileURL && url.path.hasPrefix("/") && digest.utf8.count == 64
+                && EngineDeclaration.pin(digest), port)
+        default: throw InferenceFailure.invalidRequest("Invalid input: \(port)")
+        }
+    }
+}
+
+/// Persisted user intent. The signed binding is always resolved again before admission.
+public struct EngineInvocation: Codable, Sendable, Equatable {
+    public let modelID: String
+    public let task: EngineTask
+    public let inputs: [String: [EngineInputValue]]
+    public let parameters: [String: EngineScalar]
+    public let seed: UInt64?
+    public private(set) var method: LowMemoryMethod?
+    public let outputDirectory: URL
+    public var residency: EngineResidency { method == nil ? .full : .low }
+
+    fileprivate init(modelID: String, task: EngineTask, inputs: [String: [EngineInputValue]],
+                     parameters: [String: EngineScalar], method: LowMemoryMethod?, outputDirectory: URL) {
+        self.modelID = modelID
+        self.task = task
+        self.inputs = inputs
+        var fields = parameters
+        if case let .number(n) = fields.removeValue(forKey: "seed") {
+            seed = UInt64(n.description)
+        } else { seed = nil }
+        self.parameters = fields
+        self.method = method
+        self.outputDirectory = outputDirectory
+    }
+
+    func selecting(_ method: LowMemoryMethod) -> Self {
+        var updated = self
+        updated.method = method
+        return updated
+    }
+
+    func validate() throws {
+        try requireModel(EngineDeclaration.identifier(modelID) && outputDirectory.isFileURL
+            && outputDirectory.path.hasPrefix("/") && parameters["seed"] == nil, "invocation")
+        for (name, items) in inputs {
+            for item in items { try item.check(port: name) }
+        }
+    }
+}
+
+public extension EngineDeclaration {
+    func invocation(for task: EngineTask, inputs: [String: [EngineInputValue]],
+                    parameters: [String: EngineScalar], method: LowMemoryMethod? = nil,
+                    outputDirectory: URL) throws -> EngineInvocation {
+        guard let schema = tasks.first(where: { $0.task == task }) else {
+            throw InferenceFailure.unsupportedCapability(task.capability)
+        }
+        var counts = inputs.mapValues(\.count)
+        // Ordered chat parts cannot smuggle undeclared attachments into a text-only model.
+        for item in inputs["messages"] ?? [] {
+            guard case .message(let message) = item else { throw InferenceFailure.invalidRequest("message") }
+            for part in message.parts {
+                switch part {
+                case .image(let ref):
+                    try ref.validate()
+                    counts["images", default: 0] += 1
+                case .video(let ref):
+                    try ref.validate()
+                    counts["videos", default: 0] += 1
+                case .text: break
+                }
+            }
+        }
+        let fields = try schema.resolve(parameters, counts: counts)
+        let request = EngineInvocation(modelID: id, task: task, inputs: inputs, parameters: fields,
+                                       method: method, outputDirectory: outputDirectory)
+        try request.validate()
+        try requireModel(residency.contains(request.residency), "loading strategy")
+        return request
+    }
+}
+
+/// Inspection is weight-free. The engine must check the same identity when it opens
+/// the files for calculation, even after a user confirmation or a delayed callback.
+public struct EngineInspection: Codable, Sendable, Equatable {
+    public let seal: String
+    public let retainedBytes, requiredFreeBytes: UInt64
+    public let needsCopy: Bool
+    public init(seal: String, retainedBytes: UInt64, requiredFreeBytes: UInt64, needsCopy: Bool) {
+        self.seal = seal
+        self.retainedBytes = retainedBytes
+        self.requiredFreeBytes = requiredFreeBytes
+        self.needsCopy = needsCopy
+    }
+}
+
+public struct EngineEstimate: Codable, Sendable, Equatable {
+    public let method: LowMemoryMethod?
+    public let version: Int
+    public let resources: ResourceEstimate
+    public init(method: LowMemoryMethod?, version: Int, resources: ResourceEstimate) {
+        self.method = method
+        self.version = version
+        self.resources = resources
+    }
+}
+
+/// The host owns the staging area and determines whether the work can resume.
+/// No grant, script or install policy is deserialized from user content here.
+public struct EnginePreparation: Codable, Sendable {
+    public let source: ModelReference
+    public let seal: String
+    public let step: EngineDeclaration.Preparation
+    public let staging: URL
+    public let resume: String?
+    public init(source: ModelReference, seal: String, step: EngineDeclaration.Preparation, staging: URL, resume: String?) {
+        self.source = source
+        self.seal = seal
+        self.step = step
+        self.staging = staging
+        self.resume = resume
+    }
+}
+
+public struct EngineJob: Codable, Sendable, Equatable {
+    public let id: UUID
+    public let model: ModelReference
+    public let invocation: EngineInvocation
+    public let memoryBudgetBytes: UInt64
+    public let seal: String
+
+    public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String) throws {
+        guard case .declared(let frozen) = request.input,
+              let budget = request.memoryBudgetBytes, budget > 0, !seal.isEmpty,
+              request.model.revision == declaration.revision, request.model.installationID != nil else {
+            throw InferenceFailure.invalidRequest("Missing engine binding")
+        }
+        try request.validate()
+        var fields = frozen.parameters
+        if let seed = frozen.seed { fields["seed"] = .number(Decimal(seed)) }
+        let checked = try declaration.invocation(for: frozen.task, inputs: frozen.inputs, parameters: fields,
+                                                method: frozen.method, outputDirectory: frozen.outputDirectory)
+        try requireModel(checked == frozen, "frozen fields")
+        self.id = request.id
+        self.model = request.model
+        self.invocation = frozen
+        self.memoryBudgetBytes = budget
+        self.seal = seal
+    }
+}
+
+public typealias EngineEmitter = @Sendable (InferenceOutput) async throws -> Void
+
+public protocol ModelEngine: Sendable {
+    func inspect(_ model: ModelReference, declaration: EngineDeclaration) async throws -> EngineInspection
+    func estimate(_ job: EngineJob, declaration: EngineDeclaration) async throws -> [EngineEstimate]
+    func prepare(_ request: EnginePreparation, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> EngineInspection
+    func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult
+    func release() async
+}

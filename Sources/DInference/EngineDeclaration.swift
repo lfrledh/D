@@ -1,0 +1,260 @@
+import Foundation
+
+/// The task axis is independent of the engine, model, installation and calling surface.
+public enum EngineTask: String, Codable, CaseIterable, Sendable {
+    case text = "text.generate", image = "image.generate", video = "video.generate"
+    case music = "music.generate", speech = "speech.generate", pitch = "audio.pitch"
+
+    public var capability: InferenceCapability {
+        switch self {
+        case .text: .textGeneration
+        case .image: .imageGeneration
+        case .video: .videoGeneration
+        case .music, .speech: .audioGeneration
+        case .pitch: .audioPitchAnalysis
+        }
+    }
+
+    var ports: Set<String> {
+        switch self {
+        case .text: ["prompt", "messages", "images", "videos", "files", "tools"]
+        case .image: ["prompt", "references"]
+        case .video: ["prompt", "firstFrame", "lastFrame"]
+        case .music: ["prompt", "lyrics", "notes", "chords", "referenceAudio", "sourceAudio"]
+        case .speech: ["text"]
+        case .pitch: ["audio"]
+        }
+    }
+}
+
+public enum EngineResidency: String, Codable, Sendable { case full, low }
+
+/// Plain JSON, not an expression language. No executable path can be supplied by a project.
+public struct EngineDeclaration: Codable, Equatable, Sendable {
+    public struct File: Codable, Equatable, Sendable {
+        public let path: String
+        public let size: UInt64
+        public let sha256: String
+        public let repository, revision: String?
+    }
+    public struct Display: Codable, Equatable, Sendable {
+        public let family, name, precision, purposeKey: String
+        public let parameterCount: UInt64?
+        public let distilled: Bool?
+    }
+    public struct Binding: Codable, Equatable, Sendable {
+        public let id: String
+        public let minVersion: Int
+        public let config: [String: TextJSONValue]
+    }
+    public struct Preparation: Codable, Equatable, Sendable {
+        public let engine, converter: String
+        public let version: Int
+        public let residency: EngineResidency?
+    }
+    public let id, repository, revision: String
+    public let files: [File]
+    public let display: Display
+    public let engine: Binding
+    public let tasks: [EngineTaskSchema]
+    public let residency: [EngineResidency]
+    public let memory: [String: UInt64]
+    public let preparation: [Preparation]
+    public let offered: Bool
+    public let verification: [String]
+
+    public func validate(engines: [String: Int], keys: Set<String>) throws {
+        try requireModel(Self.identifier(id) && Self.identifier(engine.id)
+            && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
+        try requireModel(!repository.isEmpty && Self.pin(revision)
+            && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
+        for file in files {
+            try requireModel(!file.path.contains("\\") && !file.path.utf8.contains(0)
+                && file.path.split(separator: "/", omittingEmptySubsequences: false)
+                    .allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+                && file.size > 0 && file.sha256.utf8.count == 64 && Self.pin(file.sha256)
+                && (file.repository == nil) == (file.revision == nil)
+                && file.repository?.isEmpty != true && Self.pin(file.revision ?? revision), "source file")
+        }
+        try requireModel(!display.name.isEmpty && !display.family.isEmpty && !display.precision.isEmpty
+            && display.parameterCount != 0 && keys.contains(display.purposeKey), "display")
+        try requireModel(!verification.isEmpty && verification.allSatisfy { !$0.isEmpty }
+            && !memory.isEmpty && !residency.isEmpty && Set(residency).count == residency.count, "evidence or residency")
+        for step in preparation {
+            try requireModel((engines[step.engine] ?? 0) > 0 && Self.identifier(step.converter)
+                && step.version > 0 && step.residency.map(residency.contains) != false, "preparation")
+        }
+        try requireModel(!tasks.isEmpty && Set(tasks.map(\.task)).count == tasks.count, "tasks")
+        for schema in tasks { try schema.validate(keys: keys) }
+    }
+
+    static func identifier(_ s: String) -> Bool {
+        !s.isEmpty && s != "." && s != ".." && s.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
+        }
+    }
+
+    static func pin(_ s: String) -> Bool {
+        [40, 64].contains(s.utf8.count) && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
+func requireModel(_ condition: Bool, _ field: String) throws {
+    guard condition else { throw InferenceFailure.invalidRequest("Invalid model contract: \(field)") }
+}
+
+/// Preserve the exact spelling of integral seeds through JSON (including UInt64.max).
+public enum EngineScalar: Codable, Sendable, Equatable {
+    case number(Decimal), text(String), flag(Bool)
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.singleValueContainer()
+        if let value = try? box.decode(Bool.self) { self = .flag(value) }
+        else if let value = try? box.decode(String.self) { self = .text(value) }
+        else { self = .number(try box.decode(Decimal.self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.singleValueContainer()
+        switch self {
+        case .number(let value): try box.encode(value)
+        case .text(let value): try box.encode(value)
+        case .flag(let value): try box.encode(value)
+        }
+    }
+}
+
+public struct EngineParameter: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case integer, decimal, boolean, text, seed }
+    public enum Group: String, Codable, Sendable { case basic, advanced }
+    public struct Step: Codable, Equatable, Sendable {
+        public let base: Int64
+        public let every: Int64
+    }
+    public let id, helpKey: String
+    public let type: Kind
+    public let group: Group
+    public let unit: String?
+    public let `default`: EngineScalar
+    public let min, max: Decimal?
+    public let multipleOf: Int64?
+    public let step: Step?
+    public let fixed: EngineScalar?
+    public let oneOf: [EngineScalar]?
+
+    func check(_ value: EngineScalar) throws {
+        try requireModel(fixed.map { $0 == value } != false && oneOf?.contains(value) != false, id)
+        switch (type, value) {
+        case (.boolean, .flag), (.text, .text):
+            try requireModel(min == nil && max == nil && multipleOf == nil && step == nil, id)
+        case (.integer, .number(let n)), (.decimal, .number(let n)), (.seed, .number(let n)):
+            try requireModel(n.isFinite && min.map { n >= $0 } != false && max.map { n <= $0 } != false, id)
+            if type == .seed {
+                try requireModel(UInt64(n.description) != nil && step == nil && multipleOf == nil, id)
+            } else if type == .integer || step != nil || multipleOf != nil {
+                guard let integer = Int64(n.description) else { throw InferenceFailure.invalidRequest(id) }
+                if let multipleOf { try requireModel(multipleOf > 0 && integer % multipleOf == 0, id) }
+                if let step {
+                    let (delta, overflow) = integer.subtractingReportingOverflow(step.base)
+                    try requireModel(!overflow && step.every > 0 && delta >= 0 && delta % step.every == 0, id)
+                }
+            }
+        default: throw InferenceFailure.invalidRequest("Wrong parameter type: \(id)")
+        }
+    }
+}
+
+public struct EngineTaskSchema: Codable, Sendable, Equatable {
+    public struct Port: Codable, Sendable, Equatable {
+        public let required: Bool
+        public let maximum: Int?
+    }
+    public struct Condition: Codable, Sendable, Equatable {
+        public let when: [String: EngineScalar]
+        public let require, hide, forbid: [String]?
+    }
+    public struct Product: Codable, Sendable, Equatable {
+        public let factors: [String]
+        public let limit: UInt64
+    }
+    public let task: EngineTask
+    public let inputs: [String: Port]
+    public let output: [String: TextJSONValue]
+    public let parameters: [EngineParameter]
+    public let maxProduct: [Product]?
+    public let conditions: [Condition]?
+
+    func validate(keys: Set<String>) throws {
+        try requireModel(!inputs.isEmpty && !output.isEmpty && Set(inputs.keys).isSubset(of: task.ports)
+            && inputs.values.allSatisfy { ($0.maximum ?? 1) > 0 }, "ports")
+        let ids = Set(parameters.map(\.id))
+        try requireModel(ids.count == parameters.count && ids.isDisjoint(with: inputs.keys), "parameter IDs")
+        for p in parameters {
+            try requireModel(EngineDeclaration.identifier(p.id) && keys.contains(p.helpKey)
+                && (p.type == .seed) == (p.id == "seed") && p.id != "residency", p.id)
+            try p.check(p.default)
+            for choice in p.oneOf ?? [] { try p.check(choice) }
+        }
+        let allowed = ids.union(inputs.keys)
+        for rule in conditions ?? [] {
+            let targets = (rule.require ?? []) + (rule.hide ?? []) + (rule.forbid ?? [])
+            try requireModel(!targets.isEmpty && !rule.when.isEmpty && Set(targets).isSubset(of: allowed)
+                && Set(rule.when.keys).isSubset(of: ids), "condition")
+            for p in parameters {
+                if let v = rule.when[p.id] { try p.check(v) }
+            }
+        }
+        for limit in maxProduct ?? [] {
+            try requireModel(limit.limit > 0 && limit.factors.count >= 2
+                && Set(limit.factors).isSubset(of: ids), "product")
+        }
+        _ = try resolve([:], counts: [:], checkingDefaults: true)
+    }
+
+    public func hiddenFields(for values: [String: EngineScalar]) -> Set<String> {
+        let filled = defaults.merging(values) { _, new in new }
+        return Set((conditions ?? []).filter { rule in rule.when.allSatisfy { filled[$0] == $1 } }.flatMap { $0.hide ?? [] })
+    }
+
+    private var defaults: [String: EngineScalar] {
+        var result = [String: EngineScalar]()
+        for p in parameters { result[p.id] = p.default }
+        return result
+    }
+
+    func resolve(_ values: [String: EngineScalar], counts: [String: Int], checkingDefaults: Bool = false) throws -> [String: EngineScalar] {
+        let defaults = self.defaults
+        try requireModel(Set(values.keys).isSubset(of: defaults.keys)
+            && Set(counts.keys).isSubset(of: inputs.keys), "unsupported field")
+        var result = defaults.merging(values) { _, new in new }
+        var required = Set(inputs.filter { $0.value.required }.keys)
+        var forbidden = Set<String>()
+        for rule in conditions ?? [] where rule.when.allSatisfy({ result[$0] == $1 }) {
+            required.formUnion(rule.require ?? [])
+            forbidden.formUnion(rule.forbid ?? [])
+        }
+        try requireModel(required.intersection(inputs.keys).isDisjoint(with: hiddenFields(for: values)),
+                         "required input cannot be hidden")
+        try requireModel(forbidden.isDisjoint(with: required) && forbidden.isDisjoint(with: values.keys)
+            && forbidden.isDisjoint(with: counts.keys), "forbidden field")
+        for key in forbidden { result.removeValue(forKey: key) }
+        if !checkingDefaults {
+            try requireModel(required.isSubset(of: Set(result.keys).union(counts.keys)), "missing field")
+        }
+        for (name, count) in counts {
+            try requireModel(count > 0 && count <= (inputs[name]?.maximum ?? 1), name)
+        }
+        for p in parameters {
+            if let value = result[p.id] { try p.check(value) }
+        }
+        for constraint in maxProduct ?? [] {
+            var product: UInt64 = 1
+            for name in constraint.factors {
+                guard case let .number(n) = result[name], let factor = UInt64(n.description), factor > 0,
+                      factor <= constraint.limit / product else { throw InferenceFailure.invalidRequest("Product limit") }
+                product *= factor
+            }
+        }
+        return result
+    }
+}

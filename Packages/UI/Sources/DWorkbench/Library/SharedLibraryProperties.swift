@@ -175,6 +175,7 @@ public struct ProjectAssetMetadataSnapshot: Sendable, Equatable {
         case .image(let input): return String(input.seed)
         case .audio(let input): return String(input.seed)
         case .video(let input): return String(input.seed)
+        case .declared(let call): return call.seed.map(String.init)
         case .pitch, .singing: return nil
         }
     }

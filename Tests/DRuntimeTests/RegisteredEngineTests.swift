@@ -1,0 +1,168 @@
+import DInference
+import DRuntime
+import Foundation
+import Testing
+
+private let digest = String(repeating: "a", count: 64)
+private let revision = String(repeating: "b", count: 40)
+private let keys: Set<String> = ["purpose", "option"]
+
+private func definition(_ task: EngineTask, model: String, engine: String,
+                        replacing: (String) -> String = { $0 }) throws -> EngineDeclaration {
+    let port = switch task {
+    case .text: "messages"
+    case .speech: "text"
+    case .pitch: "audio"
+    default: "prompt"
+    }
+    let raw = """
+    {"id":"\(model)","repository":"local/probe","revision":"\(revision)",
+     "files":[{"path":"data","size":6,"sha256":"\(digest)"}],
+     "display":{"family":"Probe","name":"Isolated probe","precision":"test","purposeKey":"purpose"},
+     "engine":{"id":"\(engine)","minVersion":2,"config":{"scale":3}},
+     "tasks":[{"task":"\(task.rawValue)","inputs":{"\(port)":{"required":true,"maximum":2}},
+      "output":{"format":"test"},"parameters":[
+       {"id":"width","group":"basic","helpKey":"option","type":"integer","default":32,"multipleOf":8,"min":8},
+       {"id":"height","group":"basic","helpKey":"option","type":"integer","default":16,"fixed":16},
+       {"id":"steps","group":"advanced","helpKey":"option","type":"integer","default":9,"step":{"base":1,"every":4},"max":33},
+       {"id":"switch","group":"basic","helpKey":"option","type":"text","default":"off","oneOf":["on","off"]},
+       {"id":"seed","group":"basic","helpKey":"option","type":"seed","default":42}],
+      "maxProduct":[{"factors":["width","height"],"limit":1024}],
+      "conditions":[{"when":{"switch":"off"},"hide":["steps"],"forbid":["steps"]}]}],
+     "residency":["full","low"],"memory":{"bytes":128},"preparation":[],"offered":true,"verification":["fixture"]}
+    """
+    return try JSONDecoder().decode(EngineDeclaration.self, from: Data(replacing(raw).utf8))
+}
+
+private actor Probe: ModelEngine {
+    private var seal = "v1"
+    private var executed = [EngineJob]()
+    private var releases = 0
+    let block: Bool
+    init(block: Bool = false) { self.block = block }
+    func change() { seal += "x" }
+    func counts() -> [Int] { [executed.count, releases] }
+    func inspect(_ model: ModelReference, declaration: EngineDeclaration) -> EngineInspection {
+        .init(seal: seal, retainedBytes: 6, requiredFreeBytes: 0, needsCopy: false)
+    }
+    func estimate(_ job: EngineJob, declaration: EngineDeclaration) -> [EngineEstimate] {
+        [.init(method: nil, version: 1, resources: .init(peakBytes: 128)),
+         .init(method: .layered, version: 2, resources: .init(peakBytes: 32))]
+    }
+    func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
+                 emit: @escaping EngineEmitter) throws -> EngineInspection {
+        throw InferenceFailure.invalidRequest("No converter declared")
+    }
+    func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        guard job.seal == seal else { throw InferenceFailure.inputIntegrityChanged("engine load") }
+        executed.append(job)
+        try await emit(.stage("compute"))
+        if block { try await Task.sleep(for: .seconds(60)) }
+        try await emit(.progress(completed: 1, total: 1))
+        try await emit(.measurement(name: "steps", value: 1))
+        if job.invocation.task == .text {
+            try await emit(.textPartial(raw: "ab", reasoning: "a", text: "b"))
+        }
+        return .init(metadata: ["task": job.invocation.task.rawValue, "model": declaration.id])
+    }
+    func release() { releases += 1 }
+    func last() -> EngineJob? { executed.last }
+}
+
+private struct Fixture {
+    let spec: EngineDeclaration
+    let input: [String: [EngineInputValue]]
+    let model = ModelReference(directory: FileManager.default.temporaryDirectory,
+                               revision: revision, installationID: UUID())
+    init(_ task: EngineTask) throws {
+        spec = try definition(task, model: UUID().uuidString, engine: UUID().uuidString)
+        input = switch task {
+        case .pitch: ["audio": [.file(url: model.directory.appendingPathComponent("test"), sha256: digest)]]
+        case .text: ["messages": [.message(.init(role: .user, parts: [.text("hello")]))]]
+        case .speech: ["text": [.text("hello")]]
+        default: ["prompt": [.text("hello")]]
+        }
+    }
+    func request(_ fields: [String: EngineScalar] = [:], budget: UInt64 = 64) throws -> InferenceRequest {
+        let call = try spec.invocation(for: spec.tasks[0].task, inputs: input, parameters: fields,
+                                       outputDirectory: FileManager.default.temporaryDirectory)
+        return .init(model: model, input: .declared(call), memoryBudgetBytes: budget, loadingSelection: .automatic)
+    }
+    func runtime(_ probe: Probe, _ decide: @escaping @Sendable (LowMemoryProposal) async -> LowMemoryDecision) throws -> InferenceRuntime {
+        let adapter = try RegisteredEngine(id: spec.engine.id, versions: [spec.engine.id: 2], engine: probe,
+                                           models: [spec], languageKeys: keys)
+        return try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: 192), decideLowMemory: decide)
+    }
+}
+
+@Suite struct RegisteredEngineTests {
+    @Test(arguments: EngineTask.allCases)
+    func coldRequestAndDecision(_ task: EngineTask) async throws {
+        let value = try Fixture(task)
+        let probe = Probe()
+        let runtime = try value.runtime(probe) { _ in .allowOnce }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = try value.request(["seed": .number(Decimal(UInt64.max))])
+        try JSONEncoder().encode(request).write(to: root, options: .withoutOverwriting)
+        let reopened = try JSONDecoder().decode(InferenceRequest.self, from: Data(contentsOf: root))
+        #expect(request == reopened)
+        let run = try await runtime.submit(reopened, backendID: value.spec.engine.id)
+        var events = [InferenceOutput]()
+        for try await event in run.events { events.append(event) }
+        guard case .completed(let result) = await run.outcome() else { Issue.record("run failed"); return }
+        #expect(result.metadata["model"] == value.spec.id && result.metadata["task"] == task.rawValue)
+        #expect(events.compactMap(\.safeTextDelta) == (task == .text ? ["b"] : []))
+        #expect(events.contains(.stage("compute")) && events.contains(.measurement(name: "steps", value: 1)))
+        let last = await probe.last()
+        #expect(last?.invocation.seed == UInt64.max)
+        #expect(last?.invocation.residency == .low && last?.model == request.model)
+        #expect(await run.executionRecord()?.decision == .allowOnce)
+        #expect(await probe.counts() == [1, 1])
+    }
+
+    @Test(arguments: EngineTask.allCases)
+    func cancellationDrainsBeforeCompletion(_ task: EngineTask) async throws {
+        let value = try Fixture(task)
+        let probe = Probe(block: true)
+        let runtime = try value.runtime(probe) { _ in Issue.record("unexpected proposal"); return .userStopped }
+        let run = try await runtime.submit(value.request(budget: 150), backendID: value.spec.engine.id)
+        var iterator = run.events.makeAsyncIterator()
+        #expect(try await iterator.next() == .stage("compute"))
+        await run.cancel()
+        #expect(await run.outcome() == .cancelled)
+        #expect(await probe.counts() == [1, 1])
+    }
+
+    @Test func swappedAfterApprovalNeverRuns() async throws {
+        let value = try Fixture(.image)
+        let probe = Probe()
+        let runtime = try value.runtime(probe) { _ in await probe.change(); return .allowedByPreference }
+        let run = try await runtime.submit(value.request(), backendID: value.spec.engine.id)
+        guard case .failed(.inputIntegrityChanged) = await run.outcome() else { Issue.record("lost seal"); return }
+        #expect(await probe.counts() == [0, 1])
+    }
+
+    @Test func schemaAndExecutionRejectInvalidValues() throws {
+        let value = try Fixture(.image)
+        for (before, after) in [("option","missing"), ("\"default\":32","\"default\":33"),
+                                ("\"every\":4","\"every\":0"), ("\"data\"","\"../data\""),
+                                ("\"minVersion\":2","\"minVersion\":3"), ("\"width\",\"height\"","\"missing\",\"height\"")] {
+            let spec = try definition(.image, model: "model", engine: "engine") { $0.replacingOccurrences(of: before, with: after) }
+            #expect(throws: InferenceFailure.self) { try spec.validate(engines: ["engine": 2], keys: keys) }
+        }
+        let invalid: [[String: EngineScalar]] = [
+            ["unknown": .flag(true)], ["width": .number(7)], ["width": .number(72)], ["height": .number(15)],
+            ["steps": .number(9)], ["switch": .text("other")], ["switch": .text("on"), "steps": .number(10)],
+            ["switch": .text("on"), "steps": .number(37)], ["seed": .number(-1)], ["seed": .number(1.5)]
+        ]
+        for params in invalid { #expect(throws: InferenceFailure.self) { try value.request(params) } }
+        #expect(value.spec.tasks[0].hiddenFields(for: [:]) == ["steps"])
+        for ports: [String: [EngineInputValue]] in [[:], ["prompt": []], ["prompt": [.text("1"),.text("2"),.text("3")]],
+                                                    ["prompt": [.text("a")], "firstFrame": [.text("test")]]] {
+            #expect(throws: InferenceFailure.self) {
+                try value.spec.invocation(for: .image, inputs: ports, parameters: [:], outputDirectory: value.model.directory)
+            }
+        }
+    }
+}

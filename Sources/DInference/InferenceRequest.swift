@@ -41,6 +41,7 @@ public enum InferenceInput: Sendable, Codable, Equatable {
     case video(VideoRequest)
     case pitch(PitchAnalysisRequest)
     case singing(SingingRequest)
+    case declared(EngineInvocation)
 
     public var capability: InferenceCapability {
         switch self {
@@ -50,6 +51,7 @@ public enum InferenceInput: Sendable, Codable, Equatable {
         case .video: .videoGeneration
         case .pitch: .audioPitchAnalysis
         case .singing: .audioSingingGeneration
+        case .declared(let invocation): invocation.task.capability
         }
     }
 }
@@ -103,6 +105,8 @@ public struct InferenceRequest: Sendable, Codable, Equatable, Identifiable {
             throw InferenceFailure.invalidRequest("Model directory must be a local absolute file URL.")
         }
         switch input {
+        case .declared(let invocation):
+            try invocation.validate()
         case .singing(let singing):
             try singing.validate()
         case .pitch(let pitch):

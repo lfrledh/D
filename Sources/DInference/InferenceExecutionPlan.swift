@@ -29,6 +29,7 @@ public extension InferenceRequest {
     func lowMemoryRequest(method: LowMemoryMethod) throws -> Self {
         let changed: InferenceInput
         switch (input, method) {
+        case (.declared(let call), _): changed = .declared(call.selecting(method))
         case (.text(var value), .layered):
             value.loadingStrategy = .ssdLayered; changed = .text(value)
         case (.image(var value), .layered):
@@ -63,6 +64,7 @@ public extension InferenceRequest {
 
     var explicitLowMemoryMethod: LowMemoryMethod? {
         switch input {
+        case .declared(let v): return v.method
         case .text(let v): return v.loadingStrategy == .ssdLayered ? .layered : nil
         case .image(let v): return v.loadingStrategy == .ssdLayered ? .layered : nil
         case .audio(let v): return v.ace?.loadingStrategy == .ssdLayered || v.diffusion?.loadingStrategy == .ssdLayered ? .layered : nil
@@ -152,6 +154,7 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
         state = .evaluating; executionStarted = false; requestID = request.id; self.submissionID = submissionID; requested = request.loadingSelection; self.backend = backend
         model = request.model; self.budget = budget
         switch request.input {
+        case .declared(let call): preferredMode = call.residency.rawValue
         case .text(let input): preferredMode = input.loadingStrategy?.rawValue ?? "resident"
         case .image(let input): preferredMode = input.loadingStrategy?.rawValue ?? "staged"
         case .audio(let input): preferredMode = input.ace?.loadingStrategy.rawValue ?? input.diffusion?.loadingStrategy?.rawValue ?? "resident"

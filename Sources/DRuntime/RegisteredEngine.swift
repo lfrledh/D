@@ -1,0 +1,108 @@
+import DInference
+import Foundation
+
+/// One adapter per engine in the existing scheduler. Only application assembly supplies
+/// the engine instance. Neither a saved request nor a model directory can register code.
+public actor RegisteredEngine: InferenceExecutionPlanning {
+    public nonisolated let descriptor: BackendDescriptor
+    private let declarations: [String: EngineDeclaration]
+    private let engine: any ModelEngine
+    private struct Admission {
+        let job: EngineJob
+        let spec: EngineDeclaration
+        let choices: [EngineEstimate]
+        let inspection: EngineInspection
+    }
+    private var admission: Admission?
+
+    public init(id: String, versions: [String: Int], engine: any ModelEngine,
+                models: [EngineDeclaration], languageKeys: Set<String>) throws {
+        guard let version = versions[id], version > 0, !models.isEmpty else {
+            throw InferenceFailure.unknownBackend(id)
+        }
+        var index = [String: EngineDeclaration]()
+        for spec in models {
+            try spec.validate(engines: versions, keys: languageKeys)
+            guard spec.engine.id == id, index.updateValue(spec, forKey: spec.id) == nil else {
+                throw InferenceFailure.invalidRequest("Inconsistent model registration")
+            }
+        }
+        self.engine = engine
+        declarations = index
+        descriptor = .init(id: id, version: String(version),
+                           capabilities: Set(models.flatMap { $0.tasks.map { $0.task.capability } }))
+    }
+
+    private func inspect(_ request: InferenceRequest) async throws -> (EngineDeclaration, EngineInspection, EngineJob) {
+        guard case .declared(let call) = request.input, let spec = declarations[call.modelID],
+              request.model.revision == spec.revision, request.model.installationID != nil else {
+            throw InferenceFailure.invalidRequest("Unknown model binding")
+        }
+        try Task.checkCancellation()
+        let inspection = try await engine.inspect(request.model, declaration: spec)
+        try Task.checkCancellation()
+        let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal)
+        return (spec, inspection, job)
+    }
+
+    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        let (spec, inspection, job) = try await inspect(request)
+        if let prior = admission, prior.job.model == job.model, prior.job.seal != job.seal {
+            throw InferenceFailure.inputIntegrityChanged("The installation changed during admission.")
+        }
+        let choices = try await engine.estimate(job, declaration: spec)
+        guard Set(choices.map(\.method)).count == choices.count,
+              Set(choices.map { $0.method == nil ? EngineResidency.full : .low }) == Set(spec.residency),
+              choices.allSatisfy({ $0.version > 0 && $0.resources.peakBytes > 0 }),
+              let preferred = choices.first(where: { $0.method == job.invocation.method }) else {
+            throw InferenceFailure.invalidResourceEstimate
+        }
+        try Task.checkCancellation()
+        admission = Admission(job: job, spec: spec, choices: choices, inspection: inspection)
+        return preferred.resources
+    }
+
+    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
+        if admission?.job.model != request.model { _ = try await estimate(request) }
+        guard let prior = admission, prior.job == (try EngineJob(request: request, declaration: prior.spec, seal: prior.job.seal))
+        else { throw InferenceFailure.invalidRequest("Unmatched admission") }
+        return try prior.choices.compactMap { choice in
+            guard let method = choice.method else { return nil }
+            return InferenceExecutionPlan(request: try request.lowMemoryRequest(method: method),
+                                          method: method, strategyVersion: choice.version,
+                                          modelIdentityToken: prior.job.seal)
+        }
+    }
+
+    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
+        try plan.validateSemantics(original: original)
+        let (_, _, job) = try await inspect(plan.request)
+        guard let prior = admission, prior.job.id == job.id, prior.job.model == job.model,
+              prior.job.seal == job.seal, job.seal == plan.modelIdentityToken,
+              prior.choices.contains(where: { $0.method == plan.method && $0.version == plan.strategyVersion })
+        else { throw InferenceFailure.inputIntegrityChanged("The approved model or plan changed.") }
+    }
+
+    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
+                        emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        try await validate(plan, for: original)
+        return try await execute(plan.request, emit: emit)
+    }
+
+    public func execute(_ request: InferenceRequest, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let (spec, inspection, job) = try await inspect(request)
+        guard let prior = admission, prior.job == job, prior.inspection == inspection,
+              !inspection.needsCopy,
+              let selected = prior.choices.first(where: { $0.method == job.invocation.method }),
+              selected.resources.peakBytes <= job.memoryBudgetBytes else {
+            throw InferenceFailure.inputIntegrityChanged("No matching ready installation and budget")
+        }
+        try Task.checkCancellation()
+        return try await engine.run(job, declaration: spec, emit: emit)
+    }
+
+    public func release() async {
+        await engine.release()
+        admission = nil
+    }
+}
