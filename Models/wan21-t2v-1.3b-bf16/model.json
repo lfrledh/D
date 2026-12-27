@@ -40,7 +40,7 @@
     }
   ],
   "display": {
-    "family": "Wan",
+    "family": "Wan 2.1",
     "name": "Wan2.1 T2V 1.3B · BF16",
     "precision": "BF16",
     "purposeKey": "workflow.operation.d.video.generate.detail",

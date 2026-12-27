@@ -28,7 +28,7 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 
 Wan 的实现和出处在 [独立引擎目录](../../Engines/mlx.video.wan21)。其中 `Python/d_video_prepare.py` 把已核验的原始权重逐张量转换到全新目录，`Python/d_video_run.py` 只读准备完成的目录。`Vendor/wan21/PROVENANCE.json` 记录固定源码、数值补丁及许可。
 
-原件需包含 DiT safetensors、T5 BF16 pth、Wan VAE pth 和本地 `google/umt5-xxl` 分词器。从模型库按声明的准备步骤调用 `WanModelPreparation.prepare(source:destination:)`。由统一进程宿主传入请求和授权，准备完成后仍由模型库核验、发布及登记。两个 Python 模块都不再作为独立命令运行。测试使用隔离输出位置，模型、证据和 Python 环境都保留在工作树之外的外盘。
+原件需包含 DiT safetensors、T5 BF16 pth、Wan VAE pth 和本地 `google/umt5-xxl` 分词器。从模型库按声明的准备步骤调用 `WanModelPreparation.prepare(modelID:revision:source:destination:)`。由统一进程宿主传入请求和授权，准备完成后仍由模型库核验、发布及登记。两个 Python 模块都不再作为独立命令运行。历史发行配方的 provenance 固定在迁移前的路径，当前的 REVISION 和 FILES 见[准备模块](../../Engines/mlx.video.wan21/Python/d_video_prepare.py)。测试使用隔离输出位置，模型、证据和 Python 环境都保留在工作树之外的外盘。
 
 ## 统一运行时入口
 

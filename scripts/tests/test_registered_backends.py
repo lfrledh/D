@@ -22,6 +22,17 @@ class RegisteredBackends(unittest.TestCase):
         sources = root / "Backends/MLX/Sources/DMLXBackend"
         fixed = {name for file in sources.glob("*.swift") if file.name != "SingingBackend.swift"
                  for name in re.findall(r'BackendDescriptor\(\s*id:\s*"([^"]+)"', file.read_text())}
+        for package in sorted((root / "Engines").glob("*/engine.json")):
+            identity = json.loads(package.read_text())["id"]
+            declared = []
+            for file in (package.parent / "Sources").rglob("*.swift"):
+                swift = file.read_text()
+                declared.extend(re.findall(r'BackendDescriptor\(\s*id:\s*"([^"]+)"', swift))
+                if re.search(r'BackendDescriptor\(\s*id:\s*id\s*,', swift):
+                    declared.extend(re.findall(r'static let id = "([^"]+)"', swift))
+            self.assertEqual(declared, [identity], package)
+            self.assertNotIn(identity, fixed)
+            fixed.add(identity)
         catalog = json.loads((root / compiler["CATALOG"]).read_text())
         external = {"local.video." + item["workflowIdentity"][6:].split("@")[0]
                     for item in catalog["entries"]

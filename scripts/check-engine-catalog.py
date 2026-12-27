@@ -59,7 +59,7 @@ def compile_check(output):
                     "-whole-module-optimization", "-Onone", "-parse-as-library",
                     "-module-cache-path", str(output.parent / "Modules"),
                     *(str(p) for p in sources), str(ROOT / "scripts/engine-catalog.swift"), "-o", str(output)],
-                   check=True)
+                   env={**os.environ, "TMPDIR": str(output.parent)}, check=True)
 
 
 def validate(payload, executable):
@@ -73,7 +73,12 @@ def main():
     args = parser.parse_args()
     payload = collect(ROOT)
     if any(payload["catalog"].values()):
-        with tempfile.TemporaryDirectory(dir=os.environ.get("DERIVED_FILE_DIR")) as folder:
+        # The Xcode script sandbox grants write access to this phase's declared
+        # output directory only. Keep swiftc's intermediates and cache under it.
+        scratch = os.environ.get("D_CATALOG_SCRATCH")
+        if scratch:
+            Path(scratch).mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as folder:
             check = Path(folder) / "catalog-check"
             compile_check(check)
             validate(payload, check)

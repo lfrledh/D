@@ -910,7 +910,7 @@
     {
       "display": {
         "engineLabel": "google/magenta-realtime-2 · mrt2_small",
-        "family": "Magenta RealTime",
+        "family": "Magenta Realtime",
         "name": "Magenta Realtime 2 · Small",
         "operationTitle": "MRT2 small/export-v1",
         "precision": "export-v1",
@@ -3247,7 +3247,7 @@
     {
       "display": {
         "engineLabel": "Wan 2.1 T2V · 1.3B BF16",
-        "family": "Wan",
+        "family": "Wan 2.1",
         "name": "Wan2.1 T2V 1.3B · BF16",
         "parameterCount": 1300000000,
         "precision": "BF16",

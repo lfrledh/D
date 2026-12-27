@@ -24,7 +24,7 @@ struct WanModelPreparationTests {
             pythonExecutable: engine.appendingPathComponent("python/bin/python3"),
             providerScript: engine.appendingPathComponent("provider/d_video_prepare.py"),
             accessBootstrapRoot: access, timeoutSeconds: 1_700))
-        try await bridge.prepare(source: source, destination: destination)
+        try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: source, destination: destination)
         try #require(identity() == before)
         try #require(FileManager.default.contentsOfDirectory(atPath: access.path).isEmpty)
         let token = UUID()
@@ -41,6 +41,31 @@ struct WanModelPreparationTests {
             .write(to: root.appendingPathComponent("wan-real-bridge.json"), options: .withoutOverwriting)
     }
 
+    private static let modelID = "wan21-t2v-1.3b-bf16"
+
+    @Test func resolveOnlyTheRequestedPreparation() throws {
+        let (runtime, models) = try MLXVideoBackend.catalog(id: WanEngine.descriptor.id, mode: .subprocess)
+        let selected = try #require(models.first { $0.id == Self.modelID })
+        func copy(_ id: String, offered: Bool) throws -> EngineDeclaration {
+            let data = try JSONEncoder().encode(selected)
+            var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            object["id"] = id
+            object["offered"] = offered
+            return try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let sibling = try copy("another-compatible-model", offered: true)
+        let retired = try copy(selected.id, offered: false)
+        func pick(_ specs: [EngineDeclaration], _ id: String, _ revision: String) throws -> String {
+            try WanModelPreparation.resolve(runtime, specs, id: id, revision: revision).0.id
+        }
+        #expect(try pick([sibling, selected], selected.id, selected.revision) == selected.id)
+        #expect(try pick([retired, sibling], sibling.id, sibling.revision) == sibling.id)
+        #expect(throws: InferenceFailure.self) { try pick([retired, sibling], selected.id, selected.revision) }
+        #expect(throws: InferenceFailure.self) { try pick([selected], sibling.id, selected.revision) }
+        #expect(throws: InferenceFailure.self) { try pick([selected], selected.id, "different") }
+        #expect(throws: InferenceFailure.self) { try pick([selected, selected], selected.id, selected.revision) }
+    }
+
     @Test func deadlinesAndExistingDestination() async throws {
         let fixture = try Fixture(mode: "success")
         #expect(throws: InferenceFailure.self) {
@@ -52,7 +77,7 @@ struct WanModelPreparationTests {
         try Data("keep".utf8).write(to: sentinel)
         let bridge = try WanModelPreparation(configuration: fixture.configuration())
         await #expect(throws: InferenceFailure.self) {
-            try await bridge.prepare(source: fixture.source, destination: destination)
+            try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: fixture.source, destination: destination)
         }
         #expect(try Data(contentsOf: sentinel) == Data("keep".utf8))
     }
@@ -63,11 +88,11 @@ struct WanModelPreparationTests {
             let bridge = try WanModelPreparation(configuration: fixture.configuration())
             let destination = fixture.root.appendingPathComponent("prepared")
             if mode == "success" {
-                try await bridge.prepare(source: fixture.source, destination: destination)
+                try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: fixture.source, destination: destination)
                 #expect(FileManager.default.fileExists(atPath: destination.appendingPathComponent("D-VIDEO-PREPARED.json").path))
             } else {
                 await #expect(throws: InferenceFailure.self) {
-                    try await bridge.prepare(source: fixture.source, destination: destination)
+                    try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: fixture.source, destination: destination)
                 }
                 if mode == "failure" { #expect(!FileManager.default.fileExists(atPath: destination.path)) }
             }
@@ -82,7 +107,7 @@ struct WanModelPreparationTests {
         let fixture = try Fixture(mode: "access-failure")
         let bridge = try WanModelPreparation(configuration: fixture.configuration(access: true))
         do {
-            try await bridge.prepare(source: fixture.source,
+            try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: fixture.source,
                                      destination: fixture.root.appendingPathComponent("prepared"))
             Issue.record("Expected owned access cleanup failure")
         } catch {
@@ -102,7 +127,7 @@ struct WanModelPreparationTests {
         let destination = fixture.root.appendingPathComponent("cancelled")
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            try await bridge.prepare(source: fixture.source, destination: destination)
+            try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: fixture.source, destination: destination)
         }
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(!FileManager.default.fileExists(atPath: destination.path))
@@ -112,11 +137,11 @@ struct WanModelPreparationTests {
         let timeout = try Fixture(mode: "wait")
         let timedBridge = try WanModelPreparation(configuration: timeout.configuration(timeout: 0.2))
         await #expect(throws: InferenceFailure.self) {
-            try await timedBridge.prepare(source: timeout.source, destination: timeout.root.appendingPathComponent("timed"))
+            try await timedBridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: timeout.source, destination: timeout.root.appendingPathComponent("timed"))
         }
         let cancellation = try Fixture(mode: "wait")
         let bridge = try WanModelPreparation(configuration: cancellation.configuration())
-        let task = Task { try await bridge.prepare(source: cancellation.source,
+        let task = Task { try await bridge.prepare(modelID: Self.modelID, revision: VideoBackendConfiguration.revision, source: cancellation.source,
                                                    destination: cancellation.root.appendingPathComponent("cancelled")) }
         let started = cancellation.source.appendingPathComponent("started")
         let deadline = ContinuousClock.now + .seconds(5)

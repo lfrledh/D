@@ -15,7 +15,8 @@ struct ModelWanPreparationTests {
         defer { resume.finish() }
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw, f.entry],
             transport: URLSessionModelRangeTransport(allowsLocalHTTP: true), sourceBaseURL: server.url,
-            wanPreparation: { _, target in
+            wanPreparation: { selected, _, target in
+                #expect(selected == raw)
                 enter.yield(()); enter.finish()
                 for await _ in resumed { break }
                 try Task.checkCancellation()
@@ -113,7 +114,7 @@ struct ModelWanPreparationTests {
     @Test func unconfirmedDrainRetainsLeaseAndScopesAcrossShutdown() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _ in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, _ in
             throw InferenceFailure.resourceCleanupUnconfirmed("controlled fixture; no child process exists")
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -132,7 +133,7 @@ struct ModelWanPreparationTests {
     @Test func shutdownCancellationCannotReleaseAnUnconfirmedChild() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture), signal = ConverterSignal()
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _ in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, _ in
             await signal.markEntered()
             do { try await Task.sleep(for: .seconds(10)) } catch is CancellationError {}
             throw InferenceFailure.resourceCleanupUnconfirmed("controlled cancelled fixture")
@@ -152,7 +153,7 @@ struct ModelWanPreparationTests {
     @Test func confirmedDrainFailureReleasesLease() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _ in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, _ in
             throw InferenceFailure.backendFailed("controlled cleanup error after drain")
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -219,7 +220,7 @@ struct ModelWanPreparationTests {
     @Test func externalRawImportProjectsOnlyRequiredPathsAcrossResolveRebindAndPreparation() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture), outside = try addIrrelevantContent(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -272,7 +273,7 @@ struct ModelWanPreparationTests {
     @Test func requiredFileReplacementInvalidatesRegisteredRaw() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -289,7 +290,7 @@ struct ModelWanPreparationTests {
     @Test func requiredDirectoryReplacementInvalidatesRegisteredRaw() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = try nestedEntry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -302,7 +303,7 @@ struct ModelWanPreparationTests {
     @Test func requiredDirectoryIdentitiesPersistAcrossReopen() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = try nestedEntry(fixture)
-        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library!.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -314,7 +315,7 @@ struct ModelWanPreparationTests {
         let directories = try #require(record["verifiedDirectories"] as? [String: Any])
         #expect(Set(directories.keys) == ["a", "a/b"])
         try FileManager.default.createDirectory(at: fixture.source.appendingPathComponent("google"), withIntermediateDirectories: false)
-        let reopened = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let reopened = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         #expect(await reopened.snapshot().records.first?.availability == .available)
@@ -329,7 +330,7 @@ struct ModelWanPreparationTests {
     @Test func legacyThreeRootFileRecordWithoutDirectoriesStillReopens() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = try threeRootFileEntry(fixture)
-        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library!.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -341,7 +342,7 @@ struct ModelWanPreparationTests {
         records[0].removeValue(forKey: "verifiedDirectories")
         index["records"] = records
         try JSONSerialization.data(withJSONObject: index).write(to: indexURL)
-        let reopened = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let reopened = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         #expect(await reopened.snapshot().records.first?.availability == .available)
@@ -353,7 +354,7 @@ struct ModelWanPreparationTests {
     @Test func rawRootReplacementAndFailedRebindPreserveOriginalRecord() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, target in
             try Self.writePack(at: target, original: expected)
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -401,7 +402,7 @@ struct ModelWanPreparationTests {
     @Test func preparationRequiresInjectedConverterAndPublishesIndependentPack() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, destination in
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, destination in
             try Self.writePack(at: destination, original: expected)
         })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
@@ -429,13 +430,13 @@ struct ModelWanPreparationTests {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture), source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "corrupt") { _, target in
+            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "corrupt") { _, _, target in
                 try Self.writePack(at: target, original: expected, corrupt: true)
             }
         }
         #expect(!FileManager.default.fileExists(atPath: fixture.destination.appendingPathComponent("corrupt").path))
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "changed") { original, target in
+            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "changed") { _, original, target in
                 try Self.writePack(at: target, original: expected)
                 try Data("changed".utf8).write(to: original.appendingPathComponent("config.json"))
             }
@@ -448,7 +449,7 @@ struct ModelWanPreparationTests {
         let paths = Set(expected.files.map(\.path))
         let old = try source.requiredTree(paths: paths)
         let output = try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
-            name: "irrelevant", externalRawProjection: true) { _, target in
+            name: "irrelevant", externalRawProjection: true) { _, _, target in
             try Self.writePack(at: target, original: expected)
             try FileManager.default.createDirectory(at: fixture.source.appendingPathComponent("google"), withIntermediateDirectories: false)
             try Data("new".utf8).write(to: fixture.source.appendingPathComponent("google/cache"))
@@ -458,7 +459,7 @@ struct ModelWanPreparationTests {
         let file = fixture.source.appendingPathComponent("weights/payload.bin")
         await #expect(throws: (any Error).self) {
             try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
-                name: "replaced-file", externalRawProjection: true) { _, target in
+                name: "replaced-file", externalRawProjection: true) { _, _, target in
                 try Self.writePack(at: target, original: expected)
                 let moved = fixture.root.appendingPathComponent("moved-payload")
                 try FileManager.default.moveItem(at: file, to: moved)
@@ -473,7 +474,7 @@ struct ModelWanPreparationTests {
         let expected = try nestedEntry(fixture), source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
         await #expect(throws: (any Error).self) {
             try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
-                name: "replaced-directory", externalRawProjection: true) { _, target in
+                name: "replaced-directory", externalRawProjection: true) { _, _, target in
                 try Self.writePack(at: target, original: expected)
                 try Self.replaceRequiredParent(fixture, source: source)
             }
@@ -487,7 +488,7 @@ struct ModelWanPreparationTests {
         let server = try await LoopbackServer(fixture)
         let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected],
             transport: URLSessionModelRangeTransport(allowsLocalHTTP: true), sourceBaseURL: server.url,
-            wanPreparation: { _, target in try Self.writePack(at: target, original: expected) })
+            wanPreparation: { _, _, target in try Self.writePack(at: target, original: expected) })
         try await library.configureRoot(at: fixture.destination)
         let id = try await library.install(catalogID: expected.id)
         let record = try await waitRecord(library, id: id) { [.preparationRequired, .failed].contains($0.state) }
@@ -500,7 +501,7 @@ struct ModelWanPreparationTests {
     @Test func incompleteOrCancelledPreparationDoesNotPublishAndReleasesLease() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture)
-        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _ in throw CancellationError() })
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], wanPreparation: { _, _, _ in throw CancellationError() })
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
         await #expect(throws: CancellationError.self) { try await library.prepareVideo(id, in: fixture.destination) }
         #expect(await library.snapshot().records.first?.activeLeaseCount == 0)

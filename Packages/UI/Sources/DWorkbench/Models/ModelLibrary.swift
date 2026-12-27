@@ -192,13 +192,13 @@ public actor ModelLibrary {
         return value
     }
 
-    public init(stateDirectory: URL, wanPreparation: (@Sendable (URL, URL) async throws -> Void)? = nil, acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
+    public init(stateDirectory: URL, wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)? = nil, acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
         try await self.init(stateDirectory: stateDirectory, catalog: ModelCatalog.entries(), wanPreparation: wanPreparation, acePreparation: acePreparation)
     }
 
     /// Keep the same locked owner in every workbench session. Only index
     /// validation can degrade here. Lock, catalog and publication failures throw.
-    public init(workbenchStateDirectory: URL, wanPreparation: (@Sendable (URL, URL) async throws -> Void)? = nil,
+    public init(workbenchStateDirectory: URL, wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)? = nil,
                 acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
         try await self.init(stateDirectory: workbenchStateDirectory, catalog: ModelCatalog.entries(),
                             wanPreparation: wanPreparation, acePreparation: acePreparation, tolerateInvalidIndex: true)
@@ -1500,10 +1500,10 @@ public actor ModelLibrary {
         let conversion = Task.detached {
             if ModelWanPreparation.supports(entry), let converter {
                 return try await ModelWanPreparation.prepare(source: source, entry: entry, parent: parent, name: name,
-                    externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: { source, destination in
+                    externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: { selected, source, destination in
                         self.wanStaging.withLock { $0 = (parent, destination.lastPathComponent) }
                         defer { self.wanStaging.withLock { $0 = nil } }
-                        try await converter(source, destination)
+                        try await converter(selected, source, destination)
                         self.remainingConversion.withLock { $0 = 0 }
                     }, beforePublish: writeIntent)
             }

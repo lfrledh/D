@@ -12,7 +12,7 @@ enum ModelWanPreparation {
     static func allowsExternalRawProjection(_ entry: ModelCatalogEntry) -> Bool {
         supports(entry) && entry.repository == "Wan-AI/Wan2.1-T2V-1.3B" && entry.preparation == .required
     }
-    typealias Converter = @Sendable (URL, URL) async throws -> Void
+    typealias Converter = @Sendable (ModelCatalogEntry, URL, URL) async throws -> Void
     private struct Manifest: Decodable {
         var schemaVersion: Int
         var complete: Bool
@@ -89,7 +89,7 @@ enum ModelWanPreparation {
         let stageURL = parent.url.appendingPathComponent(stageName, isDirectory: true)
         do {
             try Task.checkCancellation()
-            try await converter(source.url, stageURL)
+            try await converter(entry, source.url, stageURL)
             try Task.checkCancellation()
             let stage = try parent.child(stageName)
             let verified = try verifiedFiles(in: stage, entry: entry)

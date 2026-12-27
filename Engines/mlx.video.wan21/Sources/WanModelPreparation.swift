@@ -24,22 +24,12 @@ public struct WanModelPreparationConfiguration: Sendable {
     }
 }
 
-/// The legacy editor hands over only the authorized source and staging URL.
-/// Resolve the converter from the same signed catalog used by execution.
+/// Resolve the selected installation's exact recipe when it is needed.
+/// Starting a library does not require any particular offering to exist.
 public struct WanModelPreparation: Sendable {
     private let engine: WanEngine
-    private let declaration: EngineDeclaration
-    private let step: EngineDeclaration.Preparation
 
     public init(configuration: WanModelPreparationConfiguration) throws {
-        let (runtime, specs) = try MLXVideoBackend.catalog(id: WanEngine.descriptor.id, mode: .subprocess)
-        guard specs.count == 1, let spec = specs.first, spec.offered,
-              spec.preparation.count == 1, let action = spec.preparation.first,
-              action.engine == runtime.id, runtime.converters[action.converter] == action.version else {
-            throw InferenceFailure.invalidRequest("Missing video preparation contract")
-        }
-        declaration = spec
-        step = action
         let package = configuration.providerScript.deletingLastPathComponent()
         engine = try WanEngine(configuration: .init(pythonExecutable: configuration.pythonExecutable,
             providerScript: package.appendingPathComponent("d_video_run.py"), artifactDirectory: package,
@@ -47,8 +37,22 @@ public struct WanModelPreparation: Sendable {
             preparation: configuration)
     }
 
-    public func prepare(source: URL, destination: URL) async throws {
+    static func resolve(_ runtime: EngineRegistration, _ specs: [EngineDeclaration],
+                        id: String, revision: String) throws -> (EngineDeclaration, EngineDeclaration.Preparation) {
+        let matches = specs.filter { $0.id == id && $0.revision == revision }
+        guard matches.count == 1, let spec = matches.first, spec.offered, spec.engine.id == runtime.id,
+              spec.engine.minVersion <= runtime.version,
+              spec.preparation.count == 1, let action = spec.preparation.first,
+              action.engine == runtime.id, runtime.converters[action.converter] == action.version else {
+            throw InferenceFailure.invalidRequest("Missing video preparation contract")
+        }
+        return (spec, action)
+    }
+
+    public func prepare(modelID: String, revision: String, source: URL, destination: URL) async throws {
         try Task.checkCancellation()
+        let (runtime, specs) = try MLXVideoBackend.catalog(id: WanEngine.descriptor.id, mode: .subprocess)
+        let (declaration, step) = try Self.resolve(runtime, specs, id: modelID, revision: revision)
         let model = ModelReference(directory: source, revision: declaration.revision)
         let request = try EnginePreparation(source: model, seal: WanEngine.originalSeal(model, declaration),
             step: step, staging: destination, resume: nil)

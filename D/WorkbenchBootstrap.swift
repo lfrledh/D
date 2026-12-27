@@ -310,13 +310,13 @@ final class WorkbenchBootstrap {
             let videoEngine = videoAvailability.engine
             audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
             videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
-            let wanPreparation: (@Sendable (URL, URL) async throws -> Void)?
+            let wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)?
             if let videoEngine, let script = videoEngine.preparationScript {
                 let preparer = try WanModelPreparation(configuration: .init(pythonExecutable: videoEngine.pythonExecutable,
                     providerScript: script, accessBootstrapRoot: videoAccessRoot))
-                wanPreparation = { source, destination in
+                wanPreparation = { selected, source, destination in
                     try videoEngine.confirmUnchanged()
-                    try await preparer.prepare(source: source, destination: destination)
+                    try await preparer.prepare(modelID: selected.id, revision: selected.revision, source: source, destination: destination)
                 }
             } else { wanPreparation = nil }
             let quickURL = libraryDirectory.deletingLastPathComponent()

@@ -38,7 +38,7 @@
     }
   ],
   "display": {
-    "family": "Magenta RealTime",
+    "family": "Magenta Realtime",
     "name": "Magenta Realtime 2 · Small",
     "precision": "export-v1",
     "purposeKey": "workflow.operation.d.music.generate.detail",

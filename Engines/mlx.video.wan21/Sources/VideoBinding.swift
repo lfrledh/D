@@ -11,8 +11,13 @@ public extension NativeEngineHost where Implementation == WanEngine {
         let engine = try WanEngine(configuration: configuration)
         try self.init(implementation: engine, id: WanEngine.descriptor.id, directory: configuration.artifactDirectory,
                       mode: .subprocess, defaultBudget: configuration.memoryLimitBytes) { request, models in
-            guard case .video(let video) = request.input,
-                  let spec = models.first(where: { $0.revision == request.model.revision }) else {
+            guard case .video(let video) = request.input else {
+                throw InferenceFailure.invalidRequest("Missing video request")
+            }
+            let matches = models.filter {
+                $0.revision == request.model.revision && $0.engine.config["profile"] == .string(video.executionProfile.identifier)
+            }
+            guard matches.count == 1, let spec = matches.first, spec.offered else {
                 throw InferenceFailure.invalidRequest("Missing video configuration")
             }
             try VideoBackendConfiguration.validate(video)
@@ -64,7 +69,7 @@ extension WanEngine {
 
     static func check(_ declaration: EngineDeclaration, _ model: ModelReference) throws {
         let required = WanConversion.expectedOriginals
-        guard declaration.engine.id == descriptor.id, declaration.revision == VideoBackendConfiguration.revision,
+        guard declaration.offered, declaration.engine.id == descriptor.id, declaration.revision == VideoBackendConfiguration.revision,
               model.revision == declaration.revision, declaration.files.count == required.count,
               required.allSatisfy({ row in declaration.files.contains { $0.path == row.name
                 && $0.sha256 == row.digest && $0.size == row.size && $0.digestAlgorithm != .gitBlobSHA1 } }),
