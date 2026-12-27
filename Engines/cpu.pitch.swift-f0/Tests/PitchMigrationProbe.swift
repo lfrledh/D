@@ -39,6 +39,18 @@ struct PitchMigrationProbe {
             }
             let source = try PitchEngine.source(call)
             #expect(pitch == source)
+            if count == 256 {
+                let spec = try #require(host.declarations.first)
+                let inspected = try await host.implementation.inspect(reference, residency: .full, declaration: spec)
+                let tiny = InferenceRequest(id: owner, model: reference, input: .declared(call), memoryBudgetBytes: 1)
+                let job = try EngineJob(request: tiny, declaration: spec, seal: inspected.seal, access: .folder(model))
+                do {
+                    _ = try await host.implementation.run(job, declaration: spec) { _ in }
+                    Issue.record("Direct execution ignored budget")
+                } catch InferenceFailure.invalidResourceEstimate {}
+                await host.implementation.release()
+                #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+            }
             let encoded = try PitchEngine.encodeRequest(requestID: owner, pitch: source,
                 modelDirectory: model, runDirectory: root)
             record.append(Data(String(decoding: encoded, as: UTF8.self)

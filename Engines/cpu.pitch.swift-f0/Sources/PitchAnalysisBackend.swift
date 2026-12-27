@@ -92,14 +92,17 @@ public actor PitchEngine: ModelEngine {
     public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
         let request = try Self.bound(job)
         let admission = try PitchAdmission.inspect(request, configuration: configuration)
+        return [.init(method: nil, version: 1, resources: Self.resources(admission))]
+    }
+
+    private static func resources(_ admission: PitchAdmission) -> ResourceEstimate {
         // The 399,114-byte weights are small, but ONNX activations grow with
         // input length. At the fixed 120-second maximum, Nov25's real CPU
         // provider peaked at 641,695,744 RSS bytes. Reserve the interpreter and
         // session plus 256 bytes per admitted sample (including scratch space).
         // This remains an estimate, not a measured total App peak.
-        let resources = ResourceEstimate(peakBytes: 256 * 1024 * 1024 + UInt64(admission.pitch.sampleCount) * 256,
+        return ResourceEstimate(peakBytes: 256 * 1024 * 1024 + UInt64(admission.pitch.sampleCount) * 256,
                                 confidence: .estimated)
-        return [.init(method: nil, version: 1, resources: resources)]
     }
 
     public func run(_ job: EngineJob, declaration: EngineDeclaration,
@@ -115,6 +118,9 @@ public actor PitchEngine: ModelEngine {
         try Task.checkCancellation()
 
         let admission = try PitchAdmission.inspect(request, configuration: configuration)
+        guard Self.resources(admission).peakBytes <= job.memoryBudgetBytes else {
+            throw InferenceFailure.invalidResourceEstimate
+        }
         guard try Self.seal(job.model) == job.seal else {
             throw InferenceFailure.inputIntegrityChanged("Changed pitch files")
         }

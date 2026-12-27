@@ -22,8 +22,8 @@ public enum ModelNodeCatalog {
     ] + declaredDetails + [singing, wan21] + externalVideoEntries + ReleaseModelDescriptors.entries
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
-        if model.tasks.contains(where: { $0.task == .pitch }) { return pitchDetails(model) }
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
+        if profile == WorkflowMusicOperations.pitch.definition.id { return pitchDetails(model) }
         return profile == WorkflowMusicOperations.musicID ? musicDetails(model) : nil
     }
 
