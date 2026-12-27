@@ -1670,7 +1670,7 @@ struct WorkflowLifecycleTests {
         subject.editText(input, documentID: id); try await #require(subject.text).flush()
         editor.select(.init(location: 0, length: input.utf16.count), documentID: id)
         editor.instruction = instruction; await subject.registerTextModel(at: root)
-        #expect(editor.canRewrite); await editor.rewrite(using: model)
+        try #require(subject.errorMessage == nil && subject.textModelState != .choose && editor.canRewrite); await editor.rewrite(using: model)
         let candidate = try #require(editor.editor.candidate)
         #expect(editor.canAccept); #expect(subject.workflow == nil)
         editor.accept(); try await #require(subject.text).flush()

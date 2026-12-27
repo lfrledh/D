@@ -143,6 +143,8 @@ struct M0RealWorkflowTests {
             subject.editText(originalText, documentID: documentID)
             editor.updateGenerationSettings(.init(maximumPromptTokens: 2048, maximumOutputTokens: 48))
             try await editor.flush(); await subject.registerTextModel(at: textURL)
+            let expectedStatus = try TextModelProfiles.modelStatus(for: text)
+            try #require(subject.errorMessage == nil && subject.textModelState == expectedStatus)
             editor.select(.init(location: 0, length: originalText.utf16.count), documentID: documentID)
             editor.instruction = rewriteInstruction
             try #require(editor.canRewrite); await editor.rewrite(using: text) { try await validateText($0.directory) }
