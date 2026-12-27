@@ -16,7 +16,9 @@ public extension NativeEngineHost where Implementation == MusicEngine {
             }
             var ports: [String: [EngineInputValue]] = ["prompt": [.text(audio.prompt)]]
             if let notes = sequence.notes {
-                ports["notes"] = [.text(String(decoding: try JSONEncoder().encode(notes), as: UTF8.self))]
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                ports["notes"] = [.text(String(decoding: try encoder.encode(notes), as: UTF8.self))]
             }
             return try spec.invocation(for: .music, inputs: ports, parameters: [
                 "durationFrames": .number(Decimal(sequence.durationFrames)), "seed": .number(Decimal(audio.seed))

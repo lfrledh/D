@@ -297,6 +297,30 @@ struct MRT2BackendTests {
         }
     }
 
+    @Test func noteProjectionIsStableAcrossAdmissionAndExecution() async throws {
+        let fixture = try MRT2Fixture()
+        defer { fixture.remove() }
+        let host = try MLXMRT2Backend(configuration: fixture.configuration())
+        let request = fixture.request(notes: [.init(pitch: 71, startFrame: 0, endFrame: 1),
+                                              .init(pitch: 60, startFrame: 0, endFrame: 1)])
+        let first = try host.projected(request)
+        for _ in 0..<100 {
+            guard try host.projected(request) == first else {
+                Issue.record("Unstable frozen notes")
+                return
+            }
+        }
+        _ = try await host.estimate(request)
+        do {
+            let result = try await host.execute(request) { _ in }
+            #expect(result.artifacts.count == 1)
+            await host.release()
+        } catch {
+            await host.release()
+            throw error
+        }
+    }
+
     @Test("Complete provider run validates metadata, emits once, and runs again after release",
           .timeLimit(.minutes(1)))
     func fullProcessAndReuse() async throws {

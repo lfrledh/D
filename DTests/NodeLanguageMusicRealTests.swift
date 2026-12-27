@@ -114,7 +114,7 @@ struct NodeLanguageMusicRealTests {
         let project = root.appendingPathComponent("real-music.dproject")
         print("D_NODE_LANGUAGE_REAL_MUSIC_ROOT=\(root.path)")
         let resources = try #require(Bundle.main.resourceURL)
-        let musicEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .mrt2Music))
+        let musicEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .registered(.mrt2Music)))
         let pitchEngine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .pitch))
         let suite = "D.NodeLanguage.RealMusic." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
