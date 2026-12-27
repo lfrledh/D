@@ -7216,7 +7216,6 @@
     "state.context.saveBeforeQuitIncomplete": "Saving before quitting is incomplete.\n{cause}",
     "state.context.projectCloseSaveIncomplete": "The project has not been safely saved and cannot close yet. Restore disk access and retry.\n{cause}",
     "state.context.newDocumentFailed": "A new document could not be created; current inputs are kept.\n{cause}",
-    "state.context.bodySavePending": "The body text has not been saved; inputs remain in the current window.\n{cause}",
     "state.context.textModelRegistrationFailed": "The text model could not be added; no weights were downloaded or changed.\n{cause}",
     "state.notice.textEditorRequired": "Open or create a document in the text editor first.",
     "state.notice.textPublishTargetChanged": "The destination workflow has changed or cannot be edited; the document was not published.",

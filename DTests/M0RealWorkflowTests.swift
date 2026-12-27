@@ -141,17 +141,17 @@ struct M0RealWorkflowTests {
             await subject.createProject(at: documentURL); await subject.createTextDocument(name: "同一改写能力")
             let editor = try #require(subject.text); let documentID = editor.editor.document.id
             subject.editText(originalText, documentID: documentID)
-            subject.updateTextGenerationSettings(.init(maximumPromptTokens: 2048, maximumOutputTokens: 48), documentID: documentID)
-            await subject.saveText(); await subject.registerTextModel(at: textURL)
-            subject.selectText(.init(location: 0, length: originalText.utf16.count), documentID: documentID)
+            editor.updateGenerationSettings(.init(maximumPromptTokens: 2048, maximumOutputTokens: 48))
+            try await editor.flush(); await subject.registerTextModel(at: textURL)
+            editor.select(.init(location: 0, length: originalText.utf16.count), documentID: documentID)
             editor.instruction = rewriteInstruction
-            try #require(subject.canRewriteText); await subject.rewriteText()
+            try #require(editor.canRewrite); await editor.rewrite(using: text) { try await validateText($0.directory) }
             let candidate = try #require(editor.editor.candidate)
             #expect(candidate.request.input == graphTextRecord.request?.input)
             #expect(candidate.request.model == graphTextRecord.request?.model)
             #expect(candidate.backendID == graphTextRecord.metadata["backend"])
             #expect(editor.editor.document.text == originalText && subject.workflow == nil)
-            try #require(editor.canAccept); subject.acceptTextRewrite(); await subject.saveText()
+            try #require(editor.canAccept); editor.accept(); try await editor.flush()
             try #require(await subject.requestClose())
             await subject.openProject(at: documentURL); await subject.openWorkflow()
             let restored = try #require(try await subject.workflow?.services.store.workflowState().archive)
@@ -168,7 +168,7 @@ struct M0RealWorkflowTests {
                 .write(to: root.appendingPathComponent("real-session-result.json"), options: .withoutOverwriting)
             try #require(await subject.requestClose()); documentSession = nil
         } catch {
-            if let documentSession { await documentSession.cancelTextRewrite(); documentSession.text?.reject(); _ = await documentSession.requestClose() }
+            if let documentSession { await documentSession.text?.cancel(); documentSession.text?.reject(); _ = await documentSession.requestClose() }
             await runtime.shutdown(); try? await store.close(); throw error
         }
     }

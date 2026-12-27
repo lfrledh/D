@@ -55,3 +55,9 @@
 | saveFailureDoesNotSubmitOrReplaceExternallyChangedManifest | 旧表单提交移除，保留 Quick 的准入保存失败和存储冲突测试 |
 
 `evidence/av.log` 和 `av2.log` 记录编译定位到的播放归属和退役断言引用。`av3.log` 7 组 158 项通过，`av-lang.log` 无新增。测试专用成员 72 → 67。
+
+### 文稿
+
+文稿正文、选区快照、改写请求与撤销仍由 ProjectTextController、TextDraftSession 持有。工作流继续用同一份改写及来源记录。删掉 ProjectSession 上旧页面的选择、配置、保存、改写、采用和取消转接，测试直接驱动实际控制器，写冲突同时要求抛错、内存保留输入且原文件字节不变。保留历史模型书签、租约及恢复路径。没有删除文稿用例。
+
+7 组 90 项通过，见 `evidence/text.log`。原生集成测试 M0 的调用处使用当前调试模块与已有 App 测试依赖完成类型检查，未在本步跑真实生成。语言检查通过。测试专用成员 67 → 64。

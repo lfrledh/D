@@ -66,10 +66,9 @@ struct ProjectTextFlowTests {
         await host.createTextDocument()
         let text = try #require(host.text)
         host.editText("中e\u{301}👩‍💻尾", documentID: text.editor.document.id)
-        host.selectText(NSRange(location: 3, length: 5), documentID: text.editor.document.id)
+        text.select(NSRange(location: 3, length: 5), documentID: text.editor.document.id)
         text.instruction = "改写选段"
-        await host.registerTextModel(at: root)
-        try #require(host.canRewriteText)
+        try #require(text.canRewrite)
         return text
     }
 
@@ -80,7 +79,7 @@ struct ProjectTextFlowTests {
         let id = text.editor.document.id
         let original = text.editor.document
         let epoch = subject.navigationEpoch
-        await subject.rewriteText()
+        await text.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         #expect(text.hasPendingCandidate)
         #expect(!(await subject.selectCreatorMode(.image)))
         #expect(subject.creatorMode == .text && subject.presentedDocument?.id == id)
@@ -97,8 +96,8 @@ struct ProjectTextFlowTests {
     @Test func recipeHandoffCannotDiscardPendingTextCandidateAndFlushesAfterRejection() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let subject = host(engine: FlowEngine()), text = try await prepare(subject, at: root)
-        await subject.saveText()
-        await subject.rewriteText()
+        try await text.flush()
+        await text.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         let original = text.editor.document
         let projectID = try #require(subject.manifest?.id)
         let before = subject.documents.count
@@ -128,8 +127,8 @@ struct ProjectTextFlowTests {
         let subject = host(engine: FlowEngine())
         let text = try await prepare(subject, at: root)
         let original = text.editor.document
-        await subject.saveText()
-        await subject.rewriteText()
+        try await text.flush()
+        await text.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         #expect(text.editor.document == original)
         #expect(subject.manifest?.activeDocument?.textDraft == original)
         #expect(text.editor.candidate?.selection.selectedText == "👩‍💻")
@@ -137,14 +136,14 @@ struct ProjectTextFlowTests {
         #expect(!(await subject.requestClose()))
         text.accept()
         #expect(text.editor.document.text == "中e\u{301}新句尾")
-        await subject.saveText()
+        try await text.flush()
         #expect(!text.isDirty)
         text.undo()
-        await subject.saveText()
+        try await text.flush()
         #expect(text.editor.document.text == original.text)
         #expect(!text.isDirty)
         text.select(NSRange(location: 0, length: 1), documentID: original.id)
-        await subject.rewriteText()
+        await text.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         let beforeReject = text.editor.document
         text.reject()
         #expect(text.editor.document == beforeReject)
@@ -161,10 +160,10 @@ struct ProjectTextFlowTests {
     @Test func selectionChangesBackStillInvalidatesCandidateAndForeignEditsAreIgnored() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let subject = host(engine: FlowEngine()); let text = try await prepare(subject, at: root)
-        await subject.rewriteText()
+        await text.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         let original = text.editor.document
-        subject.selectText(NSRange(location: 0, length: 1), documentID: original.id)
-        subject.selectText(NSRange(location: 3, length: 5), documentID: original.id)
+        text.select(NSRange(location: 0, length: 1), documentID: original.id)
+        text.select(NSRange(location: 3, length: 5), documentID: original.id)
         #expect(!text.canAccept)
         text.accept(); #expect(text.editor.document == original)
         subject.editText("错误文档的延迟回调", documentID: UUID())
@@ -181,7 +180,7 @@ struct ProjectTextFlowTests {
     @Test func saveFailurePreservesBodyAndExternalFileAndBlocksNavigation() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let subject = host(engine: FlowEngine()); let text = try await prepare(subject, at: root)
-        await subject.saveText()
+        try await text.flush()
         let file = root.appendingPathComponent("创作.dproject/project.json")
         let original = try Data(contentsOf: file)
         var object = try #require(JSONSerialization.jsonObject(with: original) as? [String: Any])
@@ -194,7 +193,7 @@ struct ProjectTextFlowTests {
         try external.write(to: file, options: .atomic)
         let id = text.editor.document.id
         subject.editText("保留未保存正文", documentID: id)
-        await subject.saveText()
+        await #expect(throws: (any Error).self) { try await text.flush() }
         #expect(text.isDirty)
         #expect(text.editor.document.text == "保留未保存正文")
         #expect(try Data(contentsOf: file) == external)
@@ -202,7 +201,7 @@ struct ProjectTextFlowTests {
         #expect(!(await subject.requestClose()))
         // Own fixture only: restore the exact admitted bytes to simulate recovery, then retry.
         try original.write(to: file, options: .atomic)
-        await subject.saveText()
+        try await text.flush()
         #expect(!text.isDirty)
         #expect(await subject.requestClose())
     }
@@ -213,9 +212,9 @@ struct ProjectTextFlowTests {
         let cancellingEngine = FlowEngine(gate: gate)
         let subject = host(engine: cancellingEngine), text = try await prepare(subject, at: root)
         let original = text.editor.document
-        let run = Task { await subject.rewriteText() }
+        let run = Task { await text.rewrite(using: .init(directory: root, revision: "CPU fixture only")) }
         try await wait { await gate.reached }
-        let cancel = Task { await subject.cancelTextRewrite() }
+        let cancel = Task { await text.cancel() }
         try await wait { await cancellingEngine.cancellations > 0 }
         #expect(subject.isBusy)
         #expect(text.editor.document == original)
@@ -226,8 +225,8 @@ struct ProjectTextFlowTests {
         await failed.openProject(at: root.appendingPathComponent("创作.dproject"))
         let body = try #require(failed.text)
         body.select(NSRange(location: 0, length: 1), documentID: body.editor.document.id)
-        body.instruction = "改写"; await failed.registerTextModel(at: root)
-        await failed.rewriteText()
+        body.instruction = "改写"
+        await body.rewrite(using: .init(directory: root, revision: "CPU fixture only"))
         #expect(body.editor.document == original)
         #expect(body.editor.candidate == nil)
         #expect(body.errorMessage != nil)

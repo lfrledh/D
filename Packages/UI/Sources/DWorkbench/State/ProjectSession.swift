@@ -58,24 +58,6 @@ public final class ProjectSession {
         do { _ = try imageSettings.request(prompt: "validation", seed: 0, capability: imageCapability); return nil }
         catch { return error.localizedDescription }
     }
-    public var textConfigurationError: String? {
-        parameterEditingErrors[.text] ?? textConfigurationIssue?.reason
-    }
-    public var textConfigurationIssue: WorkflowIssue? {
-        guard let text, let capability = textCapability else { return nil }
-        let settings = text.editor.document.generationSettings
-        do {
-            try capability.validate(TextRequest(prompt: "validation", maxTokens: settings.maximumOutputTokens,
-                execution: .init(profile: settings.profile, maximumPromptTokens: settings.maximumPromptTokens)))
-            return nil
-        } catch { return WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed", arguments: WorkflowIssue.causeArguments(for: error)) }
-    }
-
-    public func updateTextGenerationSettings(_ value: TextGenerationSettings, documentID: UUID) {
-        guard activeDocumentID == documentID, let text, text.editor.document.id == documentID,
-              !isChangingProject, !closePending else { return }
-        text.updateGenerationSettings(value)
-    }
     public private(set) var selectedAssetID: UUID?
     public private(set) var showingAllArtworks = false
     /// Hosts can keep inspection/comparison stable while new results are published.
@@ -285,7 +267,7 @@ public final class ProjectSession {
     @ObservationIgnored private var musicReference: ModelReference?
     public private(set) var textModelState: TextModelProfiles.Status = .choose
     public var textModelStatus: String { textModelState.description }
-    public private(set) var isTextWorking = false
+    private var isTextWorking: Bool { text?.editor.isRunning == true || text?.isRecordingRewrite == true }
     public private(set) var isRegisteringTextModel = false
     public private(set) var creatorMode: CreatorMode = .image
     public private(set) var navigationEpoch: UInt64 = 0
@@ -386,13 +368,8 @@ public final class ProjectSession {
         } catch { audio?.resumeAdmissions(); report(error, context: "草稿未能安全保存，仍留在当前模态", contextCode: "state.context.draftSaveModeRetained"); return false }
     }
 
-    public var canRewriteText: Bool {
-        creatorMode == .text && text?.canRewrite == true && textReference != nil && !isBusy && !isChangingProject
-            && !closePending && !showingAllArtworks && !isRegisteringTextModel && textConfigurationError == nil
-    }
     @ObservationIgnored private var textReference: ModelReference?
     @ObservationIgnored private var textModelLease: LocationAccess.Lease?
-    @ObservationIgnored private var textWork: Task<Void, Never>?
     @ObservationIgnored private var textContextID = UUID()
     public var isBusy: Bool { chat?.isBusy == true || chatCapture != nil || projectQuick?.isRunning == true || projectQuick?.isImporting == true || workflow?.isRunning == true || workflow?.isSaving == true || !activeJobIDs.isEmpty || isTextWorking || audio?.isBusy == true }
     public var canGenerate: Bool {
@@ -3803,7 +3780,7 @@ public final class ProjectSession {
                 await workflow?.cancel()
                 await projectQuick?.cancel()
                 await chat?.cancelAll()
-                await cancelTextRewrite()
+                await text?.cancel()
                 for id in activeJobIDs { await cancel(id) }
             }
             while isBusy { try? await Task.sleep(for: .milliseconds(100)) }
@@ -3824,7 +3801,7 @@ public final class ProjectSession {
         await workflow?.cancel()
         await projectQuick?.cancel()
         await chat?.cancelAll()
-        await cancelTextRewrite()
+        await text?.cancel()
         for id in activeJobIDs { await cancel(id) }
         while isBusy { try? await Task.sleep(for: .milliseconds(100)) }
         return await closeDrainedProject()
@@ -4025,16 +4002,6 @@ public final class ProjectSession {
         guard !isChangingProject, !closePending, activeDocumentID == documentID else { return }
         text?.edit(value, documentID: documentID)
     }
-    public func selectText(_ range: NSRange, documentID: UUID) {
-        guard !isChangingProject, !closePending, activeDocumentID == documentID else { return }
-        text?.select(range, documentID: documentID)
-    }
-    public func saveText() async {
-        do {
-            try await text?.flush()
-        }
-        catch { report(error, context: "正文尚未保存，输入仍在当前窗口", contextCode: "state.context.bodySavePending") }
-    }
     public func registerTextModel(at url: URL) async {
         guard !isBusy, !isChangingProject, !closePending, !isRegisteringTextModel,
               let registeredSession = session, let validator = registeredSession.validateTextModel else { return }
@@ -4060,28 +4027,6 @@ public final class ProjectSession {
             } catch { await access.release(lease); throw error }
         } catch { report(error, context: "文字模型未能登记，未下载或更改任何权重", contextCode: "state.context.textModelRegistrationFailed") }
     }
-    public func rewriteText() async {
-        guard canRewriteText, let controller = text, let reference = textReference,
-              let validator = session?.validateTextModel else { return }
-        isTextWorking = true
-        let work = Task { [self] in
-            defer { isTextWorking = false; textWork = nil }
-            await controller.rewrite(using: reference) { reference in
-                try await validator(reference.directory)
-            }
-        }
-        textWork = work
-        await work.value
-    }
-    public func cancelTextRewrite() async {
-        let work = textWork
-        work?.cancel()
-        await text?.cancel()
-        await work?.value
-    }
-
-    public func acceptTextRewrite() { text?.accept() }
-
     private func stopVideoPreview() {
         videoPreviewIdentity = UUID()
         videoPreviewURL = nil

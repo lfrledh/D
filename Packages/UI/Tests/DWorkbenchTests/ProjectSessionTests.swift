@@ -945,7 +945,7 @@ struct ProjectSessionTests {
         #expect(await subject.selectCreatorMode(.audio))
         #expect(subject.creatorMode == .audio && subject.presentedDocument == nil)
         #expect(subject.activeDocumentID == first && subject.documents.count == count)
-        #expect(!subject.canGenerate && !subject.canRewriteText && subject.presentedDocument?.audioCreation == nil)
+        #expect(!subject.canGenerate && subject.presentedDocument?.textDraft == nil && subject.presentedDocument?.audioCreation == nil)
         #expect(subject.navigationEpoch > initialEpoch)
         #expect(await subject.selectCreatorMode(.image))
         #expect(subject.presentedDocument?.id == first)

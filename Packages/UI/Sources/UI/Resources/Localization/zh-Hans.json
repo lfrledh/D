@@ -7216,7 +7216,6 @@
     "state.context.saveBeforeQuitIncomplete": "退出前保存未完成。\n{cause}",
     "state.context.projectCloseSaveIncomplete": "项目尚未安全保存，暂不能关闭。请恢复磁盘访问后重试。\n{cause}",
     "state.context.newDocumentFailed": "无法新建文稿，当前输入已保留。\n{cause}",
-    "state.context.bodySavePending": "正文尚未保存，输入仍在当前窗口。\n{cause}",
     "state.context.textModelRegistrationFailed": "文字模型未能登记，未下载或更改任何权重。\n{cause}",
     "state.notice.textEditorRequired": "请先在文字编辑器打开或创建文稿。",
     "state.notice.textPublishTargetChanged": "目标工作流已改变或当前不可编辑，文稿未发布。",
