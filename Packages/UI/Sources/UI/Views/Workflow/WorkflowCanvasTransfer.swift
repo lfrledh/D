@@ -209,13 +209,6 @@ enum WorkflowCanvasTransfer: Codable, Transferable, Equatable, Sendable {
     }
 }
 
-extension UTType {
-    static let workflowCanvasItem = UTType(
-        exportedAs: "org.d-workbench.canvas-item",
-        conformingTo: .data
-    )
-}
-
 private enum WorkflowCanvasTransferError: Error {
     case payloadTooLarge
     case invalidIdentifier
@@ -252,7 +245,7 @@ extension WorkflowCanvasTransfer {
     }
 
     static func isInternal(_ pasteboard: NSPasteboard) -> Bool {
-        pasteboard.types?.contains(NSPasteboard.PasteboardType(UTType.workflowCanvasItem.identifier)) == true
+        WorkbenchPasteboard.isInternal(pasteboard)
     }
 
     /// Select before asking SwiftUI to materialize URL/file representations.

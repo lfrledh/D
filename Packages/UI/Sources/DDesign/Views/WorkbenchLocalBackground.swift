@@ -8,34 +8,43 @@ import UniformTypeIdentifiers
 
 /// An optional stored preference. A missing choice resolves to this type’s defaults.
 /// Neither this reference nor its pixels enter a project or inference request.
-struct WorkbenchLocalAppearance: Codable, Equatable, Sendable {
-    enum Material: String, Codable, Sendable { case glass, solid }
-    var version = 1
-    var material: Material = .glass
-    var strength = 0.55   // Decode legacy records without migrating their contents.
-    var tint: Double?
-    var transparency: Double?
-    var wallpaper: String?
-    var resolvedTint: Double { tint ?? WorkbenchDesign.Glass.tint }
-    var resolvedTransparency: Double { transparency ?? WorkbenchDesign.Glass.transparency }
-    var isValid: Bool {
+package struct WorkbenchLocalAppearance: Codable, Equatable, Sendable {
+    package enum Material: String, Codable, Sendable { case glass, solid }
+    package var version = 1
+    package var material: Material = .glass
+    package var strength = 0.55   // Decode legacy records without migrating their contents.
+    package var tint: Double?
+    package var transparency: Double?
+    package var wallpaper: String?
+    package var resolvedTint: Double { tint ?? WorkbenchDesign.Glass.tint }
+    package var resolvedTransparency: Double { transparency ?? WorkbenchDesign.Glass.transparency }
+    package var isValid: Bool {
         version == 1 && strength.isFinite && (0...1).contains(strength)
             && (tint.map { $0.isFinite && (0...1).contains($0) } ?? true)
             && (transparency.map { $0.isFinite && (0...1).contains($0) } ?? true)
             && (wallpaper == nil || Self.isOwnedName(wallpaper!))
     }
-    static func isOwnedName(_ name: String) -> Bool {
+    package static func isOwnedName(_ name: String) -> Bool {
         name.hasSuffix(".png") && UUID(uuidString: String(name.dropLast(4))) != nil
             && !name.contains("/")
     }
+    package init(version: Int = 1, material: Material = .glass, strength: Double = 0.55, tint: Double? = nil,
+                 transparency: Double? = nil, wallpaper: String? = nil) {
+        self.version = version
+        self.material = material
+        self.strength = strength
+        self.tint = tint
+        self.transparency = transparency
+        self.wallpaper = wallpaper
+    }
 }
 
-enum WorkbenchWallpaperError: Error { case unavailable, invalidImage, tooLarge, changedOwner, saveFailed }
+package enum WorkbenchWallpaperError: Error { case unavailable, invalidImage, tooLarge, changedOwner, saveFailed }
 
 /// Exact ownership begins only after exclusive mkdir succeeds. A failed writer
 /// may leave partial bytes, but only inside this task's unpublished directory.
-enum WorkbenchWallpaperPublication {
-    static func publish(_ data: Data, to destination: URL,
+package enum WorkbenchWallpaperPublication {
+    package static func publish(_ data: Data, to destination: URL,
                         write: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) throws {
         let stage = destination.deletingLastPathComponent().appendingPathComponent(".prepare-" + UUID().uuidString)
         guard mkdir(stage.path, 0o700) == 0 else { throw WorkbenchWallpaperError.saveFailed }
@@ -48,27 +57,27 @@ enum WorkbenchWallpaperPublication {
 }
 
 #if DEBUG
-@MainActor enum WorkbenchGlassUpdateProbe {
-    static var event: ((String) -> Void)?
+@MainActor package enum WorkbenchGlassUpdateProbe {
+    package static var event: ((String) -> Void)?
 }
 
-enum WorkbenchBackgroundCounters {
-    struct Snapshot: Sendable { var decodes = 0; var blurs = 0; var draws = 0 }
+package enum WorkbenchBackgroundCounters {
+    package struct Snapshot: Sendable { package var decodes = 0; package var blurs = 0; package var draws = 0 }
     private static let value = Mutex(Snapshot())
-    static var snapshot: Snapshot { value.withLock { $0 } }
-    static func decode() { value.withLock { $0.decodes += 1 } }
-    static func blur() { value.withLock { $0.blurs += 1 } }
-    static func draw() { value.withLock { $0.draws += 1 } }
+    package static var snapshot: Snapshot { value.withLock { $0 } }
+    package static func decode() { value.withLock { $0.decodes += 1 } }
+    package static func blur() { value.withLock { $0.blurs += 1 } }
+    package static func draw() { value.withLock { $0.draws += 1 } }
 }
 #endif
 
 /// Serial preparation bounds concurrent decoding to one. ImageIO downsamples before
 /// decoding; no full-resolution NSImage, network, asset store or window capture.
-actor WorkbenchWallpaperDecoder {
-    static let shared = WorkbenchWallpaperDecoder()
-    static let maximumDimension = 2048
-    func prepare(_ url: URL) throws -> Data { try Task.checkCancellation(); return try Self.prepareFile(url) }
-    func decode(_ url: URL) throws -> CGImage {
+package actor WorkbenchWallpaperDecoder {
+    package static let shared = WorkbenchWallpaperDecoder()
+    package static let maximumDimension = 2048
+    package func prepare(_ url: URL) throws -> Data { try Task.checkCancellation(); return try Self.prepareFile(url) }
+    package func decode(_ url: URL) throws -> CGImage {
         try Task.checkCancellation()
         let data = try Self.prepareFile(url)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -76,7 +85,7 @@ actor WorkbenchWallpaperDecoder {
         try Task.checkCancellation()
         return image
     }
-    nonisolated static func prepareFile(_ url: URL) throws -> Data {
+    package nonisolated static func prepareFile(_ url: URL) throws -> Data {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size > 0, size <= 64 * 1024 * 1024 else { throw WorkbenchWallpaperError.tooLarge }
@@ -111,8 +120,8 @@ actor WorkbenchWallpaperDecoder {
 
 /// Production renderer also used by the offscreen pixel checks. Only a prepared
 /// D-owned CGImage is accepted. No backdrop APIs or content snapshots are used.
-enum WorkbenchLocalRenderer {
-    static func bitmap(width: Int, height: Int) -> CGContext? {
+package enum WorkbenchLocalRenderer {
+    package static func bitmap(width: Int, height: Int) -> CGContext? {
         guard width > 0, height > 0, width <= 4096, height <= 4096 else { return nil }
         return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
             bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -120,7 +129,7 @@ enum WorkbenchLocalRenderer {
     }
     /// Composite source alpha once, outside the per-control curved clips. Using
     /// an opaque image also permits Core Graphics' single-source copy fast path.
-    static func opaqueSource(_ image: CGImage, canvas: String) -> CGImage? {
+    package static func opaqueSource(_ image: CGImage, canvas: String) -> CGImage? {
         guard let c = CGContext(data: nil, width: image.width, height: image.height,
             bitsPerComponent: 8, bytesPerRow: image.width * 4,
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -130,19 +139,19 @@ enum WorkbenchLocalRenderer {
         c.draw(image, in: bounds)
         return c.makeImage()
     }
-    static func color(_ hex: String) -> CGColor {
+    package static func color(_ hex: String) -> CGColor {
         let n = UInt32(hex.dropFirst(), radix: 16) ?? 0
         return CGColor(srgbRed: CGFloat((n >> 16) & 255) / 255,
             green: CGFloat((n >> 8) & 255) / 255, blue: CGFloat(n & 255) / 255, alpha: 1)
     }
-    static func mapping(image: CGSize, viewport: CGSize) -> CGRect {
+    package static func mapping(image: CGSize, viewport: CGSize) -> CGRect {
         guard image.width > 0, image.height > 0, viewport.width > 0, viewport.height > 0 else { return .zero }
         let scale = max(viewport.width / image.width, viewport.height / image.height)
         return CGRect(x: (viewport.width - image.width * scale) / 2,
                       y: (viewport.height - image.height * scale) / 2,
                       width: image.width * scale, height: image.height * scale)
     }
-    static func blur(_ image: CGImage) -> CGImage? {
+    package static func blur(_ image: CGImage) -> CGImage? {
         #if DEBUG
         WorkbenchBackgroundCounters.blur()
         #endif
@@ -158,8 +167,8 @@ enum WorkbenchLocalRenderer {
     /// to be inside the inner contour lets Core Graphics skip that image area
     /// before applying the curved ring mask. Otherwise it samples the entire
     /// plate for every thin ring, including the masked-out centre.
-    struct RefractionRing { let path: CGPath; let clips: [CGRect] }
-    final class RefractionGeometry {
+    package struct RefractionRing { package let path: CGPath; package let clips: [CGRect] }
+    package final class RefractionGeometry {
         private var size: CGSize = .zero
         private var insets: [CGFloat] = []
         private var singleClip = false
@@ -167,10 +176,10 @@ enum WorkbenchLocalRenderer {
         private var outlines: [CGPath] = []
         private var holes: [CGRect] = []
         private var rings: [RefractionRing] = []
-        private(set) var rebuildCount = 0
-        private(set) var subtractionCount = 0
-        func invalidateContour() { contourDirty = true }
-        func resolve(size: CGSize, rect: CGRect, contour: ((CGRect, CGFloat) -> CGPath)?, count: Int = 12) -> [RefractionRing] {
+        package private(set) var rebuildCount = 0
+        package private(set) var subtractionCount = 0
+        package func invalidateContour() { contourDirty = true }
+        package func resolve(size: CGSize, rect: CGRect, contour: ((CGRect, CGFloat) -> CGPath)?, count: Int = 12) -> [RefractionRing] {
             let bounds = CGRect(origin: .zero, size: size)
             let scale = min(size.width / rect.width, size.height / rect.height)
             let rim = min(12, min(rect.width, rect.height) / 4)
@@ -226,7 +235,7 @@ enum WorkbenchLocalRenderer {
 
     /// rect and viewport use top-left workspace points, independent of desktop
     /// position and graph coordinates. Edges clamp via an opaque base + aspect fill.
-    static func draw(in c: CGContext, size: CGSize, rect: CGRect, viewport: CGSize,
+    package static func draw(in c: CGContext, size: CGSize, rect: CGRect, viewport: CGSize,
                      image: CGImage?, canvas: String, panel: String, strength: Double,
                      glass: Bool, refraction: Bool = true,
                      contour: ((CGRect, CGFloat) -> CGPath)? = nil,
@@ -306,28 +315,33 @@ enum WorkbenchLocalRenderer {
 
 /// One prepared immutable wallpaper per appearance preference owner. Windows
 /// reuse pixels, never coordinates or view ownership. No process-wide cache.
-@MainActor final class WorkbenchBackgroundTextures {
-    struct Entry {
-        let url: URL
-        let image: CGImage
+@MainActor package final class WorkbenchBackgroundTextures {
+    package struct Entry {
+        package let url: URL
+        package let image: CGImage
+        package init(url: URL, image: CGImage) {
+        self.url = url
+        self.image = image
     }
-    private(set) var entry: Entry?
-    private(set) var generation = UUID()
-    func clear() { entry = nil; generation = UUID() }
-    func store(_ value: Entry, generation: UUID) {
+}
+    package private(set) var entry: Entry?
+    package private(set) var generation = UUID()
+    package func clear() { entry = nil; generation = UUID() }
+    package func store(_ value: Entry, generation: UUID) {
         guard self.generation == generation else { return }
         entry = value
     }
+    package init() {}
 }
 
 /// Window-local resource owner. Position notifications never publish to SwiftUI
 /// or business state. Wallpaper loading retains only the shared source image.
-@MainActor final class WorkbenchBackgroundOwner {
-    weak var presentationState: ChatDisplayPreferencesState?
-    weak var presentationLanguage: UILanguageStore?
+@MainActor package final class WorkbenchBackgroundOwner {
+    package weak var presentationState: ChatDisplayPreferencesState?
+    package weak var presentationLanguage: UILanguageStore?
     /// Resolve once when creating a command-driven child, from its captured
     /// owner window. Never guess the last key window or walk the tree per frame.
-    static func attachedCanvas(in window: NSWindow) -> WorkbenchBackgroundOwner? {
+    package static func attachedCanvas(in window: NSWindow) -> WorkbenchBackgroundOwner? {
         func find(_ view: NSView) -> WorkbenchBackgroundOwner? {
             if let surface = view as? WorkbenchBackgroundNSView, surface.isCanvas,
                surface.stylesWindowTitlebar, surface.owner?.root === surface { return surface.owner }
@@ -336,22 +350,22 @@ enum WorkbenchLocalRenderer {
         }
         return window.contentView.flatMap(find)
     }
-    weak var root: WorkbenchBackgroundNSView?
-    weak var windowControls: WorkbenchWindowControlHost?
-    let surfaces = NSHashTable<WorkbenchBackgroundNSView>.weakObjects()
-    let readability = WorkbenchReadabilityRegistry()
-    let glassFields = WorkbenchGlassFields()
-    private(set) var image: CGImage?
-    private(set) var blurred: CGImage?
-    private(set) var decodeCount = 0
-    private(set) var drawCount = 0
-    private(set) var key: URL?
+    package weak var root: WorkbenchBackgroundNSView?
+    package weak var windowControls: WorkbenchWindowControlHost?
+    package let surfaces = NSHashTable<WorkbenchBackgroundNSView>.weakObjects()
+    package let readability = WorkbenchReadabilityRegistry()
+    package let glassFields = WorkbenchGlassFields()
+    package private(set) var image: CGImage?
+    package private(set) var blurred: CGImage?
+    package private(set) var decodeCount = 0
+    package private(set) var drawCount = 0
+    package private(set) var key: URL?
     private var opaqueGlass: (source: CGImage, canvas: String, image: CGImage)?
-    private(set) var glassPreparationCount = 0
+    package private(set) var glassPreparationCount = 0
     #if DEBUG
-    func setSyntheticGlassSource(_ image: CGImage) { blurred = image; invalidate() }
+    package func setSyntheticGlassSource(_ image: CGImage) { blurred = image; invalidate() }
     #endif
-    func glassImage(canvas: String) -> CGImage? {
+    package func glassImage(canvas: String) -> CGImage? {
         guard let blurred else { return nil }
         if let ready = opaqueGlass, ready.source === blurred, ready.canvas == canvas { return ready.image }
         opaqueGlass = nil
@@ -363,8 +377,8 @@ enum WorkbenchLocalRenderer {
     private var textureGeneration: UUID?
     private var request = UUID()
     private var preparation: Task<Void, Never>?
-    var failure: (() -> Void)?
-    func load(_ url: URL?, cache: WorkbenchBackgroundTextures? = nil) {
+    package var failure: (() -> Void)?
+    package func load(_ url: URL?, cache: WorkbenchBackgroundTextures? = nil) {
         guard key != url || textures !== cache
                 || textureGeneration != cache?.generation else { return }
         preparation?.cancel(); preparation = nil
@@ -398,12 +412,12 @@ enum WorkbenchLocalRenderer {
             }
         }
     }
-    func invalidate() { for view in surfaces.allObjects { view.refreshGlass(); view.needsDisplay = true } }
-    func coordinateRoot(in window: NSWindow?) -> NSView? {
+    package func invalidate() { for view in surfaces.allObjects { view.refreshGlass(); view.needsDisplay = true } }
+    package func coordinateRoot(in window: NSWindow?) -> NSView? {
         guard let root, root.window === window else { return window?.contentView }
         return root.stylesWindowTitlebar ? window?.contentView : root
     }
-    func coordinates(for view: NSView) -> (rect: CGRect, viewport: CGSize) {
+    package func coordinates(for view: NSView) -> (rect: CGRect, viewport: CGSize) {
         guard let root = coordinateRoot(in: view.window) else { return (view.bounds, view.bounds.size) }
         let converted = view.convert(view.bounds, to: root)
         let rect = CGRect(x: converted.minX - root.bounds.minX,
@@ -411,27 +425,28 @@ enum WorkbenchLocalRenderer {
             width: converted.width, height: converted.height)
         return (rect, root.bounds.size)
     }
-    func didDraw() { drawCount += 1 }
-    var retainedBytes: Int { [image, blurred, opaqueGlass?.image].compactMap { $0 }.reduce(0) { $0 + $1.bytesPerRow * $1.height } }
+    package func didDraw() { drawCount += 1 }
+    package var retainedBytes: Int { [image, blurred, opaqueGlass?.image].compactMap { $0 }.reduce(0) { $0 + $1.bytesPerRow * $1.height } }
+    package init() {}
 }
 
 private struct WorkbenchBackgroundKey: EnvironmentKey {
     static let defaultValue: WorkbenchBackgroundOwner? = nil
 }
 extension EnvironmentValues {
-    var workbenchBackground: WorkbenchBackgroundOwner? {
+    package var workbenchBackground: WorkbenchBackgroundOwner? {
         get { self[WorkbenchBackgroundKey.self] }
         set { self[WorkbenchBackgroundKey.self] = newValue }
     }
 }
 
-@MainActor final class WorkbenchBackgroundNSView: NSView {
-    var owner: WorkbenchBackgroundOwner? {
+@MainActor package final class WorkbenchBackgroundNSView: NSView {
+    package var owner: WorkbenchBackgroundOwner? {
         didSet {
             if oldValue !== owner { oldValue?.readability.remove(self); owner?.readability.configure(self) }
         }
     }
-    var isCanvas = false {
+    package var isCanvas = false {
         didSet {
             // The opaque canvas draws independently of SwiftUI's foreground.
             // Give its invalidations a backing store of their own; otherwise
@@ -439,31 +454,31 @@ extension EnvironmentValues {
             if isCanvas && !wantsLayer { wantsLayer = true }
         }
     }
-    var isGeometryOnly = false
+    package var isGeometryOnly = false
     // Native Liquid Glass owns the optical surface. This transparent adjunct
     // paints only the existing finite readability patches, never another glass.
-    var readabilityOnly = false
-    var palette = WorkbenchPalette.defaultLight
-    var strength = 0.55
-    var drawsGlass = true { didSet { if oldValue != drawsGlass { owner?.readability.configure(self) } } }
-    var surfaceGroup: String? = nil
-    var surfaceRole = WorkbenchSurfaceRole.panel
-    var readability = WorkbenchReadabilitySettings() {
+    package var readabilityOnly = false
+    package var palette = WorkbenchPalette.defaultLight
+    package var strength = 0.55
+    package var drawsGlass = true { didSet { if oldValue != drawsGlass { owner?.readability.configure(self) } } }
+    package var surfaceGroup: String? = nil
+    package var surfaceRole = WorkbenchSurfaceRole.panel
+    package var readability = WorkbenchReadabilitySettings() {
         didSet { if oldValue != readability { owner?.readability.configure(self); needsDisplay = true } }
     }
-    var contour: ((CGRect, CGFloat) -> CGPath)? { didSet { refractionGeometry.invalidateContour();glassContourDirty=true } }
+    package var contour: ((CGRect, CGFloat) -> CGPath)? { didSet { refractionGeometry.invalidateContour();glassContourDirty=true } }
     private var refractionGeometry = WorkbenchLocalRenderer.RefractionGeometry()
     private var glassHost: WorkbenchGlassHost?
-    var usesContinuousGlass: Bool { glassHost != nil }
-    var continuousGlassParameters:WorkbenchGlassParameters? { glassParameters }
+    package var usesContinuousGlass: Bool { glassHost != nil }
+    package var continuousGlassParameters:WorkbenchGlassParameters? { glassParameters }
     private var glassParameters: WorkbenchGlassParameters?
     private var glassContourDirty=true
     private var glassPath:CGPath?
     private var glassDensity:CGFloat=0
     private let glassProtection = WorkbenchGlassProtection()
-    var stylesWindowTitlebar = false
-    var legacyTitlebarBlend: Double?
-    private(set) var titlebar: WorkbenchWindowTitlebar?
+    package var stylesWindowTitlebar = false
+    package var legacyTitlebarBlend: Double?
+    package private(set) var titlebar: WorkbenchWindowTitlebar?
     private var observers: [NSObjectProtocol] = []
     private struct Geometry: Equatable {
         let rect: CGRect
@@ -472,18 +487,18 @@ extension EnvironmentValues {
         let rootFrame: CGRect?
     }
     private var observedGeometry: Geometry?
-    private(set) var geometryInvalidationCount = 0
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { !isGeometryOnly && !readabilityOnly }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); observeGeometry() }
-    override func viewDidMoveToWindow() {
+    package private(set) var geometryInvalidationCount = 0
+    package override var isFlipped: Bool { true }
+    package override var isOpaque: Bool { !isGeometryOnly && !readabilityOnly }
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    package override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); observeGeometry() }
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow(); synchronizeTitlebar(); observeGeometry()
     }
-    override func viewDidChangeBackingProperties() {
+    package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties();refreshGlass()
     }
-    func synchronizeTitlebar() {
+    package func synchronizeTitlebar() {
         if titlebar?.window !== window || !stylesWindowTitlebar || !isCanvas {
             let previous = titlebar; titlebar = nil; previous?.restore()
         }
@@ -493,7 +508,7 @@ extension EnvironmentValues {
         }
         titlebar?.update(palette: palette, canvas: self)
     }
-    func releaseTitlebar() {
+    package func releaseTitlebar() {
         let previous = titlebar; titlebar = nil; stylesWindowTitlebar = false; previous?.restore()
     }
     private func observeGeometry() {
@@ -546,7 +561,7 @@ extension EnvironmentValues {
         glassProtection.removeFromSuperview()
     }
     /// Event-driven background update. Equal inputs never rebuild the shader host.
-    func refreshGlass() {
+    package func refreshGlass() {
         #if DEBUG
         WorkbenchGlassUpdateProbe.event?("refresh")
         #endif
@@ -590,13 +605,13 @@ extension EnvironmentValues {
         glassProtection.effect = effect
     }
     isolated deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
-    override func layout() {
+    package override func layout() {
         super.layout(); geometryDidChange(); refreshGlass()
         #if DEBUG
         WorkbenchCategoryUpdateProbe.phase("background-layout")
         #endif
     }
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         guard !isGeometryOnly else { return }
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         refreshGlass()
@@ -624,25 +639,25 @@ extension EnvironmentValues {
     }
 }
 
-struct WorkbenchLocalSurface: NSViewRepresentable {
-    let owner: WorkbenchBackgroundOwner?
-    let palette: WorkbenchPalette
-    var isCanvas = false
-    var strength = 0.55
-    var drawsGlass = true
-    var readabilityOnly = false
-    var surfaceGroup: String? = nil
-    var surfaceRole = WorkbenchSurfaceRole.panel
-    var readability = WorkbenchReadabilitySettings()
-    var contour: ((CGRect, CGFloat) -> CGPath)? = nil
-    var prepare: (() -> Void)? = nil
-    var stylesWindowTitlebar = false
-    var legacyTitlebarBlend: Double? = nil
-    func makeNSView(context: Context) -> WorkbenchBackgroundNSView {
+package struct WorkbenchLocalSurface: NSViewRepresentable {
+    package let owner: WorkbenchBackgroundOwner?
+    package let palette: WorkbenchPalette
+    package var isCanvas = false
+    package var strength = 0.55
+    package var drawsGlass = true
+    package var readabilityOnly = false
+    package var surfaceGroup: String? = nil
+    package var surfaceRole = WorkbenchSurfaceRole.panel
+    package var readability = WorkbenchReadabilitySettings()
+    package var contour: ((CGRect, CGFloat) -> CGPath)? = nil
+    package var prepare: (() -> Void)? = nil
+    package var stylesWindowTitlebar = false
+    package var legacyTitlebarBlend: Double? = nil
+    package func makeNSView(context: Context) -> WorkbenchBackgroundNSView {
         let view = WorkbenchBackgroundNSView(); view.setAccessibilityElement(false)
         return view
     }
-    func updateNSView(_ view: WorkbenchBackgroundNSView, context: Context) {
+    package func updateNSView(_ view: WorkbenchBackgroundNSView, context: Context) {
         prepare?()
         if view.owner !== owner { view.owner?.readability.remove(view) }
         view.owner = owner; view.palette = palette; view.isCanvas = isCanvas
@@ -657,14 +672,34 @@ struct WorkbenchLocalSurface: NSViewRepresentable {
         // Geometry/readability records stay synchronous; draw is a final guard.
         view.needsLayout = true; view.needsDisplay = true; owner?.readability.update(view)
     }
-    static func dismantleNSView(_ view: WorkbenchBackgroundNSView, coordinator: ()) {
+    package static func dismantleNSView(_ view: WorkbenchBackgroundNSView, coordinator: ()) {
         view.releaseTitlebar(); view.owner?.readability.remove(view); view.owner = nil; view.refreshGlass()
+    }
+    package init(owner: WorkbenchBackgroundOwner? = nil, palette: WorkbenchPalette, isCanvas: Bool = false,
+                 strength: Double = 0.55, drawsGlass: Bool = true, readabilityOnly: Bool = false,
+                 surfaceGroup: String? = nil, surfaceRole: WorkbenchSurfaceRole = WorkbenchSurfaceRole.panel,
+                 readability: WorkbenchReadabilitySettings = WorkbenchReadabilitySettings(),
+                 contour: ((CGRect, CGFloat) -> CGPath)? = nil, prepare: (() -> Void)? = nil,
+                 stylesWindowTitlebar: Bool = false, legacyTitlebarBlend: Double? = nil) {
+        self.owner = owner
+        self.palette = palette
+        self.isCanvas = isCanvas
+        self.strength = strength
+        self.drawsGlass = drawsGlass
+        self.readabilityOnly = readabilityOnly
+        self.surfaceGroup = surfaceGroup
+        self.surfaceRole = surfaceRole
+        self.readability = readability
+        self.contour = contour
+        self.prepare = prepare
+        self.stylesWindowTitlebar = stylesWindowTitlebar
+        self.legacyTitlebarBlend = legacyTitlebarBlend
     }
 }
 
-struct WorkbenchCanvasModifier: ViewModifier {
-    let state: ChatDisplayPreferencesState
-    var stylesWindowTitlebar = false
+package struct WorkbenchCanvasModifier: ViewModifier {
+    package let state: ChatDisplayPreferencesState
+    package var stylesWindowTitlebar = false
     @State private var owner = WorkbenchBackgroundOwner()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dLanguageStore) private var language
@@ -674,7 +709,7 @@ struct WorkbenchCanvasModifier: ViewModifier {
         WorkbenchEffectsPolicy(appearance: state.preferences.resolvedAppearance,
             reduceMotion: false, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased).usesCanvasBlend
     }
-    func body(content: Content) -> some View {
+    package func body(content: Content) -> some View {
         let appearance = state.preferences.resolvedAppearance
         let palette = appearance.palette(for: state.preferences.preferredColorScheme ?? scheme)
         content.environment(\.workbenchBackground, owner)
@@ -702,4 +737,8 @@ struct WorkbenchCanvasModifier: ViewModifier {
         owner.load(state.wallpaperURL(), cache: state.backgroundTextures)
     }
 
+    package init(state: ChatDisplayPreferencesState, stylesWindowTitlebar: Bool = false) {
+        self.state = state
+        self.stylesWindowTitlebar = stylesWindowTitlebar
+    }
 }

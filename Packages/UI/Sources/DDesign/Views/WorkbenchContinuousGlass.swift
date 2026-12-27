@@ -2,29 +2,29 @@ import AppKit
 import Metal
 import SwiftUI
 
-enum WorkbenchContinuousGlassResources { static let bundle = Bundle.module }
+package enum WorkbenchContinuousGlassResources { package static let bundle = Bundle.module }
 
 /// Decorative distance only. The original path still owns clipping and hit testing.
 /// Fields use a padded canonical contour, so position and uniform zoom do not
 /// trigger repeated contour preparation. No text, media, window or desktop pixels enter it.
-final class WorkbenchGlassField {
-    let id = UUID()
-    let width: Int
-    let height: Int
-    let data: Data
-    let path: CGPath
-    let referenceSize: CGSize
-    static let padding = 2
-    let density: CGFloat
-    var samplingSize:CGSize { .init(width:referenceSize.width*density+4,height:referenceSize.height*density+4) }
-    init(width: Int, height: Int, data: Data, path: CGPath, referenceSize: CGSize, density: CGFloat) {
+package final class WorkbenchGlassField {
+    package let id = UUID()
+    package let width: Int
+    package let height: Int
+    package let data: Data
+    package let path: CGPath
+    package let referenceSize: CGSize
+    package static let padding = 2
+    package let density: CGFloat
+    package var samplingSize:CGSize { .init(width:referenceSize.width*density+4,height:referenceSize.height*density+4) }
+    package init(width: Int, height: Int, data: Data, path: CGPath, referenceSize: CGSize, density: CGFloat) {
         self.width = width; self.height = height; self.data = data; self.path = path
         self.referenceSize = referenceSize; self.density = density
     }
 
     /// A subpixel polyline of the filled boundary, spatially indexed. Cost follows
     /// contour complexity, never the area of a large panel or a zoomed graph.
-    static func make(path: CGPath, size: CGSize, density: CGFloat = 2) -> WorkbenchGlassField? {
+    package static func make(path: CGPath, size: CGSize, density: CGFloat = 2) -> WorkbenchGlassField? {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
               density.isFinite, density > 0, max(size.width,size.height)*density <= 8192 else { return nil }
         let width=max(5,Int(ceil(size.width*density))+4),height=max(5,Int(ceil(size.height*density))+4)
@@ -173,16 +173,16 @@ private struct WorkbenchGlassGeometryKey:Equatable {
 }
 
 /// Window-local bounded contour cache. Active geometry remains accounted after eviction.
-@MainActor final class WorkbenchGlassFields {
+@MainActor package final class WorkbenchGlassFields {
     private struct WeakField { weak var value:WorkbenchGlassField? }
     private var entries:[WorkbenchGlassField]=[]
     private var live:[WeakField]=[]
-    private(set) var builds=0
-    private(set) var bytes=0
-    private(set) var peakLiveBytes=0
-    static let budget=16*1024*1024
-    var liveBytes:Int { live.compactMap(\.value).reduce(0) { $0+$1.data.count } }
-    func clear() {
+    package private(set) var builds=0
+    package private(set) var bytes=0
+    package private(set) var peakLiveBytes=0
+    package static let budget=16*1024*1024
+    package var liveBytes:Int { live.compactMap(\.value).reduce(0) { $0+$1.data.count } }
+    package func clear() {
         entries.removeAll();bytes=0;live.removeAll { $0.value == nil }
     }
     private func cached(_ key:WorkbenchGlassGeometryKey)->WorkbenchGlassField? {
@@ -201,7 +201,7 @@ private struct WorkbenchGlassGeometryKey:Equatable {
         if field.data.count<=Self.budget { entries.append(field);bytes += field.data.count }
     }
     /// Small contour-only preparation; no pixel raster, EDT or GPU wait.
-    func resolve(path:CGPath,size:CGSize,density:CGFloat=2)->WorkbenchGlassField? {
+    package func resolve(path:CGPath,size:CGSize,density:CGFloat=2)->WorkbenchGlassField? {
         #if DEBUG
         WorkbenchGlassUpdateProbe.event?("field-lookup")
         #endif
@@ -210,24 +210,25 @@ private struct WorkbenchGlassGeometryKey:Equatable {
         guard let field=WorkbenchGlassField.make(path:key.path,size:key.size,density:key.density) else { return nil }
         retain(field);return field
     }
+    package init() {}
 }
 
-struct WorkbenchGlassParameters {
-    let image: CGImage
-    let field: WorkbenchGlassField
-    let size: CGSize
-    let rect: CGRect
-    let viewport: CGSize
-    let canvas: String
-    let panel: String
-    let strength: Double
-    let refraction: Bool
-    func matches(_ other: Self) -> Bool {
+package struct WorkbenchGlassParameters {
+    package let image: CGImage
+    package let field: WorkbenchGlassField
+    package let size: CGSize
+    package let rect: CGRect
+    package let viewport: CGSize
+    package let canvas: String
+    package let panel: String
+    package let strength: Double
+    package let refraction: Bool
+    package func matches(_ other: Self) -> Bool {
         image === other.image && field.id == other.field.id && size == other.size && rect == other.rect
             && viewport == other.viewport && canvas == other.canvas && panel == other.panel
             && strength == other.strength && refraction == other.refraction
     }
-    var shader: Shader {
+    package var shader: Shader {
         let mapping = WorkbenchLocalRenderer.mapping(image: .init(width: image.width, height: image.height), viewport: viewport)
         return ShaderLibrary.bundle(.module).workbenchContinuousGlass(
             .image(Image(decorative: image, scale: 1)), .data(field.data),
@@ -240,9 +241,9 @@ struct WorkbenchGlassParameters {
     }
 }
 
-struct WorkbenchGlassDrawing: View {
-    let parameters: WorkbenchGlassParameters
-    var body: some View {
+package struct WorkbenchGlassDrawing: View {
+    package let parameters: WorkbenchGlassParameters
+    package var body: some View {
         Rectangle().fill(parameters.shader)
             .frame(width: parameters.size.width, height: parameters.size.height)
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -250,18 +251,18 @@ struct WorkbenchGlassDrawing: View {
 }
 
 /// A stable background-only host; never hosts a node, editor, player or asset.
-@MainActor final class WorkbenchGlassHost: NSHostingView<WorkbenchGlassDrawing> {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override var acceptsFirstResponder: Bool { false }
+@MainActor package final class WorkbenchGlassHost: NSHostingView<WorkbenchGlassDrawing> {
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    package override var acceptsFirstResponder: Bool { false }
 }
 
 /// Readability remains above the optical background, below all actual content.
-@MainActor final class WorkbenchGlassProtection: NSView {
-    weak var source: WorkbenchBackgroundNSView?
-    var effect = WorkbenchReadabilityRegistry.Effect.none { didSet { if oldValue != effect { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
+@MainActor package final class WorkbenchGlassProtection: NSView {
+    package weak var source: WorkbenchBackgroundNSView?
+    package var effect = WorkbenchReadabilityRegistry.Effect.none { didSet { if oldValue != effect { needsDisplay = true } } }
+    package override var isFlipped: Bool { true }
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    package override func draw(_ dirtyRect: NSRect) {
         guard let source, let c = NSGraphicsContext.current?.cgContext else { return }
         WorkbenchReadabilityRegistry.paint(effect, in: c, view: source)
     }

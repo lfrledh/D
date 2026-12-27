@@ -2,27 +2,31 @@ import AppKit
 import SwiftUI
 
 /// Appearance-only preferences. Never serialized into a project or a run.
-struct WorkbenchReadabilitySettings: Codable, Equatable {
-    var enabled = false
-    var amount = 0.35
-    var isValid: Bool { amount.isFinite && (0...1).contains(amount) }
+package struct WorkbenchReadabilitySettings: Codable, Equatable {
+    package var enabled = false
+    package var amount = 0.35
+    package var isValid: Bool { amount.isFinite && (0...1).contains(amount) }
+    package init(enabled: Bool = false, amount: Double = 0.35) {
+        self.enabled = enabled
+        self.amount = amount
+    }
 }
 
-enum WorkbenchSurfaceRole: String { case panel, node, control, popup, scrollEdge }
+package enum WorkbenchSurfaceRole: String { case panel, node, control, popup, scrollEdge }
 private struct WorkbenchSurfaceGroupKey: EnvironmentKey { static let defaultValue: String? = nil }
 private struct WorkbenchSurfaceRoleKey: EnvironmentKey { static let defaultValue = WorkbenchSurfaceRole.panel }
 extension EnvironmentValues {
-    var workbenchSurfaceGroup: String? {
+    package var workbenchSurfaceGroup: String? {
         get { self[WorkbenchSurfaceGroupKey.self] }
         set { self[WorkbenchSurfaceGroupKey.self] = newValue }
     }
-    var workbenchSurfaceRole: WorkbenchSurfaceRole {
+    package var workbenchSurfaceRole: WorkbenchSurfaceRole {
         get { self[WorkbenchSurfaceRoleKey.self] }
         set { self[WorkbenchSurfaceRoleKey.self] = newValue }
     }
 }
 extension View {
-    func workbenchSurface(_ role: WorkbenchSurfaceRole, group: String? = nil) -> some View {
+    package func workbenchSurface(_ role: WorkbenchSurfaceRole, group: String? = nil) -> some View {
         modifier(WorkbenchSurfaceModifier(role: role, group: group))
     }
 }
@@ -36,48 +40,49 @@ private struct WorkbenchSurfaceModifier: ViewModifier {
     }
 }
 /// Records only a scroll body's geometry; it never reads or paints its content.
-struct WorkbenchScrollGeometry: NSViewRepresentable {
+package struct WorkbenchScrollGeometry: NSViewRepresentable {
     @Environment(\.workbenchBackground) private var owner
     @Environment(\.workbenchSurfaceGroup) private var group
-    func makeNSView(context: Context) -> WorkbenchBackgroundNSView {
+    package func makeNSView(context: Context) -> WorkbenchBackgroundNSView {
         let view = WorkbenchBackgroundNSView(); view.isGeometryOnly = true; view.setAccessibilityElement(false); return view
     }
-    func updateNSView(_ view: WorkbenchBackgroundNSView, context: Context) {
+    package func updateNSView(_ view: WorkbenchBackgroundNSView, context: Context) {
         if view.owner !== owner { view.owner?.readability.remove(view) }
         view.owner = owner; view.surfaceGroup = group; view.surfaceRole = .panel
         owner?.readability.update(view)
     }
-    static func dismantleNSView(_ view: WorkbenchBackgroundNSView, coordinator: ()) { view.owner?.readability.remove(view); view.owner = nil }
+    package static func dismantleNSView(_ view: WorkbenchBackgroundNSView, coordinator: ()) { view.owner?.readability.remove(view); view.owner = nil }
+    package init() {}
 }
 
 /// The graph scrolls behind the shell. This marker lives in its document, but
 /// its rectangle is already in the flipped viewport, independent of pan and zoom.
-struct WorkbenchCanvasScrollGeometry: NSViewRepresentable {
-    let area: CGRect
-    let lowerEdge: CGFloat?
+package struct WorkbenchCanvasScrollGeometry: NSViewRepresentable {
+    package let area: CGRect
+    package let lowerEdge: CGFloat?
 
-    static func tracks(in area: CGRect, above lowerEdge: CGFloat?) -> CGRect {
+    package static func tracks(in area: CGRect, above lowerEdge: CGFloat?) -> CGRect {
         guard let lowerEdge else { return area }
         let bottom = min(area.maxY, lowerEdge - WorkbenchDesign.Space.gap)
         return CGRect(x: area.minX, y: area.minY, width: area.width, height: max(0, bottom - area.minY))
     }
 
-    final class Marker: NSView {
+    package final class Marker: NSView {
         private static let markers = NSMapTable<NSScrollView, Marker>.weakToWeakObjects()
         private weak var scroll: NSScrollView?
         private var area: CGRect = .zero
 
-        static func area(for scroll: NSScrollView) -> CGRect? {
+        package static func area(for scroll: NSScrollView) -> CGRect? {
             markers.object(forKey: scroll)?.area
         }
 
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
+        package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        package override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             update(window == nil ? nil : enclosingScrollView, area: area)
         }
 
-        func update(_ next: NSScrollView?, area: CGRect) {
+        package func update(_ next: NSScrollView?, area: CGRect) {
             guard scroll !== next || self.area != area else { return }
             if let scroll, scroll !== next, Self.markers.object(forKey: scroll) === self {
                 Self.markers.removeObject(forKey: scroll)
@@ -98,27 +103,34 @@ struct WorkbenchCanvasScrollGeometry: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> Marker { Marker() }
-    func updateNSView(_ view: Marker, context: Context) {
+    package func makeNSView(context: Context) -> Marker { Marker() }
+    package func updateNSView(_ view: Marker, context: Context) {
         view.update(view.enclosingScrollView, area: Self.tracks(in: area, above: lowerEdge))
     }
-    static func dismantleNSView(_ view: Marker, coordinator: ()) { view.update(nil, area: .zero) }
+    package static func dismantleNSView(_ view: Marker, coordinator: ()) { view.update(nil, area: .zero) }
+    package init(area: CGRect, lowerEdge: CGFloat? = nil) {
+        self.area = area
+        self.lowerEdge = lowerEdge
+    }
 }
 
-struct WorkbenchScrollView<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
+package struct WorkbenchScrollView<Content: View>: View {
+    @ViewBuilder package let content: () -> Content
+    package var body: some View {
         // An outer ScrollView consumes the root policy before a nested viewport.
         ScrollView { content().background(WorkbenchScrollGeometry().allowsHitTesting(false)) }
             .scrollIndicators(.never)
     }
+    package init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
 }
 
 /// A small immutable summary of the owned wallpaper, never of application content.
-struct WorkbenchBackgroundSummary {
-    let edges: [Double]
-    static let side = 32
-    init?(image: CGImage) {
+package struct WorkbenchBackgroundSummary {
+    package let edges: [Double]
+    package static let side = 32
+    package init?(image: CGImage) {
         guard let c = WorkbenchLocalRenderer.bitmap(width: Self.side, height: Self.side) else { return nil }
         c.draw(image, in: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
         guard let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
@@ -129,7 +141,7 @@ struct WorkbenchBackgroundSummary {
             return min(1, ((x > 0 ? abs(light[i] - light[i - 1]) : 0) + (y > 0 ? abs(light[i] - light[i - Self.side]) : 0)) * 3)
         }
     }
-    func complexity(rect: CGRect, viewport: CGSize, image: CGSize) -> Double {
+    package func complexity(rect: CGRect, viewport: CGSize, image: CGSize) -> Double {
         let map = WorkbenchLocalRenderer.mapping(image: image, viewport: viewport)
         guard map.width > 0, map.height > 0 else { return 0 }
         var sum = 0.0
@@ -144,25 +156,25 @@ struct WorkbenchBackgroundSummary {
 
 /// Window-local, weak geometry records; bucket queries touch nearby surfaces only.
 /// This is D's finite separation policy, not a system backdrop algorithm.
-@MainActor final class WorkbenchReadabilityRegistry {
-    struct Cell: Hashable { let x: Int; let y: Int }
-    struct Record {
-        weak var view: WorkbenchBackgroundNSView?
-        let rect: CGRect
-        let group: String
-        let role: WorkbenchSurfaceRole
-        let order: [Int]
-        let scroll: Double
+@MainActor package final class WorkbenchReadabilityRegistry {
+    package struct Cell: Hashable { package let x: Int; package let y: Int }
+    package struct Record {
+        package weak var view: WorkbenchBackgroundNSView?
+        package let rect: CGRect
+        package let group: String
+        package let role: WorkbenchSurfaceRole
+        package let order: [Int]
+        package let scroll: Double
     }
-    struct Patch: Equatable { let rect: CGRect; let alpha: Double; var contour: CGPath? = nil }
-    struct Effect: Equatable {
-        var contained = false
-        var patches: [Patch] = []
-        static var none: Effect { Effect() }
+    package struct Patch: Equatable { package let rect: CGRect; package let alpha: Double; package var contour: CGPath? = nil }
+    package struct Effect: Equatable {
+        package var contained = false
+        package var patches: [Patch] = []
+        package static var none: Effect { Effect() }
     }
     private let members = NSHashTable<WorkbenchBackgroundNSView>.weakObjects()
     private let consumers = NSHashTable<WorkbenchBackgroundNSView>.weakObjects()
-    func configure(_ view: WorkbenchBackgroundNSView) {
+    package func configure(_ view: WorkbenchBackgroundNSView) {
         let wasActive = !consumers.allObjects.isEmpty
         members.add(view)
         if view.readability.enabled && view.readability.amount > 0 && view.drawsGlass && !view.isCanvas && !view.isGeometryOnly { consumers.add(view) }
@@ -178,13 +190,13 @@ struct WorkbenchBackgroundSummary {
     private var records: [ObjectIdentifier: Record] = [:]
     private var cells: [Cell: Set<ObjectIdentifier>] = [:]
     private var memberships: [ObjectIdentifier: Set<Cell>] = [:]
-    private(set) var queries = 0
-    private(set) var inspectedCandidates = 0
-    private(set) var geometryUpdates = 0
+    package private(set) var queries = 0
+    package private(set) var inspectedCandidates = 0
+    package private(set) var geometryUpdates = 0
     private var summaryImage: CGImage?
     private var summary: WorkbenchBackgroundSummary?
     private var exposure: [ObjectIdentifier: Double] = [:]
-    private(set) var summaryBuilds = 0
+    package private(set) var summaryBuilds = 0
 
     private func keys(_ rect: CGRect) -> Set<Cell> {
         guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return [] }
@@ -193,7 +205,7 @@ struct WorkbenchBackgroundSummary {
         guard x1 - x0 < 256, y1 - y0 < 256 else { return [] }
         return Set((x0...x1).flatMap { x in (y0...y1).map { Cell(x: x, y: $0) } })
     }
-    func remove(_ view: WorkbenchBackgroundNSView) {
+    package func remove(_ view: WorkbenchBackgroundNSView) {
         members.remove(view); consumers.remove(view); remove(ObjectIdentifier(view))
         if consumers.allObjects.isEmpty { records.removeAll(); cells.removeAll(); memberships.removeAll(); exposure.removeAll() }
     }
@@ -203,7 +215,7 @@ struct WorkbenchBackgroundSummary {
         }
         records.removeValue(forKey: id); exposure.removeValue(forKey: id)
     }
-    func update(_ view: WorkbenchBackgroundNSView) {
+    package func update(_ view: WorkbenchBackgroundNSView) {
         guard !consumers.allObjects.isEmpty else { return }
         let id = ObjectIdentifier(view)
         guard !view.isCanvas, !view.isHiddenOrHasHiddenAncestor, let window = view.window,
@@ -238,7 +250,7 @@ struct WorkbenchBackgroundSummary {
         } }
         return false
     }
-    func effect(for view: WorkbenchBackgroundNSView) -> Effect {
+    package func effect(for view: WorkbenchBackgroundNSView) -> Effect {
         let settings = view.readability
         guard settings.enabled, settings.amount > 0, view.drawsGlass,
               let root = view.owner?.root, root.window === view.window else { return .none }
@@ -296,7 +308,7 @@ struct WorkbenchBackgroundSummary {
         return effect
     }
 
-    static func paint(_ effect: Effect, in c: CGContext, view: WorkbenchBackgroundNSView) {
+    package static func paint(_ effect: Effect, in c: CGContext, view: WorkbenchBackgroundNSView) {
         guard !effect.patches.isEmpty else { return }
         c.saveGState(); defer { c.restoreGState() }
         if let path = view.contour?(view.bounds, 0) { c.addPath(path); c.clip() }

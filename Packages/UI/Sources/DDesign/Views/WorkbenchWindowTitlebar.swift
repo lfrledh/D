@@ -4,7 +4,7 @@ import SwiftUI
 /// The existing application delegate forwards only failed full-screen transitions.
 /// Success and geometry are window-local AppKit notifications, not a global owner.
 @MainActor public enum WorkbenchWindowChrome {
-    static let transitionFailed = Notification.Name("D.WorkbenchWindowChrome.transitionFailed")
+    package static let transitionFailed = Notification.Name("D.WorkbenchWindowChrome.transitionFailed")
     public static func fullScreenTransitionFailed(_ window: NSWindow) {
         NotificationCenter.default.post(name: transitionFailed, object: window)
     }
@@ -12,8 +12,8 @@ import SwiftUI
 
 /// Owns public chrome properties and the placement of the *real* standard buttons.
 /// No full-width titlebar painter, content/delegate replacement or fake controls.
-@MainActor final class WorkbenchWindowTitlebar {
-    weak var window: NSWindow?
+@MainActor package final class WorkbenchWindowTitlebar {
+    package weak var window: NSWindow?
     private let fullSize: Bool
     private let transparent: Bool
     private let visibility: NSWindow.TitleVisibility
@@ -28,8 +28,8 @@ import SwiftUI
     private var restored = false
     private var updating = false
     private var transitioning = false
-    private(set) var isFullScreen = false
-    weak var controls: WorkbenchWindowControlHost?
+    package private(set) var isFullScreen = false
+    package weak var controls: WorkbenchWindowControlHost?
     private let invalidate: @MainActor () -> Void
     private struct Placement {
         let type: NSWindow.ButtonType
@@ -44,7 +44,7 @@ import SwiftUI
     private var placements: [Placement] = []
     private static let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
-    init?(window: NSWindow, invalidate: @escaping @MainActor () -> Void) {
+    package init?(window: NSWindow, invalidate: @escaping @MainActor () -> Void) {
         guard window.styleMask.contains(.titled), window.sheetParent == nil else { return nil }
         self.window = window; self.invalidate = invalidate
         fullSize = window.styleMask.contains(.fullSizeContentView)
@@ -86,7 +86,7 @@ import SwiftUI
         if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
         if !window.isOpaque { window.isOpaque = true }
     }
-    func update(palette: WorkbenchPalette, canvas: WorkbenchBackgroundNSView) {
+    package func update(palette: WorkbenchPalette, canvas: WorkbenchBackgroundNSView) {
         guard let window, !restored else { return }
         let color = NSColor(palette.canvasColor)
         if window.backgroundColor != color { window.backgroundColor = color }
@@ -94,7 +94,7 @@ import SwiftUI
         if let host = canvas.owner?.windowControls { attach(host) }
         refreshGeometry()
     }
-    func attach(_ host: WorkbenchWindowControlHost) {
+    package func attach(_ host: WorkbenchWindowControlHost) {
         guard !restored, host.window === window else { return }
         if controls !== host {
             restoreButtons(); controls?.cancelReport(); controls?.chrome = nil
@@ -133,7 +133,7 @@ import SwiftUI
         }
         refreshGeometry()
     }
-    func refreshGeometry() {
+    package func refreshGeometry() {
         guard !restored, !updating, let window else { return }
         updating = true; defer { updating = false }
         applyChrome()
@@ -185,7 +185,7 @@ import SwiftUI
         }
         placements = []
     }
-    func drag(with event: NSEvent) {
+    package func drag(with event: NSEvent) {
         guard let window, !isFullScreen, !transitioning, event.window === window, window.attachedSheet == nil, !WorkbenchChildPanels.isPresented(on: window) else { return }
         if event.clickCount == 2 {
             // The titlebar, not our control host, owns the system's double-click
@@ -199,11 +199,11 @@ import SwiftUI
     }
     private var forwardingDoubleClick = false
 
-    func detach(_ host: WorkbenchWindowControlHost) {
+    package func detach(_ host: WorkbenchWindowControlHost) {
         guard controls === host else { return }
         restoreButtons(); host.cancelReport(); host.chrome = nil; controls = nil
     }
-    func restore() {
+    package func restore() {
         guard !restored else { return }; restored = true
         geometry?.invalidate(); geometry = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
@@ -224,23 +224,23 @@ import SwiftUI
     isolated deinit { restore() }
 }
 
-@MainActor final class WorkbenchWindowControlHost: NSView {
-    weak var chrome: WorkbenchWindowTitlebar?
-    weak var owner: WorkbenchBackgroundOwner?
-    var changed: ((CGSize, Bool) -> Void)?
-    private(set) var measuredSize = CGSize(width: 80, height: 32)
+@MainActor package final class WorkbenchWindowControlHost: NSView {
+    package weak var chrome: WorkbenchWindowTitlebar?
+    package weak var owner: WorkbenchBackgroundOwner?
+    package var changed: ((CGSize, Bool) -> Void)?
+    package private(set) var measuredSize = CGSize(width: 80, height: 32)
     private var reported: (CGSize, Bool)?
     private var reportID = UUID()
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func layout() { super.layout(); chrome?.refreshGeometry() }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
+    package override var mouseDownCanMoveWindow: Bool { false }
+    package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    package override func layout() { super.layout(); chrome?.refreshGeometry() }
+    package override func viewWillMove(toWindow newWindow: NSWindow?) {
         if window !== newWindow { chrome?.detach(self) }
         super.viewWillMove(toWindow: newWindow)
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); bind() }
-    func bind() { guard window != nil else { return }; owner?.windowControls = self; owner?.root?.synchronizeTitlebar() }
-    func report(size: CGSize, fullScreen: Bool) {
+    package override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); bind() }
+    package func bind() { guard window != nil else { return }; owner?.windowControls = self; owner?.root?.synchronizeTitlebar() }
+    package func report(size: CGSize, fullScreen: Bool) {
         guard reported?.0 != size || reported?.1 != fullScreen else { return }
         measuredSize = size; reported = (size, fullScreen)
         let ticket = UUID(); reportID = ticket
@@ -251,15 +251,15 @@ import SwiftUI
             self.changed?(size, fullScreen)
         }
     }
-    func cancelReport() { reportID = UUID(); reported = nil }
-    override func mouseDown(with event: NSEvent) { chrome?.drag(with: event) }
+    package func cancelReport() { reportID = UUID(); reported = nil }
+    package override func mouseDown(with event: NSEvent) { chrome?.drag(with: event) }
 }
 
-struct WorkbenchNativeWindowControls: View {
-    @Binding var fullScreen: Bool
-    @Binding var size: CGSize
+package struct WorkbenchNativeWindowControls: View {
+    @Binding package var fullScreen: Bool
+    @Binding package var size: CGSize
     @Environment(\.workbenchBackground) private var owner
-    var body: some View {
+    package var body: some View {
         Host(owner: owner) { measured, full in
             if size != measured { size = measured }
             if fullScreen != full { fullScreen = full }
@@ -275,6 +275,10 @@ struct WorkbenchNativeWindowControls: View {
         func updateNSView(_ view: WorkbenchWindowControlHost, context: Context) { view.owner = owner; view.changed = changed; view.bind() }
         static func dismantleNSView(_ view: WorkbenchWindowControlHost, coordinator: ()) { view.chrome?.detach(view); if view.owner?.windowControls === view { view.owner?.windowControls = nil } }
     }
+    package init(fullScreen: Binding<Bool>, size: Binding<CGSize>) {
+        self._fullScreen = fullScreen
+        self._size = size
+    }
 }
 
 // Only unusually large native controls add local sidebar clearance. The normal
@@ -283,45 +287,46 @@ private struct WorkbenchWindowControlSizeKey: EnvironmentKey {
     static let defaultValue = CGSize(width: 80, height: 32)
 }
 extension EnvironmentValues {
-    var workbenchWindowControlSize: CGSize {
+    package var workbenchWindowControlSize: CGSize {
         get { self[WorkbenchWindowControlSizeKey.self] }
         set { self[WorkbenchWindowControlSizeKey.self] = newValue }
     }
 }
 
 /// Only this explicit 72×32 (or wider) top-row space starts a window drag.
-struct WorkbenchWindowDragRegion: NSViewRepresentable {
+package struct WorkbenchWindowDragRegion: NSViewRepresentable {
     @Environment(\.workbenchBackground) private var owner
-    func makeNSView(context: Context) -> View { let view = View(); view.owner = owner; return view }
-    func updateNSView(_ view: View, context: Context) { view.owner = owner }
-    final class View: NSView {
-        weak var owner: WorkbenchBackgroundOwner?
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) { owner?.root?.titlebar?.drag(with: event) }
+    package func makeNSView(context: Context) -> View { let view = View(); view.owner = owner; return view }
+    package func updateNSView(_ view: View, context: Context) { view.owner = owner }
+    package final class View: NSView {
+        package weak var owner: WorkbenchBackgroundOwner?
+        package override var mouseDownCanMoveWindow: Bool { false }
+        package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        package override func mouseDown(with event: NSEvent) { owner?.root?.titlebar?.drag(with: event) }
     }
+    package init() {}
 }
 
 /// Measured in the same window coordinates as the actual navigation slot. This
 /// reserves only central Quick content; sidebars and the graph do not move.
-enum WorkbenchTopNavigationGeometry {
-    static func top(rootTop: CGFloat, layoutTop: CGFloat, safeTop: CGFloat, controlsBottom: CGFloat?) -> CGFloat {
+package enum WorkbenchTopNavigationGeometry {
+    package static func top(rootTop: CGFloat, layoutTop: CGFloat, safeTop: CGFloat, controlsBottom: CGFloat?) -> CGFloat {
         max(0, rootTop - layoutTop, safeTop, controlsBottom.map { rootTop - $0 } ?? 0) + 8
     }
 }
-struct WorkbenchTopNavigationMeasure: NSViewRepresentable {
-    let changed: (CGFloat) -> Void
-    func makeNSView(context: Context) -> View { let view = View(); view.changed = changed; return view }
-    func updateNSView(_ view: View, context: Context) { view.changed = changed; view.measure() }
-    static func dismantleNSView(_ view: View, coordinator: ()) { view.stop() }
-    final class View: NSView {
-        var changed: ((CGFloat) -> Void)?
+package struct WorkbenchTopNavigationMeasure: NSViewRepresentable {
+    package let changed: (CGFloat) -> Void
+    package func makeNSView(context: Context) -> View { let view = View(); view.changed = changed; return view }
+    package func updateNSView(_ view: View, context: Context) { view.changed = changed; view.measure() }
+    package static func dismantleNSView(_ view: View, coordinator: ()) { view.stop() }
+    package final class View: NSView {
+        package var changed: ((CGFloat) -> Void)?
         private var observation: NSKeyValueObservation?
         private var notifications: [NSObjectProtocol] = []
         private var reported: CGFloat?
         private var ticket = UUID()
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
+        package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        package override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow(); stop()
             guard let window else { return }
             observation = window.observe(\.contentLayoutRect, options: [.new]) { [weak self] _, _ in
@@ -334,9 +339,9 @@ struct WorkbenchTopNavigationMeasure: NSViewRepresentable {
             }
             measure()
         }
-        override func layout() { super.layout(); measure() }
-        func stop() { observation = nil; notifications.forEach(NotificationCenter.default.removeObserver); notifications = []; ticket = UUID(); reported = nil }
-        func measure() {
+        package override func layout() { super.layout(); measure() }
+        package func stop() { observation = nil; notifications.forEach(NotificationCenter.default.removeObserver); notifications = []; ticket = UUID(); reported = nil }
+        package func measure() {
             guard let window, bounds.height > 0 else { return }
             let rootTop = convert(bounds, to: nil).maxY
             let buttonHost = window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost

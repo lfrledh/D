@@ -13,7 +13,7 @@
     "Packages/UI/Sources/UI/Views/Quick/DualWorkbenchView.swift": 2633,
     "Packages/UI/Sources/UI/Views/Quick/QuickGenerationView.swift": 2243,
     "Packages/UI/Sources/UI/Views/Workflow/SharedLibraryBrowser.swift": 2607,
-    "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4462,
+    "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4434,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowDataForms.swift": 1865,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowGraphSurface.swift": 2611,
     "Packages/UI/Tests/DWorkbenchTests/ChatTests.swift": 3244,
@@ -30,7 +30,7 @@
   },
   "pairs": {
     "DWorkbench": 18,
-    "UI": 13
+    "UI": 11
   },
   "testOnly": 64
 }

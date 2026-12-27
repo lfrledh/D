@@ -2,46 +2,66 @@ import AppKit
 import SwiftUI
 
 /// Explicit command values. Presentation refreshes never redirect a captured action.
-@MainActor struct WorkbenchPopupItem {
-    enum Role { case normal, destructive }
-    var id: String
-    var title: String
-    var symbol: String? = nil
-    var role = Role.normal
-    var shortcut: String? = nil
-    var help: String? = nil
-    var accessibilityID: String? = nil
-    var enabled = true
-    var checked = false
-    var separator = false
-    var keepsOpen = false
-    var children: [WorkbenchPopupItem] = []
-    var isCurrent: () -> Bool = { true }
-    var action: (() -> Void)? = nil
+@MainActor package struct WorkbenchPopupItem {
+    package enum Role { case normal, destructive }
+    package var id: String
+    package var title: String
+    package var symbol: String? = nil
+    package var role = Role.normal
+    package var shortcut: String? = nil
+    package var help: String? = nil
+    package var accessibilityID: String? = nil
+    package var enabled = true
+    package var checked = false
+    package var separator = false
+    package var keepsOpen = false
+    package var children: [WorkbenchPopupItem] = []
+    package var isCurrent: () -> Bool = { true }
+    package var action: (() -> Void)? = nil
+    package init(id: String, title: String, symbol: String? = nil, role: Role = Role.normal,
+                 shortcut: String? = nil, help: String? = nil, accessibilityID: String? = nil,
+                 enabled: Bool = true, checked: Bool = false, separator: Bool = false, keepsOpen: Bool = false,
+                 children: [WorkbenchPopupItem] = [], isCurrent: @escaping () -> Bool = { true },
+                 action: (() -> Void)? = nil) {
+        self.id = id
+        self.title = title
+        self.symbol = symbol
+        self.role = role
+        self.shortcut = shortcut
+        self.help = help
+        self.accessibilityID = accessibilityID
+        self.enabled = enabled
+        self.checked = checked
+        self.separator = separator
+        self.keepsOpen = keepsOpen
+        self.children = children
+        self.isCurrent = isCurrent
+        self.action = action
+    }
 }
-@MainActor struct WorkbenchPopupStyle {
-    let owner: WorkbenchBackgroundOwner?
-    let palette: WorkbenchPalette
-    let strength: Double
-    let drawsGlass: Bool
-    let legacyFill: NSColor?
-    let readability: WorkbenchReadabilitySettings
-    var nativeGlass = false
-    var tintOpacity = WorkbenchDesign.Glass.tint
-    var backingOpacity = 1 - WorkbenchDesign.Glass.transparency
-    var pointSize: CGFloat = WorkbenchDesign.Font.body
-    var colorScheme: ColorScheme = .light
-    var increasedContrast = false
-    var appearanceName: NSAppearance.Name {
+@MainActor package struct WorkbenchPopupStyle {
+    package let owner: WorkbenchBackgroundOwner?
+    package let palette: WorkbenchPalette
+    package let strength: Double
+    package let drawsGlass: Bool
+    package let legacyFill: NSColor?
+    package let readability: WorkbenchReadabilitySettings
+    package var nativeGlass = false
+    package var tintOpacity = WorkbenchDesign.Glass.tint
+    package var backingOpacity = 1 - WorkbenchDesign.Glass.transparency
+    package var pointSize: CGFloat = WorkbenchDesign.Font.body
+    package var colorScheme: ColorScheme = .light
+    package var increasedContrast = false
+    package var appearanceName: NSAppearance.Name {
         if increasedContrast {
             return colorScheme == .dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua
         }
         return colorScheme == .dark ? .darkAqua : .aqua
     }
-    var foreground: NSColor { NSColor(palette.foregroundColor) }
-    var accent: NSColor { NSColor(palette.accentColor) }
-    var nativeTint: NSColor { NSColor(palette.canvasColor).withAlphaComponent(tintOpacity) }
-    static func resolved(owner: WorkbenchBackgroundOwner?, preferences: ChatDisplayPreferences,
+    package var foreground: NSColor { NSColor(palette.foregroundColor) }
+    package var accent: NSColor { NSColor(palette.accentColor) }
+    package var nativeTint: NSColor { NSColor(palette.canvasColor).withAlphaComponent(tintOpacity) }
+    package static func resolved(owner: WorkbenchBackgroundOwner?, preferences: ChatDisplayPreferences,
                          scheme: ColorScheme, reduceMotion: Bool, reduceTransparency: Bool,
                          increasedContrast: Bool) -> Self {
         let active = owner?.presentationState.map {
@@ -54,6 +74,25 @@ import SwiftUI
             readability: value.readability, nativeGlass: value.nativeGlass, tintOpacity: value.nativeTintOpacity,
             backingOpacity: value.backingOpacity,
             pointSize: CGFloat(preferences.textPointSize), colorScheme: value.scheme, increasedContrast: value.increasedContrast)
+    }
+    package init(owner: WorkbenchBackgroundOwner? = nil, palette: WorkbenchPalette, strength: Double,
+                 drawsGlass: Bool, legacyFill: NSColor? = nil, readability: WorkbenchReadabilitySettings,
+                 nativeGlass: Bool = false, tintOpacity: Double = WorkbenchDesign.Glass.tint,
+                 backingOpacity: Double = 1 - WorkbenchDesign.Glass.transparency,
+                 pointSize: CGFloat = WorkbenchDesign.Font.body, colorScheme: ColorScheme = .light,
+                 increasedContrast: Bool = false) {
+        self.owner = owner
+        self.palette = palette
+        self.strength = strength
+        self.drawsGlass = drawsGlass
+        self.legacyFill = legacyFill
+        self.readability = readability
+        self.nativeGlass = nativeGlass
+        self.tintOpacity = tintOpacity
+        self.backingOpacity = backingOpacity
+        self.pointSize = pointSize
+        self.colorScheme = colorScheme
+        self.increasedContrast = increasedContrast
     }
 }
 @MainActor private final class WorkbenchPopupEntry {
@@ -308,13 +347,13 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         if let index, let row = rows[index] { document.scrollToVisible(row.frame); NSAccessibility.post(element: row, notification: .focusedUIElementChanged) }
     }
 }
-@MainActor final class WorkbenchPopupFocus {
+@MainActor package final class WorkbenchPopupFocus {
     fileprivate private(set) weak var window: NSWindow?
     private weak var view: NSView?
     private var fieldEditor = false
     private var selection: [NSValue] = []
 
-    init(in window: NSWindow, capture: Bool = true) {
+    package init(in window: NSWindow, capture: Bool = true) {
         self.window = window
         guard capture, window.isKeyWindow, let responder = window.firstResponder as? NSView,
               responder.window === window else { return }
@@ -365,7 +404,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
 
 /// One application-local observer, enabled lazily and scoped to windows with menu anchors.
 /// Each window's anchors share a registration, and the monitor leaves dispatch untouched.
-@MainActor final class WorkbenchMenuPointerFocus {
+@MainActor package final class WorkbenchMenuPointerFocus {
     private static let windows = NSMapTable<NSWindow, WorkbenchMenuPointerFocus>.weakToWeakObjects()
     private static weak var active: WorkbenchMenuPointerFocus?
     private static var monitor: Any?
@@ -377,7 +416,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     }
     private var press: Press?
 
-    static func observe(_ window: NSWindow) -> WorkbenchMenuPointerFocus {
+    package static func observe(_ window: NSWindow) -> WorkbenchMenuPointerFocus {
         if monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
                 .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .keyDown
@@ -427,17 +466,17 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     }
 }
 
-@MainActor final class WorkbenchPopupOverlay: NSView {
+@MainActor package final class WorkbenchPopupOverlay: NSView {
     private static let opened = NSMapTable<NSWindow, WorkbenchPopupOverlay>.weakToWeakObjects()
-    static func dismissForNewPanel(on window: NSWindow) {
+    package static func dismissForNewPanel(on window: NSWindow) {
         // The panel captures focus next. Hand it the editor, not a detached menu.
         opened.object(forKey: window)?.cancel()
     }
-    static func isPresented(on window: NSWindow) -> Bool {
+    package static func isPresented(on window: NSWindow) -> Bool {
         guard let popup = opened.object(forKey: window) else { return false }
         return !popup.closed && popup.window === window && popup.superview != nil
     }
-    let contextID: AnyHashable
+    package let contextID: AnyHashable
     private let entries: [WorkbenchPopupEntry]
     private let validContext: () -> Bool
     private let didClose: () -> Void
@@ -453,9 +492,9 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     private var dismissOnMouseUp = false
     private var typed = ""
     private var typedAt: TimeInterval = 0
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override var isOpaque: Bool { false }
+    package override var isFlipped: Bool { true }
+    package override var acceptsFirstResponder: Bool { true }
+    package override var isOpaque: Bool { false }
     private init(trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, previousFocus: WorkbenchPopupFocus, restoreKeyboardTrigger: (() -> Void)?, didClose: @escaping () -> Void) {
         self.trigger = trigger; self.contextID = contextID; entries = items.map(WorkbenchPopupEntry.init)
         self.style = style; self.validContext = validContext; self.didClose = didClose
@@ -469,7 +508,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         layer?.masksToBounds = false
         setAccessibilityRole(.menu); setAccessibilityLabel(title)
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    package required init?(coder: NSCoder) { fatalError("init(coder:)") }
     private static func unique(_ items: [WorkbenchPopupItem]) -> Bool { Set(items.map(\.id)).count == items.count && items.allSatisfy { unique($0.children) } }
     fileprivate static func currentFocus(in window: NSWindow) -> WorkbenchPopupFocus {
         if let popup = window.firstResponder as? WorkbenchPopupOverlay,
@@ -477,7 +516,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         return WorkbenchPopupFocus(in: window)
     }
 
-    static func focusBeforeOpening(from trigger: NSView, in window: NSWindow, event: NSEvent?) -> WorkbenchPopupFocus {
+    package static func focusBeforeOpening(from trigger: NSView, in window: NSWindow, event: NSEvent?) -> WorkbenchPopupFocus {
         guard let event, event.window === window else { return currentFocus(in: window) }
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
@@ -489,7 +528,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         }
     }
 
-    static func present(from trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, previousFocus: WorkbenchPopupFocus? = nil, restoreKeyboardTrigger: (() -> Void)? = nil, didClose: @escaping () -> Void = {}) -> WorkbenchPopupOverlay? {
+    package static func present(from trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, previousFocus: WorkbenchPopupFocus? = nil, restoreKeyboardTrigger: (() -> Void)? = nil, didClose: @escaping () -> Void = {}) -> WorkbenchPopupOverlay? {
         guard validContext(), unique(items), !items.isEmpty, let window = trigger.window,
               let content = window.contentView, let container = content.superview,
               !trigger.isHiddenOrHasHiddenAncestor else { return nil }
@@ -522,7 +561,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         NotificationCenter.default.addObserver(popup, selector: #selector(windowUnavailable), name: NSApplication.didResignActiveNotification, object: NSApp)
         popup.focusInitial(depth: 0); return popup
     }
-    func update(contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style next: WorkbenchPopupStyle) {
+    package func update(contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style next: WorkbenchPopupStyle) {
         guard !closed else { return }
         guard self.contextID == contextID, validContext(), style.owner === next.owner, Self.unique(items) else { cancel(restoreFocus: false); return }
         style = next; appearance = NSAppearance(named: next.appearanceName); setAccessibilityLabel(title)
@@ -531,7 +570,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         for pane in panes { pane.apply(next); if let i = pane.focused, !pane.entries[i].eligible { pane.focus(nil) } }
         needsLayout = true
     }
-    override func layout() {
+    package override func layout() {
         super.layout()
         guard let trigger, trigger.window === window else { cancel(restoreFocus: false); return }
         let area = presentationWindow.map { convert($0.contentLayoutRect, from: nil).intersection(bounds).insetBy(dx: 8,dy: 8) } ?? bounds
@@ -550,7 +589,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         }
     }
     /// The overlay uses flipped window coordinates. A submenu aligns its surface to the parent row.
-    static func menuFrame(size: CGSize, anchor: CGRect, parent: CGRect?, area: CGRect) -> CGRect {
+    package static func menuFrame(size: CGSize, anchor: CGRect, parent: CGRect?, area: CGRect) -> CGRect {
         let width = size.width
         var height = size.height
         var x: CGFloat, y: CGFloat
@@ -627,7 +666,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         let old = pane.focused.flatMap { allowed.firstIndex(of:$0) }; let next = old.map { ($0+delta+allowed.count)%allowed.count } ?? (delta<0 ? allowed.count-1 : 0)
         trim(to:activeDepth+1);pane.focus(allowed[next])
     }
-    override func keyDown(with event:NSEvent) {
+    package override func keyDown(with event:NSEvent) {
         guard !closed,validContext(),panes.indices.contains(activeDepth) else { cancel();return }
         if !event.modifierFlags.intersection([.command,.control]).isEmpty { super.keyDown(with:event);return }
         switch event.keyCode {
@@ -665,15 +704,15 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
             if let match=panes[activeDepth].entries.firstIndex(where:{ $0.eligible && $0.display.title.folding(options:[.caseInsensitive,.diacriticInsensitive],locale:.current).hasPrefix(typed) }) { trim(to:activeDepth+1); panes[activeDepth].focus(match) }
         }
     }
-    override func mouseDown(with event:NSEvent) { dismissOnMouseUp=true }
-    override func mouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
-    override func rightMouseDown(with event:NSEvent) { dismissOnMouseUp=true }
-    override func rightMouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
-    override func otherMouseDown(with event:NSEvent) { dismissOnMouseUp=true }
-    override func otherMouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
-    override func scrollWheel(with event:NSEvent) {}
+    package override func mouseDown(with event:NSEvent) { dismissOnMouseUp=true }
+    package override func mouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
+    package override func rightMouseDown(with event:NSEvent) { dismissOnMouseUp=true }
+    package override func rightMouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
+    package override func otherMouseDown(with event:NSEvent) { dismissOnMouseUp=true }
+    package override func otherMouseUp(with event:NSEvent) { if dismissOnMouseUp { cancel() } }
+    package override func scrollWheel(with event:NSEvent) {}
     @objc private func windowUnavailable(_ notification:Notification) { cancel(restoreFocus:false) }
-    func cancel(restoreFocus:Bool=true) {
+    package func cancel(restoreFocus:Bool=true) {
         guard !closed else { return };closed=true;NotificationCenter.default.removeObserver(self)
         let window=presentationWindow
         if let window,Self.opened.object(forKey:window) === self { Self.opened.removeObject(forKey:window) }
@@ -691,6 +730,6 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         }
         didClose()
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil && !closed { cancel(restoreFocus:false) } }
+    package override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil && !closed { cancel(restoreFocus:false) } }
     isolated deinit { NotificationCenter.default.removeObserver(self) }
 }

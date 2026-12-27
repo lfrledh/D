@@ -19,22 +19,22 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
     public static let settings = Self(.settings)
 
     // Internal compatibility for pre-migration callers and their regression tests.
-    static let alert = ask
-    var isAlert: Bool { self == .ask }
-    init(width: CGFloat = 840, height: CGFloat = 560, download: Bool = false) {
+    package static let alert = ask
+    package var isAlert: Bool { self == .ask }
+    package init(width: CGFloat = 840, height: CGFloat = 560, download: Bool = false) {
         self.init(.legacy(CGSize(width: width, height: height), download: download))
     }
 
     /// The host owns the page margin. Only browsers and settings align
     /// outside text to the inside of a card, rather than its outer edge.
-    var pageInset: CGFloat {
+    package var pageInset: CGFloat {
         switch kind {
         case .ask, .form, .read: 20
         case .browse, .settings, .media, .popover, .legacy: WorkbenchDesign.Sheet.contentInset
         }
     }
 
-    var textInsetWithinPage: CGFloat {
+    package var textInsetWithinPage: CGFloat {
         switch kind {
         case .ask, .form, .read: 0
         case .browse, .settings: WorkbenchDesign.Sheet.blockLeading
@@ -42,11 +42,11 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
         }
     }
 
-    func resolve(in parent: CGSize) -> CGSize {
+    package func resolve(in parent: CGSize) -> CGSize {
         resolve(in: parent, content: .zero)
     }
 
-    func resolve(in parent: CGSize, content: CGSize, fontSize: CGFloat = WorkbenchDesign.Font.body,
+    package func resolve(in parent: CGSize, content: CGSize, fontSize: CGFloat = WorkbenchDesign.Font.body,
                  mediaAspectRatio: CGFloat? = nil) -> CGSize {
         let limit = CGSize(width: max(1, parent.width - 48), height: max(1, parent.height - 48))
         let scale = fontSize > 0 && fontSize.isFinite ? fontSize / WorkbenchDesign.Font.body : 1
@@ -82,7 +82,7 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
     }
 
     /// Equal action widths are resolved before measuring wrapped label heights.
-    func actionSlots(count: Int, widest: CGFloat, available: CGFloat?) -> (width: CGFloat, stacked: Bool) {
+    package func actionSlots(count: Int, widest: CGFloat, available: CGFloat?) -> (width: CGFloat, stacked: Bool) {
         guard count > 0 else { return (0, false) }
         let gap = WorkbenchDesign.Space.gap
         let natural = self == .form ? max(widest, WorkbenchDesign.Height.sheetRow * 2) : widest
@@ -96,7 +96,7 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
 
     /// Keep the top edge unless growth would put the footer outside the window.
     /// An explicit drag still has the original eight-point travel limit.
-    static func frame(in bounds: CGRect, size: CGSize, top: CGFloat? = nil, dragged: CGPoint? = nil) -> CGRect {
+    package static func frame(in bounds: CGRect, size: CGSize, top: CGFloat? = nil, dragged: CGPoint? = nil) -> CGRect {
         let inset: CGFloat = dragged == nil ? 24 : WorkbenchDesign.Space.edge
         let dx = min(inset, max(0, (bounds.width - size.width) / 2))
         let dy = min(inset, max(0, (bounds.height - size.height) / 2))
@@ -111,7 +111,7 @@ public struct WorkbenchChildPanelSize: Equatable, Sendable {
 extension WorkbenchChildPanelSize {
     /// Use the same vertical and submenu placements as the menu. Prefer an
     /// unobstructed side when a short window would otherwise lose the footer.
-    @MainActor static func popoverFrame(size: CGSize, anchor: CGRect, area: CGRect) -> CGRect {
+    @MainActor package static func popoverFrame(size: CGSize, anchor: CGRect, area: CGRect) -> CGRect {
         let size = CGSize(width: min(size.width, area.width), height: min(size.height, area.height))
         let vertical = WorkbenchPopupOverlay.menuFrame(size: size, anchor: anchor, parent: nil, area: area)
         if vertical.height < size.height || vertical.intersects(anchor) {

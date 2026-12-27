@@ -1,21 +1,27 @@
 import Darwin
 import Foundation
 
-struct LanguagePack: Codable, Equatable, Sendable {
-    let schemaVersion: Int
-    let locale: String
-    let displayName: String
-    let strings: [String: String]
+package struct LanguagePack: Codable, Equatable, Sendable {
+    package let schemaVersion: Int
+    package let locale: String
+    package let displayName: String
+    package let strings: [String: String]
+    package init(schemaVersion: Int, locale: String, displayName: String, strings: [String: String]) {
+        self.schemaVersion = schemaVersion
+        self.locale = locale
+        self.displayName = displayName
+        self.strings = strings
+    }
 }
 
-enum LanguagePackLimits {
-    static let maximumBytes = 512 * 1_024
-    static let maximumEntries = 2_000
-    static let maximumKeyLength = 160
-    static let maximumValueLength = 4_096
+package enum LanguagePackLimits {
+    package static let maximumBytes = 512 * 1_024
+    package static let maximumEntries = 2_000
+    package static let maximumKeyLength = 160
+    package static let maximumValueLength = 4_096
 }
 
-enum LanguagePackValidationError: Error, LocalizedError, Equatable {
+package enum LanguagePackValidationError: Error, LocalizedError, Equatable {
     case tooLarge
     case invalidUTF8
     case invalidJSON
@@ -31,7 +37,7 @@ enum LanguagePackValidationError: Error, LocalizedError, Equatable {
     case nonLocalFile
     case changedWhileReading
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .tooLarge: "The language pack exceeds 512 KiB."
         case .invalidUTF8: "The language pack must be UTF-8 JSON."
@@ -51,8 +57,8 @@ enum LanguagePackValidationError: Error, LocalizedError, Equatable {
     }
 }
 
-enum LanguagePackFileReader {
-    static func read(from url: URL) throws -> Data {
+package enum LanguagePackFileReader {
+    package static func read(from url: URL) throws -> Data {
         let components = try validatedComponents(for: url)
         let descriptor = try openReadOnly(components)
         defer { Darwin.close(descriptor) }
@@ -156,13 +162,13 @@ enum LanguagePackFileReader {
     }
 }
 
-enum LanguagePackCodec {
-    static func decode(_ data: Data, english: LanguagePack? = nil) throws -> LanguagePack {
+package enum LanguagePackCodec {
+    package static func decode(_ data: Data, english: LanguagePack? = nil) throws -> LanguagePack {
         try decode(data, english: english, maximumBytes: LanguagePackLimits.maximumBytes, maximumEntries: LanguagePackLimits.maximumEntries)
     }
     // Only packaged, signed resources use this finite bound. External imports
     // and stored external packs retain their original 512 KiB / 2,000 limits.
-    static func decodeBuiltIn(_ data: Data, english: LanguagePack? = nil) throws -> LanguagePack {
+    package static func decodeBuiltIn(_ data: Data, english: LanguagePack? = nil) throws -> LanguagePack {
         try decode(data, english: english, maximumBytes: 2 * 1_024 * 1_024, maximumEntries: 10_000)
     }
     private static func decode(_ data: Data, english: LanguagePack?, maximumBytes: Int, maximumEntries: Int) throws -> LanguagePack {
@@ -187,7 +193,7 @@ enum LanguagePackCodec {
         )
     }
 
-    static func validate(_ pack: LanguagePack, english: LanguagePack? = nil) throws {
+    package static func validate(_ pack: LanguagePack, english: LanguagePack? = nil) throws {
         try validate(pack, english: english, maximumEntries: LanguagePackLimits.maximumEntries)
     }
     private static func validate(_ pack: LanguagePack, english: LanguagePack?, maximumEntries: Int) throws {
@@ -220,7 +226,7 @@ enum LanguagePackCodec {
         }
     }
 
-    static func normalizedLocale(_ locale: String) throws -> String {
+    package static func normalizedLocale(_ locale: String) throws -> String {
         guard !locale.isEmpty, locale.count <= 64, locale.first != "-", locale.last != "-",
               !locale.contains("--"), locale.utf8.allSatisfy({ byte in
                   (65 ... 90).contains(byte) || (97 ... 122).contains(byte) ||
@@ -245,7 +251,7 @@ enum LanguagePackCodec {
         }.joined(separator: "-")
     }
 
-    static func placeholderNames(in value: String, key: String) throws -> Set<String> {
+    package static func placeholderNames(in value: String, key: String) throws -> Set<String> {
         var names: Set<String> = []
         var index = value.startIndex
         while index < value.endIndex {
@@ -268,7 +274,7 @@ enum LanguagePackCodec {
         return names
     }
 
-    static func render(_ template: String, arguments: [String: String]) -> String {
+    package static func render(_ template: String, arguments: [String: String]) -> String {
         guard !arguments.isEmpty else { return template }
         var result = ""
         var index = template.startIndex

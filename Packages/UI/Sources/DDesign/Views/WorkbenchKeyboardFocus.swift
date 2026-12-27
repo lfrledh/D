@@ -4,14 +4,14 @@ import SwiftUI
 /// One non-interactive outline for the actual responder in each D window.
 /// A container's SwiftUI focus can be inherited by every button it hosts.
 /// Read the focused element only on keyboard traversal, never on every layout.
-@MainActor final class WorkbenchKeyboardFocus: NSObject {
+@MainActor package final class WorkbenchKeyboardFocus: NSObject {
     private static let owners = NSMapTable<NSWindow, WorkbenchKeyboardFocus>.weakToWeakObjects()
     private weak var window: NSWindow?
     private var roots = 0
     private var monitor: Any?
     private var revision: UInt = 0
     private let rim = Rim()
-    var indicatorFrame: CGRect? { rim.superview == nil ? nil : rim.frame }
+    package var indicatorFrame: CGRect? { rim.superview == nil ? nil : rim.frame }
 
     private final class Rim: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -25,7 +25,7 @@ import SwiftUI
         }
     }
 
-    static func attach(to window: NSWindow) -> WorkbenchKeyboardFocus {
+    package static func attach(to window: NSWindow) -> WorkbenchKeyboardFocus {
         let owner = owners.object(forKey: window) ?? WorkbenchKeyboardFocus(window)
         owners.setObject(owner, forKey: window)
         owner.roots += 1
@@ -61,11 +61,11 @@ import SwiftUI
         }
     }
 
-    static func presentationChanged(on window: NSWindow) {
+    package static func presentationChanged(on window: NSWindow) {
         owners.object(forKey: window)?.clear()
     }
 
-    func detach() {
+    package func detach() {
         roots -= 1
         guard roots == 0 else { return }
         clear()
@@ -105,19 +105,19 @@ import SwiftUI
     }
 }
 
-struct WorkbenchFocusAnchor: NSViewRepresentable {
-    final class Anchor: NSView {
-        var owner: WorkbenchKeyboardFocus?
-        override func viewDidMoveToWindow() {
+package struct WorkbenchFocusAnchor: NSViewRepresentable {
+    package final class Anchor: NSView {
+        package var owner: WorkbenchKeyboardFocus?
+        package override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             owner?.detach()
             owner = window.map { WorkbenchKeyboardFocus.attach(to: $0) }
         }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        package override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ nsView: Anchor, context: Context) {}
-    static func dismantleNSView(_ nsView: Anchor, coordinator: ()) {
+    package func makeNSView(context: Context) -> Anchor { Anchor() }
+    package func updateNSView(_ nsView: Anchor, context: Context) {}
+    package static func dismantleNSView(_ nsView: Anchor, coordinator: ()) {
         nsView.owner?.detach()
         nsView.owner = nil
     }

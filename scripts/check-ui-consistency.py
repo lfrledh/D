@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "Packages/UI/Sources"
 UI = SOURCES / "UI"
+DESIGN = SOURCES / "DDesign"
 SERVICE = SOURCES / "DWorkbench"
 PACKS = UI / "Resources/Localization"
 BASELINE = ROOT / "scripts/ui-consistency-baseline.json"
@@ -31,7 +32,7 @@ PLACEHOLDER = re.compile(r"\{[A-Za-z0-9_]+\}")
 
 # 用中文/英文原句反查 key 的对照表（目标：全部清空后删除）
 REVERSE_TABLES = {
-    "UI/Localization/WorkbenchOwnedIssue.swift": re.compile(r'^\s*"(?:[^"\\]|\\.)*":\s*"[^"]+",\s*$', re.M),
+    "DDesign/Localization/WorkbenchOwnedIssue.swift": re.compile(r'^\s*"(?:[^"\\]|\\.)*":\s*"[^"]+",\s*$', re.M),
     "UI/Views/Chat/ChatErrorText.swift": re.compile(r'original:\s*"'),
     "UI/Localization/ModelNodeOwnedCopy.swift": re.compile(r'^\s*"(?:[^"\\]|\\.)*":\s*"modelNode[^"]*",\s*$', re.M),
     "UI/Localization/ModelNodeUILocalization.swift": re.compile(r'"[^"]+":\s*"consistency\.model\.precision\.[^"]+"'),
@@ -68,7 +69,7 @@ def code_lines(path):
 def raw_ui_chinese():
     """视图/状态里没有走语言包 key 的中文字面量（兜底文字不计）。"""
     hits = []
-    roots = [UI / "Views", UI / "State", UI / "Support"]
+    roots = [UI / "Views", UI / "State", UI / "Support", DESIGN / "Views"]
     for path in swift_files(*[r for r in roots if r.exists()]):
         for number, line in code_lines(path):
             if not CJK_LITERAL.search(line):
@@ -245,7 +246,7 @@ def hashed_keys(packs):
 def corner_radius_literals():
     pattern = re.compile(r"cornerRadius:\s*[0-9]")
     hits = []
-    for path in swift_files(UI):
+    for path in swift_files(UI, DESIGN):
         if path.name == "DesignTokens.swift":
             continue
         for number, line in code_lines(path):
@@ -256,7 +257,7 @@ def corner_radius_literals():
 
 def plain_buttons():
     hits = []
-    for path in swift_files(UI):
+    for path in swift_files(UI, DESIGN):
         for number, line in code_lines(path):
             if ".buttonStyle(.plain)" in line:
                 hits.append(f"{rel(path)}:{number}")
@@ -265,7 +266,7 @@ def plain_buttons():
 
 def specialized_branches():
     hits = []
-    for path in swift_files(UI / "Views", UI / "State"):
+    for path in swift_files(UI / "Views", UI / "State", DESIGN / "Views"):
         for number, line in code_lines(path):
             if SPECIALIZED.search(line):
                 hits.append(f"{rel(path)}:{number}")

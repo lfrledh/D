@@ -41,7 +41,7 @@ struct WorkflowConnectionReceiver: NSViewRepresentable {
     }
 }
 
-final class WorkflowConnectionHitView: NSView {
+final class WorkflowConnectionHitView: NSView, WorkbenchScrollEventBoundary {
     var wirePath = CGMutablePath() as CGPath
     var midpoint = CGPoint.zero
     var canDisconnect = false

@@ -1,19 +1,18 @@
 import SwiftUI
-import DWorkbench
 
 /// Presentation data only: original commands and admission stay with their owners.
-struct WorkbenchFeature: Decodable, Identifiable {
-    let id: String
-    let name_key: String
-    let help_key: String
-    let object_key: String
-    let conditions_key: String?
-    let category: String
-    let aliases: [String]
-    let destructive: Bool
+package struct WorkbenchFeature: Decodable, Identifiable {
+    package let id: String
+    package let name_key: String
+    package let help_key: String
+    package let object_key: String
+    package let conditions_key: String?
+    package let category: String
+    package let aliases: [String]
+    package let destructive: Bool
 }
-@MainActor enum WorkbenchFeatures {
-    static let all: [WorkbenchFeature] = {
+@MainActor package enum WorkbenchFeatures {
+    package static let all: [WorkbenchFeature] = {
         guard let url = Bundle.module.url(forResource: "WorkbenchFeatureHelp", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let values = try? JSONDecoder().decode([WorkbenchFeature].self, from: data),
@@ -23,22 +22,22 @@ struct WorkbenchFeature: Decodable, Identifiable {
     // The validated bundle catalog is immutable for this process. Keep its
     // ordering for browsing, but do not scan every feature for each node label.
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-    static func feature(_ id: String) -> WorkbenchFeature? { byID[id] }
-    static func text(_ key: String, language: UILanguageStore?) -> String {
+    package static func feature(_ id: String) -> WorkbenchFeature? { byID[id] }
+    package static func text(_ key: String, language: UILanguageStore?) -> String {
         if let shared = CommonText(rawValue: key) {
             return shared.text(language)
         }
         return consistencyText(language, String(key.dropFirst("consistency.".count)))
     }
-    static func purpose(_ id: String, language: UILanguageStore?) -> String {
+    package static func purpose(_ id: String, language: UILanguageStore?) -> String {
         feature(id).map { text($0.help_key, language: language) } ?? ""
     }
 
-    static let categories = ["project", "models", "build", "inspect", "organize", "view"]
+    package static let categories = ["project", "models", "build", "inspect", "organize", "view"]
 
     // Group only the visible index. A menu command and a toolbar control can
     // share a title but have different aliases, objects and availability.
-    static func topics(query: String, language: UILanguageStore?) -> [WorkbenchGuideTopic] {
+    package static func topics(query: String, language: UILanguageStore?) -> [WorkbenchGuideTopic] {
         var topics: [WorkbenchGuideTopic] = []
         for category in categories {
             for feature in all where feature.category == category {
@@ -58,19 +57,19 @@ struct WorkbenchFeature: Decodable, Identifiable {
     }
 }
 
-struct WorkbenchGuideTopic: Identifiable {
-    let title: String
-    let first: WorkbenchFeature
-    fileprivate(set) var others: [WorkbenchFeature] = []
-    var features: [WorkbenchFeature] { [first] + others }
-    var id: String { first.id }
-    var category: String { first.category }
+package struct WorkbenchGuideTopic: Identifiable {
+    package let title: String
+    package let first: WorkbenchFeature
+    package fileprivate(set) var others: [WorkbenchFeature] = []
+    package var features: [WorkbenchFeature] { [first] + others }
+    package var id: String { first.id }
+    package var category: String { first.category }
 
-    static func current(in topics: [Self], preferredID: String?) -> Self? {
+    package static func current(in topics: [Self], preferredID: String?) -> Self? {
         topics.first { topic in topic.features.contains { $0.id == preferredID } } ?? topics.first
     }
 
-    @MainActor func details(preferredID: String?, language: UILanguageStore?) -> [Detail] {
+    @MainActor package func details(preferredID: String?, language: UILanguageStore?) -> [Detail] {
         var entries = features
         if let index = entries.firstIndex(where: { $0.id == preferredID }), index != 0 {
             let preferred = entries.remove(at: index)
@@ -90,36 +89,41 @@ struct WorkbenchGuideTopic: Identifiable {
         return result
     }
 
-    struct Copy: Equatable {
-        let purpose: String
-        let object: String
-        let conditions: String?
+    package struct Copy: Equatable {
+        package let purpose: String
+        package let object: String
+        package let conditions: String?
     }
-    struct Detail: Identifiable {
-        let id: String
-        let copy: Copy
-        var featureIDs: [String]
+    package struct Detail: Identifiable {
+        package let id: String
+        package let copy: Copy
+        package var featureIDs: [String]
     }
 }
-struct WorkbenchHelpContext: Equatable {
-    let featureID: String
-    let owner: String
-    let unavailableReason: String?
+package struct WorkbenchHelpContext: Equatable {
+    package let featureID: String
+    package let owner: String
+    package let unavailableReason: String?
+    package init(featureID: String, owner: String, unavailableReason: String? = nil) {
+        self.featureID = featureID
+        self.owner = owner
+        self.unavailableReason = unavailableReason
+    }
 }
-struct WorkbenchHelpPresentation: Identifiable {
-    let id = UUID()
-    let featureID: String?
-    let token: UUID?
-    let context: WorkbenchHelpContext?
+package struct WorkbenchHelpPresentation: Identifiable {
+    package let id = UUID()
+    package let featureID: String?
+    package let token: UUID?
+    package let context: WorkbenchHelpContext?
     // A starting point for browsing is independent of a pinned control.
-    var initialFeatureID: String? = nil
+    package var initialFeatureID: String? = nil
 
-    static func workspace(workflow: Bool, chat: Bool) -> Self {
+    package static func workspace(workflow: Bool, chat: Bool) -> Self {
         .init(featureID: nil, token: nil, context: nil,
               initialFeatureID: workflow ? "FLOW-SELECT" : (chat ? "TAB-CHAT-LEFT-CHATS" : "QUICK-MODALITY"))
     }
 
-    static func panel(owner: String, initialFeatureID: String? = nil) -> Self {
+    package static func panel(owner: String, initialFeatureID: String? = nil) -> Self {
         let start: String
         if let initialFeatureID {
             start = initialFeatureID
@@ -132,26 +136,34 @@ struct WorkbenchHelpPresentation: Identifiable {
         }
         return .init(featureID: nil, token: nil, context: nil, initialFeatureID: start)
     }
+    package init(featureID: String? = nil, token: UUID? = nil, context: WorkbenchHelpContext? = nil,
+                 initialFeatureID: String? = nil) {
+        self.featureID = featureID
+        self.token = token
+        self.context = context
+        self.initialFeatureID = initialFeatureID
+    }
 }
-@MainActor @Observable final class WorkbenchHelpStore {
-    var presentation: WorkbenchHelpPresentation?
-    private(set) var contexts: [UUID: WorkbenchHelpContext] = [:]
-    func update(_ token: UUID, context: WorkbenchHelpContext) {
+@MainActor @Observable package final class WorkbenchHelpStore {
+    package var presentation: WorkbenchHelpPresentation?
+    package private(set) var contexts: [UUID: WorkbenchHelpContext] = [:]
+    package func update(_ token: UUID, context: WorkbenchHelpContext) {
         if contexts[token] != context { contexts[token] = context }
     }
-    func remove(_ token: UUID) { contexts.removeValue(forKey: token) }
-    func pin(_ token: UUID) {
+    package func remove(_ token: UUID) { contexts.removeValue(forKey: token) }
+    package func pin(_ token: UUID) {
         guard let context = contexts[token] else { return }
         presentation = .init(featureID: context.featureID, token: token, context: context)
     }
-    func isCurrent(_ value: WorkbenchHelpPresentation) -> Bool {
+    package func isCurrent(_ value: WorkbenchHelpPresentation) -> Bool {
         guard let token = value.token, let context = value.context else { return true }
         return contexts[token]?.owner == context.owner && contexts[token]?.featureID == context.featureID
     }
+    package init() {}
 }
 private struct WorkbenchHelpStoreKey: EnvironmentKey { static let defaultValue: WorkbenchHelpStore? = nil }
 extension EnvironmentValues {
-    var workbenchHelpStore: WorkbenchHelpStore? {
+    package var workbenchHelpStore: WorkbenchHelpStore? {
         get { self[WorkbenchHelpStoreKey.self] }
         set { self[WorkbenchHelpStoreKey.self] = newValue }
     }
@@ -177,14 +189,14 @@ private struct WorkbenchFeatureHelpModifier: ViewModifier {
     }
 }
 extension View {
-    @ViewBuilder func workbenchHelp(_ feature: String?, unavailableReason: String? = nil, target: String? = nil, tooltip: String? = nil) -> some View {
+    @ViewBuilder package func workbenchHelp(_ feature: String?, unavailableReason: String? = nil, target: String? = nil, tooltip: String? = nil) -> some View {
         if let feature { modifier(WorkbenchFeatureHelpModifier(id: feature, reason: unavailableReason, target: target, tooltip: tooltip)) } else { self }
     }
 }
 /// Explicitly opened, stable reading surface. No hover timer, automatic focus or actions.
-struct WorkbenchFeatureGuide: View {
-    let presentation: WorkbenchHelpPresentation
-    let store: WorkbenchHelpStore
+package struct WorkbenchFeatureGuide: View {
+    package let presentation: WorkbenchHelpPresentation
+    package let store: WorkbenchHelpStore
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -193,7 +205,7 @@ struct WorkbenchFeatureGuide: View {
 
     private var preferredID: String? { selected ?? presentation.initialFeatureID }
 
-    var body: some View {
+    package var body: some View {
         Group {
             if let id = presentation.featureID {
                 // Pinned help always shows the original occurrence, even if
@@ -315,28 +327,26 @@ struct WorkbenchFeatureGuide: View {
             }
         }
     }
+    package init(presentation: WorkbenchHelpPresentation, store: WorkbenchHelpStore) {
+        self.presentation = presentation
+        self.store = store
+    }
 }
 
-/// Reads the same existing gates; it never changes command admission.
-@MainActor func canvasHelpReason(_ controller: WorkflowController, readOnly: Bool = false, language: UILanguageStore?) -> String? {
-    if let reason = controller.readOnlyReason { return reason }
-    if !controller.canReadLibraryMetadata { return consistencyText(language, "help.reason.closed") }
-    if controller.externalOperationBusy() { return consistencyText(language, "help.reason.busy") }
-    if readOnly || (controller.isRunning && !controller.canEditCanvas) { return consistencyText(language, "help.reason.running") }
-    if !controller.graphs.isEmpty && controller.graph == nil { return consistencyText(language, "help.reason.graph") }
-    return nil
-}
-
-struct WorkbenchFeatureGuideButton: View {
-    let store: WorkbenchHelpStore
-    var initialFeatureID: String? = nil
+package struct WorkbenchFeatureGuideButton: View {
+    package let store: WorkbenchHelpStore
+    package var initialFeatureID: String? = nil
     @Environment(\.dLanguageStore) private var language
     @Environment(\.workbenchMenuContext) private var owner
 
-    var body: some View {
+    package var body: some View {
         Button { store.presentation = .panel(owner: owner, initialFeatureID: initialFeatureID) } label: {
             Image(systemName: "questionmark.circle")
         }.help(consistencyText(language, "help.open"))
             .accessibilityLabel(workflowText(language, "childPanel.name.help"))
+    }
+    package init(store: WorkbenchHelpStore, initialFeatureID: String? = nil) {
+        self.store = store
+        self.initialFeatureID = initialFeatureID
     }
 }

@@ -11,36 +11,36 @@ private struct PreferenceField: CodingKey {
 }
 
 /// Local presentation choices. They are never part of a chat request or project record.
-struct ChatDisplayPreferences: Codable, Equatable {
-    enum Theme: String, Codable, CaseIterable {
+package struct ChatDisplayPreferences: Codable, Equatable {
+    package enum Theme: String, Codable, CaseIterable {
         case system, light, dark
     }
 
-    enum SendShortcut: String, Codable, CaseIterable {
+    package enum SendShortcut: String, Codable, CaseIterable {
         case commandReturn, `return`
     }
 
-    static let storageKey = "d.chat.displayPreferences.v1"
-    static let defaultTextPointSize = 14
-    static let defaultTranscriptWidth = 760
+    package static let storageKey = "d.chat.displayPreferences.v1"
+    package static let defaultTextPointSize = 14
+    package static let defaultTranscriptWidth = 760
 
-    var endSound: Bool? = nil
-    var theme: Theme = .system
-    var textPointSize = ChatDisplayPreferences.defaultTextPointSize
-    var transcriptWidth = ChatDisplayPreferences.defaultTranscriptWidth
-    var wrapsCode = false
-    var sendShortcut: SendShortcut = .return
-    var appearance: WorkbenchAppearance? = nil
-    var canvasNavigation: WorkflowCanvasNavigationPreferences? = nil
-    var workflowKeyboard: WorkflowKeyboardPreferences? = nil
+    package var endSound: Bool? = nil
+    package var theme: Theme = .system
+    package var textPointSize = ChatDisplayPreferences.defaultTextPointSize
+    package var transcriptWidth = ChatDisplayPreferences.defaultTranscriptWidth
+    package var wrapsCode = false
+    package var sendShortcut: SendShortcut = .return
+    package var appearance: WorkbenchAppearance? = nil
+    package var canvasNavigation: WorkflowCanvasNavigationPreferences? = nil
+    package var workflowKeyboard: WorkflowKeyboardPreferences? = nil
 
-    init() { appearance = resolvedAppearance }
+    package init() { appearance = resolvedAppearance }
 
     private enum CodingKeys: String, CodingKey {
         case endSound, theme, textPointSize, transcriptWidth, wrapsCode, sendShortcut, appearance, canvasNavigation, workflowKeyboard
     }
 
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         guard try decoder.container(keyedBy: PreferenceField.self).allKeys.count == values.allKeys.count else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
@@ -57,7 +57,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
         appearance = try values.decodeIfPresent(WorkbenchAppearance.self, forKey: .appearance)
     }
 
-    var resolvedAppearance: WorkbenchAppearance {
+    package var resolvedAppearance: WorkbenchAppearance {
         var value = appearance ?? WorkbenchAppearance()
         if value.local == nil { value.local = WorkbenchLocalAppearance() }
         return value
@@ -71,7 +71,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
         return value
     }
 
-    var preferredColorScheme: ColorScheme? {
+    package var preferredColorScheme: ColorScheme? {
         switch theme {
         case .system: nil
         case .light: .light
@@ -79,7 +79,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
         }
     }
 
-    var isValid: Bool {
+    package var isValid: Bool {
         (12...28).contains(textPointSize) && (480...1100).contains(transcriptWidth)
             && (appearance?.isValid ?? true) && (canvasNavigation?.isValid ?? true) && (workflowKeyboard?.isValid ?? true)
     }
@@ -87,10 +87,10 @@ struct ChatDisplayPreferences: Codable, Equatable {
 
 /// An invalid stored record remains untouched until the user explicitly resets it.
 @MainActor @Observable
-final class ChatDisplayPreferencesState {
+package final class ChatDisplayPreferencesState {
     // A window with an explicit theme cannot tell us which scheme the system
     // currently uses. Observe the application, independently of window overrides.
-    var resolvedColorScheme: ColorScheme {
+    package var resolvedColorScheme: ColorScheme {
         preferences.preferredColorScheme ?? SystemAppearance.shared.scheme
     }
 
@@ -116,16 +116,16 @@ final class ChatDisplayPreferencesState {
 
     private static let seedConsumedKey = "D.Appearance.initialSeedConsumed"
     private let settings: UserDefaults?
-    let appearanceDirectory: URL?
-    @ObservationIgnored let backgroundTextures = WorkbenchBackgroundTextures()
+    package let appearanceDirectory: URL?
+    @ObservationIgnored package let backgroundTextures = WorkbenchBackgroundTextures()
     @ObservationIgnored private let commitAppearance: (UserDefaults) -> Bool
     private var wallpaperRequest = UUID()
-    private(set) var wallpaperPreparing = false
-    private(set) var wallpaperIssue = false
-    private(set) var preferences = ChatDisplayPreferences()
-    private(set) var hasInvalidStoredRecord = false
+    package private(set) var wallpaperPreparing = false
+    package private(set) var wallpaperIssue = false
+    package private(set) var preferences = ChatDisplayPreferences()
+    package private(set) var hasInvalidStoredRecord = false
 
-    init(settings: UserDefaults? = nil, appearanceDirectory: URL? = nil,
+    package init(settings: UserDefaults? = nil, appearanceDirectory: URL? = nil,
          commitAppearance: @escaping (UserDefaults) -> Bool = { $0.synchronize() }) {
         self.settings = settings
         self.commitAppearance = commitAppearance
@@ -173,7 +173,7 @@ final class ChatDisplayPreferencesState {
 
     /// Returns false for an invalid candidate or while a damaged record is protected.
     @discardableResult
-    func update(_ candidate: ChatDisplayPreferences) -> Bool {
+    package func update(_ candidate: ChatDisplayPreferences) -> Bool {
         guard !hasInvalidStoredRecord, candidate.isValid else { return false }
         if let settings, let stored = settings.object(forKey: ChatDisplayPreferences.storageKey) {
             guard let data = stored as? Data,
@@ -193,13 +193,13 @@ final class ChatDisplayPreferencesState {
         return true
     }
 
-    func cancelWallpaperPreparation() {
+    package func cancelWallpaperPreparation() {
         wallpaperRequest = UUID(); wallpaperPreparing = false
     }
 
-    func markWallpaperUnavailable() { wallpaperIssue = true }
+    package func markWallpaperUnavailable() { wallpaperIssue = true }
 
-    func wallpaperURL() -> URL? {
+    package func wallpaperURL() -> URL? {
         guard let name = preferences.appearance?.local?.wallpaper else { return nil }
         return try? ownedWallpaperURL(name, createDirectory: false)
     }
@@ -220,7 +220,7 @@ final class ChatDisplayPreferencesState {
 
     /// The panel grants access to this one source. A serial decoder prepares an
     /// owned sRGB preview; stale completions have no write or cleanup authority.
-    func importWallpaper(_ source: URL) async {
+    package func importWallpaper(_ source: URL) async {
         cancelWallpaperPreparation()
         let ticket = wallpaperRequest
         let initial = preferences
@@ -264,7 +264,7 @@ final class ChatDisplayPreferencesState {
         }
     }
 
-    @discardableResult func restoreSolidCanvas() -> Bool {
+    @discardableResult package func restoreSolidCanvas() -> Bool {
         cancelWallpaperPreparation()
         let previous = preferences.appearance?.local?.wallpaper
         let initial = preferences
@@ -295,7 +295,7 @@ final class ChatDisplayPreferencesState {
         try? FileManager.default.removeItem(at: url)
     }
 
-    func reset() {
+    package func reset() {
         cancelWallpaperPreparation()
         settings?.removeObject(forKey: ChatDisplayPreferences.storageKey)
         backgroundTextures.clear()
@@ -309,7 +309,7 @@ private struct ChatDisplayPreferencesKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var chatDisplayPreferences: ChatDisplayPreferences {
+    package var chatDisplayPreferences: ChatDisplayPreferences {
         get { self[ChatDisplayPreferencesKey.self] }
         set { self[ChatDisplayPreferencesKey.self] = newValue }
     }

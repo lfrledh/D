@@ -29,7 +29,7 @@ struct WorkflowPortDragReceiver: NSViewRepresentable {
     }
 }
 
-final class WorkflowPortDragView: NSView {
+final class WorkflowPortDragView: NSView, WorkbenchScrollEventBoundary {
     var port: WorkflowPortIdentity?
     var scope: WorkflowCanvasScope?
     var enabled = false

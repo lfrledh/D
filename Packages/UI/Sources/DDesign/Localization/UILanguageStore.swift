@@ -39,7 +39,7 @@ public struct UILanguageDiagnostic: Equatable, Sendable {
     public let reason: Reason
     public let name: String?
     public let detail: String?
-    init(_ reason: Reason, name: String? = nil, detail: String? = nil) {
+    package init(_ reason: Reason, name: String? = nil, detail: String? = nil) {
         self.reason = reason; self.name = name; self.detail = detail
     }
     public var technicalDetails: String {
@@ -67,7 +67,7 @@ public struct UILanguageDiagnostic: Equatable, Sendable {
 @MainActor @Observable
 public final class UILanguageStore {
     public static let systemIdentifier = "system"
-    static let selectionDefaultsKey = "D.UILanguage.Selection"
+    package static let selectionDefaultsKey = "D.UILanguage.Selection"
     private static let appLanguagesKey = "AppleLanguages"
     private static let priorLanguagesKey = "D.UILanguage.PreviousAppleLanguages"
     private static let ownedLanguagesKey = "D.UILanguage.OwnedAppleLanguages"
@@ -76,7 +76,7 @@ public final class UILanguageStore {
     public private(set) var diagnostics: [UILanguageDiagnostic] = []
     private var contentRevision: UInt64 = 0
     // UI projection caches must also invalidate when a pack changes in place.
-    var presentationRevision: UInt64 { contentRevision }
+    package var presentationRevision: UInt64 { contentRevision }
 
     @ObservationIgnored private let settings: UserDefaults?
     @ObservationIgnored private let appLanguageDomain: String?
@@ -95,7 +95,7 @@ public final class UILanguageStore {
         let builtInFallback: String
     }
 
-    var presentationContentRevision: UInt64 { contentRevision }
+    package var presentationContentRevision: UInt64 { contentRevision }
 
     public var effectiveLanguageIdentifier: String {
         resolvedLanguage.identifier
@@ -142,7 +142,7 @@ public final class UILanguageStore {
                   appLanguageDomain: appLanguageDomain)
     }
 
-    init(settings: UserDefaults?, directory: URL?, preferredLanguages: [String],
+    package init(settings: UserDefaults?, directory: URL?, preferredLanguages: [String],
          builtInData: (String) throws -> Data, builtInResources: [String] = ["en", "zh-Hans"],
          appLanguageDomain: String? = nil
     ) {
@@ -266,14 +266,14 @@ public final class UILanguageStore {
 
     /// The supported Chinese source pack supplies the final readable fallback for
     /// presentation helpers. This does not change text()'s selected-language chain.
-    func sourceFallback(_ key: String, fallback: String) -> String {
+    package func sourceFallback(_ key: String, fallback: String) -> String {
         _ = contentRevision
         return builtIns["zh-Hans"]?.strings[key] ?? fallback
     }
 
     #if DEBUG
     /// Component fixture injection; never writes preferences or user packs.
-    func testingBuiltIn(_ pack: LanguagePack) {
+    package func testingBuiltIn(_ pack: LanguagePack) {
         builtIns[pack.locale] = pack
         contentRevision &+= 1
     }
@@ -320,7 +320,7 @@ public final class UILanguageStore {
     /// Discover only language-pack files in the signed resource bundle. A new
     /// locale requires a resource file, not another business-code branch. The
     /// two required packs still produce the existing diagnostics if missing.
-    static func bundledResources(in directory: URL? = Bundle.module.resourceURL) -> [String] {
+    package static func bundledResources(in directory: URL? = Bundle.module.resourceURL) -> [String] {
         guard let directory else { return ["en", "zh-Hans"] }
         var names = Set(["en", "zh-Hans"])
         for folder in [directory, directory.appendingPathComponent("Localization")] {

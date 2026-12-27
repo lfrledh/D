@@ -750,11 +750,18 @@ def preference_review(revision):
     # Never let a later checkout attest to the behavior of an older binary.
     if not re.fullmatch("[a-f0-9]{40}", revision):
         raise ValueError("产品版本无效")
-    ui = "Packages/UI/Sources/UI/"
+    def at_revision(path):
+        return subprocess.check_output(["git", "-C", str(ROOT), "show", revision + ":" + path],
+                                       text=True, timeout=10, stderr=subprocess.DEVNULL)
+
+    manifest = at_revision("Packages/UI/Package.swift")
+    if not manifest.strip():
+        raise ValueError("缺少界面模块声明")
+    design = '.target(name: "DDesign"' in manifest
+    ui = "Packages/UI/Sources/" + ("DDesign/" if design else "UI/")
     result = {}
-    for name in ("Localization/UILanguageStore.swift", "Views/Quick/WorkbenchWindowTitlebar.swift"):
-        source = subprocess.check_output(["git", "-C", str(ROOT), "show", revision + ":" + ui + name],
-                                         text=True, timeout=10, stderr=subprocess.DEVNULL)
+    for name in ("Localization/UILanguageStore.swift", ("Views/" if design else "Views/Quick/") + "WorkbenchWindowTitlebar.swift"):
+        source = at_revision(ui + name)
         if not source.strip():
             raise ValueError("缺少偏好调用源码")
         # A guard rejecting the global domain is not a read. Either

@@ -414,7 +414,7 @@ private struct LegacyProjectJob: Decodable {
     }
 }
 
-public enum ProjectStoreError: Error, LocalizedError, Sendable, Equatable {
+public enum ProjectStoreError: DIssuePresenting, LocalizedError, Sendable, Equatable {
     case invalidProject(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     case unsupportedSchema(Int)
     case unsafePath(String)
@@ -442,7 +442,7 @@ public enum ProjectStoreError: Error, LocalizedError, Sendable, Equatable {
         case .io(let reason, _, _): "无法访问或保存项目文件：\(reason)。请检查磁盘连接、可用空间和访问权限。"
         }
     }
-    var presentation: DIssue {
+    public var presentation: DIssue {
         switch self {
         case .invalidProject(_, let code, let arguments): return .init(localizedDescription, code: code ?? "project.failure.invalidProject", arguments: arguments)
         case .io(_, let code, let arguments): return .init(localizedDescription, code: code ?? "project.failure.io", arguments: arguments)

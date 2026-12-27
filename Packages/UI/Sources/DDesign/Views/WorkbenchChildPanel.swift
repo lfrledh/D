@@ -1,40 +1,40 @@
 import AppKit
-import DWorkbench
+import DCore
 import SwiftUI
 import Observation
 
 /// A presentation-only gate. Drafts and writes remain owned by the existing editor.
-@MainActor @Observable final class WorkbenchChildCloseGate {
-    var asksToClose = false {
+@MainActor @Observable package final class WorkbenchChildCloseGate {
+    package var asksToClose = false {
         didSet {
             if oldValue != asksToClose { surface?.promptChanged() }
         }
     }
     fileprivate var showsBack = false
     @ObservationIgnored fileprivate weak var surface: WorkbenchChildOverlay?
-    var saving = false
-    var failure: String?
-    var failureKey: String?
-    var failureArguments: [String: String] = [:]
-    var allowsDiscard = true
-    @ObservationIgnored var dirty = false
-    @ObservationIgnored var busy = false
-    @ObservationIgnored var save: (() async throws -> Void)?
-    @ObservationIgnored var commit: () -> Void = {}
-    @ObservationIgnored var isCurrentSurface: () -> Bool = { true }
+    package var saving = false
+    package var failure: String?
+    package var failureKey: String?
+    package var failureArguments: [String: String] = [:]
+    package var allowsDiscard = true
+    @ObservationIgnored package var dirty = false
+    @ObservationIgnored package var busy = false
+    @ObservationIgnored package var save: (() async throws -> Void)?
+    @ObservationIgnored package var commit: () -> Void = {}
+    @ObservationIgnored package var isCurrentSurface: () -> Bool = { true }
     private struct Protection {
         let dirty: Bool; let busy: Bool; let allowsDiscard: Bool
         let save: (() async throws -> Void)?
     }
     @ObservationIgnored private var protections: [UUID: Protection] = [:]
     @ObservationIgnored private var protectionOrder: [UUID] = []
-    func register(_ id: UUID, dirty: Bool, busy: Bool, allowsDiscard: Bool, save: (() async throws -> Void)?) {
+    package func register(_ id: UUID, dirty: Bool, busy: Bool, allowsDiscard: Bool, save: (() async throws -> Void)?) {
         guard active else { return }
         if protections[id] == nil { protectionOrder.append(id) }
         protections[id] = .init(dirty: dirty, busy: busy, allowsDiscard: allowsDiscard, save: save)
         refreshProtections()
     }
-    func unregister(_ id: UUID) {
+    package func unregister(_ id: UUID) {
         protections.removeValue(forKey: id); protectionOrder.removeAll { $0 == id }
         if active { refreshProtections() }
     }
@@ -46,28 +46,28 @@ import Observation
         update(dirty: !drafts.isEmpty, busy: records.contains(where: \.busy),
                allowsDiscard: drafts.allSatisfy(\.allowsDiscard), save: combined)
     }
-    @ObservationIgnored var afterClose: (() -> Void)?
+    @ObservationIgnored package var afterClose: (() -> Void)?
     @ObservationIgnored private var closeWaiters: [CheckedContinuation<Bool, Never>] = []
-    var hasCloseWaiter: Bool { !closeWaiters.isEmpty }
+    package var hasCloseWaiter: Bool { !closeWaiters.isEmpty }
     @ObservationIgnored private var pendingClose = false
     @ObservationIgnored private var active = true
 
-    func update(dirty: Bool, busy: Bool, allowsDiscard: Bool = true, save: (() async throws -> Void)?) {
+    package func update(dirty: Bool, busy: Bool, allowsDiscard: Bool = true, save: (() async throws -> Void)?) {
         self.dirty = dirty; self.busy = busy; self.allowsDiscard = allowsDiscard; self.save = save
         if pendingClose && !busy && !saving {
             pendingClose = false
             Task { @MainActor [weak self] in self?.requestClose() }
         }
     }
-    func requestClose() {
+    package func requestClose() {
         guard active, isCurrentSurface() else { return }
         guard !saving && !busy else { pendingClose = true; return }
         if asksToClose { keepEditing(); return }
         if dirty { asksToClose = true } else { commit() }
     }
-    func keepEditing() { guard !saving && !busy else { return }; asksToClose = false; pendingClose = false; afterClose = nil; resolveClose(false) }
+    package func keepEditing() { guard !saving && !busy else { return }; asksToClose = false; pendingClose = false; afterClose = nil; resolveClose(false) }
     private func resolveClose(_ value: Bool) { let pending = closeWaiters; closeWaiters = []; for waiter in pending { waiter.resume(returning: value) } }
-    func waitForClose() async -> Bool {
+    package func waitForClose() async -> Bool {
         guard active else { return false }
         return await withCheckedContinuation { continuation in
             let first = closeWaiters.isEmpty
@@ -76,50 +76,60 @@ import Observation
             if first && !asksToClose { requestClose() }
         }
     }
-    func detach() { active = false; pendingClose = false; commit = {}; save = nil; protections = [:]; protectionOrder = []; isCurrentSurface = { false } }
-    func finishClose() -> (() -> Void)? {
+    package func detach() { active = false; pendingClose = false; commit = {}; save = nil; protections = [:]; protectionOrder = []; isCurrentSurface = { false } }
+    package func finishClose() -> (() -> Void)? {
         let navigation = afterClose; afterClose = nil
         resolveClose(true); invalidate(); return navigation
     }
-    func invalidate() { active = false; pendingClose = false; commit = {}; save = nil; afterClose = nil; protections = [:]; protectionOrder = []; isCurrentSurface = { false }; resolveClose(false) }
-    func discard() { guard active && isCurrentSurface() && allowsDiscard && !saving && !busy else { return }; asksToClose = false; commit() }
-    func saveAndClose() {
+    package func invalidate() { active = false; pendingClose = false; commit = {}; save = nil; afterClose = nil; protections = [:]; protectionOrder = []; isCurrentSurface = { false }; resolveClose(false) }
+    package func discard() { guard active && isCurrentSurface() && allowsDiscard && !saving && !busy else { return }; asksToClose = false; commit() }
+    package func saveAndClose() {
         guard active, isCurrentSurface(), !saving, !busy, let save else { return }
         saving = true; failure = nil; failureKey = nil; failureArguments = [:]
         Task { @MainActor in
             do { try await save(); guard active else { return }; saving = false; asksToClose = false; pendingClose = false; commit() }
-            catch { guard active else { return }; saving = false; pendingClose = false; failure = error.localizedDescription; let issue = DIssue(presenting: error, fallbackCode: "workflow.status.pendingSave"); failureKey = issue.code; failureArguments = issue.arguments ?? [:] }
+            catch {
+                guard active else { return }
+                saving = false
+                pendingClose = false
+                failure = error.localizedDescription
+                let issue = (error as? any DIssuePresenting)?.presentation ?? (error as? DIssue)
+                failureKey = issue?.code ?? "workflow.status.pendingSave"
+                failureArguments = issue?.arguments ?? [:]
+            }
         }
     }
+    package init() {}
 }
 
 private struct ChildCloseKey: EnvironmentKey { static let defaultValue: WorkbenchChildCloseGate? = nil }
 extension EnvironmentValues {
-    var workbenchChildClose: WorkbenchChildCloseGate? {
+    package var workbenchChildClose: WorkbenchChildCloseGate? {
         get { self[ChildCloseKey.self] }
         set { self[ChildCloseKey.self] = newValue }
     }
 }
 
 /// Native sheets outside D's own presentation continue to use SwiftUI's dismiss.
-@propertyWrapper struct WorkbenchDismiss: DynamicProperty {
+@propertyWrapper package struct WorkbenchDismiss: DynamicProperty {
+    package init() {}
     @Environment(\.dismiss) private var native
     @Environment(\.workbenchChildClose) private var panel
-    var wrappedValue: @MainActor () -> Void { { if let panel { panel.requestClose() } else { native() } } }
-    var projectedValue: @MainActor () -> Void { { if let panel { panel.commit() } else { native() } } }
+    package var wrappedValue: @MainActor () -> Void { { if let panel { panel.requestClose() } else { native() } } }
+    package var projectedValue: @MainActor () -> Void { { if let panel { panel.commit() } else { native() } } }
 }
 
 /// The actual settings view declares its layout even when the startup-recovery
 /// entry wraps it in a stack with an error notice. Nested sheets have their own host.
-struct WorkbenchSettingsSheetPreference: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+package struct WorkbenchSettingsSheetPreference: PreferenceKey {
+    package static let defaultValue = false
+    package static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = value || nextValue()
     }
 }
 
 extension EnvironmentValues {
-    @Entry var workbenchContentClosesSheet = true
+    @Entry package var workbenchContentClosesSheet = true
 }
 
 // A stable AppKit sibling of the workbench, installed through SwiftUI. Neither
@@ -166,7 +176,7 @@ public extension View {
     private static let owners = NSHashTable<NSWindow>.weakObjects()
     fileprivate static let layers = NSMapTable<NSWindow, NSView>.weakToWeakObjects()
 
-    static func panelContainer(on window: NSWindow) -> NSView? {
+    package static func panelContainer(on window: NSWindow) -> NSView? {
         if let layer = layers.object(forKey: window), layer.window === window { return layer }
         // Standalone AppKit hosts supply their own content view. Never attach
         // directly to the SwiftUI root of a registered workbench window.
@@ -174,7 +184,7 @@ public extension View {
     }
     private static var escapeMonitor: Any?
     public static func registerOwner(_ window: NSWindow) { owners.add(window) }
-    static func isOwner(_ window: NSWindow) -> Bool { owners.contains(window) }
+    package static func isOwner(_ window: NSWindow) -> Bool { owners.contains(window) }
     fileprivate final class WeakPanel {
         weak var view: WorkbenchChildOverlay?
         init(_ view: WorkbenchChildOverlay) { self.view = view }
@@ -213,7 +223,7 @@ public extension View {
     /// A removed/folded editor can leave the window/root as responder. Only that
     /// orphaned path needs a fallback; live child controls, menus and composition
     /// keep their own cancellation, with no focus repair or event replay.
-    static func orphanedEscapeTarget(_ event: NSEvent, on window: NSWindow?) -> WorkbenchChildCloseGate? {
+    package static func orphanedEscapeTarget(_ event: NSEvent, on window: NSWindow?) -> WorkbenchChildCloseGate? {
         guard event.type == .keyDown, event.keyCode == 53, !event.isARepeat,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
               let window, event.window === window, window.attachedSheet == nil,
@@ -231,7 +241,7 @@ public extension View {
     }
     /// Release only the source library surface after a local asset drag leaves it.
     /// Other sheets and dirty/busy editors consume the gesture as before.
-    static func libraryDragExit(from marker: NSView) -> (@MainActor (NSPoint) -> Bool)? {
+    package static func libraryDragExit(from marker: NSView) -> (@MainActor (NSPoint) -> Bool)? {
         guard let window = marker.window, let origin = top(on: window),
               marker.isDescendant(of: origin.host) else { return nil }
         var closing = false
@@ -277,7 +287,7 @@ public extension View {
         guard approved else { return false }
         return await prepareForClosing(on: window)
     }
-    static func restoreFocus(_ responder: NSResponder?, editorDelegate: AnyObject?, on owner: NSWindow?) {
+    package static func restoreFocus(_ responder: NSResponder?, editorDelegate: AnyObject?, on owner: NSWindow?) {
         guard let owner, owner.isKeyWindow, let view = responder as? NSView, view.window === owner,
               !view.isHiddenOrHasHiddenAncestor, (view as? NSControl)?.isEnabled != false, permitsCommands(from: view, on: owner) else { return }
         if let editor = view as? NSTextView, editor.isFieldEditor {
@@ -286,8 +296,8 @@ public extension View {
             owner.makeFirstResponder(target)
         } else { owner.makeFirstResponder(view) }
     }
-    static func frontmostSurface(on window: NSWindow?) -> NSView? { top(on: window) }
-    static func permitsCommands(from view: NSView?, on window: NSWindow?) -> Bool {
+    package static func frontmostSurface(on window: NSWindow?) -> NSView? { top(on: window) }
+    package static func permitsCommands(from view: NSView?, on window: NSWindow?) -> Bool {
         guard let panel = top(on: window) else { return true }
         return view?.isDescendant(of: panel.host) == true && !panel.gate.asksToClose
     }
@@ -300,15 +310,15 @@ public extension View {
 
 /// Owns the initial responder before any field is clicked. NSTextView keeps
 /// composition handling when it is the responder; this host only handles its own Escape.
-@MainActor final class WorkbenchChildHostingView: NSHostingView<AnyView> {
-    let closeGate: WorkbenchChildCloseGate
-    init(rootView: AnyView, gate: WorkbenchChildCloseGate) {
+@MainActor package final class WorkbenchChildHostingView: NSHostingView<AnyView> {
+    package let closeGate: WorkbenchChildCloseGate
+    package init(rootView: AnyView, gate: WorkbenchChildCloseGate) {
         closeGate = gate
         super.init(rootView: rootView)
     }
-    required init(rootView: AnyView) { fatalError("Use init(rootView:gate:)") }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError("init(coder:)") }
-    weak var fileDropTarget: WorkbenchChildFileDrop.Anchor?
+    package required init(rootView: AnyView) { fatalError("Use init(rootView:gate:)") }
+    @MainActor package required dynamic init?(coder: NSCoder) { fatalError("init(coder:)") }
+    package weak var fileDropTarget: WorkbenchChildFileDrop.Anchor?
     private func fileDrop(_ sender: NSDraggingInfo) -> (WorkbenchChildFileDrop.Anchor, [URL])? {
         guard let window, sender.draggingDestinationWindow === window,
               WorkbenchChildPanels.top(on: window)?.host === self,
@@ -320,34 +330,34 @@ public extension View {
               target.bounds.contains(target.convert(sender.draggingLocation, from: nil)),
               sender.draggingSourceOperationMask.contains(.copy), target.enabled else { return nil }
         // Internal references must never reach AppKit's URL/file-promise reader.
-        guard !WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) else { return nil }
+        guard !WorkbenchPasteboard.isInternal(sender.draggingPasteboard) else { return nil }
         let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard urls.count == 1, let file = (urls[0] as NSURL).filePathURL else { return nil }
         return (target, [file])
     }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         fileDropTarget == nil ? super.draggingEntered(sender) : (fileDrop(sender) == nil ? [] : .copy)
     }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         fileDropTarget == nil ? super.draggingUpdated(sender) : (fileDrop(sender) == nil ? [] : .copy)
     }
-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    package override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
         fileDropTarget == nil ? super.prepareForDragOperation(sender) : fileDrop(sender) != nil
     }
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard fileDropTarget != nil else { return super.performDragOperation(sender) }
         guard let (target, urls) = fileDrop(sender) else { return false }
         return target.receive(urls)
     }
-    override var acceptsFirstResponder: Bool { true }
-    override func cancelOperation(_ sender: Any?) {
+    package override var acceptsFirstResponder: Bool { true }
+    package override func cancelOperation(_ sender: Any?) {
         guard let window, WorkbenchChildPanels.top(on: window)?.host === self,
               window.attachedSheet == nil, NSApp.modalWindow == nil, !(NSApp.keyWindow is NSSavePanel),
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
         closeGate.requestClose()
     }
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         if event.keyCode == 53, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             cancelOperation(nil)
         } else { super.keyDown(with: event) }
@@ -356,17 +366,17 @@ public extension View {
 
 /// Opt-in native file destination for a child form. The anchor never intercepts
 /// clicks; the mounted host owns AppKit drag delivery and rechecks the live region.
-struct WorkbenchChildFileDrop: NSViewRepresentable {
-    var enabled: Bool
-    var receive: ([URL]) -> Bool
-    @MainActor final class Anchor: NSView {
-        var enabled = false
-        var receive: ([URL]) -> Bool = { _ in false }
+package struct WorkbenchChildFileDrop: NSViewRepresentable {
+    package var enabled: Bool
+    package var receive: ([URL]) -> Bool
+    @MainActor package final class Anchor: NSView {
+        package var enabled = false
+        package var receive: ([URL]) -> Bool = { _ in false }
         private weak var owner: WorkbenchChildHostingView?
         private var priorTypes: [NSPasteboard.PasteboardType] = []
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); attach() }
-        func attach() {
+        package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        package override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); attach() }
+        package func attach() {
             var parent = superview
             while let view = parent, !(view is WorkbenchChildHostingView) { parent = view.superview }
             let host = parent as? WorkbenchChildHostingView
@@ -376,7 +386,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
             owner = host; priorTypes = host.registeredDraggedTypes
             host.fileDropTarget = self; host.registerForDraggedTypes([.fileURL])
         }
-        func detach() {
+        package func detach() {
             if let owner, owner.fileDropTarget === self {
                 owner.fileDropTarget = nil; owner.unregisterDraggedTypes()
                 if !priorTypes.isEmpty { owner.registerForDraggedTypes(priorTypes) }
@@ -384,20 +394,24 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
             owner = nil; priorTypes = []
         }
     }
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ view: Anchor, context: Context) {
+    package func makeNSView(context: Context) -> Anchor { Anchor() }
+    package func updateNSView(_ view: Anchor, context: Context) {
         view.enabled = enabled; view.receive = receive; view.attach()
     }
-    static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.detach(); view.receive = { _ in false } }
+    package static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.detach(); view.receive = { _ in false } }
+    package init(enabled: Bool, receive: @escaping ([URL]) -> Bool) {
+        self.enabled = enabled
+        self.receive = receive
+    }
 }
 
 /// Mirrors the title button's actual frame without becoming an event target.
-struct WorkbenchPanelTitleControl: NSViewRepresentable {
-    var titleRegion = false
-    final class Anchor: NSView {
-        var titleRegion = false
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
+package struct WorkbenchPanelTitleControl: NSViewRepresentable {
+    package var titleRegion = false
+    package final class Anchor: NSView {
+        package var titleRegion = false
+        package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        package override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard window != nil else { return }
             var ancestor = superview
@@ -410,12 +424,15 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
             }
         }
     }
-    func makeNSView(context: Context) -> Anchor {
+    package func makeNSView(context: Context) -> Anchor {
         let anchor = Anchor()
         anchor.titleRegion = titleRegion
         return anchor
     }
-    func updateNSView(_ view: Anchor, context: Context) {}
+    package func updateNSView(_ view: Anchor, context: Context) {}
+    package init(titleRegion: Bool = false) {
+        self.titleRegion = titleRegion
+    }
 }
 
 /// B is a native hit-test barrier. AppKit keeps the entire mouse gesture here,
@@ -615,15 +632,15 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
 
 /// Imperative viewer sessions use the same owned surface and event barrier.
 /// Their exact Store/value identity remains in WorkflowViewerSession.
-@MainActor final class WorkbenchChildPanelHandle {
+@MainActor package final class WorkbenchChildPanelHandle {
     private let overlay: WorkbenchChildOverlay
     private let content: AnyView
     private var title: String
     private let visualContext: WorkbenchVisualContext
     private var observer: NSObjectProtocol?
-    var didClose: (() -> Void)?
-    var isVisible: Bool { overlay.superview != nil }
-    init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .media) {
+    package var didClose: (() -> Void)?
+    package var isVisible: Bool { overlay.superview != nil }
+    package init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .media) {
         guard let root = WorkbenchChildPanels.panelContainer(on: owner) else { return nil }
         self.content = content; self.title = title
         let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
@@ -645,16 +662,16 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
             owner.makeFirstResponder(self.overlay.host)
         }
     }
-    func setTitle(_ title: String) {
+    package func setTitle(_ title: String) {
         self.title = title
         overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, size: overlay.size).modifier(WorkbenchVisualBridge(context: visualContext)))
     }
-    func orderFront() {
+    package func orderFront() {
         guard let parent = overlay.superview else { return }
         parent.addSubview(overlay, positioned: .above, relativeTo: nil)
         WorkbenchChildPanels.remove(overlay); WorkbenchChildPanels.add(overlay)
     }
-    func close() {
+    package func close() {
         guard isVisible else { return }
         let owner = overlay.window, responder = overlay.previousResponder, delegate = overlay.previousEditorDelegate
         overlay.gate.detach()
@@ -766,13 +783,13 @@ private struct ChildChoiceFeedback: ButtonStyle {
 
 /// For pages with a footer. The title stays with the host. The document is
 /// measured inside its single scroll view and only the document can shrink.
-struct WorkbenchChildSections<BodyContent: View, Actions: View>: View {
-    var size: WorkbenchChildPanelSize = .form
-    @ViewBuilder let content: BodyContent
-    @ViewBuilder let actions: Actions
+package struct WorkbenchChildSections<BodyContent: View, Actions: View>: View {
+    package var size: WorkbenchChildPanelSize = .form
+    @ViewBuilder package let content: BodyContent
+    @ViewBuilder package let actions: Actions
     @State private var documentHeight: CGFloat? = nil
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) { content }
@@ -792,6 +809,12 @@ struct WorkbenchChildSections<BodyContent: View, Actions: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .layoutPriority(1)
         }
+    }
+    package init(size: WorkbenchChildPanelSize = .form, @ViewBuilder content: () -> BodyContent,
+                 @ViewBuilder actions: () -> Actions) {
+        self.size = size
+        self.content = content()
+        self.actions = actions()
     }
 }
 
@@ -844,7 +867,7 @@ private struct ChildMediaAspect: PreferenceKey {
 
 extension View {
     /// Supply the displayed picture's width/height once its metadata is known.
-    func workbenchMediaAspectRatio(_ ratio: CGFloat?) -> some View {
+    package func workbenchMediaAspectRatio(_ ratio: CGFloat?) -> some View {
         preference(key: ChildMediaAspect.self, value: ratio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
     }
 }
@@ -1157,7 +1180,7 @@ extension View {
     /// D-owned confirmations use the same owner/environment/close barrier as
     /// other child surfaces. Actions retain their captured object and explicitly
     /// clear the presenting binding; no command reflection or redispatch.
-    func workbenchConfirmation<Actions: View, Message: View>(_ title: String,
+    package func workbenchConfirmation<Actions: View, Message: View>(_ title: String,
         isPresented: Binding<Bool>, @ViewBuilder actions: () -> Actions,
         @ViewBuilder message: () -> Message) -> some View {
         workbenchSheet(isPresented: isPresented, title: title, size: .ask) {
@@ -1166,18 +1189,18 @@ extension View {
             } actions: { actions() }
         }
     }
-    func workbenchConfirmation<Value, Actions: View, Message: View>(_ title: String,
+    package func workbenchConfirmation<Value, Actions: View, Message: View>(_ title: String,
         isPresented: Binding<Bool>, presenting value: Value?, @ViewBuilder actions: (Value) -> Actions,
         @ViewBuilder message: (Value) -> Message) -> some View {
         workbenchConfirmation(title, isPresented: isPresented) {
             if let value { actions(value) }
         } message: { if let value { message(value) } }
     }
-    func workbenchConfirmation<Actions: View>(_ title: String, isPresented: Binding<Bool>,
+    package func workbenchConfirmation<Actions: View>(_ title: String, isPresented: Binding<Bool>,
         @ViewBuilder actions: () -> Actions) -> some View {
         workbenchConfirmation(title, isPresented: isPresented, actions: actions, message: { EmptyView() })
     }
-    func workbenchCloseProtection(isDirty: Bool, isSaving: Bool = false, allowsDiscard: Bool = true, save: (() async throws -> Void)? = nil) -> some View {
+    package func workbenchPanelProtection(isDirty: Bool, isSaving: Bool = false, allowsDiscard: Bool = true, save: (() async throws -> Void)? = nil) -> some View {
         background(ChildProtection(dirty: isDirty, busy: isSaving, allowsDiscard: allowsDiscard, save: save).frame(width: 0, height: 0))
     }
     public func workbenchSheet<Content: View>(isPresented: Binding<Bool>, title: String = "", size: WorkbenchChildPanelSize = .read, positionID: String? = nil,
@@ -1193,21 +1216,30 @@ extension View {
             content: item.wrappedValue.map { AnyView(content($0)) }, title: title, size: size,
             close: { if item.wrappedValue?.id == capturedID { item.wrappedValue = nil } }, onDismiss: onDismiss))
     }
-    func workbenchPopover<Content: View>(isPresented: Binding<Bool>, title: String = "", arrowEdge: Edge = .top, @ViewBuilder content: () -> Content) -> some View {
+    package func workbenchPopover<Content: View>(isPresented: Binding<Bool>, title: String = "", arrowEdge: Edge = .top, @ViewBuilder content: () -> Content) -> some View {
         workbenchSheet(isPresented: isPresented, title: title, size: .popover, content: content)
     }
-    func workbenchPopover<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", @ViewBuilder content: (Item) -> Content) -> some View {
+    package func workbenchPopover<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", @ViewBuilder content: (Item) -> Content) -> some View {
         workbenchSheet(item: item, title: title, size: .popover, content: content)
     }
 }
 
 /// Reads the child's environment at the button, including computed subviews whose
 /// presenter itself belongs to a different (parent) panel.
-struct WorkbenchRequestCloseButton: View {
-    let title: String
-    var fallback: () -> Void
+package struct WorkbenchRequestCloseButton: View {
+    package let title: String
+    package var fallback: () -> Void
     @Environment(\.workbenchChildClose) private var gate
-    var body: some View {
+    package var body: some View {
         Button(title) { if let gate { gate.requestClose() } else { fallback() } }
+    }
+}
+
+package struct WorkbenchPanelSaveFailure: LocalizedError, DIssuePresenting {
+    package let presentation: DIssue
+    package let errorDescription: String?
+    package init(issue: DIssue, diagnostic: String) {
+        presentation = issue
+        errorDescription = diagnostic
     }
 }

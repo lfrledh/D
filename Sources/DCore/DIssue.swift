@@ -1,5 +1,11 @@
 import Foundation
 
+/// A recoverable failure can carry its existing presentation through a layer
+/// that does not know the service's concrete error type.
+public protocol DIssuePresenting: Error {
+    var presentation: DIssue { get }
+}
+
 public struct DIssue: Error, LocalizedError, Codable, Sendable, Equatable {
     public var nodeID: UUID?
     public var port: String?

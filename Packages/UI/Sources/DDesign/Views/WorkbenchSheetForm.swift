@@ -1,8 +1,8 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var workbenchGroupedRow = false
-    @Entry var workbenchSheetTextInset: CGFloat = WorkbenchDesign.Sheet.blockLeading
+    @Entry package var workbenchGroupedRow = false
+    @Entry package var workbenchSheetTextInset: CGFloat = WorkbenchDesign.Sheet.blockLeading
 }
 
 private struct WorkbenchSheetTextPadding: ViewModifier {
@@ -27,20 +27,20 @@ private struct WorkbenchSheetFont: ViewModifier {
 
 extension View {
     /// Headings and notes outside cards share the panel title's leading edge.
-    func workbenchSheetTextPadding() -> some View { modifier(WorkbenchSheetTextPadding()) }
+    package func workbenchSheetTextPadding() -> some View { modifier(WorkbenchSheetTextPadding()) }
 
-    func workbenchSheetFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+    package func workbenchSheetFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
         modifier(WorkbenchSheetFont(size: size, weight: weight))
     }
 }
 
 /// Lay out the existing settings sections and controls without introducing a second form model.
-struct WorkbenchSheetForm<Content: View>: View {
-    @ViewBuilder let content: Content
+package struct WorkbenchSheetForm<Content: View>: View {
+    @ViewBuilder package let content: Content
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
+    package var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
@@ -66,15 +66,18 @@ struct WorkbenchSheetForm<Content: View>: View {
         .toggleStyle(.switch)
         .tint(palette.accentColor)
     }
+    package init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
 }
 
 /// A group keeps its existing row order, actions and identifiers in each sheet.
-struct WorkbenchSheetRows<Content: View>: View {
-    @ViewBuilder let content: Content
+package struct WorkbenchSheetRows<Content: View>: View {
+    @ViewBuilder package let content: Content
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
+    package var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         Group(subviews: content) { rows in
             VStack(alignment: .leading, spacing: 0) {
@@ -93,10 +96,13 @@ struct WorkbenchSheetRows<Content: View>: View {
         .background(palette.ink(WorkbenchDesign.Ink.block),
                     in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock, style: .continuous))
     }
+    package init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
 }
 
-struct WorkbenchSheetGroupStyle: GroupBoxStyle {
-    func makeBody(configuration: Configuration) -> some View {
+package struct WorkbenchSheetGroupStyle: GroupBoxStyle {
+    package func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             configuration.label.workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
                 .workbenchSheetTextPadding()
@@ -104,6 +110,7 @@ struct WorkbenchSheetGroupStyle: GroupBoxStyle {
         }
         .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
     }
+    package init() {}
 }
 
 private struct WorkbenchSettingNote: ViewModifier {
@@ -118,24 +125,24 @@ private struct WorkbenchSettingNote: ViewModifier {
 }
 
 extension View {
-    func workbenchSettingNote() -> some View { modifier(WorkbenchSettingNote()) }
+    package func workbenchSettingNote() -> some View { modifier(WorkbenchSettingNote()) }
 }
 
 /// A note belongs to its label, so the enclosing card only separates controls.
-struct WorkbenchSettingRow<Control: View>: View {
-    let title: String
-    let note: String?
-    let noteIdentifier: String?
-    let control: Control
+package struct WorkbenchSettingRow<Control: View>: View {
+    package let title: String
+    package let note: String?
+    package let noteIdentifier: String?
+    package let control: Control
 
-    init(_ title: String, note: String? = nil, noteIdentifier: String? = nil, @ViewBuilder control: () -> Control) {
+    package init(_ title: String, note: String? = nil, noteIdentifier: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
         self.note = note
         self.noteIdentifier = noteIdentifier
         self.control = control()
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: WorkbenchDesign.Space.contentInset) {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                 Text(verbatim: title).fixedSize(horizontal: false, vertical: true)
@@ -151,13 +158,13 @@ struct WorkbenchSettingRow<Control: View>: View {
 }
 
 /// Keep the workbench popup's checks, keyboard handling and context validation.
-struct WorkbenchSettingPicker<Value: Hashable>: View {
-    let title: String
-    let selection: Binding<Value>
-    let choices: WorkbenchChoiceRows<Value>
-    let display: String?
+package struct WorkbenchSettingPicker<Value: Hashable>: View {
+    package let title: String
+    package let selection: Binding<Value>
+    package let choices: WorkbenchChoiceRows<Value>
+    package let display: String?
 
-    init(_ title: String, selection: Binding<Value>, display: String? = nil,
+    package init(_ title: String, selection: Binding<Value>, display: String? = nil,
          @WorkbenchChoiceBuilder<Value> content: () -> WorkbenchChoiceRows<Value>) {
         self.title = title
         self.selection = selection
@@ -165,7 +172,7 @@ struct WorkbenchSettingPicker<Value: Hashable>: View {
         self.display = display
     }
 
-    var body: some View {
+    package var body: some View {
         let value = display ?? choices.choices.first { $0.value == selection.wrappedValue }?.title ?? title
         WorkbenchMenu(title, keyboardFocusable: true) {
             WorkbenchPickerOptions(title, selection: selection) { choices }
@@ -184,20 +191,28 @@ struct WorkbenchSettingPicker<Value: Hashable>: View {
 }
 
 /// WorkbenchValueSlider owns drag cancellation and commits in the unit interval.
-struct WorkbenchSettingSlider: View {
-    let title: String
-    let value: Double
-    var range: ClosedRange<Double> = 0...1
-    var preview: (Double?) -> Void = { _ in }
-    let commit: (Double) -> Void
+package struct WorkbenchSettingSlider: View {
+    package let title: String
+    package let value: Double
+    package var range: ClosedRange<Double> = 0...1
+    package var preview: (Double?) -> Void = { _ in }
+    package let commit: (Double) -> Void
     @Environment(\.chatDisplayPreferences) private var preferences
 
-    var body: some View {
+    package var body: some View {
         let span = range.upperBound - range.lowerBound
         let points = CGFloat(preferences.textPointSize)
         WorkbenchValueSlider(value: (value - range.lowerBound) / span, label: title,
             preview: { candidate in preview(candidate.map { range.lowerBound + $0 * span }) },
             commit: { commit(range.lowerBound + $0 * span) })
             .frame(maxWidth: points * 14, minHeight: max(WorkbenchDesign.Height.tab, points * 1.5))
+    }
+    package init(title: String, value: Double, range: ClosedRange<Double> = 0...1,
+                 preview: @escaping (Double?) -> Void = { _ in }, commit: @escaping (Double) -> Void) {
+        self.title = title
+        self.value = value
+        self.range = range
+        self.preview = preview
+        self.commit = commit
     }
 }

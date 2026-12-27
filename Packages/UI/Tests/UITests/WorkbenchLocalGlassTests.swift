@@ -8,7 +8,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import UI
-
+@testable import DDesign
 private actor LocalGlassNoInference: InferenceEngine {
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         throw DIssue("Local glass fixture never submits inference")

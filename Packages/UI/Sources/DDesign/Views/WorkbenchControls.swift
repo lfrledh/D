@@ -1,11 +1,11 @@
 import SwiftUI
 
-struct WorkbenchDivider: View {
-    var axis: Axis = .horizontal
+package struct WorkbenchDivider: View {
+    package var axis: Axis = .horizontal
     @Environment(\.chatDisplayPreferences) private var display
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
+    package var body: some View {
         let vertical = axis == .vertical
         Rectangle().fill(display.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.separator))
             .frame(width: vertical ? WorkbenchDesign.Stroke.hairline : nil,
@@ -13,23 +13,26 @@ struct WorkbenchDivider: View {
             .padding(vertical ? .vertical : .horizontal, 14)
             .allowsHitTesting(false).accessibilityHidden(true)
     }
+    package init(axis: Axis = .horizontal) {
+        self.axis = axis
+    }
 }
 
-struct WorkbenchActionRow: View {
-    let title: String
-    let icon: String
-    let value: String?
+package struct WorkbenchActionRow: View {
+    package let title: String
+    package let icon: String
+    package let value: String?
     @Environment(\.workbenchGroupedRow) private var grouped
-    let opens: Bool
-    let action: () -> Void
+    package let opens: Bool
+    package let action: () -> Void
     @Environment(\.chatDisplayPreferences) private var display
     @Environment(\.colorScheme) private var scheme
 
-    init(_ title: String, icon: String, value: String? = nil, opens: Bool = true, action: @escaping () -> Void) {
+    package init(_ title: String, icon: String, value: String? = nil, opens: Bool = true, action: @escaping () -> Void) {
         self.title = title; self.icon = icon; self.value = value
         self.opens = opens; self.action = action
     }
-    var body: some View {
+    package var body: some View {
         let size = CGFloat(display.textPointSize)
         Button(action: action) {
             HStack(spacing: 8) {
@@ -50,11 +53,11 @@ struct WorkbenchActionRow: View {
 }
 
 /// A real toggle remains the accessibility and keyboard owner.
-struct WorkbenchCheckboxStyle: ToggleStyle {
+package struct WorkbenchCheckboxStyle: ToggleStyle {
     @Environment(\.chatDisplayPreferences) private var display
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
+    package func makeBody(configuration: Configuration) -> some View {
         let palette = display.resolvedAppearance.palette(for: scheme)
         let side = max(15, CGFloat(display.textPointSize))
         Button { configuration.isOn.toggle() } label: {
@@ -80,4 +83,5 @@ struct WorkbenchCheckboxStyle: ToggleStyle {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
         }
     }
+    package init() {}
 }

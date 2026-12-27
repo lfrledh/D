@@ -12,15 +12,20 @@ public extension View {
     }
 }
 
-struct WorkbenchScrollStyle: Equatable {
-    let ink: NSColor
-    let persistent: Bool
-    let reduceMotion: Bool
+package struct WorkbenchScrollStyle: Equatable {
+    package let ink: NSColor
+    package let persistent: Bool
+    package let reduceMotion: Bool
 
     // .legacy also means Automatic with some mice. Only the explicit choice is sticky.
-    static func isPersistent(_ preference: String?) -> Bool { preference == "Always" }
-    static func thickness(near: Bool) -> CGFloat { near ? 7 : 4 }
-    static func opacity(near: Bool) -> CGFloat { near ? 0.42 : 0.30 }
+    package static func isPersistent(_ preference: String?) -> Bool { preference == "Always" }
+    package static func thickness(near: Bool) -> CGFloat { near ? 7 : 4 }
+    package static func opacity(near: Bool) -> CGFloat { near ? 0.42 : 0.30 }
+    package init(ink: NSColor, persistent: Bool, reduceMotion: Bool) {
+        self.ink = ink
+        self.persistent = persistent
+        self.reduceMotion = reduceMotion
+    }
 }
 
 private struct ScrollOverlayAnchor: NSViewRepresentable {
@@ -45,24 +50,24 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
     static func dismantleNSView(_ view: ScrollOverlayRegistration, coordinator: ()) { view.detach() }
 }
 
-@MainActor final class ScrollOverlayRegistration: NSView {
+@MainActor package final class ScrollOverlayRegistration: NSView {
     private static let windows = NSMapTable<NSWindow, ScrollOverlayWindow>.weakToWeakObjects()
     // Called synchronously by the panel and popup stacks, including keyboard presentation.
-    static func presentationChanged(on window: NSWindow) {
+    package static func presentationChanged(on window: NSWindow) {
         windows.object(forKey: window)?.presentationChanged()
     }
 
     private var registration: ScrollOverlayWindow?
-    var style: WorkbenchScrollStyle? {
+    package var style: WorkbenchScrollStyle? {
         didSet {
             guard oldValue != style else { return }
             if registration == nil { attach() } else { registration?.updateStyle() }
         }
     }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    override func viewDidMoveToWindow() {
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         detach()
         attach()
@@ -76,7 +81,7 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
         owner.add(self)
     }
 
-    func detach() {
+    package func detach() {
         guard let registration else { return }
         self.registration = nil
         registration.remove(self)
@@ -221,15 +226,15 @@ private struct ScrollOverlayAnchor: NSViewRepresentable {
 }
 
 /// Clip coordinates include magnification. Clamp elastic overscroll for display only.
-struct WorkbenchScrollRange: Equatable {
-    let start: CGFloat
-    let extent: CGFloat
-    let viewport: CGFloat
-    let reversed: Bool
-    let fraction: CGFloat
-    var proportion: CGFloat { viewport / (viewport + extent) }
+package struct WorkbenchScrollRange: Equatable {
+    package let start: CGFloat
+    package let extent: CGFloat
+    package let viewport: CGFloat
+    package let reversed: Bool
+    package let fraction: CGFloat
+    package var proportion: CGFloat { viewport / (viewport + extent) }
 
-    init?(start: CGFloat, length: CGFloat, viewport: CGFloat, origin: CGFloat, reversed: Bool = false) {
+    package init?(start: CGFloat, length: CGFloat, viewport: CGFloat, origin: CGFloat, reversed: Bool = false) {
         let extent = length - viewport
         guard start.isFinite, length.isFinite, viewport.isFinite, origin.isFinite,
               extent > 0.5, viewport > 0 else { return nil }
@@ -241,14 +246,14 @@ struct WorkbenchScrollRange: Equatable {
         fraction = reversed ? 1 - position : position
     }
 
-    func origin(for value: CGFloat) -> CGFloat {
+    package func origin(for value: CGFloat) -> CGFloat {
         start + extent * min(1, max(0, reversed ? 1 - value : value))
     }
 }
 
 /// A sibling of the clip, never a document child. It follows the clip's frame,
 /// leaving the document identity, responder chain and scroll ownership intact.
-@MainActor final class WorkbenchScrollOverlay: NSView {
+@MainActor package final class WorkbenchScrollOverlay: NSView {
     private weak var scroll: NSScrollView?
     private weak var clip: NSClipView?
     private weak var document: NSView?
@@ -270,9 +275,9 @@ struct WorkbenchScrollRange: Equatable {
         let depth: CGFloat
     }
 
-    override var isFlipped: Bool { true }
+    package override var isFlipped: Bool { true }
 
-    init(_ scroll: NSScrollView, style: WorkbenchScrollStyle) {
+    package init(_ scroll: NSScrollView, style: WorkbenchScrollStyle) {
         self.scroll = scroll
         self.style = style
         originalStyle = scroll.scrollerStyle
@@ -287,14 +292,14 @@ struct WorkbenchScrollRange: Equatable {
         refresh(style)
     }
 
-    required init?(coder: NSCoder) { return nil }
+    package required init?(coder: NSCoder) { return nil }
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
+    package override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         return hit === self ? nil : hit
     }
 
-    override func viewDidMoveToWindow() {
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // A scroll view may be prepared offscreen before joining its first window.
         if attachedWindow == nil, let window {
@@ -311,7 +316,7 @@ struct WorkbenchScrollRange: Equatable {
         }
     }
 
-    func matches(_ scroll: NSScrollView) -> Bool {
+    package func matches(_ scroll: NSScrollView) -> Bool {
         guard superview === scroll, clip === scroll.contentView,
               documentID == scroll.documentView.map(ObjectIdentifier.init) else { return false }
         if isHidden { return scroll.scrollerStyle != .overlay }
@@ -326,7 +331,7 @@ struct WorkbenchScrollRange: Equatable {
         addedClipLayer = false
     }
 
-    func refresh(_ style: WorkbenchScrollStyle) {
+    package func refresh(_ style: WorkbenchScrollStyle) {
         guard let scroll, !updating else { return }
         self.style = style
         updating = true
@@ -365,7 +370,7 @@ struct WorkbenchScrollRange: Equatable {
         if accepted { render() } else { clearEdge() }
     }
 
-    func detach() {
+    package func detach() {
         guard let scroll else { return }
         self.scroll = nil
         stopObserving()
@@ -377,12 +382,12 @@ struct WorkbenchScrollRange: Equatable {
         if scroll.scrollerStyle == .overlay && originalStyle != .overlay { scroll.scrollerStyle = originalStyle }
     }
 
-    func setCovered(_ covered: Bool) {
+    package func setCovered(_ covered: Bool) {
         vertical.setCovered(covered)
         horizontal.setCovered(covered)
     }
 
-    func trackAreaChanged() {
+    package func trackAreaChanged() {
         guard !updating, !isHidden else { return }
         render()
     }
@@ -628,7 +633,7 @@ struct WorkbenchScrollRange: Equatable {
         while let view = hit {
             if view === self || view === native || view === owner || view === owner.documentView { return true }
             if view is NSScrollView || view is NSControl || view is NSTextView ||
-                view is WorkflowPortDragView || view is WorkflowConnectionHitView { return false }
+                view is any WorkbenchScrollEventBoundary { return false }
             hit = view.superview
         }
         return false

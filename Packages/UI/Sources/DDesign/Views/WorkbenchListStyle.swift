@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 extension View {
-    func workbenchListStyle() -> some View {
+    package func workbenchListStyle() -> some View {
         modifier(WorkbenchListStyle())
     }
 
-    func workbenchListRow(selected: Bool, highlightsHover: Bool = true) -> some View {
+    package func workbenchListRow(selected: Bool, highlightsHover: Bool = true) -> some View {
         modifier(WorkbenchListRow(selected: selected, highlightsHover: highlightsHover))
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
