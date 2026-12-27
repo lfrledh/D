@@ -221,6 +221,24 @@ private struct Fixture {
         #expect(adapter.descriptor.capabilities.isEmpty)
     }
 
+    @Test func registrationDoesNotDisplacePendingApproval() async throws {
+        let value = try Fixture(.image)
+        let probe = Probe()
+        let backend = try RegisteredEngine(id: value.spec.engine.id, versions: [value.spec.engine.id: 2],
+            engine: probe, models: [value.spec], languageKeys: keys,
+            authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
+        let first = try value.request()
+        _ = try await backend.estimate(first)
+        let low = try #require(try await backend.lowMemoryPlans(for: first).first)
+        // A model picker can validate another folder while this prompt is open.
+        let second = InferenceRequest(model: .init(directory: value.model.directory,
+            revision: value.model.revision, installationID: UUID()), input: first.input, memoryBudgetBytes: 200)
+        _ = try await backend.inspectForRegistration(second)
+        try await backend.validate(low, for: first)
+        #expect(await probe.counts() == [0, 0])
+        await backend.release()
+    }
+
     @Test func swappedAfterApprovalNeverRuns() async throws {
         let value = try Fixture(.image)
         let probe = Probe()

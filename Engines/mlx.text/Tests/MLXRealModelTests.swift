@@ -315,7 +315,11 @@ struct MLXRealModelTests {
         let backend = try MLXTextBackend(observer: { await trace.lifecycle($0) })
         let instrumented = TracedMLXBackend(backend: backend, trace: trace)
         try await withMLXRuntime(instrumented) { runtime in
-            let badRequest = mlxRequest(directory: broken.url, maxTokens: 8)
+            let unlabelled = mlxRequest(directory: broken.url, maxTokens: 8)
+            await #expect(throws: InferenceFailure.self) { _ = try await backend.estimate(unlabelled) }
+            let badRequest = InferenceRequest(model: .init(directory: broken.url, revision:
+                ProcessInfo.processInfo.environment["D_QWEN2_REVISION"] ?? "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3"),
+                input: unlabelled.input)
             // Prove that admission accepts the files; the failure must occur inside loading.
             #expect(try await backend.estimate(badRequest).peakBytes > 0)
             let failedRun = try await runtime.submit(badRequest, backendID: backend.descriptor.id)

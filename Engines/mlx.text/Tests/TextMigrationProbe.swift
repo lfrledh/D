@@ -70,6 +70,8 @@ struct TextMigrationProbe {
                       let spec = host.declarations.first(where: { $0.id == call.modelID }) else {
                     throw InferenceFailure.invalidRequest("Not dispatched")
                 }
+                let untrusted = try call.withTextWorkspace(root.appendingPathComponent("not-a-task"))
+                #expect(try host.projected(bound.replacingInput(.declared(untrusted))) == bound)
                 let job = try EngineJob(request: bound, declaration: spec, seal: "projection")
                 let decoded = try await host.implementation.arguments(for: job, mode: call.residency)
                 guard case .text(let input) = decoded.input else { throw InferenceFailure.invalidRequest("Missing text") }

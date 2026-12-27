@@ -43,11 +43,18 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
             try request.validate()
             let call: EngineInvocation
             if case .declared(let frozen) = request.input {
-                guard request.model.installationID != nil, request.model.revision != nil,
-                      frozen.outputDirectory.absoluteURL == directory.absoluteURL else {
-                    throw InferenceFailure.inputIntegrityChanged("Missing installed model or changed workspace")
+                guard request.model.installationID != nil, request.model.revision != nil else {
+                    throw InferenceFailure.inputIntegrityChanged("Missing installed model")
                 }
-                call = frozen
+                if frozen.task.resultMediaType == nil {
+                    // A text result travels in memory. Never pass the caller's path to the engine.
+                    call = try frozen.withTextWorkspace(directory)
+                } else {
+                    guard frozen.outputDirectory.absoluteURL == directory.absoluteURL else {
+                        throw InferenceFailure.inputIntegrityChanged("Changed workspace")
+                    }
+                    call = frozen
+                }
             } else {
                 call = try project(request, models)
             }
@@ -69,6 +76,10 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     }
 
     func projected(_ request: InferenceRequest) throws -> InferenceRequest { try bind(request) }
+
+    public func inspectForRegistration(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        try await registration.inspectForRegistration(bind(request))
+    }
 
     public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
         try await registration.estimate(bind(request))

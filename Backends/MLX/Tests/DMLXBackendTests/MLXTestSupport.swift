@@ -1,3 +1,4 @@
+import Darwin
 import DInference
 @testable import DMLXBackend
 import DRuntime
@@ -34,7 +35,7 @@ struct TemporaryModelDirectory {
         try Data(repeating: 0xA5, count: 1024).write(to: url.appendingPathComponent("model.safetensors"))
     }
 
-    /// Hard-link only weights. Every editable metadata file is an independent copy.
+    /// Never mutate source link counts or create shared writable test weights.
     func copyModel(from source: URL) throws {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
@@ -49,7 +50,9 @@ struct TemporaryModelDirectory {
             if values.isDirectory == true {
                 try manager.createDirectory(at: output, withIntermediateDirectories: true)
             } else if input.pathExtension == "safetensors" {
-                try manager.linkItem(at: input, to: output)
+                guard clonefile(input.path, output.path, UInt32(CLONE_NOFOLLOW)) == 0 else {
+                    throw POSIXError(.init(rawValue: errno) ?? .EIO)
+                }
             } else {
                 try manager.copyItem(at: input, to: output)
             }

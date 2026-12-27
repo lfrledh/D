@@ -105,7 +105,7 @@
           "optional": true
         },
         {
-          "id": "maximumOutputTokens",
+          "id": "maximumOutput",
           "type": "integer",
           "default": 256,
           "group": "basic",

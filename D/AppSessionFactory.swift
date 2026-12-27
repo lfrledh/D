@@ -203,13 +203,13 @@ enum AppSessionFactory {
                 // Actual execution still verifies the complete fixed model SHA-256 manifest.
                 let request = InferenceRequest(model: ModelReference(directory: directory), input: .image(
                     ImageModelProfile.flux2Klein.request(prompt: "Model registration", seed: 0)))
-                _ = try await backend.estimate(request)
+                _ = try await backend.inspectForRegistration(request)
             }, textBackendID: textBackend.descriptor.id, validateTextModel: { directory in
                 let reference = try await TextModelProfiles.verify(at: directory)
                 guard let revision = reference.revision, WorkbenchModelAvailability.offers(configurationIdentity: "text:" + revision) else {
                     throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
                 }
-                _ = try await textBackend.estimate(InferenceRequest(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
+                _ = try await textBackend.inspectForRegistration(InferenceRequest(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
                     execution: .init(profile: textBackend.executionCapability.profile, maximumPromptTokens: 2048)))))
                 return reference
             }, previewTextTemplate: { model, request in

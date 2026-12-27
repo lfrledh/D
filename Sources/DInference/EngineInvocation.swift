@@ -49,6 +49,13 @@ public struct EngineInvocation: Codable, Sendable, Equatable {
         self.outputDirectory = outputDirectory
     }
 
+    public func withTextWorkspace(_ url: URL) throws -> Self {
+        guard task == .text else { throw InferenceFailure.invalidRequest("Not a text job") }
+        var fields = parameters
+        if let seed { fields["seed"] = .number(Decimal(seed)) }
+        return .init(modelID: modelID, task: task, inputs: inputs, parameters: fields, method: method, outputDirectory: url)
+    }
+
     func selecting(_ method: LowMemoryMethod) -> Self {
         var updated = self
         updated.method = method

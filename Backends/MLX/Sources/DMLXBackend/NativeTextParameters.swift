@@ -1,3 +1,6 @@
+import CryptoKit
+import Darwin
+import DCore
 import Foundation
 import DInference
 
@@ -13,7 +16,7 @@ struct NativeTextParameters {
             return .number(decimal)
         }
         var fields: [String: EngineScalar] = [
-            "maximumOutputTokens": .number(Decimal(input.maxTokens)),
+            "maximumOutput": .number(Decimal(input.maxTokens)),
             "temperature": try number(input.temperature), "topP": try number(input.topP)
         ]
         if let limit = input.execution?.maximumPromptTokens { fields["maximumPromptTokens"] = .number(Decimal(limit)) }
@@ -42,7 +45,7 @@ struct NativeTextParameters {
                images: [TextImageReference]? = nil, video: TextVideoReference? = nil,
                visual: TextVisualProcessing? = nil, thinking: TextThinkingOptions? = nil,
                seed: UInt64? = nil, template: String? = nil) throws -> TextRequest {
-        guard let max = try int("maximumOutputTokens"), let temperature = try float("temperature"),
+        guard let max = try int("maximumOutput"), let temperature = try float("temperature"),
               let topP = try float("topP") else { throw InferenceFailure.invalidRequest("Incomplete sampler") }
         let selection = try int("maximumPromptTokens").map {
             TextExecutionSelection(profile: profile, maximumPromptTokens: $0)
@@ -72,6 +75,33 @@ extension NativeEngineHost {
             }
         }
         guard matches.count == 1, let spec = matches.first else { throw InferenceFailure.invalidRequest("Unknown text files") }
+        if model.revision == nil {
+            // Names and lengths only narrow down candidates. Verify all matching
+            // bytes before assigning a pinned revision to an unlabelled directory.
+            for file in spec.files {
+                try Task.checkCancellation()
+                let url = model.directory.appendingPathComponent(file.path)
+                let (fd, identity) = try AudioFileSystem.openRegularFile(url, label: file.path)
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                defer { try? handle.close() }
+                var sha = SHA256()
+                var git = Insecure.SHA1()
+                let gitBlob = file.digestAlgorithm == .gitBlobSHA1
+                if gitBlob { git.update(data: Data("blob \(file.size)\0".utf8)) }
+                var remaining = file.size
+                while remaining > 0 {
+                    try Task.checkCancellation()
+                    guard let chunk = try handle.read(upToCount: Int(min(remaining, 1024 * 1024))), !chunk.isEmpty
+                    else { throw InferenceFailure.inputIntegrityChanged("Short model file") }
+                    if gitBlob { git.update(data: chunk) } else { sha.update(data: chunk) }
+                    remaining -= UInt64(chunk.count)
+                }
+                let hash = gitBlob ? DChecksum.hex(git.finalize()) : DChecksum.hex(sha.finalize())
+                guard identity.size == file.size, hash == file.sha256,
+                      try AudioFileSystem.regularFile(url, label: file.path, maximumBytes: file.size) == identity
+                else { throw InferenceFailure.inputIntegrityChanged("Unregistered text files do not match the declaration") }
+            }
+        }
         return spec
     }
 }

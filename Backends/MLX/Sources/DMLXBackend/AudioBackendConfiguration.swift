@@ -239,7 +239,7 @@ enum AudioFileSystem {
         return child == parent || child.hasPrefix(parent + "/")
     }
 
-    private static func openRegularFile(_ url: URL, label: String) throws -> (Int32, Identity) {
+    static func openRegularFile(_ url: URL, label: String) throws -> (Int32, Identity) {
         let path = try absoluteLocal(url, label: label).path
         let components = path.split(separator: "/").map(String.init)
         guard let filename = components.last else {

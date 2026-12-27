@@ -59,10 +59,21 @@ public actor RegisteredEngine: DeclaredEngineBackend {
     }
 
     public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        let (spec, inspection, job) = try await inspect(request)
-        if let prior = admission, prior.job.model == job.model, prior.job.seal != job.seal {
+        let (next, resources) = try await assessment(request)
+        if let prior = admission, prior.job.model == next.job.model, prior.job.seal != next.job.seal {
             throw InferenceFailure.inputIntegrityChanged("The installation changed during admission.")
         }
+        admission = next
+        return resources
+    }
+
+    /// Registration is independent of the execution slot, including an outstanding prompt.
+    public func inspectForRegistration(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        try await assessment(request).1
+    }
+
+    private func assessment(_ request: InferenceRequest) async throws -> (Admission, ResourceEstimate) {
+        let (spec, inspection, job) = try await inspect(request)
         let choices = try await engine.estimate(job, declaration: spec)
         guard Set(choices.map(\.method)).count == choices.count,
               Set(choices.map { $0.method == nil ? EngineResidency.full : .low }) == Set(spec.residency),
@@ -71,8 +82,7 @@ public actor RegisteredEngine: DeclaredEngineBackend {
             throw InferenceFailure.invalidResourceEstimate
         }
         try Task.checkCancellation()
-        admission = Admission(job: job, spec: spec, choices: choices, inspection: inspection)
-        return preferred.resources
+        return (Admission(job: job, spec: spec, choices: choices, inspection: inspection), preferred.resources)
     }
 
     public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
