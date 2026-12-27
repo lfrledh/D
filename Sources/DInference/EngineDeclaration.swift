@@ -195,7 +195,7 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
         try requireModel(ids.count == parameters.count && ids.isDisjoint(with: inputs.keys), "parameter IDs")
         for p in parameters {
             try requireModel(EngineDeclaration.identifier(p.id) && keys.contains(p.helpKey)
-                && (p.type == .seed) == (p.id == "seed") && p.id != "residency", p.id)
+                && (p.type == .seed) == (p.id == "seed") && !["residency", "modelID", "task", "messagesJSON", "toolsJSON", "outputMode"].contains(p.id), p.id)
             try p.check(p.default)
             for choice in p.oneOf ?? [] { try p.check(choice) }
         }

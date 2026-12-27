@@ -1,0 +1,254 @@
+import Foundation
+import CryptoKit
+import AVFoundation
+import ImageIO
+import DInference
+import DRuntime
+@testable import DWorkbench
+
+private struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ text: String) { description = text }
+}
+private func check(_ ok: Bool, _ why: String) throws { if !ok { throw Failure(why) } }
+
+private actor ProbeEngine: ModelEngine {
+    let media: URL
+    var calls = 0
+    var releasing = 0
+    var block = false
+    func slow() { block = true }
+    init(media: URL) { self.media = media }
+
+    func inspect(_ model: ModelReference, residency: EngineResidency, declaration: EngineDeclaration) throws -> EngineInspection {
+        let data = try Data(contentsOf: model.directory.appendingPathComponent("data"))
+        let seal = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        try check(seal == declaration.files.first?.sha256, "wrong file")
+        return .init(seal: seal, retainedBytes: UInt64(data.count), requiredFreeBytes: 0, needsCopy: false)
+    }
+
+    func estimate(_ job: EngineJob, declaration: EngineDeclaration) -> [EngineEstimate] {
+        [.init(method: nil, version: 1, resources: .init(peakBytes: 128)),
+         .init(method: .layered, version: 1, resources: .init(peakBytes: 32))]
+    }
+
+    func prepare(_ request: EnginePreparation, declaration: EngineDeclaration, emit: @escaping EngineEmitter) throws -> EngineInspection {
+        throw Failure("unexpected file conversion")
+    }
+
+    func run(_ job: EngineJob, declaration: EngineDeclaration, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let call = job.invocation
+        try check(call.residency == .low && job.memoryBudgetBytes == 64, "wrong plan")
+        calls += 1
+        if block {
+            try await emit(.stage("ready"))
+            try await Task.sleep(for: .seconds(30))
+        }
+        if call.task == .text {
+            if let messages = call.inputs["messages"] {
+                guard case .message(let last)? = messages.last, last.role == .user else { throw Failure("messages") }
+            } else { try check(call.inputs["prompt"] == [.text("test")], "prompt") }
+            try await emit(.textPartial(raw: "ab", reasoning: "a", text: "b"))
+            return .init(textResponse: .init(rawText: "ab", reasoningText: "a", finalText: "b", finishReason: .stop))
+        }
+        let path: String
+        switch call.task {
+        case .speech, .music: path = "job/output.wav"
+        case .image: path = "image.png"
+        case .video: path = "output.mp4"
+        case .pitch: path = "pitch.json"
+        default: throw Failure("task")
+        }
+        let url = call.outputDirectory.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        switch call.task {
+        case .video: try FileManager.default.copyItem(at: media.appendingPathComponent("synthetic.mp4"), to: url)
+        case .image:
+            let context = CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)!
+            CGImageDestinationAddImage(dest, context.makeImage()!, nil)
+            try check(CGImageDestinationFinalize(dest), "image")
+        case .speech, .music:
+            let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+            let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48000)!
+            pcm.frameLength = 48000
+            for c in 0..<2 { for i in 0..<48000 { pcm.floatChannelData![c][i] = 0 } }
+            var settings = format.settings
+            settings[AVLinearPCMIsNonInterleaved] = false
+            let writer = try AVAudioFile(forWriting: url, settings: settings)
+            try writer.write(from: pcm)
+            writer.close()
+        case .pitch:
+            guard case .analysis(let source)? = call.inputs["audio"]?.first else { throw Failure("audio source") }
+            let pitch = PitchAnalysisResult(runID: job.id, source: source.source, inputSHA256: source.inputSHA256,
+                sampleCount: source.sampleCount,
+                frames: Array(repeating: .init(pitchHz: nil, confidence: 0, voiced: false), count: source.sampleCount / 256))
+            try JSONEncoder().encode(pitch).write(to: url)
+        default: throw Failure("unreachable")
+        }
+        return .init(artifacts: [.init(url: url, mediaType: call.task.resultMediaType!)])
+    }
+    func release() { releasing += 1 }
+}
+
+@main private enum Probe {
+    static func main() async {
+        do { try await test() }
+        catch { print("FAIL", error); exit(1) }
+    }
+    @MainActor static func test() async throws {
+        let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let media = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        let reopen = CommandLine.arguments[3] == "reopen"
+        let catalog = try DeclaredModel.catalog.get()
+        try catalog.validate(languageKeys: ["purpose", "option"])
+        let routes = DeclaredModel.routes
+        try check(Set(routes.map(\.task)) == Set(EngineTask.allCases), "isolated six-task resource")
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("index"))
+        let package = root.appendingPathComponent("Demo.dproject")
+        let store = try await reopen ? ProjectStore.open(at: package) : ProjectStore.create(at: package, name: "Demo")
+        var failed = 0
+        for route in routes {
+            do { try await exercise(route, root: root, media: media, store: store, library: library, reopen: reopen) }
+            catch { failed += 1; print("FAIL", route.task, error) }
+        }
+        try await store.close()
+        try await library.shutdown()
+        try check(failed == 0, "failed tasks \(failed)")
+    }
+
+    @MainActor static func exercise(_ route: DeclaredModel, root: URL, media: URL,
+                                    store: ProjectStore, library: ModelLibrary, reopen: Bool) async throws {
+        let spec = route.model
+        let resource = root.appendingPathComponent("files").appendingPathComponent(spec.id)
+        let receipt = root.appendingPathComponent(spec.id + ".json")
+        let id: ModelID
+        if reopen {
+            id = try JSONDecoder().decode(ModelID.self, from: Data(contentsOf: receipt))
+        } else {
+            id = try await library.registerExisting(at: resource, catalogID: spec.id)
+            try JSONEncoder().encode(id).write(to: receipt)
+        }
+        let lease = try await library.acquire(id)
+        let reference = lease.reference
+        try check(reference.directory.resolvingSymlinksInPath().path == resource.resolvingSymlinksInPath().path
+                  && reference.revision == spec.revision, "retained installation")
+        await library.release(lease)
+        guard let op = WorkflowRegistry.standard.operation(route.id) else { throw Failure("operation") }
+        try check(op.definition.title == spec.display.name && op.definition.quickCategory == route.category, "projection")
+        let engine = ProbeEngine(media: media)
+        let backend = try RegisteredEngine(id: spec.engine.id, versions: [spec.engine.id: 1], engine: engine,
+            models: [spec], languageKeys: ["purpose","option"]) { request in
+            guard request.model == reference, case .declared(let call) = request.input,
+                  call.outputDirectory.deletingLastPathComponent().path == store.artifactDirectory.path,
+                  ProjectFiles.taskOwner(call.outputDirectory.lastPathComponent) == request.id else {
+                throw Failure("unowned input or output")
+            }
+            return call.outputDirectory
+        }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 64),
+                                           decideLowMemory: { _ in .allowOnce })
+        let session = WorkbenchSession(engine: runtime, backendID: spec.engine.id,
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let service: @MainActor () -> WorkflowServices = {
+            WorkflowServices(store: store, session: session, installationBookmark: { _ in id }) { kind, identity in
+                try check(kind == route.kind && identity == route.identity, "wrong selection")
+                let current = try await library.acquire(id)
+                return .init(identity: identity, reference: current.reference, backendID: spec.engine.id,
+                    installationID: id, operationID: route.id, release: { await library.release(current) })
+            }
+        }
+        let quickService = service()
+        let quick = QuickGenerationController(store: store) { quickService }
+        await quick.load()
+        if reopen {
+            guard quick.state.runs.contains(where: { $0.draft.node.operationID == route.id && $0.status == .cancelled }),
+                  let saved = quick.state.runs.first(where: { $0.draft.node.operationID == route.id }),
+                  saved.status == .completed, let ref = saved.outputs["output"]?.asset else { throw Failure("lost result") }
+            try check(try await !store.workflowData(ref).isEmpty, "empty saved asset")
+            guard let archive = try await store.workflowState().archive,
+                  archive.graphs.contains(where: { $0.nodes.first?.operationID == route.id }),
+                  let record = archive.assets.first(where: { $0.reference == ref }),
+                  let request = record.request, request.model == reference,
+                  case .declared(let call) = request.input, call.modelID == spec.id else { throw Failure("lost graph or request") }
+            if route.ordered {
+                let chat = try await store.chatState()
+                try check(chat.sessions.first?.attempts.last?.response?.finalText == "b", "chat reopen")
+            }
+            try check(await engine.calls == 0, "reopen must not execute")
+            print("OK reopened", route.task)
+            return
+        }
+        var node = op.definition.makeNode()
+        var inputs = [String: WorkflowValue]()
+        if route.task == .pitch {
+            let source = try await store.publishWorkflowAsset(data: Data(contentsOf: media.appendingPathComponent("synthetic.wav")),
+                mediaType: "audio/wav", name: "Audio", operationID: "d.asset.import")
+            inputs["audio"] = .asset(source.record.reference)
+        } else {
+            node.parameters[route.task == .text ? "task" : route.task == .speech ? "text" : "prompt"] = .text("test")
+        }
+        try WorkflowRegistry.standard.validate(node)
+        guard let archive = try await store.workflowState().archive else { throw Failure("workflow read") }
+        let graph = WorkflowGraph(nodes: [node])
+        _ = try await store.saveWorkflow(graphs: archive.graphs + [graph], runs: archive.runs, expectedRevision: archive.revision)
+        let execution = service()
+        try execution.beginPlan()
+        do {
+            let result = try await execution.executeCall(.init(node: node, stepID: UUID(), inputs: inputs, graphID: graph.id))
+            guard case .outputs(let values) = result, let ref = values["output"]?.asset,
+                  ref.kind == route.output else { throw Failure("output") }
+            await execution.finish()
+        } catch { await execution.finish(); throw error }
+        print("OK workflow", route.task)
+        try check(quick.useSettings(node, inputs: inputs), "could not select: \(quick.error ?? "")")
+        try await quick.flush()
+        try check(quick.canStart, "cannot submit: \(String(describing: quick.inputIssue))")
+        if route.task == .image {
+            quickService.publicationCheckpoint = { stage in
+                if case .assetDurable = stage { throw ProjectStoreError.io("fixture") }
+            }
+        }
+        quick.start()
+        await quick.waitForCompletion()
+        if route.task == .image {
+            try check(quick.pendingSaveRunID != nil && quickService.hasPendingSaves, "missing staged publication")
+            quickService.publicationCheckpoint = nil
+            await quick.retrySave()
+            try check(quick.pendingSaveRunID == nil && !quickService.hasPendingSaves, "retry failed")
+        }
+        let run = quick.state.runs.last
+        try check(run?.status == .completed && run?.draft.node.operationID == route.id,
+                  "quick: \(quick.error ?? "") \(run?.issue ?? "")")
+        try await quick.flush()
+        print("OK quick", route.task)
+        if route.ordered {
+            let chat = ChatController(store: store, makeServices: service)
+            await chat.load()
+            let sessionID = try chat.newSession(initialDraft: "Hello")
+            try chat.selectModelConfiguration(node, sessionID: sessionID)
+            try await chat.send(sessionID: sessionID)
+            await chat.waitForCompletion()
+            try await chat.flush()
+            let response = chat.state.sessions.first?.attempts.last?.response
+            try check(response?.reasoningText == "a" && response?.finalText == "b", "chat: \(chat.error ?? "")")
+            print("OK chat")
+        }
+        let completed = route.ordered ? 3 : 2
+        try check(await engine.calls == completed, "duplicate or missing execution")
+        await engine.slow()
+        quick.start()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while await engine.calls == completed, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await quick.cancel()
+        await quick.waitForCompletion()
+        try check(quick.state.runs.last?.status == .cancelled, "stop")
+        try check(await engine.releasing == completed + 1, "cancel not drained")
+        try await quick.prepareForTermination()
+        await runtime.shutdown()
+        print("OK stopped", route.task)
+    }
+}

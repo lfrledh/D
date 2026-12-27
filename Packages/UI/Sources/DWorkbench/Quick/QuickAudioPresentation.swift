@@ -10,6 +10,9 @@ public enum QuickAudioPresentation: Sendable, Equatable {
     }
     public static func requiresWorkflow(_ draft: QuickDraft) -> Bool {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return false }
+        if let route = DeclaredModel.route(draft.node.operationID) {
+            return draft.node.dataConfiguration != nil || !Set(draft.inputs.keys).isSubset(of: route.schema.inputs.keys)
+        }
         guard let form = form(for: draft) else { return true }
         // Explicit ports retain their provenance and precedence. The compact form
         // edits parameter text only; never silently discard even an empty condition.

@@ -5,11 +5,13 @@ public enum EngineInputValue: Codable, Sendable, Equatable {
     case text(String)
     case message(TextMessage)
     case tool(TextToolDefinition)
+    case analysis(PitchAnalysisRequest)
     case file(url: URL, sha256: String)
 
     fileprivate func check(port: String) throws {
         switch (port, self) {
         case (let key, .text) where ["prompt", "lyrics", "text", "notes", "chords"].contains(key): break
+        case ("audio", .analysis(let source)): try source.validate()
         case ("messages", .message), ("tools", .tool): break
         case (let key, .file(let url, let digest)) where ["references", "images", "videos", "files", "firstFrame",
             "lastFrame", "audio", "sourceAudio", "referenceAudio"].contains(key):

@@ -1,0 +1,56 @@
+#!/bin/bash
+# Standalone probe. Only the throwaway executable sees the random resource index.
+set -euo pipefail
+bin="$1"
+temp="$2"
+root="$(mktemp -d "$temp/declared.XXXXXXXX")"
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/home" "$root/files"
+cp -R "$bin/UI_DWorkbench.bundle" "$root/"
+python3 -B - "$root" <<'PY'
+import hashlib, json, pathlib, sys, uuid
+root = pathlib.Path(sys.argv[1])
+rows, engines = [], []
+for task in ["text.generate","image.generate","video.generate","music.generate","speech.generate","audio.pitch"]:
+    key, engine = uuid.uuid4().hex, uuid.uuid4().hex
+    data = uuid.uuid4().bytes
+    path = root / "files" / key
+    path.mkdir()
+    (path / "data").write_bytes(data)
+    inputs = {"prompt": {"required": True}}
+    params = {"seed": 42}
+    output = {"format":"test"}
+    if task == "text.generate":
+        inputs = {"prompt":{"required":False},"messages":{"required":False,"maximum":128}}
+        params.update(maximumPromptTokens=4096,maximumOutput=128)
+    if task in ["image.generate","video.generate"]:
+        params.update(width=320, height=180)
+    if task == "video.generate":
+        params.update(frameRate=24, frameCount=24)
+        output = {"audio":False}
+    if task == "audio.pitch":
+        inputs = {"audio":{"required":True}}
+    if task == "speech.generate":
+        inputs = {"text":{"required":True}}
+    if task in ["speech.generate","music.generate"]:
+        output = {"channels":2,"sampleRate":48000}
+        params["durationSeconds"] = 1
+    fields = [{"id":k, "type":"seed" if k=="seed" else "integer", "default":v, "group":"basic",
+               "helpKey":"option"} for k,v in params.items()]
+    rows.append(dict(id=key,repository="local/probe",revision=hashlib.sha1(data).hexdigest(),
+        files=[dict(path="data",size=len(data),sha256=hashlib.sha256(data).hexdigest())],
+        display=dict(family="Random",name=key,precision="test",purposeKey="purpose"),
+        engine=dict(id=engine,minVersion=1,config={}),
+        tasks=[dict(task=task,inputs=inputs,output=output,parameters=fields)],
+        memory={"peak":128}, residency=["full","low"],preparation=[],offered=True,verification=["test"]))
+    engines.append(dict(id=engine,version=1,mode="native",tasks=[task],converters={}))
+index = root / "UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.json"
+assert index.is_file() and index.resolve().is_relative_to(root.resolve())
+index.write_text(json.dumps(dict(engines=engines,models=rows)))
+PY
+swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$bin" -F "$bin" \
+    "$(dirname "$0")/declared-workbench.swift" "$bin/libDWorkbench.a" "$bin/DRuntime.o" \
+    -lz -lc++ -Xlinker -dead_strip -o "$root/Probe"
+for mode in create reopen; do
+    HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" "$mode"
+done

@@ -38,7 +38,10 @@ public struct WorkflowRegistry: Sendable {
     }
 
     public static let standard: WorkflowRegistry = {
-        do { return try WorkflowRegistry(operations: WorkflowBuiltins.operations) }
+        do {
+            let declared = try DeclaredModel.routes.map { try $0.operation() }
+            return try WorkflowRegistry(operations: WorkflowBuiltins.operations + declared)
+        }
         catch { preconditionFailure("内置工作流注册无效：\(error.localizedDescription)") }
     }()
 

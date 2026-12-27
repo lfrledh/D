@@ -218,7 +218,7 @@ public enum ModelCatalog {
                 && $0.sourceRepository == nil && $0.sourceRevision == nil }
     }
     public static let flux2ID = "flux2-klein-4b-q8"
-    public static func entries() throws -> [ModelCatalogEntry] { try FrozenModelCatalog.entries() }
+    public static func entries() throws -> [ModelCatalogEntry] { try FrozenModelCatalog.entries() + DeclaredModel.entries() }
     public static func flux2() throws -> ModelCatalogEntry {
         struct Manifest: Decodable { let schemaVersion: Int; let repository: String; let revision: String; let files: [ModelFile] }
         guard let url = Bundle.module.url(forResource: "flux2-klein-model", withExtension: "json") else {

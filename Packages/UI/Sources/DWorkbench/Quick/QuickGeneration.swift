@@ -498,7 +498,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if definition.quickAudio != nil { node.parameters["promptText"] = .text("") }
         // The text field remains editable; no output from a previous model is reused.
         if WorkflowModelRoutes.isLanguage(definition.id) { node.parameters["outputMode"] = .text("text") }
-        if WorkflowModelRoutes.isImage(definition.id) { node.parameters["count"] = .integer(1) }
+        if definition.modelKind == .image, node.parameters["count"] != nil { node.parameters["count"] = .integer(1) }
         return QuickDraft(id: id, node: node)
     }
 
@@ -546,7 +546,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
         let key = modelDraftID(operationID: operationID, modelID: modelID)
         if !state.drafts.contains(where: { $0.id == key }) {
-            guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return nil }
+            guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil || DeclaredModel.route(operation.definition.id) != nil else { return nil }
             state.drafts.append(blankDraft(operation.definition, modelID: modelID, id: key))
         }
         var navigation = state.navigation ?? navigationFromExistingDrafts()
@@ -745,7 +745,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
         do {
             var incoming = QuickDraft(id: "", node: node, inputs: inputs)
-            if WorkflowModelRoutes.isImage(node.operationID) {
+            if definition.modelKind == .image, node.parameters["count"] != nil {
                 incoming.attempts = node.parameters["count"]?.integer ?? 1
                 incoming.node.parameters["count"] = .integer(1)
             }
@@ -999,7 +999,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         // Separate requests, never multiply the image operation's internal batch count.
         for offset in 0..<source.attempts {
             var captured = source
-            if WorkflowModelRoutes.isImage(captured.node.operationID) { captured.node.parameters["count"] = .integer(1) }
+            if WorkflowModelRoutes.isImage(captured.node.operationID), captured.node.parameters["count"] != nil { captured.node.parameters["count"] = .integer(1) }
             if let base {
                 captured.node.parameters["seed"] = .text(String(base &+ UInt64(offset)))
                 captured.node.parameters["randomSeed"] = .flag(false)

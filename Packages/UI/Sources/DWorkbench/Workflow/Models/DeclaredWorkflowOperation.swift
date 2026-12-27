@@ -1,0 +1,135 @@
+import DInference
+import Foundation
+
+extension DeclaredModel {
+    var category: QuickCategory {
+        switch kind {
+        case .text: .text
+        case .image: .image
+        case .video: .video
+        case .music, .pitch: .audio
+        }
+    }
+
+    private var inputs: [WorkflowPortDefinition] {
+        schema.inputs.sorted { $0.key < $1.key }.compactMap { key, port in
+            let kind: WorkflowDataKind
+            switch key {
+            case "prompt", "lyrics", "text": kind = .text
+            case "references", "images", "firstFrame", "lastFrame": kind = .image
+            case "videos": kind = .video
+            case "audio", "sourceAudio", "referenceAudio": kind = .audio
+            case "files": kind = .document
+            case "notes": kind = .notes
+            case "chords": kind = .chords
+            default: return nil // Messages and tools have typed, ordered JSON fields.
+            }
+            let multi = (port.maximum ?? 1) > 1 && kind != .document
+            return .init(key, key, kinds: multi ? [kind, .list] : [kind],
+                         required: port.required && kind != .text, assetListKind: multi ? kind : nil)
+        }
+    }
+
+    func operation() throws -> WorkflowOperation {
+        var fields = [WorkflowFieldDefinition("modelID", model.display.name, .text(multiline: false), .text(identity))]
+        func field(_ id: String, _ value: String = "") {
+            fields.append(.init(id, id, .text(multiline: true), .text(value)))
+        }
+        if task == .text {
+            field("task")
+            field("outputMode", "response")
+            if ordered { field("messagesJSON") }
+            if schema.inputs["tools"] != nil { field("toolsJSON") }
+        }
+        for key in ["prompt", "lyrics", "text"] where schema.inputs[key] != nil && task != .text { field(key) }
+        fields += try schema.parameters.map { try $0.field() }
+        let definition = WorkflowOperationDefinition(id: id, title: model.display.name, detail: model.display.purposeKey,
+            inputs: inputs, outputs: [.init("output", model.display.name, kinds: [output])],
+            fields: fields, modelKind: kind, quickCategory: category)
+        return WorkflowOperation(definition: definition, validate: { node in
+            _ = try parameters(node)
+        }) { context, services in
+            guard let host = services as? WorkflowServices else {
+                throw InferenceFailure.unknownBackend(model.engine.id)
+            }
+            return .outputs(["output": .asset(try await host.performDeclared(self, context))])
+        }
+    }
+
+    func parameters(_ node: WorkflowNode) throws -> [String: EngineScalar] {
+        guard node.operationID == id, node.parameters["modelID"] == .text(identity) else {
+            throw InferenceFailure.inputIntegrityChanged("Model binding changed")
+        }
+        var values = [String: EngineScalar]()
+        for parameter in schema.parameters {
+            let value = try parameter.scalar(node.parameters[parameter.id])
+            // Preserve dormant defaults on the editor, never supply a forbidden argument.
+            if value != parameter.default { values[parameter.id] = value }
+        }
+        return values
+    }
+
+    func check(_ binding: WorkflowModelBinding) throws {
+        guard model.offered, binding.identity == identity, binding.backendID == model.engine.id,
+              binding.operationID == id, binding.reference.revision == model.revision,
+              binding.reference.installationID != nil, binding.installationID != nil else {
+            throw InferenceFailure.inputIntegrityChanged("Incompatible installation")
+        }
+    }
+
+    @MainActor func request(_ context: WorkflowExecutionContext, binding: WorkflowModelBinding,
+                 host: WorkflowServices, directory: URL) async throws -> InferenceRequest {
+        let store = host.store
+        try check(binding)
+        let node = context.node
+        var values = [String: [EngineInputValue]]()
+        guard Set(context.inputs.keys).isSubset(of: inputs.map(\.id)) else {
+            throw InferenceFailure.invalidRequest("Unknown port")
+        }
+        for port in inputs {
+            try Task.checkCancellation()
+            let text = port.kinds.contains(.text) ? node.parameters[task == .text ? "task" : port.id]?.string : nil
+            if let input = context.inputs[port.id] {
+                guard text?.isEmpty != false else { throw InferenceFailure.invalidRequest("Multiple text sources") }
+                for ref in try port.resolveAssets(input) {
+                    if ref.kind == .text {
+                        let answer = try await host.readInputText(ref)
+                        values[port.id, default: []].append(.text(answer))
+                    } else if task == .pitch {
+                        let input: PitchAnalysisRequest
+                        if let graphID = context.graphID {
+                            input = try await store.prepareWorkflowPitchInput(ref, graphID: graphID, runID: context.stepID)
+                        } else {
+                            input = try await store.prepareQuickPitchInput(ref, runID: context.stepID,
+                                expectedNode: context.node, expectedInputs: context.inputs)
+                        }
+                        values[port.id] = [.analysis(input)]
+                    } else if ref.kind == .notes || ref.kind == .chords {
+                        let bytes = try await store.workflowData(ref)
+                        guard let json = String(data: bytes, encoding: .utf8) else {
+                            throw InferenceFailure.invalidRequest("Invalid score")
+                        }
+                        values[port.id, default: []].append(.text(json))
+                    } else {
+                        let (url, _) = try await store.workflowMedia(ref)
+                        values[port.id, default: []].append(.file(url: url, sha256: ref.sha256))
+                    }
+                }
+            } else if let text, !text.isEmpty { values[port.id] = [.text(text)] }
+        }
+        if ordered, let json = node.parameters["messagesJSON"]?.string,
+           let messages = try WorkflowLanguageMessageForm.messages(json, images: [], videos: []) {
+            values["messages"] = messages.map(EngineInputValue.message)
+        }
+        if let json = node.parameters["toolsJSON"]?.string, let tools = try WorkflowLanguageMessageForm.tools(json) {
+            values["tools"] = tools.map(EngineInputValue.tool)
+        }
+        let invocation = try model.invocation(for: task, inputs: values, parameters: parameters(node), outputDirectory: directory)
+        return InferenceRequest(id: context.stepID, model: binding.reference,
+                                input: .declared(invocation), loadingSelection: .automatic)
+    }
+}
+
+extension WorkflowOperationDefinition {
+    var usesImageCandidates: Bool { modelKind == .image && outputs.contains { $0.kinds.contains(.images) } }
+}

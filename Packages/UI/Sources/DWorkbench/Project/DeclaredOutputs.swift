@@ -1,0 +1,117 @@
+import DInference
+import Foundation
+
+extension EngineInvocation {
+    var prompt: String? {
+        if case let .text(value)? = (inputs["prompt"] ?? inputs["text"])?.first { return value }
+        return nil
+    }
+
+    func positive(_ name: String) throws -> Int {
+        guard case .number(let value)? = parameters[name], let int = Int(value.description), int > 0 else {
+            throw InferenceFailure.invalidRequest(name)
+        }
+        return int
+    }
+
+    func schema() throws -> EngineTaskSchema {
+        guard let route = DeclaredModel.routes.first(where: { $0.model.id == modelID && $0.task == task }) else {
+            throw InferenceFailure.invalidRequest("Unregistered output")
+        }
+        return route.schema
+    }
+
+    func checkAudio(_ format: AudioFormatInfo) throws {
+        let output = try schema().output
+        guard case .int(let rate)? = output["sampleRate"], rate > 0,
+              case .int(let channels)? = output["channels"], channels > 0,
+              format.container == .wav, format.sampleRate == Double(rate),
+              format.channelCount == channels, format.floatingPoint, format.bitDepth == 32 else {
+            throw InferenceFailure.backendFailed("Audio output format mismatch")
+        }
+        if case .number(let seconds)? = parameters["durationSeconds"] {
+            guard Decimal(format.frameCount) == seconds * Decimal(rate) else {
+                throw InferenceFailure.backendFailed("Audio duration mismatch")
+            }
+        }
+    }
+}
+
+extension InferenceInput {
+    var pitchSource: PitchAnalysisRequest? {
+        switch self {
+        case .pitch(let value): return value
+        case .declared(let call) where call.task == .pitch:
+            if case .analysis(let source)? = call.inputs["audio"]?.first { return source }
+            return nil
+        default: return nil
+        }
+    }
+}
+
+extension ProjectFiles {
+    static func declaredArtifact(_ file: ArtifactReference, request: InferenceRequest,
+                                 call: EngineInvocation, root: URL) throws -> String {
+        let name = call.outputDirectory.lastPathComponent
+        let target = root.appendingPathComponent("Tasks").appendingPathComponent(name)
+        guard call.outputDirectory.standardizedFileURL.path == target.path, taskOwner(name) == request.id,
+              file.url.path.hasPrefix(target.path + "/"), file.url.path == file.url.standardizedFileURL.path,
+              file.url.isFileURL, file.mediaType == call.task.resultMediaType else {
+            throw ProjectStoreError.unsafePath(file.url.path)
+        }
+        switch call.task {
+        case .image: return try relativeArtifact(file.url, root: root, jobID: request.id)
+        case .video: return try relativeVideoArtifact(file.url, root: root, jobID: request.id)
+        case .music, .speech: return try relativeAudioArtifact(file.url, root: root, jobID: request.id)
+        case .pitch where file.url.lastPathComponent == "pitch.json" && file.url.deletingLastPathComponent().path == target.path:
+            return "Tasks/" + name + "/pitch.json"
+        default: throw ProjectStoreError.unsafePath(file.url.path)
+        }
+    }
+    static func taskOwner(_ name: String) -> UUID? {
+        guard name.count == 73 else { return nil }
+        let separator = name.index(name.startIndex, offsetBy: 36)
+        guard name[separator] == "-", UUID(uuidString: String(name[name.index(after: separator)...])) != nil else { return nil }
+        return UUID(uuidString: String(name[..<separator]))
+    }
+
+    static func relativeArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
+        let prefix = root.path + "/"
+        guard url.isFileURL, url.path.hasPrefix(prefix), url.standardizedFileURL.path == url.path else {
+            throw ProjectStoreError.unsafePath(url.path)
+        }
+        let relative = String(url.path.dropFirst(prefix.count))
+        let parts = try components(relative)
+        guard parts.count == 3, parts[0] == "Tasks", taskOwner(parts[1]) == jobID, parts[2] == "image.png" else {
+            throw ProjectStoreError.unsafePath(relative)
+        }
+        return relative
+    }
+
+    static func relativeVideoArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
+        let prefix = root.path + "/"
+        guard url.isFileURL, url.path.hasPrefix(prefix), url.standardizedFileURL.path == url.path else {
+            throw ProjectStoreError.unsafePath(url.path)
+        }
+        let relative = String(url.path.dropFirst(prefix.count)), parts = try components(relative)
+        guard parts.count == 3, parts[0] == "Tasks", parts[1] == parts[1].lowercased(),
+              taskOwner(parts[1]) == jobID, parts[2] == "output.mp4" else { throw ProjectStoreError.unsafePath(relative) }
+        return relative
+    }
+
+    static func relativeAudioArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
+        let prefix = root.path + "/"
+        guard url.isFileURL, url.path.hasPrefix(prefix),
+              url.standardizedFileURL.path == url.path else {
+            throw ProjectStoreError.unsafePath(url.path)
+        }
+        let relative = String(url.path.dropFirst(prefix.count))
+        let parts = try components(relative)
+        guard parts.count == 4, parts[0] == "Tasks",
+              parts[1] == parts[1].lowercased(), taskOwner(parts[1]) == jobID,
+              parts[2] == "job", parts[3] == "output.wav" else {
+            throw ProjectStoreError.unsafePath(relative)
+        }
+        return relative
+    }
+}

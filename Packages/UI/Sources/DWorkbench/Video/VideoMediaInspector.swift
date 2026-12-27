@@ -11,7 +11,7 @@ public enum VideoMediaInspector {
                                timeoutSeconds: Double = 60) async throws -> VideoAssetMetadata {
         let policy = try VideoOutputInspectionPolicy.resolve(for: expected)
         let result = try await inspectShape(at: url, expected: VideoMediaShape(width: expected.width, height: expected.height,
-            frameCount: expected.frameCount, frameRate: expected.frameRate), policy: policy,
+            frameCount: expected.frameCount, frameRate: expected.frameRate), policy: SoundTrack(requiredAudioSampleRate: policy.requiredAudioSampleRate),
             timeoutSeconds: timeoutSeconds)
         try result.validate(matching: expected)
         return result
@@ -23,7 +23,29 @@ public enum VideoMediaInspector {
         try await inspectShape(at: url, expected: nil, policy: nil, timeoutSeconds: timeoutSeconds)
     }
 
-    private static func inspectShape(at url: URL, expected: VideoMediaShape?, policy: VideoOutputInspectionPolicy?,
+    private struct SoundTrack: Sendable { let requiredAudioSampleRate: Int? }
+
+    static func inspect(at url: URL, call: EngineInvocation) async throws -> VideoAssetMetadata {
+        let output = try call.schema().output
+        guard let fps = try Int32(exactly: call.positive("frameRate")),
+              case .bool(let audio)? = output["audio"] else {
+            throw InferenceFailure.invalidRequest("Missing video policy")
+        }
+        let shape = try VideoMediaShape(width: call.positive("width"), height: call.positive("height"),
+            frameCount: call.positive("frameCount"), frameRate: VideoFrameRate(numerator: fps))
+        try shape.validateImportBudget()
+        var rate: Int?
+        if audio {
+            guard case .int(let value)? = output["sampleRate"], value > 0, let exact = Int(exactly: value) else {
+                throw InferenceFailure.invalidRequest("Missing audio policy")
+            }
+            rate = exact
+        }
+        return try await inspectShape(at: url, expected: shape, policy: SoundTrack(requiredAudioSampleRate: rate),
+                                      timeoutSeconds: 60)
+    }
+
+    private static func inspectShape(at url: URL, expected: VideoMediaShape?, policy: SoundTrack?,
                                      timeoutSeconds: Double) async throws -> VideoAssetMetadata {
         guard timeoutSeconds.isFinite, timeoutSeconds > 0 else {
             throw VideoInspectionError.invalid("检查期限必须是正有限秒数", presentationCode: "media.video.invalid.invalidInspectionDeadline")
@@ -75,7 +97,7 @@ public enum VideoMediaInspector {
     }
 
     private static func inspectFile(at url: URL, expected requestedShape: VideoMediaShape?,
-                                    policy: VideoOutputInspectionPolicy?, maximumBytes: UInt64,
+                                    policy: SoundTrack?, maximumBytes: UInt64,
                                     controller: VideoInspectionCancellation) async throws -> VideoAssetMetadata {
         let opened = try VideoSafeFile.open(url, maximumBytes: maximumBytes)
         defer { Darwin.close(opened.descriptor) }

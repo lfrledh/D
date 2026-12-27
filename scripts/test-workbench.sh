@@ -79,6 +79,8 @@ if [ "$status" -ne 0 ] && ! grep -qE "^✘ Test |^Test Case .* failed" "$LOG"; t
 fi
 
 if [ $# -eq 0 ]; then
+  BIN="$(swift build --show-bin-path --package-path "$PROJECT_ROOT/Packages/UI" --scratch-path "$WORKBENCH_CACHE" 2>/dev/null)"
+  bash "$PROJECT_ROOT/scripts/tests/test-declared-workbench.sh" "$BIN" "$D_TEST_TEMP_DIR" "$D_GLASS_EVIDENCE_DIR"
   HOST="$D_TEST_TEMP_DIR/foreground-host/D-Tests.app/Contents/MacOS/host"
   DEVELOPER="$(xcode-select -p)/Platforms/MacOSX.platform/Developer"
   mkdir -p "$(dirname "$HOST")"
@@ -89,7 +91,7 @@ PLIST
   swiftc "$PROJECT_ROOT/scripts/tests/foreground-test-host.swift" -o "$HOST" \
     -F "$DEVELOPER/Library/Frameworks" -I "$DEVELOPER/usr/lib" -L "$DEVELOPER/usr/lib" \
     -Xlinker -rpath -Xlinker "$DEVELOPER/Library/Frameworks" -Xlinker -rpath -Xlinker "$DEVELOPER/usr/lib"
-  TEST_BUNDLE="$(swift build --show-bin-path --package-path "$PROJECT_ROOT/Packages/UI" --scratch-path "$WORKBENCH_CACHE" 2>/dev/null)/UITests.xctest"
+  TEST_BUNDLE="$BIN/UITests.xctest"
   export TEST_BUNDLE NSUnbufferedIO=YES
   # Start from this shell so the host keeps its file access, then bring it forward.
   foreground() {

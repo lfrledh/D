@@ -620,8 +620,8 @@ public actor ProjectStore {
         let state = try readQuickCreationState().state
         guard let run = state.runs.first(where: { $0.id == runID }), run.status == .running,
               run.draft.node == expectedNode, run.draft.inputs == expectedInputs,
-              expectedNode.operationID == "d.music.pitch",
-              expectedInputs["input"]?.asset == reference else {
+              (expectedNode.operationID == "d.music.pitch" && expectedInputs["input"]?.asset == reference) ||
+              (DeclaredModel.route(expectedNode.operationID)?.task == .pitch && expectedInputs["audio"]?.asset == reference) else {
             throw ProjectStoreError.externalModification
         }
         // The attempt UUID is the Quick source scope, not a fabricated workflow.
@@ -2937,53 +2937,6 @@ enum ProjectFiles {
         }
     }
 
-    static func taskOwner(_ name: String) -> UUID? {
-        guard name.count == 73 else { return nil }
-        let separator = name.index(name.startIndex, offsetBy: 36)
-        guard name[separator] == "-", UUID(uuidString: String(name[name.index(after: separator)...])) != nil else { return nil }
-        return UUID(uuidString: String(name[..<separator]))
-    }
-
-    static func relativeArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
-        let prefix = root.path + "/"
-        guard url.isFileURL, url.path.hasPrefix(prefix), url.standardizedFileURL.path == url.path else {
-            throw ProjectStoreError.unsafePath(url.path)
-        }
-        let relative = String(url.path.dropFirst(prefix.count))
-        let parts = try components(relative)
-        guard parts.count == 3, parts[0] == "Tasks", taskOwner(parts[1]) == jobID, parts[2] == "image.png" else {
-            throw ProjectStoreError.unsafePath(relative)
-        }
-        return relative
-    }
-
-    static func relativeVideoArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
-        let prefix = root.path + "/"
-        guard url.isFileURL, url.path.hasPrefix(prefix), url.standardizedFileURL.path == url.path else {
-            throw ProjectStoreError.unsafePath(url.path)
-        }
-        let relative = String(url.path.dropFirst(prefix.count)), parts = try components(relative)
-        guard parts.count == 3, parts[0] == "Tasks", parts[1] == parts[1].lowercased(),
-              taskOwner(parts[1]) == jobID, parts[2] == "output.mp4" else { throw ProjectStoreError.unsafePath(relative) }
-        return relative
-    }
-
-    static func relativeAudioArtifact(_ url: URL, root: URL, jobID: UUID) throws -> String {
-        let prefix = root.path + "/"
-        guard url.isFileURL, url.path.hasPrefix(prefix),
-              url.standardizedFileURL.path == url.path else {
-            throw ProjectStoreError.unsafePath(url.path)
-        }
-        let relative = String(url.path.dropFirst(prefix.count))
-        let parts = try components(relative)
-        guard parts.count == 4, parts[0] == "Tasks",
-              parts[1] == parts[1].lowercased(), taskOwner(parts[1]) == jobID,
-              parts[2] == "job", parts[3] == "output.wav" else {
-            throw ProjectStoreError.unsafePath(relative)
-        }
-        return relative
-    }
-
     static func directoryNames(_ descriptor: Int32) throws -> [String] {
         let duplicate = dup(descriptor)
         guard duplicate >= 0 else { throw error() }
@@ -4499,6 +4452,9 @@ extension ProjectStore {
                     throw DIssue("音频产物不符合实际请求的采样率、声道或时长。", code: "project.failure.audioOutputSpecificationsMismatch")
                 }
                 origin = .modelGenerated
+            } else if let request, case .declared(let call) = request.input {
+                try call.checkAudio(inspection.format)
+                origin = .modelGenerated
             } else { origin = .programGenerated }
             metadata = .init(audio: .init(format: inspection.format, contentSHA256: hash, origin: copiedAudioOrigin ?? origin))
         } else if format.kind == .video {
@@ -4509,7 +4465,7 @@ extension ProjectStore {
             let embeddedParents = try WorkflowMediaFormat.validateStructure(data, mediaType: mediaType)
             if mediaType == PitchAnalysisResult.mediaType {
                 let result = try PitchResultFile.decode(data)
-                guard let request, case .pitch(let pitch) = request.input else { throw DIssue("音高产物缺少冻结的识别请求。", code: "project.failure.pitchRecognitionRequestMissing") }
+                guard let request, let pitch = request.input.pitchSource else { throw DIssue("音高产物缺少冻结的识别请求。", code: "project.failure.pitchRecognitionRequestMissing") }
                 try Self.validatePitchResult(result, request: pitch, runID: request.id)
                 guard let parent = parents.first(where: { $0.kind == .audio && $0.assetID == result.source.assetID && $0.sha256 == result.source.contentSHA256 }),
                       let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }) ??
@@ -4589,6 +4545,22 @@ extension ProjectStore {
 
     /// The same full decoder verifies the generated media before the Store publishes it.
     /// `expected` is a validation expectation, never a claim that an imported file was generated here.
+    func publishDeclaredVideo(_ data: Data, request: InferenceRequest, name: String, parents: [WorkflowAssetReference],
+                              operationID: String, assetID: UUID, details: [String: String]) async throws -> WorkflowPublishedAsset {
+        guard case .declared(let call) = request.input, call.task == .video,
+              DeclaredModel.route(operationID)?.model.id == call.modelID else {
+            throw InferenceFailure.inputIntegrityChanged("Unexpected video operation")
+        }
+        let format = WorkflowMediaFormat.descriptor("video/mp4")!
+        let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes)
+        let inspected = try await VideoMediaInspector.inspect(at: url, call: call)
+        try checkLocation()
+        guard inspected.contentSHA256 == DChecksum.sha256(data) else { throw ProjectStoreError.externalModification }
+        return try publishWorkflowAsset(data: data, mediaType: "video/mp4", metadata: .init(), name: name,
+            parents: parents, operationID: operationID, stepID: request.id, request: request, details: details,
+            assetID: assetID, checkpoint: nil, verifiedVideo: inspected, generatedPrompt: call.prompt)
+    }
+
     public func publishWorkflowVideo(data: Data, expected: VideoRequest, name: String,
                                      parents: [WorkflowAssetReference] = [], operationID: String,
                                      stepID: UUID? = nil, request: InferenceRequest? = nil,
@@ -4888,6 +4860,24 @@ extension ProjectStore {
         guard artifact.mediaType == "image/png" else { throw DIssue("后端媒体类型无效。", code: "project.failure.backendMediaTypeInvalid") }
         let relative = try ProjectFiles.relativeArtifact(artifact.url, root: rootURL, jobID: runID)
         return try ProjectFiles.read(relative: relative, in: rootFD, limit: 64 * 1_024 * 1_024)
+    }
+
+    func readDeclaredOutput(_ result: InferenceResult, request: InferenceRequest,
+                            route: DeclaredModel) throws -> (ArtifactReference, Data, MediaMetadata) {
+        try checkLocation()
+        guard case let .declared(call) = request.input, route.model.id == call.modelID, route.task == call.task,
+              result.artifacts.count == 1, let file = result.artifacts.first,
+              let format = WorkflowMediaFormat.descriptor(file.mediaType) else {
+            throw InferenceFailure.backendFailed("Invalid output")
+        }
+        let path = try ProjectFiles.declaredArtifact(file, request: request, call: call, root: rootURL)
+        let bytes = try ProjectFiles.read(relative: path, in: rootFD, limit: format.maximumBytes)
+        var metadata = MediaMetadata()
+        if call.task == .image {
+            metadata.width = try call.positive("width")
+            metadata.height = try call.positive("height")
+        }
+        return (file, bytes, metadata)
     }
 
     public func readWorkflowBackendMedia(_ artifact: ArtifactReference, request: InferenceRequest) throws -> Data {

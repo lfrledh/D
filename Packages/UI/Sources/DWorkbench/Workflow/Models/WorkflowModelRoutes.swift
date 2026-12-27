@@ -39,13 +39,13 @@ public enum WorkflowModelRoutes {
     public static let fluxDev = "d.image.flux2-dev"
     public static let ace = "d.music.ace-step-1.5-xl-sft"
     public static func acceptsOrderedMessages(_ id: String) -> Bool {
-        CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
+        DeclaredModel.route(id)?.ordered ?? CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
     }
     public static func isLanguage(_ id: String) -> Bool {
-        id == "d.model.language" || TextModelProfiles.messageOperations.contains(id) ||
+        DeclaredModel.route(id)?.task == .text || id == "d.model.language" || TextModelProfiles.messageOperations.contains(id) ||
             CompiledTextRegistration.operation(id) != nil
     }
-    public static func isImage(_ id: String) -> Bool { ["d.image.generate", fluxDev].contains(id) }
+    public static func isImage(_ id: String) -> Bool { DeclaredModel.route(id)?.task == .image || ["d.image.generate", fluxDev].contains(id) }
     public static func operation(for choice: WorkflowModelChoice) -> String? {
         guard choice.id.hasPrefix(choice.kind.rawValue + ":") else { return nil }
         if choice.kind == .text, let module = CompiledTextRegistration.identity(choice.id) {
@@ -69,6 +69,10 @@ public enum WorkflowModelRoutes {
     /// Unregistered local configurations still go through the existing adapter checks.
     public static func permitsSelection(operationID: String, modelID: String) -> Bool {
         guard offersOperation(operationID), WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
+        if let route = DeclaredModel.route(operationID) {
+            return route.model.offered && (modelID.isEmpty || modelID == route.identity)
+        }
+        if DeclaredModel.routes.contains(where: { $0.identity == modelID }) { return false }
         if let module = CompiledTextRegistration.identity(modelID) {
             return module.permitsOperation(operationID) && catalogEntries.contains { module.matches($0) }
         }
@@ -143,6 +147,7 @@ public enum WorkflowModelRoutes {
     }
 
     public static func offersOperation(_ id: String) -> Bool {
+        if let route = DeclaredModel.route(id) { return route.model.offered }
         if isImage(id) {
             return catalogEntries.contains { $0.workflowProfileID == id && WorkbenchModelAvailability.offers(catalogID: $0.id) }
         }
