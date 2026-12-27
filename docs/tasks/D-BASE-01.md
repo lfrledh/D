@@ -33,3 +33,25 @@
 | disabledFeatureLeavesExistingTextHostUntouched | 随旧开关移除 |
 
 使用真实的 NativeTextEditor 与 TextSourcesArchive 校验保留四项输入、标记文本、撤销和切换测试。首次用启动服务提至前台返回 -600，直接从脚本生成的宿主运行，前台自检及 4 项通过。6 组存储与文本 43 项通过。见 `evidence/{composition,sources,sources-i18n}.log`。公开成员指标 75 → 72。
+
+### 旧音视频表单
+
+移除独立表单的登记、编辑、生成、当前候选决定及其专属写队列。保留历史项目音视频草稿和使用它们的模型构造、清单校验、继续到 Quick、工作流预览及资源授权。现行视频继续操作在挂起前后核对当前项目文档内的草稿。编译发现音频播放归属另有文档 ID，已独立保留。音频预览测试把第三个所有者切换到工作流，视频测试用软件编码的 5 帧 MP4，经项目发布、关闭、重开、两次预览、失效回调、关闭检查身份和字节。
+
+| 原测试 | 退役或承接 |
+|---|---|
+| explicitAudioLoadingChoiceReachesRequestAndSavedProject | 表单封装已删，AudioCreationStoreTests 继续校验自动策略、显式策略与恢复 |
+| deployedDurationRejectsBeforeCreatingAJobAndPreservesInput | 原页面提交前的时长检查退役，AudioCapabilityContractTests 仍测运行限制 |
+| repeatedFieldCommitDoesNotInvalidateImportRevision | 旧表单提交和导入回调 |
+| actualEditsABAAndCanonicalUnicodeStillInvalidateCapturedRevision | 旧表单专有版本令牌，保留存储 Unicode 校验 |
+| generatedCandidateNeedsExplicitAdoptionAndDecisionsSurviveReopen | AudioCreationStoreTests 保留非自动采用、拒绝、撤回与重开 |
+| cancellationAndBackendErrorKeepAdoptedAudioAndReachReleasedTerminalState | 原宿主退役，增加已采用字节和决定跨取消、失败的存储断言，实际任务排空由 Quick 覆盖 |
+| referenceVariationAndInpaintKeepOriginalAndPersistExactFrameInput | 存储测试用同样的 882 帧，分别冻结变奏和第 100 至 400 帧的局部重绘，冷开核对请求及原件 |
+| oldDocumentInputCannotOverwriteNewDocumentAndSaveFailurePreservesBothVersions | 旧表单回调退役，旧修订冲突、外部写入由 AudioCreationStoreTests 保留 |
+| immutableGenerationSurvivesEditingAndDocumentChange | 旧视频表单退役，VideoProjectStoreTests 保留提交时草稿、异步结果校验，现行预览新增所有权回归 |
+| closingWaitsForCancelledPreviewToActuallyDrain | 仅旧预览检查任务，当前工作流按请求身份校验 |
+| cancellationWhileAdmissionDrainsPreviewStaysCancelled | 仅旧视频表单等旧预览检查任务 |
+| invalidBudgetCancellationAndFailurePreserveDraft | 旧入口移除，保留 VideoCreationDraftTests、VideoProjectStoreTests 和 Quick 失败与取消保护 |
+| saveFailureDoesNotSubmitOrReplaceExternallyChangedManifest | 旧表单提交移除，保留 Quick 的准入保存失败和存储冲突测试 |
+
+`evidence/av.log` 和 `av2.log` 记录编译定位到的播放归属和退役断言引用。`av3.log` 7 组 158 项通过，`av-lang.log` 无新增。测试专用成员 72 → 67。

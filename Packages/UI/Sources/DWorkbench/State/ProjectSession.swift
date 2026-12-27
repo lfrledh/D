@@ -3,14 +3,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-public enum AudioCreationCandidateAction: Sendable {
-    case select(UUID?), adopt(UUID?), reject(UUID, Bool)
-}
-
-public enum VideoCreationCandidateAction: Sendable {
-    case select(UUID?), adopt(UUID?), reject(UUID, Bool)
-}
-
 public enum ProjectSwitchDecision: Sendable { case save, discard, cancel }
 
 public enum ProjectCloseDecision: Sendable {
@@ -267,37 +259,19 @@ public final class ProjectSession {
     }
 
     public private(set) var audio: ProjectAudioController?
-    public private(set) var videoCreationContextID = UUID()
-    public private(set) var videoCreationDraft: VideoCreationDraft?
     public private(set) var videoModelStatus = "选择已准备的 Wan2.1 T2V-1.3B 模型" { didSet { videoModelStatusCode = nil } }
     public private(set) var videoModelStatusCode: String? = "state.status.chooseWan"
-    public private(set) var isRegisteringVideoModel = false
     public private(set) var videoPreviewURL: URL?
     public private(set) var videoPreviewIdentity = UUID()
     public var videoCapability: VideoExecutionCapability { session?.videoCapability ?? .wan21 }
     public var defaultMemoryBudgetBytes: UInt64 { session?.defaultMemoryBudgetBytes ?? 12 * 1024 * 1024 * 1024 }
-    @ObservationIgnored private var videoCreationDocumentID: UUID?
-    @ObservationIgnored private var videoCreationPersistedRevision: UUID?
-    @ObservationIgnored private var videoCreationWriteTail: Task<Void, Never>?
-    @ObservationIgnored private var videoAdmissions: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var videoAdmissionDocuments: [UUID: UUID] = [:]
     @ObservationIgnored private var videoModelLease: LocationAccess.Lease?
     @ObservationIgnored private var videoReference: ModelReference?
-    @ObservationIgnored private var videoPreviewInspection: Task<URL, Error>?
-    @ObservationIgnored private var videoPreviewDrain: Task<Void, Never>?
-    public private(set) var audioCreationContextID = UUID()
-    public private(set) var audioCreationDraft: AudioCreationDraft?
     private var musicModelStatus = "选择已安装的 Magenta RealTime 2 small 模型" { didSet { musicModelStatusCode = nil } }
     public private(set) var musicModelStatusCode: String? = "state.status.chooseMRT"
-    private var selectedAudioReference: ModelReference? {
-        audioCreationDraft?.profile == .conditionedMusic ? musicReference : audioReference
-    }
-    private var selectedAudioBackendID: String? {
-        audioCreationDraft?.profile == .conditionedMusic ? session?.musicBackendID : session?.audioBackendID
-    }
     private var stableAudioModelStatus = "选择已安装的本地声音模型" { didSet { stableAudioModelStatusCode = nil } }
     public private(set) var stableAudioModelStatusCode: String? = "state.status.chooseAudio"
-    public private(set) var isRegisteringAudioModel = false
+    @ObservationIgnored private var playbackDocumentID: UUID?
     public let audioCreationTransport: AudioTransport
     public private(set) var workflowRecordingNodeID: UUID?
     public private(set) var chatRecordingSessionID: UUID?
@@ -305,11 +279,6 @@ public final class ProjectSession {
     @ObservationIgnored private var workflowCapture: (id: UUID, controller: WorkflowController, target: WorkflowAssetBindingTarget, audio: ProjectAudioController, admitted: Bool, identity: AudioCaptureHandle?)?
     public private(set) var workflowPreviewReference: WorkflowAssetReference?
     @ObservationIgnored private var workflowPreviewRequestID: UUID?
-    @ObservationIgnored private var audioCreationDocumentID: UUID?
-    @ObservationIgnored private var audioCreationPersistedRevision: UUID?
-    @ObservationIgnored private var audioCreationWriteTail: Task<Void, Never>?
-    @ObservationIgnored private var audioAdmissions: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var audioAdmissionDocuments: [UUID: UUID] = [:]
     @ObservationIgnored private var audioModelLease: LocationAccess.Lease?
     @ObservationIgnored private var audioReference: ModelReference?
     @ObservationIgnored private var musicModelLease: LocationAccess.Lease?
@@ -566,9 +535,8 @@ public final class ProjectSession {
         await selectionWriteTail?.value
         await metadataWriteTail?.value
         if activeDocument?.kind == .text { return }
-        if activeDocument?.kind == .video { try await flushVideoCreation(to: store); return }
+        if activeDocument?.kind == .video { return }
         if activeDocument?.kind == .audio {
-            try await flushAudioCreation(to: store)
             guard await audio?.flushPendingWrites() != false else {
                 throw ProjectStoreError.invalidTransition
             }
@@ -597,18 +565,9 @@ public final class ProjectSession {
         }
         navigationEpoch &+= 1
         stopVideoPreview()
-        if videoCreationDocumentID != activeDocumentID || activeDocument?.videoCreation == nil {
-            videoCreationContextID = UUID()
-            videoCreationDocumentID = activeDocument?.videoCreation == nil ? nil : activeDocumentID
-            videoCreationDraft = activeDocument?.videoCreation
-            videoCreationPersistedRevision = videoCreationDraft?.revision
-        }
-        if audioCreationDocumentID != activeDocumentID || activeDocument?.audioCreation == nil {
-            audioCreationContextID = UUID()
+        if playbackDocumentID != activeDocumentID || activeDocument?.audioCreation == nil {
             audioCreationTransport.stopPlayback()
-            audioCreationDocumentID = activeDocument?.audioCreation == nil ? nil : activeDocumentID
-            audioCreationDraft = activeDocument?.audioCreation
-            audioCreationPersistedRevision = audioCreationDraft?.revision
+            playbackDocumentID = activeDocument?.audioCreation == nil ? nil : activeDocumentID
         }
         if let value = activeDocument?.textDraft, let session, let backendID = session.textBackendID {
             if text?.editor.document.id != value.id {
@@ -813,19 +772,15 @@ public final class ProjectSession {
             reportIssue(WorkflowIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
             return nil
         }
-        guard !isRegisteringTextModel, !isRegisteringAudioModel, !isRegisteringVideoModel, text?.hasPendingCandidate != true,
+        guard !isRegisteringTextModel, text?.hasPendingCandidate != true,
               await prepareOwnedAudioNavigation(), await drainForClose() else {
             audio?.resumeAdmissions()
             await access.release(lease)
             reportIssue(WorkflowIssue("请先完成模型校验并处理文字候选，再重新定位项目。", code: "state.notice.relocatePendingModelOrText"))
             return nil
         }
-        await drainVideoPreview()
-        await videoCreationWriteTail?.value
-        videoCreationContextID = UUID()
+        stopVideoPreview()
         audioCreationTransport.stopPlayback()
-        await audioCreationWriteTail?.value
-        audioCreationContextID = UUID()
         let previousURL = projectURL
         do {
             let replacement = try await factory(lease.url.appendingPathComponent("Tasks", isDirectory: true))
@@ -896,9 +851,7 @@ public final class ProjectSession {
         }
         let createdSession = try await factory(candidate.artifactDirectory)
         textContextID = UUID()
-        audioCreationContextID = UUID()
-        audioCreationDocumentID = nil
-        audioCreationDraft = nil
+        playbackDocumentID = nil
         text = nil
         projectQuick = nil
         chat = nil
@@ -1106,8 +1059,6 @@ public final class ProjectSession {
     public var hasUnsavedDocumentEdits: Bool {
         text?.hasUnsavedEdits == true || audio?.isDirty == true
             || (activeDocument?.kind == .image && (activeDocument?.draft != draft || draftSaveFailed))
-            || (audioCreationDraft != nil && audioCreationDraft?.revision != audioCreationPersistedRevision)
-            || (videoCreationDraft != nil && videoCreationDraft?.revision != videoCreationPersistedRevision)
     }
     /// Child-editor Save uses the same writers as project navigation, but keeps
     /// the project, runtime and admission owner open. Failures propagate to its gate.
@@ -1129,12 +1080,12 @@ public final class ProjectSession {
               document.kind == .image || document.kind == .video else {
             throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
-        let capturedImage = draft, capturedVideo = videoCreationDraft, editVersion = draftEditVersion
+        let capturedImage = draft, capturedVideo = activeDocument?.videoCreation, editVersion = draftEditVersion
         let kind: WorkflowModelKind = document.kind == .image ? .image : .video
         let modelIdentity = defaultWorkflowModel(kind), capability = imageCapability
         try await flushDraft(to: owner)
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, videoCreationDraft == capturedVideo,
+              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
             throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
@@ -1151,13 +1102,13 @@ public final class ProjectSession {
             copy = try QuickProjectDraftTransfer.video(capturedVideo, modelID: modelIdentity, title: document.name)
         }
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, videoCreationDraft == capturedVideo,
+              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity else {
             throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
         }
         await enableProjectQuick()
         guard store === owner, activeDocumentID == documentID, navigationEpoch == expectedEpoch,
-              draftEditVersion == editVersion, draft == capturedImage, videoCreationDraft == capturedVideo,
+              draftEditVersion == editVersion, draft == capturedImage, activeDocument?.videoCreation == capturedVideo,
               defaultWorkflowModel(kind) == modelIdentity,
               let quick = projectQuick, quick.store === owner else {
             throw WorkflowIssue("快速草稿所属项目已关闭或切换。", code: "state.failure.quickDraftProjectClosedOrChanged")
@@ -2947,7 +2898,7 @@ public final class ProjectSession {
                 await finish(id: request.id, outcome: .cancelled, store: store)
                 return
             }
-            await drainVideoPreview()
+            stopVideoPreview()
             if cancellationRequests.contains(request.id) {
                 await finish(id: request.id, outcome: .cancelled, store: store)
                 return
@@ -2993,8 +2944,6 @@ public final class ProjectSession {
         guard activeJobIDs.contains(id) else { return }
         cancellationRequests.insert(id)
         imageAdmissions[id]?.cancel()
-        audioAdmissions[id]?.cancel()
-        videoAdmissions[id]?.cancel()
         pitchAdmissions[id]?.cancel()
         liveStates[id] = .cancelling
         phases[id] = "正在取消，等待计算结束并释放资源"; phaseCodes[id] = "cancellingDrain"
@@ -3218,7 +3167,7 @@ public final class ProjectSession {
         chatCapture = (id, controller, store, audio, nil, locale, transcriptName, draftName); chatRecordingSessionID = sessionID
         do {
             try await flushDraft(to: store)
-            await drainVideoPreview(); audioCreationTransport.stopPlayback()
+            stopVideoPreview(); audioCreationTransport.stopPlayback()
             guard chat === controller, self.store === store, chatCapture?.id == id else { return }
             let identity = await audio.startRecordingWithIdentity(name: recordingName)
             guard chatCapture?.id == id else { return }
@@ -3264,7 +3213,7 @@ public final class ProjectSession {
         workflowCapture = (id, controller, target, audio, false, nil); workflowRecordingNodeID = nodeID
         do {
             try await flushDraft(to: store)
-            await drainVideoPreview(); audioCreationTransport.stopPlayback()
+            stopVideoPreview(); audioCreationTransport.stopPlayback()
             guard workflow === controller, self.store === store, controller.isCurrent(target), workflowCapture?.id == id,
                   !audio.isBusy, !isChangingProject, !closePending else {
                 throw AudioMediaError.unavailable("录音开始前项目或输入已改变", presentationCode: "media.audio.unavailable.recordingInputChanged")
@@ -3306,7 +3255,7 @@ public final class ProjectSession {
             try Task.checkCancellation()
             guard workflow === controller, self.store === store, workflowPreviewRequestID == requestID,
                   workflowPreviewReference == reference, !isBusy, !isChangingProject, !closePending else { return nil }
-            await drainVideoPreview()
+            stopVideoPreview()
             try Task.checkCancellation()
             guard workflow === controller, self.store === store, workflowPreviewReference == reference,
                   workflowPreviewRequestID == requestID,
@@ -3753,8 +3702,7 @@ public final class ProjectSession {
     public func prepareInternalForTermination() async -> Bool {
         // Reversible Quit preflight: other owners may still refuse termination.
         if let temporaryChatSession, !(await temporaryChatSession.prepareInternalForTermination()) { return false }
-        guard isInternalWorkspace, !isRegisteringTextModel, !isRegisteringAudioModel,
-              !isRegisteringVideoModel, !isChangingProject, !closePending,
+        guard isInternalWorkspace, !isRegisteringTextModel, !isChangingProject, !closePending,
               workflow?.hasPendingSaves != true, chat?.pendingSaveAttemptID == nil, text?.hasPendingCandidate != true else { return false }
         closePending = true; isChangingProject = true
         defer { closePending = false; isChangingProject = false; workflow?.cancelClosing(); audio?.resumeAdmissions() }
@@ -3786,7 +3734,7 @@ public final class ProjectSession {
     private func closeForProjectChange(decision: ProjectCloseDecision? = nil,
         confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         guard !closePending else { return false }
-        if isRegisteringTextModel || isRegisteringAudioModel || isRegisteringVideoModel { return false }
+        if isRegisteringTextModel { return false }
         if chat?.pendingSaveAttemptID != nil { reportIssue(WorkflowIssue("聊天仍有待保存结果，请恢复保存后关闭。", code: "state.notice.chatSaveBeforeClose")); return false }
         if projectQuick?.pendingSaveRunID != nil { reportIssue(WorkflowIssue("本项目快速生成仍有待保存结果，请恢复保存后关闭。", code: "state.notice.quickSaveBeforeClose")); return false }
         if workflow?.hasPendingSaves == true { reportIssue(WorkflowIssue("流程仍有待保存结果，请恢复保存后关闭。", code: "state.notice.workflowSaveBeforeClose")); return false }
@@ -3865,7 +3813,7 @@ public final class ProjectSession {
 
     /// A deterministic action for harnesses/tests that have already chosen to cancel.
     public func cancelAndCloseProject() async -> Bool {
-        guard !isRegisteringTextModel, !isRegisteringAudioModel, !isRegisteringVideoModel, !isChangingProject, !closePending else { return false }
+        guard !isRegisteringTextModel, !isChangingProject, !closePending else { return false }
         closePending = true
         isChangingProject = true
         defer { closePending = false; isChangingProject = false }
@@ -3892,8 +3840,6 @@ public final class ProjectSession {
         await text?.waitForAdmittedWrites()
         await projectQuick?.waitForAdmittedWrites()
         await chat?.waitForAdmittedWrites()
-        await audioCreationWriteTail?.value
-        await videoCreationWriteTail?.value
     }
 
     private func resumeProjectSwitchAutosaves() {
@@ -3906,7 +3852,7 @@ public final class ProjectSession {
     }
 
     private func closeDrainedProject(discardEdits: Bool = false) async -> Bool {
-        await drainVideoPreview()
+        stopVideoPreview()
         if text?.hasPendingCandidate == true {
             reportIssue(WorkflowIssue("请先接受或拒绝文字候选，再关闭项目。", code: "state.notice.textDecisionBeforeCloseBrief"))
             return false
@@ -3951,8 +3897,6 @@ public final class ProjectSession {
             stopVideoPreview()
             await access.release(videoModelLease)
             videoModelLease = nil; videoReference = nil
-            videoCreationContextID = UUID(); videoCreationDocumentID = nil
-            videoCreationDraft = nil; videoCreationPersistedRevision = nil
             videoModelStatus = "选择已准备的 Wan2.1 T2V-1.3B 模型"; videoModelStatusCode = "state.status.chooseWan"
             audioCreationTransport.shutdown()
             await access.release(audioModelLease)
@@ -3962,10 +3906,7 @@ public final class ProjectSession {
             musicModelLease = nil
             musicReference = nil
             musicModelStatus = "选择已安装的 Magenta RealTime 2 small 模型"; musicModelStatusCode = "state.status.chooseMRT"
-            audioCreationContextID = UUID()
-            audioCreationDocumentID = nil
-            audioCreationDraft = nil
-            audioCreationPersistedRevision = nil
+            playbackDocumentID = nil
             stableAudioModelStatus = "选择已安装的本地声音模型"; stableAudioModelStatusCode = "state.status.chooseAudio"
             audio = nil
             self.store = nil
@@ -4032,7 +3973,7 @@ public final class ProjectSession {
 
 
     private func navigationReady() -> Bool {
-        guard !isTextWorking, !isRegisteringTextModel, !isRegisteringAudioModel, !isRegisteringVideoModel, text?.hasPendingCandidate != true else {
+        guard !isTextWorking, !isRegisteringTextModel, text?.hasPendingCandidate != true else {
             reportIssue(WorkflowIssue("请先取消并等待改写结束，或接受／拒绝文字候选，再切换文档。", code: "state.notice.textDecisionBeforeSwitch"))
             return false
         }
@@ -4055,7 +3996,7 @@ public final class ProjectSession {
     }
 
     private func prepareAudioNavigation() async throws {
-        await drainVideoPreview()
+        stopVideoPreview()
         audioCreationTransport.stopPlayback()
         await cancelPitchAnalysis()
         if let id = activeDocumentID, activeDocument?.audioDraft != nil, let store {
@@ -4141,499 +4082,9 @@ public final class ProjectSession {
 
     public func acceptTextRewrite() { text?.accept() }
 
-    // AW1: generation documents share the authoritative runtime and project task journal.
-    public var audioCreationCandidates: [ProjectAsset] {
-        guard activeDocument?.audioCreation != nil, let manifest else { return [] }
-        let jobs = Set(documentJobs.map(\.id))
-        return manifest.assets.filter { $0.mediaType == "audio/wav" && $0.jobID.map(jobs.contains) == true }
-    }
-    public var audioCreationSource: ProjectAsset? {
-        guard let id = activeDocument?.sourceAssetID else { return nil }
-        return manifest?.assets.first { $0.id == id && $0.metadata.audio != nil }
-    }
-    public var audioCreationConfigurationError: String? {
-        guard let draft = audioCreationDraft,
-              let capability = draft.profile == .conditionedMusic ? musicCapability : audioCapability else { return nil }
-        do {
-            try draft.validateDuration(capability: capability, sourceFormat: audioCreationSource?.metadata.audio?.format)
-            return nil
-        } catch { return error.localizedDescription }
-    }
-    public var canGenerateAudioCreation: Bool {
-        creatorMode == .audio && audioEnabled && audioCreationDraft != nil && selectedAudioReference != nil && selectedAudioBackendID != nil
-            && !isBusy && !isChangingProject && !closePending && !isRegisteringAudioModel && pendingSaves.isEmpty
-            && !showingAllArtworks && audioCreationConfigurationError == nil
-    }
-    public func updateAudioCreationDraft(_ value: AudioCreationDraft, contextID: UUID, documentID: UUID) {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID,
-              activeDocument?.audioCreation != nil, !isBusy, !isChangingProject, !closePending,
-              var previous = audioCreationDraft else { return }
-        // A native panel can cause a field to commit the same input again. Preserve
-        // the captured revision for a true no-op, but never for actual edits or ABA.
-        guard !previous.hasSameEditableRepresentation(as: value) else { return }
-        let decisions = previous.rejectedAssetIDs
-        previous = value
-        previous.rejectedAssetIDs = decisions
-        previous.revision = UUID()
-        audioCreationDraft = previous
-    }
-
-    private func queueAudioCreationSave(_ value: AudioCreationDraft, documentID: UUID,
-                                       store: ProjectStore) -> Task<ProjectManifest, Error> {
-        let preceding = audioCreationWriteTail
-        let context = audioCreationContextID
-        let write = Task { [self] in
-            if let preceding { await preceding.value }
-            guard self.store === store, context == audioCreationContextID else { throw CancellationError() }
-            let snapshot = await store.snapshot()
-            guard let current = snapshot.documents.first(where: { $0.id == documentID })?.audioCreation else {
-                throw ProjectStoreError.missingDocument
-            }
-            // A previously accepted decision cannot be overwritten by stale editor input.
-            guard current.rejectedAssetIDs == value.rejectedAssetIDs else {
-                throw ProjectStoreError.externalModification
-            }
-            let result: ProjectManifest
-            if current == value { result = snapshot }
-            else {
-                guard documentID == audioCreationDocumentID,
-                      current.revision == audioCreationPersistedRevision else {
-                    throw ProjectStoreError.externalModification
-                }
-                result = try await store.saveAudioCreation(value, documentID: documentID,
-                                                          expectedRevision: current.revision)
-            }
-            guard self.store === store, context == audioCreationContextID else { throw CancellationError() }
-            applyManifest(result)
-            if audioCreationDocumentID == documentID { audioCreationPersistedRevision = value.revision }
-            return result
-        }
-        audioCreationWriteTail = Task { _ = try? await write.value }
-        return write
-    }
-
-    private func flushAudioCreation(to store: ProjectStore) async throws {
-        guard let documentID = audioCreationDocumentID, documentID == activeDocumentID else { return }
-        repeat {
-            guard let value = audioCreationDraft else { return }
-            _ = try await queueAudioCreationSave(value, documentID: documentID, store: store).value
-            if audioCreationDraft?.revision == value.revision { return }
-        } while self.store === store && activeDocumentID == documentID
-    }
-
-    @discardableResult public func saveAudioCreation(contextID: UUID, documentID: UUID) async -> Bool {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID,
-              let store, !isChangingProject, !closePending else { return false }
-        do { try await flushAudioCreation(to: store); return true }
-        catch { report(error, context: "声音创作尚未保存，原件与输入均保留", contextCode: "state.context.audioCreationSavePending"); return false }
-    }
-
-    public func createAudioCreation(sourceAssetID: UUID? = nil) async {
-        guard audioEnabled, navigationReady(), let store, !isChangingProject, !closePending else { return }
-        isChangingProject = true
-        defer { isChangingProject = false }
-        do {
-            audioCreationTransport.stopPlayback()
-            try await prepareAudioNavigation()
-            try await flushDraft(to: store)
-            applyManifest(try await store.createAudioCreation(name: creationText("project.creation.audio", "Audio Creation"), sourceAssetID: sourceAssetID))
-            showingAllArtworks = false
-            loadActiveDocument()
-        } catch { audio?.resumeAdmissions(); report(error, context: "声音创作未能新建；已有作品未改变", contextCode: "state.context.audioCreationFailed") }
-    }
-
-    public func registerAudioModel(at url: URL) async {
-        let profile = audioCreationDraft?.profile ?? .stableAudio
-        guard let session,
-              let validate = (profile == .conditionedMusic ? session.validateMusicModel : session.validateAudioModel), !isBusy,
-              !isChangingProject, !closePending, !isRegisteringAudioModel else {
-            reportIssue(WorkflowIssue("本地声音引擎尚未就绪，当前没有开始加载或生成。", code: "state.notice.audioEngineNotReady"))
-            return
-        }
-        isRegisteringAudioModel = true
-        defer { isRegisteringAudioModel = false }
-        let context = audioCreationContextID
-        do {
-            let lease = try await access.acquire(selected: url)
-            do {
-                let reference = try await validate(lease.url)
-                guard context == audioCreationContextID,
-                      profile == (audioCreationDraft?.profile ?? .stableAudio) else { throw CancellationError() }
-                if profile == .conditionedMusic {
-                    await access.release(musicModelLease)
-                    musicModelLease = lease
-                    musicReference = reference
-                    settings.set(lease.bookmark, forKey: "workbench.musicModelBookmark.v1")
-                    musicModelStatus = "旋律器乐模型已校验 · 近似旋律控制 · 48 kHz"; musicModelStatusCode = "state.status.musicChecked"
-                } else {
-                    await access.release(audioModelLease)
-                    audioModelLease = lease
-                    audioReference = reference
-                    settings.set(lease.bookmark, forKey: "workbench.audioModelBookmark.v1")
-                    stableAudioModelStatus = "本地声音模型已校验；支持提示生成、参考变体和区间重绘"; stableAudioModelStatusCode = "state.status.audioChecked"
-                }
-            } catch { await access.release(lease); throw error }
-        } catch { report(error, context: "声音模型未能就绪，已有作品保持不变", contextCode: "state.context.audioModelUnavailable") }
-    }
-
-    public func generateAudioCreation(contextID: UUID, documentID: UUID) async {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID,
-              canGenerateAudioCreation, let value = audioCreationDraft,
-              let reference = selectedAudioReference, let store, let session,
-              let backendID = selectedAudioBackendID else { return }
-        let sourceID = activeDocument?.sourceAssetID
-        let id = UUID()
-        let saved = queueAudioCreationSave(value, documentID: documentID, store: store)
-        activeJobIDs.insert(id)
-        liveStates[id] = .queued
-        phases[id] = "正在保存声音任务"; phaseCodes[id] = "savingAudioTask"
-        audioCreationTransport.stopPlayback()
-        stopVideoPreview()
-        startPolling()
-        let preceding = admissionTail
-        audioAdmissionDocuments[id] = documentID
-        let admission = Task { [self] in
-            defer {
-                audioAdmissions.removeValue(forKey: id)
-                audioAdmissionDocuments.removeValue(forKey: id)
-            }
-            if let preceding { await preceding.value }
-            do {
-                try Task.checkCancellation()
-                _ = try await saved.value
-                try Task.checkCancellation()
-                let source: AudioSourceReference?
-                if value.operation == .generate { source = nil }
-                else {
-                    guard let sourceID else { throw AudioMediaError.unavailable("此操作需要参考原声", presentationCode: "media.audio.unavailable.referenceAudioRequired") }
-                    source = try await store.prepareAudioCreationSource(assetID: sourceID, runID: id)
-                }
-                try Task.checkCancellation()
-                let input = try value.makeRequest(source: source)
-                let request = InferenceRequest(id: id, model: reference, input: .audio(input),
-                    loadingSelection: input.diffusion?.loadingStrategy == nil ? .automatic : nil)
-                await admit(request, documentID: documentID, savedDraft: saved, store: store,
-                            session: session, backendID: backendID)
-            } catch {
-                await removeActive(id)
-                phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id)
-                liveStates.removeValue(forKey: id)
-                report(error, context: "声音任务未提交，原声和已有候选没有改变", contextCode: "state.context.audioTaskNotSubmitted")
-            }
-        }
-        audioAdmissions[id] = admission
-        admissionTail = admission
-        await admission.value
-    }
-
-    public func cancelAudioCreation(contextID: UUID, documentID: UUID) async {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID else { return }
-        let journalIDs = Set(documentJobs.map(\.id))
-        let ids = activeJobIDs.filter {
-            journalIDs.contains($0) || audioAdmissionDocuments[$0] == documentID
-        }
-        for id in ids { await cancel(id) }
-    }
-
-    public func mutateAudioCreationCandidate(_ action: AudioCreationCandidateAction,
-                                             contextID: UUID, documentID: UUID) async {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID,
-              activeDocument?.audioCreation != nil, let store, !isBusy,
-              !isChangingProject, !closePending else { return }
-        isChangingProject = true
-        defer { isChangingProject = false }
-        do {
-            try await flushAudioCreation(to: store)
-            let updated: ProjectManifest
-            switch action {
-            case .select(let id): updated = try await store.setSelectedAsset(id, documentID: documentID)
-            case .adopt(let id): updated = try await store.adoptAsset(id: id, documentID: documentID)
-            case .reject(let id, let rejected):
-                updated = try await store.setAudioCandidateRejected(id: id, rejected: rejected, documentID: documentID)
-            }
-            guard contextID == audioCreationContextID, self.store === store else { return }
-            applyManifest(updated)
-            audioCreationDraft = activeDocument?.audioCreation
-            audioCreationPersistedRevision = audioCreationDraft?.revision
-            selectedAssetID = activeDocument?.selectedAssetID
-        } catch { report(error, context: "候选选择未保存，原件与已有作品均保留", contextCode: "state.context.candidateSelectionSaveFailed") }
-    }
-
-    public func playAudioCreationAsset(id: UUID, contextID: UUID, documentID: UUID) async {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID,
-              !isBusy, !isChangingProject, !closePending, let store,
-              let asset = ([audioCreationSource].compactMap { $0 } + audioCreationCandidates).first(where: { $0.id == id }) else { return }
-        do {
-            let inspection = try await store.inspectAudioAsset(id: id)
-            let url = try await store.assetURL(for: asset)
-            guard contextID == audioCreationContextID, documentID == activeDocumentID, self.store === store,
-                  !isChangingProject, !closePending else { return }
-            await drainVideoPreview()
-            guard contextID == audioCreationContextID, documentID == activeDocumentID,
-                  self.store === store, !isChangingProject, !closePending else { return }
-            audio?.transport.stopPlayback()
-            workflowPreviewRequestID = nil; workflowPreviewReference = nil
-            try audioCreationTransport.preparePlayback(url: url, format: inspection.format,
-                policy: asset.metadata.audio?.origin == .modelGenerated ? .generated : .original)
-            try audioCreationTransport.play()
-        } catch { report(error, context: "试听未开始；文件没有改变", contextCode: "state.context.auditionNotStarted") }
-    }
-
-    public func exportAudioCreationAsset(id: UUID, to url: URL, contextID: UUID, documentID: UUID) async {
-        guard contextID == audioCreationContextID, documentID == activeDocumentID, let store,
-              !isChangingProject, !closePending,
-              id == audioCreationSource?.id || audioCreationCandidates.contains(where: { $0.id == id }) else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do { try await store.exportAudioAsset(id: id, to: url) }
-        catch { report(error, context: "声音导出未完成，原件与已有目标未被覆盖", contextCode: "state.context.audioExportIncomplete") }
-    }
-
-    public var videoCreationCandidates: [ProjectAsset] {
-        guard let document = presentedDocument, document.kind == .video, let manifest else { return [] }
-        let jobs = Set(manifest.jobs.filter { $0.documentID == document.id }.map(\.id))
-        return manifest.assets.filter { $0.metadata.video != nil && $0.jobID.map(jobs.contains) == true }
-    }
-    public var videoConfigurationError: String? {
-        guard let value = videoCreationDraft else { return "请新建视频创作。" }
-        do {
-            _ = try value.makeRequest(capability: videoCapability)
-            _ = try value.selectedMemoryBudgetBytes()
-            return nil
-        } catch { return error.localizedDescription }
-    }
-    public var canGenerateVideoCreation: Bool {
-        creatorMode == .video && videoCreationDraft != nil && videoReference != nil && session?.videoBackendID != nil
-            && !isBusy && !isChangingProject && !closePending && !isRegisteringVideoModel && pendingSaves.isEmpty
-            && !showingAllArtworks && videoConfigurationError == nil
-    }
-    public func stopVideoPreview() {
+    private func stopVideoPreview() {
         videoPreviewIdentity = UUID()
         videoPreviewURL = nil
-        if let inspection = videoPreviewInspection {
-            inspection.cancel()
-            let preceding = videoPreviewDrain
-            videoPreviewDrain = Task {
-                if let preceding { await preceding.value }
-                _ = await inspection.result
-            }
-            videoPreviewInspection = nil
-        }
-    }
-
-    private func drainVideoPreview() async {
-        stopVideoPreview()
-        if let pending = videoPreviewDrain { await pending.value }
-    }
-
-    public var videoCreationSaveStatus: String {
-        videoCreationDraft?.revision == videoCreationPersistedRevision ? "创作条件已保存" : "创作条件尚未保存"
-    }
-
-    public func updateVideoCreationDraft(_ value: VideoCreationDraft, contextID: UUID, documentID: UUID,
-                                         navigationEpoch: UInt64) {
-        guard creatorMode == .video, navigationEpoch == self.navigationEpoch,
-              contextID == videoCreationContextID, documentID == activeDocumentID,
-              activeDocument?.videoCreation != nil, !isChangingProject, !closePending,
-              var previous = videoCreationDraft else { return }
-        // A native panel can cause a field to commit the same input again. Preserve
-        // the captured revision for a true no-op, but never for actual edits or ABA.
-        guard !previous.hasSameEditableRepresentation(as: value) else { return }
-        let decisions = previous.rejectedAssetIDs
-        previous = value
-        previous.rejectedAssetIDs = decisions
-        previous.revision = UUID()
-        videoCreationDraft = previous
-    }
-
-    private func queueVideoCreationSave(_ value: VideoCreationDraft, documentID: UUID,
-                                       store: ProjectStore) -> Task<ProjectManifest, Error> {
-        let preceding = videoCreationWriteTail
-        let context = videoCreationContextID
-        let write = Task { [self] in
-            if let preceding { await preceding.value }
-            guard self.store === store, context == videoCreationContextID else { throw CancellationError() }
-            let snapshot = await store.snapshot()
-            guard let current = snapshot.documents.first(where: { $0.id == documentID })?.videoCreation else {
-                throw ProjectStoreError.missingDocument
-            }
-            // A previously accepted decision cannot be overwritten by stale editor input.
-            guard current.rejectedAssetIDs == value.rejectedAssetIDs else {
-                throw ProjectStoreError.externalModification
-            }
-            let result: ProjectManifest
-            if current == value { result = snapshot }
-            else {
-                guard documentID == videoCreationDocumentID,
-                      current.revision == videoCreationPersistedRevision else {
-                    throw ProjectStoreError.externalModification
-                }
-                result = try await store.saveVideoCreation(value, documentID: documentID,
-                                                          expectedRevision: current.revision)
-            }
-            guard self.store === store, context == videoCreationContextID else { throw CancellationError() }
-            applyManifest(result)
-            if videoCreationDocumentID == documentID { videoCreationPersistedRevision = value.revision }
-            return result
-        }
-        videoCreationWriteTail = Task { _ = try? await write.value }
-        return write
-    }
-
-    private func flushVideoCreation(to store: ProjectStore) async throws {
-        guard let documentID = videoCreationDocumentID, documentID == activeDocumentID else { return }
-        repeat {
-            guard let value = videoCreationDraft else { return }
-            _ = try await queueVideoCreationSave(value, documentID: documentID, store: store).value
-            if videoCreationDraft?.revision == value.revision { return }
-        } while self.store === store && activeDocumentID == documentID
-    }
-
-    @discardableResult public func saveVideoCreation(contextID: UUID, documentID: UUID) async -> Bool {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID,
-              let store, !isChangingProject, !closePending else { return false }
-        do { try await flushVideoCreation(to: store); return true }
-        catch { report(error, context: "视频创作尚未保存，原件与输入均保留", contextCode: "state.context.videoCreationSavePending"); return false }
-    }
-
-    public func createVideoCreation() async {
-        guard navigationReady(), let store, !isChangingProject, !closePending else { return }
-        isChangingProject = true
-        defer { isChangingProject = false }
-        do {
-            stopVideoPreview()
-            try await prepareAudioNavigation()
-            try await flushDraft(to: store)
-            applyManifest(try await store.createVideoCreation(name: creationText("project.creation.video", "Video Creation")))
-            showingAllArtworks = false
-            loadActiveDocument()
-        } catch { audio?.resumeAdmissions(); report(error, context: "视频创作未能新建；已有作品未改变", contextCode: "state.context.videoCreationFailed") }
-    }
-
-    public func registerVideoModel(at url: URL) async {
-        guard let runtime = session, let validate = runtime.validateVideoModel,
-              !isBusy, !isChangingProject, !closePending, !isRegisteringVideoModel else {
-            reportIssue(WorkflowIssue("本地视频引擎尚未就绪或有任务正在运行；没有开始加载模型。", code: "state.notice.videoEngineNotReady"))
-            return
-        }
-        isRegisteringVideoModel = true
-        defer { isRegisteringVideoModel = false }
-        let context = videoCreationContextID
-        do {
-            let lease = try await access.acquire(selected: url)
-            do {
-                let reference = try await validate(lease.url)
-                guard context == videoCreationContextID, self.session?.videoBackendID == runtime.videoBackendID else {
-                    throw CancellationError()
-                }
-                await access.release(videoModelLease)
-                guard context == videoCreationContextID, self.session?.videoBackendID == runtime.videoBackendID,
-                      !isChangingProject, !closePending else { throw CancellationError() }
-                videoModelLease = lease; videoReference = reference
-                settings.set(lease.bookmark, forKey: "workbench.videoModelBookmark.v1")
-                videoModelStatus = "Wan2.1 T2V-1.3B · BF16 文本/扩散，FP32 解码 · 无音轨"; videoModelStatusCode = "state.status.wanChecked"
-            } catch { await access.release(lease); throw error }
-        } catch { report(error, context: "视频模型未能就绪，已有作品保持不变", contextCode: "state.context.videoModelUnavailable") }
-    }
-
-    public func generateVideoCreation(contextID: UUID, documentID: UUID) async {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID,
-              canGenerateVideoCreation, let value = videoCreationDraft,
-              let reference = videoReference, let store, let session,
-              let backendID = session.videoBackendID else { return }
-        let id = UUID()
-        let saved = queueVideoCreationSave(value, documentID: documentID, store: store)
-        activeJobIDs.insert(id)
-        liveStates[id] = .queued
-        phases[id] = "正在保存视频任务"; phaseCodes[id] = "savingVideoTask"
-        stopVideoPreview()
-        audioCreationTransport.stopPlayback()
-        audio?.transport.stopPlayback()
-        startPolling()
-        let preceding = admissionTail
-        videoAdmissionDocuments[id] = documentID
-        let admission = Task { [self] in
-            defer {
-                videoAdmissions.removeValue(forKey: id)
-                videoAdmissionDocuments.removeValue(forKey: id)
-            }
-            if let preceding { await preceding.value }
-            do {
-                try Task.checkCancellation()
-                _ = try await saved.value
-                try Task.checkCancellation()
-                let input = try value.makeRequest(capability: videoCapability)
-                let request = InferenceRequest(id: id, model: reference, input: .video(input),
-                                               memoryBudgetBytes: try value.selectedMemoryBudgetBytes(),
-                                               loadingSelection: .automatic)
-                await admit(request, documentID: documentID, savedDraft: saved, store: store,
-                            session: session, backendID: backendID)
-            } catch {
-                await removeActive(id)
-                phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id)
-                liveStates.removeValue(forKey: id)
-                report(error, context: "视频任务未提交，原输入和已有候选没有改变", contextCode: "state.context.videoTaskNotSubmitted")
-            }
-        }
-        videoAdmissions[id] = admission
-        admissionTail = admission
-        await admission.value
-    }
-
-    public func cancelVideoCreation(contextID: UUID, documentID: UUID) async {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID else { return }
-        let journalIDs = Set(documentJobs.map(\.id))
-        let ids = activeJobIDs.filter {
-            journalIDs.contains($0) || videoAdmissionDocuments[$0] == documentID
-        }
-        for id in ids { await cancel(id) }
-    }
-
-    public func mutateVideoCreationCandidate(_ action: VideoCreationCandidateAction,
-                                             contextID: UUID, documentID: UUID) async {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID,
-              activeDocument?.videoCreation != nil, let store, !isBusy,
-              !isChangingProject, !closePending else { return }
-        isChangingProject = true
-        defer { isChangingProject = false }
-        do {
-            try await flushVideoCreation(to: store)
-            let updated: ProjectManifest
-            switch action {
-            case .select(let id): updated = try await store.setSelectedAsset(id, documentID: documentID)
-            case .adopt(let id): updated = try await store.adoptAsset(id: id, documentID: documentID)
-            case .reject(let id, let rejected):
-                updated = try await store.setVideoCandidateRejected(id: id, rejected: rejected, documentID: documentID)
-            }
-            guard contextID == videoCreationContextID, self.store === store else { return }
-            applyManifest(updated)
-            videoCreationDraft = activeDocument?.videoCreation
-            videoCreationPersistedRevision = videoCreationDraft?.revision
-            selectedAssetID = activeDocument?.selectedAssetID
-            stopVideoPreview()
-        } catch { report(error, context: "候选选择未保存，原件与已有作品均保留", contextCode: "state.context.candidateSelectionSaveFailed") }
-    }
-
-    public func previewVideoAsset(id: UUID, contextID: UUID, documentID: UUID) async {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID,
-              !isBusy, !isChangingProject, !closePending, let store,
-              videoCreationCandidates.contains(where: { $0.id == id }) else { return }
-        stopVideoPreview()
-        let preview = videoPreviewIdentity
-        if let pending = videoPreviewDrain { await pending.value }
-        guard preview == videoPreviewIdentity, contextID == videoCreationContextID,
-              documentID == activeDocumentID, self.store === store, !isBusy,
-              !isChangingProject, !closePending else { return }
-        let inspection = Task { try await store.inspectVideoAsset(id: id) }
-        videoPreviewInspection = inspection
-        defer { if preview == videoPreviewIdentity { videoPreviewInspection = nil } }
-        do {
-            let url = try await inspection.value
-            guard contextID == videoCreationContextID, documentID == activeDocumentID, self.store === store,
-                  preview == videoPreviewIdentity, !isBusy, !isChangingProject, !closePending else { return }
-            audio?.transport.stopPlayback(); audioCreationTransport.stopPlayback()
-            videoPreviewURL = url
-        } catch { if preview == videoPreviewIdentity { report(error, context: "视频预览未打开；文件没有改变", contextCode: "state.context.videoPreviewNotOpened") } }
     }
 
     private func report(_ error: Error, context: String, contextCode: String? = nil, code: String? = nil) {

@@ -90,10 +90,13 @@ struct AudioCreationStoreTests {
         }
     }
 
-    @Test func emptyDraftRevisionAndFrozenSourceAreDurableAndCollisionSafe() async throws {
+    @Test(arguments: [AudioOperation.variation, .inpaint])
+    func emptyDraftRevisionAndFrozenSourceAreDurableAndCollisionSafe(_ operation: AudioOperation) async throws {
         try await withCreationFixture { root, project in
             let source = root.appendingPathComponent("outside.wav")
-            try tinyWAV(source)
+            let samples = (0..<882).map { Float($0 % 20) / 40 }
+            try AudioTestMedia.writePCM(to: source, samples: [samples, samples], sampleRate: 44_100,
+                                        bitDepth: 32, floatingPoint: true)
             let original = try Data(contentsOf: source)
             let store = try await ProjectStore.create(at: project, name: "source")
             let imported = try await store.importAudio(at: source, name: "source")
@@ -112,6 +115,8 @@ struct AudioCreationStoreTests {
             var draft = empty
             draft.revision = UUID(); draft.prompt = "e\u{301}"; draft.durationText = "unfinished"
             draft.strengthText = "0.5"
+            draft.operation = operation
+            draft.editRegion = operation == .inpaint ? .init(startFrame: 100, endFrame: 400) : nil
             let saved = try await store.saveAudioCreation(draft, documentID: document.id,
                                                           expectedRevision: empty.revision)
             #expect(saved.activeDocument?.audioCreation?.prompt.utf8.elementsEqual("e\u{301}".utf8) == true)
@@ -159,6 +164,10 @@ struct AudioCreationStoreTests {
             #expect(try Data(contentsOf: sentinel) == Data("keep".utf8))
             try FileManager.default.removeItem(at: await store.assetURL(for: asset))
             let audio = try draft.makeRequest(source: frozen)
+            #expect(audio.operation == operation && audio.durationSeconds == Double(882) / 44_100)
+            #expect(audio.diffusion?.strength == Float(0.5))
+            #expect(audio.editRegion == (operation == .inpaint ? AudioEditRegion(startFrame: 100, endFrame: 400) : nil))
+            #expect(frozen.sha256 == asset.metadata.audio?.contentSHA256)
             let request = InferenceRequest(id: runID,
                 model: .init(directory: URL(fileURLWithPath: "/fixture-model")), input: .audio(audio))
             let badSource = AudioSourceReference(url: frozen.url,
@@ -176,7 +185,10 @@ struct AudioCreationStoreTests {
             #expect(queued.jobs.last?.request == request)
             try await store.close()
             let reopened = try await ProjectStore.open(at: project)
-            #expect((await reopened.snapshot()).activeDocument?.audioCreation?.prompt == draft.prompt)
+            let savedManifest = await reopened.snapshot()
+            #expect(savedManifest.activeDocument?.audioCreation == draft)
+            #expect(savedManifest.jobs.last?.request == request)
+            #expect(savedManifest.activeDocument?.audioCreation?.prompt == draft.prompt)
             #expect(try Data(contentsOf: frozen.url) == original)
             try await reopened.close()
         }
@@ -231,6 +243,14 @@ struct AudioCreationStoreTests {
                                                           documentID: document.id)
             #expect((await store.snapshot()).activeDocument?.selectedAssetID == nil)
             _ = try await store.adoptAsset(id: asset.id, documentID: document.id)
+            for terminal in [JobState.cancelled, .failed] {
+                let attempt = InferenceRequest(model: request.model, input: request.input)
+                _ = try await store.enqueue(request: attempt, documentID: document.id)
+                let stopped = try await store.updateJob(id: attempt.id, state: terminal)
+                #expect(stopped.activeDocument?.adoptedAssetID == asset.id)
+                #expect(stopped.jobs.last?.state == terminal)
+                #expect(try Data(contentsOf: await store.assetURL(for: asset)) == bytes)
+            }
             _ = try await store.adoptAsset(id: nil, documentID: document.id)
 
             let inspection = try await store.inspectAudioAsset(id: asset.id)
