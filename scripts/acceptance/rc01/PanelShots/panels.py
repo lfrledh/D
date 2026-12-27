@@ -91,7 +91,7 @@ def link(scratch, build):
     require(scratch in debug.parents, "unexpected debug link")
     desc = json.loads((debug / "description.json").read_text())
     commands = {v["moduleName"]: v for v in desc["swiftCommands"].values()}
-    for name in ("UI", "DWorkbench", "DInference"):
+    for name in ("UI", "DDesign", "DWorkbench", "DInference"):
         require((debug / "Modules" / (name + ".swiftmodule")).exists(), "missing module " + name)
         if name == "DInference":
             continue
@@ -117,7 +117,7 @@ def link(scratch, build):
             objects.update(map(Path, commands[name]["objects"]))
         else:
             objects.update((debug / (name + ".build")).rglob("*.o"))
-    require({"UI", "DWorkbench", "DInference", "SwiftStreamingMarkdown", "MCP"} <= seen
+    require({"UI", "DDesign", "DWorkbench", "DInference", "SwiftStreamingMarkdown", "MCP"} <= seen
             and objects and all(p.is_file() and debug in p.resolve().parents for p in objects),
             "incomplete or mismatched SwiftPM objects")
     inputs = build / "objects.txt"

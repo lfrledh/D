@@ -4,6 +4,7 @@ import CryptoKit
 import QuartzCore
 import DWorkbench
 @testable import UI
+@testable import DDesign
 
 private struct Page {
     let c4: Int

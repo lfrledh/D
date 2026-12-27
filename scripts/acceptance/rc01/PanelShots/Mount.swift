@@ -6,6 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 @testable import DWorkbench
 @testable import UI
+@testable import DDesign
 
 // panels.py expands these anchors in the external build directory only. The
 // extensions below seed private presentation state before SwiftUI mounts it.
@@ -25,7 +26,7 @@ import UniformTypeIdentifiers
 // @source Quick/QuickGenerationView private struct QuickReferenceAdjustmentDetails:
 // @source Quick/QuickGenerationView private struct QuickInputImportIssueText:
 // @source Quick/QuickGenerationView struct QuickGenerationView:
-// @source Workflow/SharedLibraryBrowser private struct LibraryNavigationObserver:
+// @source Workflow/SharedLibraryBrowser struct LibraryNavigationObserver:
 // @source Workflow/SharedLibraryBrowser public final class SharedLibraryBrowserState
 // @source Workflow/SharedLibraryBrowser @MainActor enum SharedLibraryBrowserLogic
 // @source Workflow/SharedLibraryBrowser public struct SharedLibraryBrowser:

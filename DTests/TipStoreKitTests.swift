@@ -7,6 +7,7 @@ import StoreKitTest
 import DWorkbench
 import Testing
 @testable import UI
+@testable import DDesign
 import SwiftUI
 
 private typealias Transaction = StoreKit.Transaction

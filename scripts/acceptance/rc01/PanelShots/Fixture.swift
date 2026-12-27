@@ -2,6 +2,7 @@ import AppKit
 import DInference
 @testable import DWorkbench
 @testable import UI
+@testable import DDesign
 
 struct ShotError: Error, CustomStringConvertible {
     let description: String
