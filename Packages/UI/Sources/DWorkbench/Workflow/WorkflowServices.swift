@@ -1189,7 +1189,7 @@ import ImageIO
                     metadata: content.metadata, name: context.node.title, parents: content.parents,
                     operationID: context.node.operationID, stepID: context.stepID, request: content.request,
                     details: content.details, assetID: content.id, checkpoint: publicationCheckpoint,
-                    generatedPrompt: content.generatedPrompt)
+                    verifiedVideo: content.metadata.video, generatedPrompt: content.generatedPrompt)
             }
             pending.removeValue(forKey: context.stepID)
             imageCandidateParents.removeValue(forKey: context.stepID)

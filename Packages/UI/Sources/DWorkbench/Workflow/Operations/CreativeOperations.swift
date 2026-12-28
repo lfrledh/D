@@ -15,7 +15,7 @@ enum CreativeOperations {
             .init("alignment", "Alignment", .choice(["left", "center", "right"]), .text("center"))
         ]),
         image(CreativeImage.cutout, title: "Isolate foreground", fields: [])
-    ]
+    ] + video
 
     private static func image(_ id: String, title: String, fields: [WorkflowFieldDefinition]) -> WorkflowOperation {
         WorkflowOperation(definition: .init(id: id, effect: .assetPublication, title: title,

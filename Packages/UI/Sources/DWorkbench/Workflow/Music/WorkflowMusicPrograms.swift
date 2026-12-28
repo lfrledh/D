@@ -363,7 +363,7 @@ private func validatePolyphony(_ notes: [RenderNote]) throws {
     }
 }
 
-private func encodeFloat32WAV(samples: [Float], sampleRate: Int) throws -> Data {
+func encodeFloat32WAV(samples: [Float], sampleRate: Int) throws -> Data {
     try Task.checkCancellation()
     let dataByteCount = samples.count * MemoryLayout<Float>.size
     guard dataByteCount <= Int(UInt32.max) - 36 else { throw DIssue("WAV output is too large.", code: "workflow.validation.wavOutputSize") }

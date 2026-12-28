@@ -839,7 +839,9 @@ private enum VideoSafeFile {
 
     static func open(_ url: URL, maximumBytes: UInt64) throws -> Opened {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.lastPathComponent.isEmpty,
-              url.standardizedFileURL.path == url.path else {
+              // standardizedFileURL folds an existing /private/var into the /var symlink.
+              // Normalize lexically only. Every actual component is opened O_NOFOLLOW below.
+              url.standardized.path == url.path else {
             throw VideoInspectionError.unavailable("文件路径不安全", presentationCode: "media.video.unavailable.unsafeFilePath")
         }
         let components = url.path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)

@@ -295,10 +295,10 @@ private func videoRequest(width: Int, height: Int, frameCount: Int,
                  executionProfile: VideoExecutionCapability.wan21.profile)
 }
 
-private enum VideoTestMedia {
+enum VideoTestMedia {
     static func writeMP4(to url: URL, width: Int, height: Int, frameCount: Int,
                          frameRate: VideoFrameRate, presentationTimes: [CMTime]? = nil,
-                         endTime: CMTime? = nil, includeAudio: Bool = false) async throws {
+                         endTime: CMTime? = nil, includeAudio: Bool = false, toneHz: Double? = nil) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         var completed = false
@@ -344,7 +344,7 @@ private enum VideoTestMedia {
         var audioInput: AVAssetWriterInput?
         var audioSample: CMSampleBuffer?
         if includeAudio {
-            let audio = try makeSilentAudio(duration: CMTime(value: Int64(frameCount) * Int64(frameRate.denominator),
+            let audio = try makeAudio(toneHz: toneHz, duration: CMTime(value: Int64(frameCount) * Int64(frameRate.denominator),
                                                              timescale: frameRate.numerator))
             let input = AVAssetWriterInput(
                 mediaType: .audio,
@@ -371,7 +371,7 @@ private enum VideoTestMedia {
         guard times.count == frameCount else { throw FixtureError("时间戳数量错误") }
         for index in 0..<frameCount {
             try await waitUntilReady(videoInput, writer: writer, deadline: deadline)
-            let pixel = try pixelBuffer(width: width, height: height, value: UInt8(index * 31))
+            let pixel = try pixelBuffer(width: width, height: height, value: UInt8(truncatingIfNeeded: index * 31))
             guard adaptor.append(pixel, withPresentationTime: times[index]) else {
                 throw FixtureError(writer.error?.localizedDescription ?? "无法追加视频帧")
             }
@@ -449,7 +449,7 @@ private enum VideoTestMedia {
         }
     }
 
-    private static func makeSilentAudio(duration: CMTime) throws ->
+    private static func makeAudio(toneHz: Double?, duration: CMTime) throws ->
         (sample: CMSampleBuffer, format: CMAudioFormatDescription, sampleRate: Double) {
         let sampleRate = 48_000.0
         let frameCount = max(1, Int((CMTimeGetSeconds(duration) * sampleRate).rounded(.up)))
@@ -478,8 +478,12 @@ private enum VideoTestMedia {
         guard blockStatus == noErr, let block = optionalBlock else {
             throw FixtureError("无法创建音频数据：\(blockStatus)")
         }
-        let silence = Data(repeating: 0, count: byteCount)
-        let copyStatus = silence.withUnsafeBytes {
+        let waveform: [Int16] = (0..<frameCount).map { index in
+            guard let toneHz else { return 0 }
+            let phase = 2 * Double.pi * toneHz * Double(index) / sampleRate
+            return Int16(7_000 * sin(phase)).littleEndian
+        }
+        let copyStatus = waveform.withUnsafeBytes {
             CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block,
                                           offsetIntoDestination: 0, dataLength: byteCount)
         }
