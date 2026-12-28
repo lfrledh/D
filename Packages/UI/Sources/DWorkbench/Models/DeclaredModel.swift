@@ -1,6 +1,18 @@
 import Foundation
 import DInference
 
+public extension WorkflowModelKind {
+    init(engineTask task: EngineTask) {
+        self = switch task {
+        case .text: .text
+        case .image: .image
+        case .video: .video
+        case .music, .speech: .music
+        case .pitch: .pitch
+        }
+    }
+}
+
 /// Only a build-validated resource supplies operations. A document can reference
 /// one of these identifiers, never supply a new implementation or a schema.
 struct DeclaredModel: Sendable {
@@ -10,15 +22,7 @@ struct DeclaredModel: Sendable {
     var id: String { "d.engine." + task.rawValue + "." + model.id }
     var identity: String { kind.rawValue + ":" + model.executionRevision }
     var ordered: Bool { task == .text && schema.inputs["messages"] != nil }
-    var kind: WorkflowModelKind {
-        switch task {
-        case .text: .text
-        case .image: .image
-        case .video: .video
-        case .music, .speech: .music
-        case .pitch: .pitch
-        }
-    }
+    var kind: WorkflowModelKind { .init(engineTask: task) }
 
     var output: WorkflowDataKind {
         switch kind {
@@ -60,6 +64,7 @@ struct DeclaredModel: Sendable {
         .init(id: model.id, title: model.display.name, repository: model.repository, revision: model.revision,
               files: model.installationFiles, workflowProfileID: id, workflowIdentity: identity,
               preparation: model.requiresAssembly ? .required : .none, modelSpec: model.display.precision,
+              provenance: model.repository + "@" + model.revision,
               localPreparedOnly: model.assembly == .localComponentSet)
     }
 

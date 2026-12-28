@@ -97,6 +97,10 @@ public enum WorkflowModelRoutes {
     /// Fixed descriptive routes may be placed as drafts before installation.
     /// This lookup is not registration, readiness, or runtime admission.
     public static func draftChoice(operationID: String, modelID: String) -> WorkflowModelChoice? {
+        if let declaration = DeclaredModel.route(operationID) {
+            guard declaration.identity == modelID else { return nil }
+            return .init(id: modelID, kind: declaration.kind, displayName: declaration.model.display.name)
+        }
         if let module = CompiledTextRegistration.identity(modelID) {
             guard module.supportsOperation(operationID) else { return nil }
             return .init(id: modelID, kind: .text, displayName: module.title)

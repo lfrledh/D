@@ -7,8 +7,20 @@ import Testing
 
 @Suite(.serialized)
 struct ReleaseModelCatalogTests {
+    @Test func taskCategoryCoversEveryDeclaredInput() {
+        let expected: [EngineTask: WorkflowModelKind] = [
+            .text: .text, .image: .image, .video: .video, .music: .music, .speech: .music, .pitch: .pitch
+        ]
+        #expect(Set(expected.keys) == Set(EngineTask.allCases))
+        for task in EngineTask.allCases {
+            #expect(WorkflowModelKind(engineTask: task) == expected[task])
+        }
+    }
+
     @Test func imageDraftAndSelectionRespectTheInstalledAdapterContract() throws {
-        let images = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("image:") == true }
+        let catalog = try ModelCatalog.entries()
+        let images = try FrozenModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("image:") == true }
+        #expect(images.allSatisfy { catalog.contains($0) })
         #expect(images.count == 3)
         for entry in images {
             let identity = try #require(entry.workflowIdentity)
@@ -88,6 +100,15 @@ struct ReleaseModelCatalogTests {
             }
             let route = try #require(entry.workflowProfileID)
             let definition = try #require(WorkflowRegistry.standard.operation(route)?.definition)
+            if let declaration = DeclaredModel.route(route) {
+                // The request builder supplies automatic. A newly created draft
+                // must not freeze an inherited preference as a manual override.
+                let node = definition.makeNode()
+                #expect(node.parameters["loadingStrategy"] == nil)
+                #expect(node.parameters["memoryStrategySelection"] == nil)
+                #expect(node.parameters["modelID"] == .text(declaration.identity))
+                continue
+            }
             if entry.id == "swift-f0-0.1.2-cpu-v1" { continue }
             let node = definition.makeNode()
             #expect(node.parameters["loadingStrategy"] == .text("automatic")
@@ -119,7 +140,8 @@ struct ReleaseModelCatalogTests {
         let pin = resource.deletingPathExtension().appendingPathExtension("sha256")
         let digest = try String(contentsOf: pin, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let source = try FrozenModelCatalog.decode(Data(contentsOf: resource), expectedSHA256: digest)
-        #expect(try ModelCatalog.entries() == source)
+        #expect(try FrozenModelCatalog.entries() == source)
+        #expect(try ModelCatalog.entries() == source + DeclaredModel.entries())
     }
 
     @Test func catalogIntegrityIsIndependentOfReleaseCount() throws {
@@ -291,8 +313,28 @@ struct ReleaseModelCatalogTests {
             let entry = try #require(catalog.first { $0.id == module.id })
             #expect(module.matches(entry))
         }
-        let entries = catalog.filter { entry in !modules.contains { $0.id == entry.id } }
-        #expect(catalog.count == 20 + modules.count)
+        let frozen = try FrozenModelCatalog.entries()
+        let extras = DeclaredModel.supplied.filter { spec in !frozen.contains { $0.id == spec.id } }
+        let entries = frozen.filter { entry in !modules.contains { $0.id == entry.id } }
+        #expect(catalog.count == 20 + modules.count + extras.count)
+        #expect(frozen.allSatisfy { catalog.contains($0) })
+        for spec in extras {
+            let row = try #require(catalog.first { $0.id == spec.id })
+            #expect(row.repository == spec.repository && row.revision == spec.revision)
+            #expect(row.installationDeclaration == spec)
+            #expect(WorkbenchModelAvailability.offers(catalogID: row.id) == spec.offered)
+            for task in spec.tasks {
+                let model = DeclaredModel(model: spec, schema: task)
+                let draft = try #require(WorkflowModelRoutes.draftChoice(operationID: model.id, modelID: model.identity))
+                #expect(draft.kind == model.kind && draft.id == model.identity)
+                #expect(WorkflowModelRoutes.permitsSelection(operationID: model.id, modelID: model.identity) == spec.offered)
+                #expect(!WorkflowModelRoutes.permitsSelection(operationID: model.id, modelID: model.identity + "-wrong"))
+                #expect(WorkflowModelRoutes.draftChoice(operationID: model.id, modelID: model.identity + "-wrong") == nil)
+                let fixed = WorkflowModelSelectionTarget(graphID: UUID(), nodeID: UUID(), operationID: model.id,
+                    kind: model.kind, previousIdentity: model.identity)
+                #expect(throws: DIssue.self) { try fixed.validateSelection(model.identity + "-wrong") }
+            }
+        }
         #expect(Set(catalog.map(\.id)).count == catalog.count)
         #expect(entries.count == 20)
         #expect(Set(entries.map(\.id)).count == 20)

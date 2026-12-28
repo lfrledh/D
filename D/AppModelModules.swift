@@ -213,7 +213,7 @@ struct AppModelModules: Sendable {
                     videoAdapters.append(.init(profile: profile, validateModel: validate))
                 } else {
                     if schema.task == .pitch { pitchID = id }
-                    adapters.append(.init(kind: schema.task == .pitch ? .pitch : .music, modelRevision: spec.executionRevision,
+                    adapters.append(.init(kind: .init(engineTask: schema.task), modelRevision: spec.executionRevision,
                         operationID: operation, title: spec.display.name, backendID: id, validateModel: validate))
                 }
             }

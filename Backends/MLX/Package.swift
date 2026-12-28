@@ -46,6 +46,19 @@ let engineTargets: [Target] = try engines.map {
     return .target(name: $0.name, dependencies: dependencies, path: $0.path)
 }
 
+// Component fixtures stay in the owning engine. They do not need a symlink
+// into the historical integration suite or visibility into sibling implementations.
+let componentTests: [Target] = try engines.compactMap { entry in
+    let relative = String(entry.path.dropLast("Sources".count)) + "ComponentTests"
+    let directory = root.appendingPathComponent(relative)
+    guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
+    guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+        fatalError("Linked engine test directory")
+    }
+    return .testTarget(name: entry.name + "Tests", dependencies: [.target(name: entry.name)] + libraries,
+                       path: relative)
+}
+
 // Keep the Metal toolchain and remote dependencies out of the portable runtime package.
 let package = Package(
     name: "DMLXIntegration",
@@ -89,6 +102,6 @@ let package = Package(
             .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Tokenizers", package: "swift-transformers"),
         ] + adapters),
-    ] + engineTargets,
+    ] + engineTargets + componentTests,
     swiftLanguageModes: [.v6]
 )

@@ -391,9 +391,14 @@ struct ReleaseModelContractTests {
         let ids = Set(entries.compactMap { $0["id"] as? String })
         try #require(entries.count == ids.count)
         try Self.r51DecodeWithMatchingDigest(data)
+        let frozen = try FrozenModelCatalog.entries()
+        #expect(frozen.count == entries.count)
+        #expect(Set(frozen.map(\.id)) == ids)
         let loaded = try ModelCatalog.entries()
-        #expect(loaded.count == entries.count)
-        #expect(Set(loaded.map(\.id)) == ids)
+        let signed = try DeclaredModel.catalog.get().models
+        let expected = ids.union(signed.map(\.id))
+        #expect(loaded.count == expected.count)
+        #expect(Set(loaded.map(\.id)) == expected)
     }
 
     @Test func r51RejectsInvalidDevAccessWithMatchingDigest() throws {
