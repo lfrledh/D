@@ -12,7 +12,7 @@ done
 root="$(mktemp -d "$temp/declared.XXXXXXXX")"
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root/home" "$root/files"
-cp -R "$bin/UI_DWorkbench.bundle" "$root/"
+cp -R "$bin/UI_DWorkbench.bundle" "$bin/DPlatform_DLanguageResources.bundle" "$root/"
 python3 -B - "$root" <<'PY'
 import hashlib, json, pathlib, sys, uuid
 root = pathlib.Path(sys.argv[1])

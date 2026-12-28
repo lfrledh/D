@@ -5,6 +5,20 @@ import Testing
 
 @Suite("Pure chat context plan")
 struct ChatContextPlanTests {
+    @Test func diagnosticsUseThePackWithoutReinterpretingUserText() throws {
+        let key = "workflow.validation.inputNotReadyAtAddress"
+        let value = DIssue(port: "file", code: key, arguments: ["address": "a{port}"])
+        #expect(value.reason == "输入尚未就绪；地址 a{port}。")
+        #expect(value.errorDescription == "端口 file：输入尚未就绪；地址 a{port}。")
+        let args = ["causeCode": key, "cause.address": "a{port}"]
+        let outer = DIssue(code: "metadata.failure.startup", arguments: args)
+        #expect(outer.reason.hasSuffix(value.reason))
+        let raw = DIssue(code: "metadata.failure.startup", arguments: args, diagnosticCause: "raw {cause}")
+        #expect(raw.reason.hasSuffix("raw {cause}"))
+        #expect(raw.arguments == args)
+        #expect(try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(raw)) == raw)
+    }
+
     @Test func stableIssueArgumentsRoundTripWithoutChangingLegacyDiagnostics() throws {
         let raw = "Original diagnostic bytes"
         let issue = DIssue(raw, port: "user-port", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "2049", "limit": "2048"])

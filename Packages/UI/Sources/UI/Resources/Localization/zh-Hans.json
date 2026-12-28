@@ -8118,6 +8118,7 @@
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source": "此版本的模型卡标注 Apache-2.0。",
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose": "将文字转换为语音。",
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.memory": "完整模型的内存需求尚未实测。",
-    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU"
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU",
+    "error.portDiagnostic": "端口 {port}：{reason}"
   }
 }

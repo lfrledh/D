@@ -25,6 +25,11 @@ let inspectors: [Target] = try FileManager.default.contentsOfDirectory(atPath: e
     return .target(name: "DFile" + String(file.dropLast(6)), dependencies: ["DCore"], path: "Engines/" + id + "/Inspection")
 }
 
+// UI and diagnostic snapshots use one set of built-in packs. No UI dependency.
+let languages = "Packages/UI/Sources/UI/Resources/Localization"
+let packs = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(languages).path)
+    .filter { $0.hasSuffix(".json") && $0 != "WorkbenchFeatureHelp.json" }.sorted()
+
 // The new runtime has no MLX, UI, network, or model-weight dependency.
 // The image workbench lives in Packages/UI; the app injects the MLX integration.
 let package = Package(
@@ -37,7 +42,9 @@ let package = Package(
         .library(name: "DRuntime", targets: ["DRuntime"]),
     ] + inspectors.map { .library(name: $0.name, targets: [$0.name]) },
     targets: [
-        .target(name: "DCore"),
+        .target(name: "DLanguageResources", path: languages, exclude: ["WorkbenchFeatureHelp.json"],
+                resources: packs.map { .process($0) }),
+        .target(name: "DCore", dependencies: ["DLanguageResources"]),
         .target(name: "DInstallation", dependencies: ["DCore"] + inspectors.map { .target(name: $0.name) },
                 path: "Engines/_host/InspectionIndex"),
         .target(name: "DInference"),

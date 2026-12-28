@@ -8118,6 +8118,7 @@
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source": "The model card for this revision lists Apache-2.0.",
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose": "Convert text to speech.",
     "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.memory": "Memory use has not been measured with the full model.",
-    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU"
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU",
+    "error.portDiagnostic": "Port {port}: {reason}"
   }
 }

@@ -1,3 +1,4 @@
+import DCore
 import Darwin
 import Foundation
 
@@ -265,7 +266,7 @@ package enum LanguagePackCodec {
             }
             let nameStart = value.index(after: index)
             let name = String(value[nameStart..<close])
-            guard isPlaceholderName(name), !name.contains("{") else {
+            guard BuiltInText.isPlaceholderName(name), !name.contains("{") else {
                 throw LanguagePackValidationError.invalidPlaceholder(key)
             }
             names.insert(name)
@@ -275,25 +276,7 @@ package enum LanguagePackCodec {
     }
 
     package static func render(_ template: String, arguments: [String: String]) -> String {
-        guard !arguments.isEmpty else { return template }
-        var result = ""
-        var index = template.startIndex
-        while index < template.endIndex {
-            guard template[index] == "{", let close = template[index...].firstIndex(of: "}") else {
-                result.append(template[index])
-                index = template.index(after: index)
-                continue
-            }
-            let nameStart = template.index(after: index)
-            let name = String(template[nameStart..<close])
-            if isPlaceholderName(name), let replacement = arguments[name] {
-                result.append(replacement)
-            } else {
-                result.append(contentsOf: template[index...close])
-            }
-            index = template.index(after: close)
-        }
-        return result
+        BuiltInText.render(template, arguments: arguments)
     }
 
     private static func isNamedKey(_ key: String) -> Bool {
@@ -306,12 +289,4 @@ package enum LanguagePackCodec {
         }
     }
 
-    private static func isPlaceholderName(_ name: String) -> Bool {
-        guard let first = name.utf8.first,
-              (65 ... 90).contains(first) || (97 ... 122).contains(first) || first == 95 else { return false }
-        return name.utf8.dropFirst().allSatisfy { byte in
-            (65 ... 90).contains(byte) || (97 ... 122).contains(byte) ||
-            (48 ... 57).contains(byte) || byte == 95 || byte == 45 || byte == 46
-        }
-    }
 }
