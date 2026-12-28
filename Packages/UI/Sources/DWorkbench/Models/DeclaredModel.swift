@@ -62,7 +62,9 @@ struct DeclaredModel: Sendable {
                   .init(path: $0.path, size: $0.size, sha256: $0.sha256,
                         digestAlgorithm: $0.digestAlgorithm == .gitBlobSHA1 ? .gitBlobSHA1 : .sha256,
                         sourceRepository: $0.repository, sourceRevision: $0.revision)
-              }, workflowProfileID: id, workflowIdentity: identity, modelSpec: model.display.precision)
+              }, workflowProfileID: id, workflowIdentity: identity,
+              preparation: model.preparation.contains(where: { $0.residency == nil }) ? .required : .none,
+              modelSpec: model.display.precision)
     }
 
     static func entries() throws -> [ModelCatalogEntry] {

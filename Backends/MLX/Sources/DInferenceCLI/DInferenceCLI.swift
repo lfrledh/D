@@ -166,13 +166,14 @@ struct DInferenceCLI {
                                 recorder: LifecycleRecorder,
                                 control: ExecutionControl,
                                 imageBackend: MLXImageBackend?) async -> CLIRunReport {
-        let request = makeRequest(options: options)
+        let runID = options.singingDecodedRequest?.id ?? UUID()
         let started = ProcessInfo.processInfo.systemUptime
-        var report = CLIRunReport(iteration: iteration, runID: request.id, startedAt: Date())
-        report.request = request
-        CLIOutput.diagnostic("Run \(iteration)/\(options.repeatCount): \(request.id)")
+        var report = CLIRunReport(iteration: iteration, runID: runID, startedAt: Date())
+        CLIOutput.diagnostic("Run \(iteration)/\(options.repeatCount): \(runID)")
 
         do {
+            let request = try makeRequest(options: options, id: runID)
+            report.request = request
             let run = try await runtime.submit(request, backendID: options.backendID)
             await control.activate(run)
             var outputFailure: String?
@@ -273,7 +274,7 @@ struct DInferenceCLI {
             report.artifactCleanupError = error.localizedDescription
             CLIOutput.diagnostic("Artifact cleanup failed: \(error.localizedDescription)")
         }
-        report.lifecycle = await recorder.take(for: request.id)
+        report.lifecycle = await recorder.take(for: runID)
         report.elapsedSeconds = ProcessInfo.processInfo.systemUptime - started
         let outputCount = options.capability == .text
             ? "\(report.chunkCount) chunks" : "\(report.artifacts.count) artifacts"
@@ -284,7 +285,7 @@ struct DInferenceCLI {
         return report
     }
 
-    private static func makeRequest(options: CLIOptions) -> InferenceRequest {
+    private static func makeRequest(options: CLIOptions, id: UUID = UUID()) throws -> InferenceRequest {
         let input: InferenceInput
         switch options.capability {
         case .text:
@@ -318,7 +319,7 @@ struct DInferenceCLI {
             // The strict wire decoder created this immutable value before backend setup.
             return options.singingDecodedRequest!
         }
-        return InferenceRequest(
+        return try InferenceRequest.freeze(id: id,
             model: ModelReference(directory: URL(fileURLWithPath: options.model), revision: options.revision),
             input: input)
     }

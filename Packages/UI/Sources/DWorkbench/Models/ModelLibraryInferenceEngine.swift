@@ -16,8 +16,7 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
             // digest). The backend always receives the pinned execution lease.
             let actualModel = ModelReference(directory: lease.reference.directory, revision: request.model.revision,
                                              installationID: lease.modelID.rawValue)
-            let executionRequest = InferenceRequest(id: request.id, model: actualModel, input: request.input,
-                memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
+            let executionRequest = try request.bindingExecutionFiles(actualModel)
             let preparation = try await library.preparationIdentity(for: lease)
             let run = try await base.submit(executionRequest, backendID: backendID)
             return wrap(run, lease: lease, original: request, execution: executionRequest, preparation: preparation)

@@ -1,5 +1,6 @@
 import CryptoKit
 import Darwin
+import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -29,6 +30,30 @@ struct ReleaseModelCatalogTests {
                 if other.workflowProfileID != route {
                     #expect(throws: DIssue.self) { try free.validateSelection(otherID) }
                 }
+            }
+        }
+    }
+
+    @Test func declarationsSeparateAcquisitionFromOptionalResidency() throws {
+        let declarations = try DeclaredModel.catalog.get().models
+        let required = declarations.filter { $0.preparation.contains { $0.residency == nil } }
+        let seed = try #require(declarations.first)
+        var fixture = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(seed)) as? [String: Any])
+        for conditional in [false, true] {
+            var conversion: [String: Any] = ["engine": "test", "converter": "fixture", "version": 1]
+            if conditional { conversion["residency"] = "low" }
+            fixture["preparation"] = [conversion]
+            let bytes = try JSONSerialization.data(withJSONObject: fixture)
+            let example = try JSONDecoder().decode(EngineDeclaration.self, from: bytes)
+            let entry = DeclaredModel(model: example, schema: try #require(example.tasks.first)).entry
+            #expect(entry.preparation == (conditional ? .none : .required))
+        }
+        for declaration in declarations {
+            for task in declaration.tasks {
+                let projection = DeclaredModel(model: declaration, schema: task).entry
+                #expect(projection.preparation == (required.contains(declaration) ? .required : .none))
+                #expect(projection.revision == declaration.revision)
+                #expect(projection.workflowIdentity?.hasSuffix(":" + declaration.executionRevision) == true)
             }
         }
     }

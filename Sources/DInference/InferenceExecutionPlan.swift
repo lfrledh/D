@@ -58,8 +58,8 @@ public extension InferenceRequest {
             changed = .video(value)
         default: throw InferenceFailure.invalidRequest("Unsupported execution organization.")
         }
-        return .init(id: id, model: model, input: changed, memoryBudgetBytes: memoryBudgetBytes,
-                     priority: priority, loadingSelection: nil)
+        return try Self.freeze(id: id, model: model, input: changed, memoryBudgetBytes: memoryBudgetBytes,
+                               priority: priority, loadingSelection: nil)
     }
 
     var explicitLowMemoryMethod: LowMemoryMethod? {

@@ -76,8 +76,7 @@ public actor InferenceRuntime: InferenceEngine {
         let admitted: InferenceRequest
         if backend is any DeclaredEngineBackend, request.memoryBudgetBytes == nil {
             // Resolve the host default only on the execution copy, including pressure retries.
-            admitted = .init(id: request.id, model: request.model, input: request.input, memoryBudgetBytes: budget,
-                             priority: request.priority, loadingSelection: request.loadingSelection)
+            admitted = try request.resolvingDefaultBudget(budget)
         } else { admitted = request }
         guard backend.descriptor.capabilities.contains(request.input.capability) else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
@@ -302,9 +301,7 @@ public actor InferenceRuntime: InferenceEngine {
                           !preparedModel.preparationIdentity.isEmpty else {
                         throw InferenceFailure.invalidRequest("Model preparation changed the exact revision or omitted its identity.")
                     }
-                    executionRequest = InferenceRequest(id: entry.request.id, model: preparedModel.reference,
-                        input: entry.request.input, memoryBudgetBytes: entry.request.memoryBudgetBytes,
-                        priority: entry.request.priority, loadingSelection: entry.request.loadingSelection)
+                    executionRequest = try entry.request.bindingExecutionFiles(preparedModel.reference)
                     if let originalPlan = chosenPlan, let planner = entry.backend as? any InferenceExecutionPlanning {
                         // Never replace the approved source seal with a new baseline.
                         try await planner.validate(originalPlan, for: entry.request)

@@ -65,7 +65,7 @@ public enum InferenceLoadingSelection: String, Sendable, Codable { case automati
 
 public struct InferenceRequest: Sendable, Codable, Equatable, Identifiable {
     public let id: UUID
-    public let model: ModelReference
+    public private(set) var model: ModelReference
     public private(set) var input: InferenceInput
     public func replacingInput(_ value: InferenceInput) -> Self {
         var copy = self
@@ -89,6 +89,38 @@ public struct InferenceRequest: Sendable, Codable, Equatable, Identifiable {
         self.memoryBudgetBytes = memoryBudgetBytes
         self.priority = priority
         self.loadingSelection = loadingSelection
+    }
+
+    /// The application freezes each new run once, before it can acquire input
+    /// leases or emit partial results. Decoding an existing record never calls this.
+    public static func freeze(id: UUID = UUID(), model: ModelReference, input: InferenceInput,
+                              memoryBudgetBytes: UInt64? = nil, priority: InferenceAdmissionPriority? = nil,
+                              loadingSelection: InferenceLoadingSelection? = nil) throws -> Self {
+        let request = InferenceRequest(id: id, model: model, input: input,
+                                       memoryBudgetBytes: memoryBudgetBytes, priority: priority,
+                                       loadingSelection: loadingSelection)
+        try request.validate()
+        return request
+    }
+
+    /// A host can supply a default to the execution copy only. A frozen explicit
+    /// budget is never replaced, including on a retry or a different installation.
+    public func resolvingDefaultBudget(_ bytes: UInt64) throws -> Self {
+        guard memoryBudgetBytes == nil else { return self }
+        return try Self.freeze(id: id, model: model, input: input, memoryBudgetBytes: bytes,
+                               priority: priority, loadingSelection: loadingSelection)
+    }
+
+    /// Only a lease holder can admit the resulting value. A verified copy may have
+    /// a different location and installation ID, never a different revision or input.
+    public func bindingExecutionFiles(_ verified: ModelReference) throws -> Self {
+        guard verified.revision == model.revision else {
+            throw InferenceFailure.inputIntegrityChanged("The execution revision changed")
+        }
+        var bound = self
+        bound.model = verified
+        try bound.validate()
+        return bound
     }
 
     /// Common validation only. Backends must also validate architecture and capabilities.

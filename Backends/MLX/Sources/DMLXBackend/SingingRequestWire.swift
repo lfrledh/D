@@ -41,11 +41,9 @@ public enum SingingRequestWire {
                 vowelIndices: anchors,
                 vocoder: vocoder,
                 qualification: qualification)
-            let request = InferenceRequest(
+            return try InferenceRequest.freeze(
                 id: runID, model: model, input: .singing(singing),
                 memoryBudgetBytes: memoryBudgetBytes)
-            try request.validate()
-            return request
         } catch let failure as InferenceFailure {
             throw failure
         } catch {

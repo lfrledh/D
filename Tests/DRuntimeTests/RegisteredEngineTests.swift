@@ -107,6 +107,33 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    @Test(arguments: EngineTask.allCases)
+    func frozenLeasesOnlyChangeExecutionFiles(task: EngineTask) throws {
+        let fixture = try Fixture(task)
+        let value = try fixture.request()
+        let original = try InferenceRequest.freeze(id: value.id, model: value.model, input: value.input,
+            memoryBudgetBytes: 136, priority: .background, loadingSelection: .automatic)
+        let copy = ModelReference(directory: fixture.model.directory.appendingPathComponent("copy"),
+                                  revision: revision, installationID: UUID())
+        let prepared = try original.bindingExecutionFiles(copy)
+        #expect(prepared.model == copy && original.model == fixture.model)
+        #expect(prepared.input == original.input && prepared.id == original.id)
+        #expect(prepared.priority == .background && prepared.memoryBudgetBytes == 136)
+        #expect(prepared.loadingSelection == .automatic)
+        #expect(try original.resolvingDefaultBudget(7) == original)
+        let unspecified = try InferenceRequest.freeze(id: original.id, model: original.model, input: original.input,
+            priority: .background, loadingSelection: .automatic)
+        #expect(try unspecified.resolvingDefaultBudget(136) == original)
+        #expect(unspecified.memoryBudgetBytes == nil)
+        #expect(throws: InferenceFailure.self) { try unspecified.resolvingDefaultBudget(0) }
+        #expect(throws: InferenceFailure.self) {
+            try original.bindingExecutionFiles(.init(directory: copy.directory, revision: revision + "changed"))
+        }
+        #expect(throws: InferenceFailure.self) {
+            try InferenceRequest.freeze(model: fixture.model, input: value.input, memoryBudgetBytes: 0)
+        }
+    }
+
     @Test(arguments: [false, true])
     func prepareOnSameInstallationPreservesSelection(explicit: Bool) async throws {
         let value = try Fixture(.music)

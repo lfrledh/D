@@ -185,9 +185,8 @@ public final class ProjectSession {
                 try Task.checkCancellation()
                 guard self.audio?.contextID == contextID, activeDocumentID == documentID else { throw CancellationError() }
                 let saved = Task<ProjectManifest, Error> { await store.snapshot() }
-                let request = InferenceRequest(id: id, model: reference, input: .pitch(input))
-                await admit(request, documentID: documentID, savedDraft: saved, store: store,
-                            session: session, backendID: backendID)
+                await admit(id: id, model: reference, input: .pitch(input), documentID: documentID,
+                            savedDraft: saved, store: store, session: session, backendID: backendID)
             } catch {
                 let cancelled = error is CancellationError
                 await removeActive(id); phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id); liveStates.removeValue(forKey: id)
@@ -2718,9 +2717,9 @@ public final class ProjectSession {
                         executionProfile: ImageExecutionCapability.referenceKlein4B.profile, referenceImage: pixels,
                         loadingStrategy: input.loadingStrategy)
                 } else { frozenInput = input }
-                let request = InferenceRequest(id: id, model: reference, input: .image(frozenInput),
-                    loadingSelection: frozenInput.loadingStrategy == .ssdLayered ? nil : .automatic)
-                await admit(request, documentID: documentID, savedDraft: savedDraft, store: store, session: session,
+                await admit(id: id, model: reference, input: .image(frozenInput),
+                            loadingSelection: frozenInput.loadingStrategy == .ssdLayered ? nil : .automatic,
+                            documentID: documentID, savedDraft: savedDraft, store: store, session: session,
                             imageReferenceAssetID: referenceID)
             } catch {
                 let cancelled = error is CancellationError && cancellationRequests.contains(id)
@@ -2735,15 +2734,16 @@ public final class ProjectSession {
         await admission.value
     }
 
-    private func admit(_ request: InferenceRequest, documentID: UUID,
+    private func admit(id: UUID, model: ModelReference, input: InferenceInput,
+                       loadingSelection: InferenceLoadingSelection? = nil, documentID: UUID,
                        savedDraft: Task<ProjectManifest, Error>, store: ProjectStore, session: WorkbenchSession,
                        backendID: String? = nil, imageReferenceAssetID: UUID? = nil) async {
         do {
             let saved = try await savedDraft.value
             applyManifest(saved)
+            let request = try InferenceRequest.freeze(id: id, model: model, input: input, loadingSelection: loadingSelection)
             let capturedVideo: ProjectDocument?
-            if case .video = request.input { capturedVideo = saved.documents.first { $0.id == documentID } }
-            else { capturedVideo = nil }
+            if case .video = input { capturedVideo = saved.documents.first { $0.id == documentID } } else { capturedVideo = nil }
             applyManifest(try await store.enqueue(request: request, documentID: documentID,
                                                  capturedVideoDocument: capturedVideo,
                                                  capturedImageReferenceAssetID: imageReferenceAssetID))
@@ -2776,18 +2776,18 @@ public final class ProjectSession {
             }
             if cancellationRequests.contains(run.id) { await run.cancel() }
         } catch {
-            if error is CancellationError, cancellationRequests.contains(request.id),
-               (await store.snapshot()).jobs.contains(where: { $0.id == request.id }) {
-                await finish(id: request.id, outcome: .cancelled, store: store)
+            if error is CancellationError, cancellationRequests.contains(id),
+               (await store.snapshot()).jobs.contains(where: { $0.id == id }) {
+                await finish(id: id, outcome: .cancelled, store: store)
                 return
             }
             let failure = (error as? InferenceFailure) ?? .backendFailed(error.localizedDescription)
-            if (await store.snapshot()).jobs.contains(where: { $0.id == request.id }) {
-                await finish(id: request.id, outcome: .failed(failure), store: store)
+            if (await store.snapshot()).jobs.contains(where: { $0.id == id }) {
+                await finish(id: id, outcome: .failed(failure), store: store)
             } else {
-                await removeActive(request.id)
-                phases.removeValue(forKey: request.id); phaseCodes.removeValue(forKey: request.id)
-                liveStates.removeValue(forKey: request.id)
+                await removeActive(id)
+                phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id)
+                liveStates.removeValue(forKey: id)
                 report(error, context: "任务未能保存，因此没有开始生成", contextCode: "state.context.jobSavePreventedGeneration")
             }
         }

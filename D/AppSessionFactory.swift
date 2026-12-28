@@ -151,7 +151,7 @@ enum AppSessionFactory {
                     revision: AudioBackendConfiguration.registeredModelRevision)
                 let request = AudioRequest(operation: .generate, prompt: "Model registration",
                                            durationSeconds: 6, seed: 42, steps: 8)
-                _ = try await audioBackend.estimate(InferenceRequest(model: reference, input: .audio(request)))
+                _ = try await audioBackend.estimate(InferenceRequest.freeze(model: reference, input: .audio(request)))
                 return reference
             }
         } else {
@@ -163,7 +163,7 @@ enum AppSessionFactory {
                 let reference = ModelReference(directory: directory, revision: MRT2BackendConfiguration.registeredModelRevision)
                 let audio = AudioRequest(prompt: "Model registration", seed: 42,
                                          noteSequence: .init(durationFrames: 100, notes: nil))
-                _ = try await musicBackend.inspectForRegistration(InferenceRequest(model: reference, input: .audio(audio)))
+                _ = try await musicBackend.inspectForRegistration(InferenceRequest.freeze(model: reference, input: .audio(audio)))
                 return reference
             }
         } else { validateMusicModel = nil }
@@ -172,7 +172,7 @@ enum AppSessionFactory {
             validateVideoModel = { directory in
                 let reference = ModelReference(directory: directory, revision: VideoBackendConfiguration.revision)
                 let video = try VideoCreationDraft(prompt: "Model registration").makeRequest()
-                _ = try await videoBackend.estimate(InferenceRequest(model: reference, input: .video(video)))
+                _ = try await videoBackend.estimate(InferenceRequest.freeze(model: reference, input: .video(video)))
                 return reference
             }
         } else { validateVideoModel = nil }
@@ -201,7 +201,7 @@ enum AppSessionFactory {
             validateModel: { directory in
                 // Registration checks layout and configuration without loading weights.
                 // Actual execution still verifies the complete fixed model SHA-256 manifest.
-                let request = InferenceRequest(model: ModelReference(directory: directory), input: .image(
+                let request = try InferenceRequest.freeze(model: ModelReference(directory: directory), input: .image(
                     ImageModelProfile.flux2Klein.request(prompt: "Model registration", seed: 0)))
                 _ = try await backend.inspectForRegistration(request)
             }, textBackendID: textBackend.descriptor.id, validateTextModel: { directory in
@@ -209,7 +209,7 @@ enum AppSessionFactory {
                 guard let revision = reference.revision, WorkbenchModelAvailability.offers(configurationIdentity: "text:" + revision) else {
                     throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
                 }
-                _ = try await textBackend.inspectForRegistration(InferenceRequest(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
+                _ = try await textBackend.inspectForRegistration(InferenceRequest.freeze(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
                     execution: .init(profile: textBackend.executionCapability.profile, maximumPromptTokens: 2048)))))
                 return reference
             }, previewTextTemplate: { model, request in

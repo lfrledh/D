@@ -443,7 +443,7 @@ public enum ChatTemplatePreviewProvider {
             maximumPromptTokens: request.execution?.maximumPromptTokens ?? 32_768,
             maximumOutputTokens: max(8_192, request.maxTokens), profile: TextExecutionCapability.qwen35VLMProfile)
         let inventory = try QwenVLMModelInventory.inspect(
-            InferenceRequest(model: model, input: .text(request)), capability: capability)
+            InferenceRequest.freeze(model: model, input: .text(request)), capability: capability)
         return try await preview(inventory: inventory, request: request)
     }
 

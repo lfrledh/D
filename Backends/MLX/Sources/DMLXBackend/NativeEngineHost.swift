@@ -94,7 +94,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
             let scoped = ModelReference(directory: request.model.directory, revision: spec.executionRevision,
                                         installationID: request.model.installationID)
             let budget = request.memoryBudgetBytes ?? defaultBudget
-            return InferenceRequest(id: request.id, model: scoped, input: .declared(call),
+            return try InferenceRequest.freeze(id: request.id, model: scoped, input: .declared(call),
                 memoryBudgetBytes: budget, priority: request.priority, loadingSelection: request.loadingSelection)
         }
     }

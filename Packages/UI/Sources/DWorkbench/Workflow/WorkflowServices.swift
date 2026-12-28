@@ -941,7 +941,7 @@ import ImageIO
             presencePenalty: p["presencePenalty"]?.decimal.map(Float.init),
             repetitionPenalty: p["repetitionPenalty"]?.decimal.map(Float.init))
         try capability?.validate(input)
-        let request = InferenceRequest(id: context.stepID, model: binding.reference, input: .text(input),
+        let request = try InferenceRequest.freeze(id: context.stepID, model: binding.reference, input: .text(input),
             memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
             priority: backgroundLanguageAdmission ? .background : nil,
             loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
@@ -1113,7 +1113,7 @@ import ImageIO
         let budget = try context.node.operationID == "d.video.generate"
             ? WorkflowVideoDraftParameters.memoryBudgetBytes(context.node.parameters)
             : WorkflowLanguageMessageForm.memoryBudgetBytes(context.node.parameters)
-        let request = InferenceRequest(id: context.stepID, model: binding.reference, input: input,
+        let request = try InferenceRequest.freeze(id: context.stepID, model: binding.reference, input: input,
             memoryBudgetBytes: budget,
             loadingSelection: context.node.parameters["loadingStrategy"]?.string == "automatic" || context.node.parameters["memoryStrategySelection"]?.string == "automatic" ? .automatic : nil)
         let (result, _) = try await infer(request, binding: binding)
@@ -1368,7 +1368,7 @@ import ImageIO
                         autoFit: autoFit, quick: quick)
                     guard let recipe = binding.imageRecipe else { throw DIssue("此图像实现缺少执行配方。", code: "workflow.issue.imageRecipeMissing") }
                     let input = try recipe.request(node: context.node, prompt: prompt, seed: UInt64(old.seed)!, references: prepared.inputs)
-                    let request = InferenceRequest(id: attempt, model: binding.reference, input: .image(input),
+                    let request = try InferenceRequest.freeze(id: attempt, model: binding.reference, input: .image(input),
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
                         loadingSelection: p["loadingStrategy"]?.string == "automatic" ? .automatic : nil)
                     try checkCancellation()

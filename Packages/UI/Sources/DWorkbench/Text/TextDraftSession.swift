@@ -91,9 +91,8 @@ public final class TextDraftSession {
             execution: TextExecutionSelection(profile: settings.profile,
                                               maximumPromptTokens: settings.maximumPromptTokens),
             loadingStrategy: loadingStrategy)
-        let request = InferenceRequest(model: model, input: .text(textRequest),
+        let request = try InferenceRequest.freeze(model: model, input: .text(textRequest),
             memoryBudgetBytes: memoryBudgetBytes, loadingSelection: loadingSelection)
-        try request.validate()
 
         candidate = nil
         executionRecord = nil

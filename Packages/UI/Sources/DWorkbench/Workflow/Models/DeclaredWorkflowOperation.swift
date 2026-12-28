@@ -125,7 +125,7 @@ extension DeclaredModel {
             values["tools"] = tools.map(EngineInputValue.tool)
         }
         let invocation = try model.invocation(for: task, inputs: values, parameters: parameters(node), outputDirectory: directory)
-        return InferenceRequest(id: context.stepID, model: binding.reference,
+        return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,
                                 input: .declared(invocation), loadingSelection: .automatic)
     }
 }
