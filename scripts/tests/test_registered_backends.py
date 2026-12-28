@@ -14,7 +14,18 @@ class RegisteredBackends(unittest.TestCase):
     def test_r51_runtime_reservations_and_factory_names(self):
         engines = compiler["RESERVED_BACKEND_IDS"]
         self.assertIsInstance(engines, frozenset)
-        self.assertEqual(len(engines), 14)
+        # Freeze the original identities, not the maximum number of engines.
+        # Reservations for additional packages must still agree exactly with
+        # the descriptors discovered independently below.
+        release = {
+            "mlx.text", "mlx.vlm.qwen35", "mlx.image.flux2-klein", "mlx.image.flux2-dev",
+            "mlx.audio.sa3", "mlx.audio.mrt2", "mlx.audio.ace15xl", "cpu.pitch.swift-f0",
+            "mlx.video.wan21", "mlx.video.external",
+            "local.video.minimax-h3-fl2va-bf16-full-v1", "local.video.ltx-2.3-dev-bf16-full-v1",
+            "local.video.ltx-2.3-dev-q8-gemma3-q4-test-v1", "local.video.ltx-2.5-dev-bf16-full-v1",
+        }
+        self.assertEqual(len(release), 14)
+        self.assertLessEqual(release, engines)
         self.assertLessEqual({"mlx.text", "mlx.vlm.qwen35", "mlx.image.flux2-klein"}, engines)
         self.assertIn("qwen2", compiler["FACTORIES"])
         # Compare against actual backend declarations, not a second list of IDs.
