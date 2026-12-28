@@ -17,7 +17,18 @@ struct ModelNodeCatalogTests {
         #expect(!all.contains { $0.id == "audio.singing.qixuan" })
         #expect(!WorkbenchModelAvailability.offers(descriptorID: "audio.singing.qixuan"))
         #expect(Set(all.map(\.id)).count == all.count)
-        let added = Set(ReleaseModelDescriptors.entries.map(\.id))
+        let supplemental = Set(DeclaredModel.routes.map { $0.model.id })
+        #expect(ModelNodeCatalog.supplementalIDs == supplemental)
+        for route in DeclaredModel.routes {
+            let descriptor = all.first { $0.id == route.model.id }
+            #expect(descriptor?.revision == route.model.revision)
+            #expect(descriptor?.modelIdentity == route.model.repository)
+            #expect(descriptor?.evidencePaths.isEmpty == false)
+            #expect(descriptor?.operations.map(\.id).filter { $0 == route.id }.count == 1)
+            #expect(descriptor.flatMap { WorkflowModelRoutes.declaredIdentity(for: $0, kind: route.kind) } == route.identity)
+            #expect(WorkbenchModelAvailability.offers(descriptorID: route.model.id) == route.model.offered)
+        }
+        let added = Set(ReleaseModelDescriptors.entries.map(\.id)).union(supplemental)
         let entries = all.filter { !$0.id.hasPrefix("video.model.") && !added.contains($0.id) }
         #expect(entries.count == 11)
         #expect(Set(entries.map(\.id)).count == entries.count)

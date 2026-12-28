@@ -26,8 +26,11 @@ struct WorkflowConsumerMatch: Identifiable {
         guard case .structured = SharedLibraryConcept(wireValue: legacyIdentity) else { return legacyIdentity }
         return SharedLibraryConceptPresentation.label(legacyIdentity, language: language)
     }
+    private static let offeredDefinitions = WorkflowRegistry.standard.definitions.filter {
+        WorkflowModelRoutes.offersOperation($0.id)
+    }
     // Immutable registered contracts. Mutable instance schemas are evaluated separately.
-    private static let contracts: [(WorkflowOperationDefinition, WorkflowInputContract)] = WorkflowRegistry.standard.definitions.flatMap { definition in
+    private static let contracts: [(WorkflowOperationDefinition, WorkflowInputContract)] = offeredDefinitions.flatMap { definition in
         let node = definition.makeNode()
         return definition.inputs.compactMap { port in
             (try? WorkflowInputContract(step: .init(node: node, inputs: []), portID: port.id)).map { (definition, $0) }
@@ -81,7 +84,7 @@ struct WorkflowConsumerMatch: Identifiable {
     // These are candidates, not compatibility verdicts. Opening a value performs real validation.
     private static let candidateReceivers: [WorkflowDataKind: Set<String>] = Dictionary(uniqueKeysWithValues:
         WorkflowDataKind.allCases.map { kind in
-            (kind, Set(WorkflowRegistry.standard.definitions.filter { $0.inputs.contains { $0.kinds.contains(kind) } }.map(\.id)))
+            (kind, Set(offeredDefinitions.filter { $0.inputs.contains { $0.kinds.contains(kind) } }.map(\.id)))
         })
     static func facts(_ value: WorkflowValue, producer: String?, format: String? = nil) -> SharedLibraryFactConditions {
         let concept = value.datum.flatMap(WorkflowInputContract.conceptIdentity)

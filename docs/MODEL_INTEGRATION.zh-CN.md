@@ -12,6 +12,12 @@
 4. 只承诺实际验证过的入口与精度。新增端口或限制需形成独立通用变更。每次迁移保留原参数数值、种子、端口顺序、内存决策、安装与文件封印、取消等待和保存保护。迁移引擎时在同一次提交删旧执行路径。只在 LegacyMigration 读取列明的历史格式，原件先备份，旧安装不得重新复制或抹掉。
 5. 验证时分别列出静态声明、真实入口、受控执行、真实模型数值及旧项目副本。触发真实推理前仍须检查用户的 D 是否正在运行。未试的单元格保留未测。
 
+### 新声明的展示与取得
+
+- 旧的固定清单继续核原摘要。新项在声明里提供 `acquisitionDisclosure`、显示设备的 `display.deviceKey` 和用途 `display.purposeKey`。范围和证据字段填写统一语言包已有的 `modelAcquisition.scope.*` 和 `modelAcquisition.evidence.*` 后缀，来源链接与修订另存。不要把说明句当作键名。
+- 中英文同步提供 `modelManagement.catalog.<id>.memory`、用途、来源、设备，以及 `workflow.operation.d.engine.<task>.<id>` 下的标题、详情、端口和表单字段。停供的声明仍核资料和历史草稿，不能用于新下载或运行。
+- 一份安装只对应一张模型卡。下载修订保留在来源记录，运行时使用声明指定的执行身份。新任务按操作 ID 取得资料库条件，不改变旧筛选的保存值。
+
 ### 编译与装配
 
 每个有 Swift 实现的引擎只放一份 `Sources/<名称>Deployment.swift`，以 `extension 实现类型: EngineFactory` 提供入口。包内建立独立的 `DAdapter<名称>` 目标。引擎通过 `import DMLXBackend` 共享进程许可、输入校验与发布服务。禁止引用另一引擎。模板预览按已通过校验的执行修订登记。开发命令只从显式实现 `EngineCommandProvider` 的引擎取得，不能推导为普通应用的运行授权。

@@ -241,15 +241,15 @@ struct ModelSummaryProjectionTests {
             for entry in entries {
                 let descriptor = try #require(ModelAcquisitionInformation.descriptor(entry))
                 let purpose = ModelSummaryRow.purpose(for: descriptor, language: language)
-                if entry.id == "stable-audio-small-music" {
-                    #expect(!WorkbenchModelAvailability.offers(catalogID: entry.id))
+                if !WorkbenchModelAvailability.offers(catalogID: entry.id) {
+                    #expect(entry.id == "stable-audio-small-music" || ModelNodeCatalog.supplementalIDs.contains(entry.id))
                     #expect(purpose == nil)
                     continue
                 }
                 let key = "modelManagement.catalog." + entry.id + ".purpose"
                 let expected = language.text(key, fallback: "")
                 #expect(!expected.isEmpty && purpose == expected, "\(locale) \(entry.id)")
-                purposes.insert(expected)
+                if !ModelNodeCatalog.supplementalIDs.contains(entry.id) { purposes.insert(expected) }
             }
             // Only the two pairs of Qwen2.5 sizes share wording.
             #expect(purposes.count == 17)

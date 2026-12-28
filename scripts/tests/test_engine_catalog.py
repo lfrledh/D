@@ -93,6 +93,22 @@ class EngineCatalogTests(unittest.TestCase):
         payload["catalog"]["engines"][0]["tasks"] = ["music.generate"]
         self.reject(payload)
 
+    def test_disclosure_uses_localized_facts_and_public_links(self):
+        data = GATE["collect"](self.root)
+        data["keys"] += ["modelAcquisition.scope.weights", "modelAcquisition.evidence.fixedLicenseText"]
+        source = dict(url="https://example.org/LICENSE", evidence="fixedLicenseText")
+        component = dict(id="publication", scopes=["weights"], sources=[source], summaryKey="help")
+        data["catalog"]["models"][0]["acquisitionDisclosure"] = dict(
+            version=1, checkedAt="2026-12-28", commercialUse="unverified",
+            licenseFee="notStated", access="unverified", summaryKey="help", components=[component])
+        GATE["validate"](data, self.compiler)
+        for target, key, value in ((component, "scopes", ["missing"]), (source, "evidence", "untranslated"),
+                                   (source, "url", "file:///test"), (source, "url", "https://user@example.org")):
+            original = target[key]
+            target[key] = value
+            self.reject(data)
+            target[key] = original
+
     def test_digest_must_match_algorithm(self):
         payload = GATE["collect"](self.root)
         file = payload["catalog"]["models"][0]["files"][0]

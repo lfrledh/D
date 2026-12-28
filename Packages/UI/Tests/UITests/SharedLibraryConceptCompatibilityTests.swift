@@ -5,6 +5,17 @@ import Testing
 
 @Suite @MainActor
 struct SharedLibraryConceptCompatibilityTests {
+    @Test func onlyOfferedOperationsReceiveNewValues() {
+        let value = WorkflowValue.data(.text("example"))
+        let registered = WorkflowRegistry.standard.definitions.filter { $0.inputs.contains { $0.kinds.contains(value.kind) } }
+        let expected = Set(registered.filter { WorkflowModelRoutes.offersOperation($0.id) }.map(\.id))
+        let facts = WorkflowValueCompatibility.facts(value, producer: nil)
+        #expect(!expected.isEmpty)
+        #expect(facts.consumers == expected)
+        let offered = WorkflowValueCompatibility.consumers(value, language: nil)
+        #expect(offered.allSatisfy { WorkflowModelRoutes.offersOperation($0.operationID) })
+    }
+
     @Test func localizedRolesAndCatalogNotesPreserveQueryIdentity() throws {
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])
         let a = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: zh).map(\.item)

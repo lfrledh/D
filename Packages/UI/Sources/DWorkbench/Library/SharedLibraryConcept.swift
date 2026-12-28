@@ -37,6 +37,9 @@ public enum SharedLibraryConcept: Sendable, Hashable {
         for module in CompiledTextRegistration.all where values[module.operation] == nil {
             values[module.operation] = "d.concept.operation." + module.operation
         }
+        for route in DeclaredModel.routes where values[route.id] == nil {
+            values[route.id] = "d.concept.operation." + route.id
+        }
         return values
     }()
     private static let operationIDsByWire = Dictionary(uniqueKeysWithValues: operationWireValues.map { ($0.value, $0.key) })

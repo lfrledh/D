@@ -19,7 +19,7 @@ public enum ModelNodeCatalog {
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
                     maximumDuration: 380, availability: .backend,
                     validation: "modelNode.owned.c009"),
-    ] + declaredDetails + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries
+    ] + declaredDetails + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries + supplementalDescriptors
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
@@ -466,4 +466,32 @@ public enum ModelNodeCatalog {
             ]
         )
     }
+}
+
+extension ModelNodeCatalog {
+    /// Preserve one card per installation. The registry supplies ports and
+    /// parameters for every declared task, including historical draft routes.
+    private static let supplementalDescriptors: [ModelNodeDescriptor] = DeclaredModel.routes.compactMap { route in
+        let model = route.model
+        guard model.tasks.first?.task == route.task else { return nil }
+        let mode: CreatorMode = switch route.kind {
+        case .text: .text
+        case .image: .image
+        case .video: .video
+        case .music, .pitch: .audio
+        }
+        let operations = model.tasks.map { schema in
+            ModelNodeOperation(id: DeclaredModel(model: model, schema: schema).id,
+                title: model.display.operationTitle ?? model.display.name, summary: model.display.purposeKey,
+                inputs: [], outputs: [], parameters: [])
+        }
+        return ModelNodeDescriptor(id: model.id, modality: mode,
+            title: model.display.name, summary: model.display.purposeKey, modelIdentity: model.repository,
+            revision: model.revision, engine: model.display.engineLabel ?? model.engine.id,
+            device: model.display.deviceKey ?? "", precision: model.display.precisionKey ?? model.display.precision,
+            availability: model.offered ? .workbench : .evaluation,
+            deploymentNote: "modelManagement.catalog." + model.id + ".memory",
+            operations: operations, notes: [], evidencePaths: ["Models/" + model.id + "/SOURCE"])
+    }
+    public static let supplementalIDs = Set(supplementalDescriptors.map(\.id))
 }

@@ -577,7 +577,7 @@ extension ModelLibraryPresentationTests {
                 continue
             }
             let operation = try #require(entry.workflowProfileID), identity = try #require(entry.workflowIdentity)
-            if entry.localPreparedOnly {
+            if entry.localPreparedOnly || !WorkbenchModelAvailability.offers(catalogID: entry.id) {
                 #expect(ModelLibraryModel.nodeDownloadEntry(operationID: operation, identity: identity, catalog: catalog) == nil)
                 continue
             }

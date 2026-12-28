@@ -180,7 +180,19 @@ public enum WorkflowModelRoutes {
         + ((try? TextModelProfiles.registeredVLM()) ?? [])
     private static let catalogEntries = (try? ModelCatalog.entries()) ?? []
 
+    public static func declaredIdentity(for descriptor: ModelNodeDescriptor, kind: WorkflowModelKind) -> String? {
+        DeclaredModel.routes.first { route in
+            route.kind == kind && route.model.id == descriptor.id && route.model.repository == descriptor.modelIdentity
+                && route.model.revision == descriptor.revision && descriptor.operations.contains { $0.id == route.id }
+        }?.identity
+    }
+
     public static func kind(for descriptor: ModelNodeDescriptor) -> WorkflowModelKind? {
+        if let route = DeclaredModel.routes.first(where: { $0.model.id == descriptor.id }) {
+            guard route.model.repository == descriptor.modelIdentity, route.model.revision == descriptor.revision,
+                  descriptor.operations.contains(where: { $0.id == route.id }) else { return nil }
+            return route.kind
+        }
         if descriptor.modality == .text, let module = CompiledTextRegistration.identity("text:" + descriptor.revision) {
             guard module.id == descriptor.id, module.repository == descriptor.modelIdentity,
                   descriptor.operations.contains(where: { $0.id == module.operation }) else { return nil }
@@ -211,7 +223,8 @@ public enum WorkflowModelRoutes {
         ModelNodeCatalog.entries.compactMap { descriptor in
             let video = ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
             guard let kind = kind(for: descriptor) else { return nil }
-            let choice = WorkflowModelChoice(id: kind.rawValue + ":" + (video?.modelIdentity ?? descriptor.revision),
+            let choice = WorkflowModelChoice(id: declaredIdentity(for: descriptor, kind: kind)
+                ?? kind.rawValue + ":" + (video?.modelIdentity ?? descriptor.revision),
                 kind: kind, displayName: descriptor.title)
             let fallback: String
             switch kind {

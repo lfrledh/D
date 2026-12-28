@@ -52,7 +52,8 @@ import UniformTypeIdentifiers
         ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
     }
     private static func identity(_ descriptor: ModelNodeDescriptor, kind: WorkflowModelKind) -> String {
-        kind.rawValue + ":" + (externalProfile(descriptor)?.modelIdentity ?? descriptor.revision)
+        WorkflowModelRoutes.declaredIdentity(for: descriptor, kind: kind)
+            ?? kind.rawValue + ":" + (externalProfile(descriptor)?.modelIdentity ?? descriptor.revision)
     }
     // The bundle's descriptive routes are immutable. Keep this UI-only snapshot
     // separate from live readiness and the executor's validation/admission.
@@ -143,7 +144,7 @@ import UniformTypeIdentifiers
                 } ?? ProjectAssetMetadataSnapshot(project: project, asset: asset, record: nil,
                     job: nil, occurrences: nil, sourceIssue: "Source not indexed", sourceIssueCode: "metadata.panel.sourceNotIndexed")
                 let receivers = Set(registry.definitions.filter { definition in
-                    guard let kind else { return false }
+                    guard let kind, WorkflowModelRoutes.offersOperation(definition.id) else { return false }
                     return definition.inputs.contains { $0.kinds.contains(kind) }
                 }.map(\.id))
                 let concepts: Set<String> = kind.map { ["content." + $0.rawValue] } ?? []

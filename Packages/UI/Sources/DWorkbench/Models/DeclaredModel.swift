@@ -64,7 +64,7 @@ struct DeclaredModel: Sendable {
         .init(id: model.id, title: model.display.name, repository: model.repository, revision: model.revision,
               files: model.installationFiles, workflowProfileID: id, workflowIdentity: identity,
               preparation: model.requiresAssembly ? .required : .none, modelSpec: model.display.precision,
-              provenance: model.repository + "@" + model.revision,
+              provenance: model.repository + "@" + model.revision, acquisitionDisclosure: model.acquisitionDisclosure,
               localPreparedOnly: model.assembly == .localComponentSet)
     }
 

@@ -497,7 +497,14 @@ extension ModelVideoPreparationTests {
         #expect(entries.map { $0.files.count } == [28, 26]) // marker is separately validated and captured
         #expect(entries.allSatisfy { $0.files.contains { $0.path == "text_encoder/tokenizer.json" } && $0.files.contains { $0.path == "text_encoder/tokenizer.model" } })
         #expect(entries[0].workflowIdentity != entries[1].workflowIdentity)
-        #expect(try ModelCatalog.entries().filter { !$0.localPreparedOnly }.count == 18)
+        let frozen = try FrozenModelCatalog.entries()
+        let release = frozen.filter { entry in !CompiledTextRegistration.all.contains { $0.id == entry.id } }
+        #expect(release.filter { !$0.localPreparedOnly }.count == 18)
+        let catalog = try ModelCatalog.entries()
+        #expect(release.allSatisfy { catalog.contains($0) })
+        let extras = DeclaredModel.supplied.filter { spec in !frozen.contains { $0.id == spec.id } }
+        #expect(catalog.filter { !$0.localPreparedOnly }.count == 18 + CompiledTextRegistration.all.count + extras.count)
+        #expect(Set(catalog.map(\.id)) == Set(frozen.map(\.id) + extras.map(\.id)))
     }
 
     @Test func copyAdditionDoesNotReenableAnExplicitlyRemovedSource() async throws {

@@ -42,6 +42,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public struct Display: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
         public let engineLabel, identityLabel, precisionKey, operationTitle: String?
+        public let deviceKey: String?
         public let parameterCount: UInt64?
         public let distilled: Bool?
     }
@@ -68,6 +69,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         return files.first { $0.path == executionArtifact }?.sha256 ?? ""
     }
     public let files: [File]
+    public let acquisitionDisclosure: EngineAcquisitionDisclosure?
     public let display: Display
     public let engine: Binding
     public let tasks: [EngineTaskSchema]
@@ -118,7 +120,24 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         try requireModel(!display.name.isEmpty && !display.family.isEmpty && !display.precision.isEmpty
             && display.parameterCount != 0 && keys.contains(display.purposeKey)
             && display.precisionKey.map(keys.contains) != false && display.engineLabel?.isEmpty != true
-            && display.identityLabel?.isEmpty != true, "display")
+            && display.deviceKey.map(keys.contains) != false && display.identityLabel?.isEmpty != true, "display")
+        if let info = acquisitionDisclosure {
+            try requireModel(info.version == 1 && !info.checkedAt.isEmpty && keys.contains(info.summaryKey)
+                && !info.components.isEmpty && Set(info.components.map(\.id)).count == info.components.count,
+                "disclosure")
+            for component in info.components {
+                try requireModel(!component.id.isEmpty && !component.scopes.isEmpty
+                    && component.scopes.allSatisfy { keys.contains("modelAcquisition.scope." + $0) }
+                    && keys.contains(component.summaryKey)
+                    && !component.sources.isEmpty, "disclosure component")
+                for source in component.sources {
+                    try requireModel(keys.contains("modelAcquisition.evidence." + source.evidence)
+                        && source.url.scheme == "https" && source.url.host != nil && source.url.user == nil
+                        && source.url.password == nil && !source.evidence.isEmpty &&
+                        source.sha256.map { $0.utf8.count == 64 && Self.pin($0) } != false, "disclosure source")
+                }
+            }
+        }
         try requireModel(!verification.isEmpty && verification.allSatisfy { !$0.isEmpty }
             && !memory.isEmpty && !residency.isEmpty && Set(residency).count == residency.count, "evidence or residency")
         // A conversion authorizes one signed action on one route. A different
