@@ -51,7 +51,8 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
             Text(locale == "en" ? "DHA recovery — isolated test" : "DHA 恢复 — 隔离测试").font(.headline)
             Text(instruction).fixedSize(horizontal: false, vertical: true)
             Text(workflowRecoveryErrorText(controller.errorMessage ?? "", runs: controller.runs, language: languageStore)).textSelection(.enabled)
-            Text(workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).textSelection(.enabled)
+            Text(controller.progressPresentation.map { workflowProgressText($0, language: languageStore) }
+                ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).textSelection(.enabled)
             Button(locale == "en" ? "Begin this check" : "开始本项检查") {
                 interaction.probePressed = true
                 print("D_APP_HOST_HUMAN_PROBE", locale)
@@ -172,14 +173,15 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
             "Recovery fixture requires a visible key window in the test process")
         try #require(mounted, "Recovery fixture SwiftUI view did not appear")
-        func control(_ identifier: String) async throws -> any NSAccessibilityProtocol {
+        func control(_ identifier: String, label: String? = nil) async throws -> any NSAccessibilityProtocol {
             for _ in 0..<100 {
                 host.layoutSubtreeIfNeeded()
                 var pending: [NSObject] = [host], visited = Set<ObjectIdentifier>()
                 while let object = pending.popLast(), visited.count < 2_000 {
                     guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
                     if let element = object as? any NSAccessibilityProtocol {
-                        if element.accessibilityIdentifier() == identifier { return element }
+                        if element.accessibilityIdentifier() == identifier,
+                           label == nil || element.accessibilityLabel() == label { return element }
                         pending.append(contentsOf: (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject })
                     }
                     if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
@@ -215,7 +217,7 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
             let probe = try await control("dha-hosting-probe")
             #expect(probe.accessibilityPerformPress())
             print("D_APP_HOST_RECOVERY_PROBE", locale, window.isVisible, window.isKeyWindow)
-            let savingButton = try await control(recoveryID)
+            let savingButton = try await control(recoveryID, label: locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录")
             #expect(savingButton.accessibilityLabel() == (locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录"))
             c.beforeHistorySave = {}; await engine.configure {}
             #expect(savingButton.accessibilityPerformPress())
@@ -227,7 +229,12 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
         #expect(c.runs.last?.id == run.id && c.runs.last?.status == .failed && !c.hasPendingSaves)
         #expect(await engine.calls == 1)
         #expect(c.errorMessage?.contains("DHA UI serious") == true && c.errorMessage?.contains("DHA UI history write") == true)
-        #expect(c.progressMessage.contains("失败记录已保存") && !c.progressMessage.contains("计算结果仍保留"))
+        let progress = try #require(c.progressPresentation)
+        let language = UILanguageStore(preferredLanguages: [locale])
+        let savedText = workflowProgressText(progress, language: language)
+        #expect(progress.code == "failureRecordSaved" && c.progressMessage.isEmpty)
+        #expect(savedText.hasPrefix(locale == "en" ? "The failure record has been saved." : "失败记录已保存。"))
+        #expect(!savedText.contains("计算结果仍保留") && !savedText.contains("The computed result is retained"))
         // Cold-read a stable copy before any recomputation, through the real Store.
         let savedCopy = root.appendingPathComponent("SavedFailure.dproject")
         try FileManager.default.copyItem(at: store.rootURL, to: savedCopy)
@@ -240,21 +247,20 @@ private actor CanvasSeriousImageEngine: InferenceEngine {
         print("D_APP_HOST_SAVE_ONLY", locale, run.id, "failed", "calls", await engine.calls)
         // This is the same production button after recovery, with an explicit
         // computation action. Test-process events do not certify foreground UI.
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
+        let mountedRetry = try await control(recoveryID, label: locale == "en" ? "Retry Computation" : "重试计算")
+        try #require(mountedRetry.accessibilityLabel() == (locale == "en" ? "Retry Computation" : "重试计算"))
         if attended {
             try #require(savedRun.status == .failed && savedRun.steps.last?.status == .failed)
             try #require(savedRun.steps.last?.error?.contains("DHA UI serious") == true)
             try #require(c.errorMessage?.contains("DHA UI serious") == true && c.errorMessage?.contains("DHA UI history write") == true)
-            try #require(c.progressMessage.contains("失败记录已保存") && !c.progressMessage.contains("计算结果仍保留"))
+            try #require(c.progressPresentation?.code == "failureRecordSaved" && c.progressMessage.isEmpty)
             interaction.phase = .retry
             try await waitForHuman("retry computation", maximumCalls: 2) {
                 await engine.calls == 2 && !c.isRunning
             }
             interaction.phase = .finished
         } else {
-            let retryButton = try await control(recoveryID)
-            #expect(retryButton.accessibilityLabel() == (locale == "en" ? "Retry Computation" : "重试计算"))
-            #expect(retryButton.accessibilityPerformPress())
+            #expect(mountedRetry.accessibilityPerformPress())
             for _ in 0..<200 {
                 if await engine.calls == 2, !c.isRunning { break }
                 try await Task.sleep(for: .milliseconds(10))

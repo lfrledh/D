@@ -254,7 +254,10 @@ private final class TipStoreKitBundle: NSObject { }
             try language.select(locale); window.title = "D Tip QA " + locale
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
             store.selectedID = "d.localtest.tip.tier4"; store.presented = true
-            try await Task.sleep(for: .seconds(1))
+            try await wait("visible tip panel", store: store) {
+                window.isKeyWindow && WorkbenchChildPanels.isPresented(on: window) &&
+                    ![.idle, .loading].contains(store.catalogStatus)
+            }
             print("TIP_PANEL_READY language=\(locale) pid=\(ProcessInfo.processInfo.processIdentifier) window=\(window.windowNumber)")
             fflush(nil)
             if additional {
@@ -609,9 +612,9 @@ private final class TipStoreKitBundle: NSObject { }
             try session.approveAskToBuyTransaction(identifier: identifier)
             print("TIP_PENDING_APPROVE_END uptime=\(ProcessInfo.processInfo.systemUptime)")
         }
-        for _ in 0..<100 {
-            if (try? receiptRecords(journal))?.count == 1 { break }
-            try await Task.sleep(for: .milliseconds(50))
+        try await observeDelivery {
+            guard let saved = try? receiptRecords(journal), saved.count == 1 else { return false }
+            return saved.values.first?["transactionID"] as? String == String(identifier)
         }
         // Freeze the automatic path before reading history: Transaction.all is
         // an independent recovery observation and may itself synchronize StoreKit.
@@ -708,10 +711,7 @@ private final class TipStoreKitBundle: NSObject { }
         let approval = ProcessInfo.processInfo.systemUptime
         print("TIP_PENDING_RAW_APPROVE uptime=\(approval) identifier=\(identifier)")
         try session.approveAskToBuyTransaction(identifier: identifier)
-        for _ in 0..<100 {
-            if events.contains(where: { $0.0 == UInt64(identifier) && $0.1 == productID && $0.2 >= approval }) { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await observeDelivery { events.contains(where: { $0.0 == UInt64(identifier) && $0.1 == productID && $0.2 >= approval }) }
         // Freeze before history: no TipStore, Product load, all/unfinished or finish in this window.
         let automatic = events, automaticRejected = rejected
         print("TIP_PENDING_RAW_FROZEN uptime=\(ProcessInfo.processInfo.systemUptime) events=\(automatic) rejectedOrUnverified=\(automaticRejected)")
@@ -748,9 +748,9 @@ private final class TipStoreKitBundle: NSObject { }
         print("TIP_SAME_HOST_APPROVE_BEGIN uptime=\(ProcessInfo.processInfo.systemUptime) pendingQualified=true")
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
         print("TIP_SAME_HOST_APPROVE_END uptime=\(ProcessInfo.processInfo.systemUptime)")
-        for _ in 0..<100 {
-            if (try? receiptRecords(journal))?.count == 1 { break }
-            try await Task.sleep(for: .milliseconds(50))
+        try await observeDelivery {
+            guard let saved = try? receiptRecords(journal), saved.count == 1 else { return false }
+            return saved.values.first?["transactionID"] as? String == String(pending.identifier)
         }
         // Do not enumerate Transaction.all before freezing listener evidence.
         let automatic = try receiptRecords(journal)
@@ -964,8 +964,18 @@ private final class TipStoreKitBundle: NSObject { }
         #expect(status == errSecSuccess || status == errSecItemNotFound || status == errSecMissingEntitlement)
         try? FileManager.default.removeItem(at: root)
     }
+    // Do not look up history here. The caller must capture the listener outcome
+    // before making any StoreKit call which could synchronize pending events.
+    private func observeDelivery(_ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while !condition() && clock.now < deadline {
+            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(50)))
+        }
+    }
+
     private func wait(_ label: String, store: TipStore, _ condition: () -> Bool) async throws {
-        for _ in 0..<100 { if condition() { return }; try await Task.sleep(for:.milliseconds(50)) }
+        try await observeDelivery(condition)
         #expect(condition(), Comment(rawValue: label + ": " + store.status.rawValue + " / " + (store.diagnostic ?? "no diagnostic")))
     }
     @Test func actualProductsPurchaseAndOwnerUnfinishedRecovery() async throws {
@@ -1154,10 +1164,7 @@ private final class TipStoreKitBundle: NSObject { }
         let transaction = try #require(session.allTransactions().first { UInt64($0.identifier) == id })
         try endIDControl(session, target: id)
         try session.refundTransaction(identifier: transaction.identifier)
-        for _ in 0..<100 {
-            if revokedIDs.contains(id), store.status == .idle { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await observeDelivery { revokedIDs.contains(id) && store.status == .idle }
         let records = try receiptRecords(file)
         let journalRevoked = records.values.first { $0["transactionID"] as? String == String(id) }?["revoked"] as? Bool
         let systemRevoked = session.allTransactions().first { UInt64($0.identifier) == id }?.cancelDate != nil
@@ -1216,10 +1223,7 @@ private final class TipStoreKitBundle: NSObject { }
         try endIDControl(session, target: purchase.id)
         let beforeRefundTotal = updateTotal, beforeRefundUnverified = updateUnverified
         try session.refundTransaction(identifier: transaction.identifier)
-        for _ in 0..<100 {
-            if revokedIDs.contains(purchase.id) { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await observeDelivery { revokedIDs.contains(purchase.id) }
         let automaticIDs = revokedIDs
         let automaticDelta = updateTotal - beforeRefundTotal
         let automaticUnverifiedDelta = updateUnverified - beforeRefundUnverified
@@ -1235,10 +1239,7 @@ private final class TipStoreKitBundle: NSObject { }
         }
         let pending = try #require(session.allTransactions().first { $0.pendingAskToBuyConfirmation })
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
-        for _ in 0..<100 {
-            if verifiedIDs.contains(UInt64(pending.identifier)) { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await observeDelivery { verifiedIDs.contains(UInt64(pending.identifier)) }
         print("TIP_LIVE_CONTROL pending=\(pending.identifier) seen=\(verifiedIDs) revoked=\(revokedIDs) unverified=\(updateUnverified)")
         #expect(verifiedIDs.contains(UInt64(pending.identifier)))
         var historyTargetRevoked = false
