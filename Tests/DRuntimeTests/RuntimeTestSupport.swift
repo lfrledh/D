@@ -105,7 +105,10 @@ actor ControlledBackend: InferenceBackend {
         }
         if plan.shouldFail { throw TestBackendError.controlledFailure }
         if let failure = plan.failure { throw failure }
-        for output in plan.outputs { try await emit(output) }
+        for output in plan.outputs {
+            try await emit(output)
+            acceptedOutputs[request.id, default: 0] += 1
+        }
         return InferenceResult(metadata: ["requestID": request.id.uuidString])
     }
 
@@ -116,6 +119,20 @@ actor ControlledBackend: InferenceBackend {
         calls.append(.releaseStarted(id))
         if let gate = plans[id]?.releaseGate { await gate.wait() }
         calls.append(.releaseFinished(id))
+    }
+
+    private var acceptedOutputs: [UUID: Int] = [:]
+
+    /// The producer returns from emit only after the queue has accepted its value.
+    func waitForOutputs(_ count: Int, for id: UUID) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while acceptedOutputs[id, default: 0] < count {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("Producer never filled the queue for \(id)")
+                return
+            }
+            try await ContinuousClock().sleep(for: .milliseconds(2))
+        }
     }
 
     func observations() -> BackendObservations {
