@@ -327,7 +327,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         await chat.waitForCompletion()
         let source = try #require(chat.selectedSession?.attempts.first)
         try chat.setArchived(true, sessionID: id)
-        await #expect(throws: DIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
+        await #expect(throws: DIssue("请先恢复已归档或已删除的对话。", code: "chat.clarity.reasonArchived")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))
@@ -337,7 +337,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         }
         try chat.setArchived(false, sessionID: id)
         try chat.setDeleted(true, sessionID: id)
-        await #expect(throws: DIssue("请先恢复已归档或已删除的会话。", code: "chat.clarity.reasonArchived")) {
+        await #expect(throws: DIssue("请先恢复已归档或已删除的对话。", code: "chat.clarity.reasonArchived")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))
@@ -347,7 +347,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
         await engine.setHeld(true)
         try await chat.regenerate(source.userMessageID, sessionID: id)
         #expect(chat.isRunning)
-        await #expect(throws: DIssue("已有聊天推理或待保存结果。", code: "chat.error.chatBusy")) {
+        await #expect(throws: DIssue("已有对话推理或待保存结果。", code: "chat.error.chatBusy")) {
             try await chat.reproduce(source.id, sessionID: id)
         }
         #expect(!ChatConfigurationActions.canCompare(try #require(chat.selectedSession), source: source, chat: chat))

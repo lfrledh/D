@@ -196,7 +196,7 @@ struct WorkflowViewerCallIdentity:Hashable {
     private func readContent(_ content: ProjectReadOnlyContent, request: UUID) async throws {
         switch content.token.kind {
         case .text:
-            guard let value = content.text else { throw DIssue("文字不是完整 UTF-8。", code: "workflow.preview.invalidText") }; text = value
+            guard let value = content.text else { throw DIssue(code: "workflow.preview.invalidText") }; text = value
         case .image:
             let image = try await WorkflowReadOnlyImageDecoder.shared.decode(content.data)
             guard current(request) else { return }; self.image = image
@@ -212,7 +212,7 @@ struct WorkflowViewerCallIdentity:Hashable {
             else {
                 let policy = try await store.readOnlyAudioPolicy(content.token)
                 guard current(request) else { return }
-                guard let format = content.metadata.asset.metadata.audio?.format else { throw DIssue("音频规格未登记。", code: "workflow.viewer.audioFormatMissing") }
+                guard let format = content.metadata.asset.metadata.audio?.format else { throw DIssue(code: "workflow.viewer.audioFormatMissing") }
                 try audio.preparePlayback(url: file, format: format, policy: policy); audioFormat = format
             }
         default:
@@ -303,7 +303,7 @@ struct WorkflowViewerCallIdentity:Hashable {
     func open(_ target:WorkflowViewerTarget,model:WorkbenchModel,language:UILanguageStore?,newWindow:Bool=false,ownerWindow capturedWindow:NSWindow?=nil) throws {
         guard let ownerWindow = capturedWindow ?? NSApp.keyWindow, WorkbenchChildPanels.isOwner(ownerWindow),
               ownerWindow.attachedSheet == nil, NSApp.modalWindow == nil, !(ownerWindow is NSSavePanel) else {
-            throw DIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable")
+            throw DIssue(code: "workflow.viewer.ownerUnavailable")
         }
         let owner=model.projectSession
         guard owner.canEditLibraryMetadata,let store=owner.currentStore, let project=owner.manifest?.id,let instance=owner.manifest?.effectiveInstanceID else { throw DIssue("Source instance unavailable", code: "workflow.viewer.sourceUnavailable") }
@@ -329,7 +329,7 @@ struct WorkflowViewerCallIdentity:Hashable {
                 if let model { session?.beginAnnotationEditing(model: model) }
             }, end: { [weak session] in session?.endAnnotationEditing() }))
             .workbenchPresentation(state:model.chatDisplaySettings)
-        guard let window=Window(session:session, owner: ownerWindow, content:AnyView(content), preferences: model.chatDisplaySettings, language: language) else { throw DIssue("所属窗口不可用；未打开查看器。", code: "workflow.viewer.ownerUnavailable") }
+        guard let window=Window(session:session, owner: ownerWindow, content:AnyView(content), preferences: model.chatDisplaySettings, language: language) else { throw DIssue(code: "workflow.viewer.ownerUnavailable") }
         windows[session.id]=window;if !newWindow { primary=session.id }
         window.didClose={ [weak self] in self?.windows[session.id]=nil;if self?.primary == session.id { self?.primary=nil } }
         session.load()
@@ -600,7 +600,7 @@ private actor WorkflowReadOnlyImageDecoder {
     func decode(_ data: Data) throws -> CGImage {
         try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw DIssue("图像无法解码。", code: "viewer.imageDecode") }
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw DIssue(code: "viewer.imageDecode") }
         return image
     }
 }

@@ -30,9 +30,9 @@ public struct WorkflowRegistry: Sendable {
         var table: [String: WorkflowOperation] = [:]
         for operation in operations + internalOperations {
             let definition = operation.definition
-            guard !definition.id.isEmpty else { throw DIssue("操作 ID 不能为空。", code: "workflow.issue.emptyOperationID") }
+            guard !definition.id.isEmpty else { throw DIssue(code: "workflow.issue.emptyOperationID") }
             guard table[definition.id] == nil else {
-                throw DIssue("操作 ID 重复：\(definition.id)。", code: "workflow.issue.duplicateOperationID", arguments: ["id": String(describing: definition.id)])
+                throw DIssue(code: "workflow.issue.duplicateOperationID", arguments: ["id": String(describing: definition.id)])
             }
             try Self.validateSchema(definition)
             table[definition.id] = operation
@@ -158,12 +158,11 @@ public struct WorkflowRegistry: Sendable {
 
     public func validate(_ node: WorkflowNode) throws {
         guard let operation = operationsByID[node.operationID] else {
-            throw DIssue("未知操作：\(node.operationID)。", nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
+            throw DIssue(nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
         }
         let definition = definition(for: node) ?? operation.definition
         guard node.definitionVersion == definition.version else {
             throw DIssue(
-                "不支持的操作版本：\(node.operationID) v\(node.definitionVersion)，当前为 v\(definition.version)。",
                 nodeID: node.id
             , code: "workflow.validation.unsupportedOperationVersion", arguments: ["operationID": String(describing: node.operationID), "savedVersion": String(describing: node.definitionVersion), "currentVersion": String(describing: definition.version)])
         }
@@ -171,7 +170,7 @@ public struct WorkflowRegistry: Sendable {
         let textModel = definition.modelKind == .text ? compiledText(node) : nil
         let fields = Dictionary(uniqueKeysWithValues: definition.fields.map { ($0.id, $0) })
         for key in node.parameters.keys where fields[key] == nil {
-            throw DIssue("未知字段：\(key)。", nodeID: node.id, code: "workflow.validation.unknownField", arguments: ["fieldID": String(describing: key)])
+            throw DIssue(nodeID: node.id, code: "workflow.validation.unknownField", arguments: ["fieldID": String(describing: key)])
         }
         for field in definition.fields {
             guard let value = node.parameters[field.id] else {
@@ -189,7 +188,7 @@ public struct WorkflowRegistry: Sendable {
                    ExternalVideoExecutionProfile.allCases.contains(where: { "d.video." + $0.rawValue == node.operationID }) { continue }
                 if textModel == nil, WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
                    WorkflowLanguageMessageForm.optionalFields.contains(field.id) { continue }
-                throw DIssue("缺少字段：\(field.id)。", nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
+                throw DIssue(nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
             }
             let orderedMessages = field.id == "messagesJSON" && definition.modelKind == .text &&
                 (textModel?.orderedMessages ?? WorkflowModelRoutes.acceptsOrderedMessages(node.operationID))
@@ -203,23 +202,23 @@ public struct WorkflowRegistry: Sendable {
 
     public func validate(_ graph: WorkflowGraph, tools: [WorkflowToolDefinition] = []) throws {
         guard graph.nodes.count <= Self.maximumNodes else {
-            throw DIssue("节点数量超过上限 \(Self.maximumNodes)。", code: "workflow.issue.graphNodeLimit", arguments: ["maximumNodes": String(describing: Self.maximumNodes)])
+            throw DIssue(code: "workflow.issue.graphNodeLimit", arguments: ["maximumNodes": String(describing: Self.maximumNodes)])
         }
         guard graph.connections.count <= Self.maximumConnections else {
-            throw DIssue("连接数量超过上限 \(Self.maximumConnections)。", code: "workflow.issue.graphConnectionLimit", arguments: ["maximumConnections": String(describing: Self.maximumConnections)])
+            throw DIssue(code: "workflow.issue.graphConnectionLimit", arguments: ["maximumConnections": String(describing: Self.maximumConnections)])
         }
 
         let nodeIDs = Set(graph.nodes.map(\.id))
-        guard nodeIDs.count == graph.nodes.count else { throw DIssue("节点身份重复。", code: "workflow.issue.duplicateNodeIdentity") }
+        guard nodeIDs.count == graph.nodes.count else { throw DIssue(code: "workflow.issue.duplicateNodeIdentity") }
         let connectionIDs = Set(graph.connections.map(\.id))
-        guard connectionIDs.count == graph.connections.count else { throw DIssue("连接身份重复。", code: "workflow.issue.duplicateConnectionIdentity") }
+        guard connectionIDs.count == graph.connections.count else { throw DIssue(code: "workflow.issue.duplicateConnectionIdentity") }
         let layoutIDs = Set(graph.layout.map(\.nodeID))
-        guard layoutIDs.count == graph.layout.count else { throw DIssue("节点布局重复。", code: "workflow.issue.duplicateNodeLayout") }
+        guard layoutIDs.count == graph.layout.count else { throw DIssue(code: "workflow.issue.duplicateNodeLayout") }
         guard graph.layout.allSatisfy({ item in
             item.x.isFinite && item.y.isFinite && (item.width.map { $0.isFinite && (300...1200).contains($0) } ?? true)
                 && (item.height.map { $0.isFinite && (280...1000).contains($0) } ?? true)
         }) else { throw DIssue("Invalid node presentation size.", code: "workflow.validation.nodePresentationSizeInvalid") }
-        guard layoutIDs.isSubset(of: nodeIDs) else { throw DIssue("布局引用了不存在的节点。", code: "workflow.issue.layoutNodeMissing") }
+        guard layoutIDs.isSubset(of: nodeIDs) else { throw DIssue(code: "workflow.issue.layoutNodeMissing") }
 
         for node in graph.nodes { try validate(node) }
         let nodes = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) })
@@ -229,24 +228,24 @@ public struct WorkflowRegistry: Sendable {
 
         for connection in graph.connections {
             guard let source = nodes[connection.sourceNode] else {
-                throw DIssue("连接来源节点不存在。", code: "workflow.issue.connectionSourceMissing")
+                throw DIssue(code: "workflow.issue.connectionSourceMissing")
             }
             guard let target = nodes[connection.targetNode] else {
-                throw DIssue("连接目标节点不存在。", code: "workflow.issue.connectionTargetMissing")
+                throw DIssue(code: "workflow.issue.connectionTargetMissing")
             }
             guard let sourceDefinition = definition(for: source, tools: tools),
                   let output = sourceDefinition.outputs.first(where: { $0.id == connection.sourcePort }) else {
-                throw DIssue("来源端口不存在。", nodeID: source.id, port: connection.sourcePort, code: "workflow.validation.sourcePortMissing")
+                throw DIssue(nodeID: source.id, port: connection.sourcePort, code: "workflow.validation.sourcePortMissing")
             }
             guard let targetDefinition = definition(for: target, tools: tools),
                   let input = targetDefinition.inputs.first(where: { $0.id == connection.targetPort }) else {
-                throw DIssue("目标端口不存在。", nodeID: target.id, port: connection.targetPort, code: "workflow.validation.targetPortMissing")
+                throw DIssue(nodeID: target.id, port: connection.targetPort, code: "workflow.validation.targetPortMissing")
             }
             guard !Set(output.kinds).isDisjoint(with: input.kinds) else {
-                throw DIssue("连接的数据类型不兼容。", nodeID: target.id, port: input.id, code: "workflow.validation.connectionTypeMismatch")
+                throw DIssue(nodeID: target.id, port: input.id, code: "workflow.validation.connectionTypeMismatch")
             }
             guard occupiedInputs.insert(TargetPort(nodeID: target.id, port: input.id)).inserted else {
-                throw DIssue("输入端口不能有多个来源。", nodeID: target.id, port: input.id, code: "workflow.validation.multipleInputSources")
+                throw DIssue(nodeID: target.id, port: input.id, code: "workflow.validation.multipleInputSources")
             }
             outgoing[source.id, default: []].append(target.id)
             indegree[target.id, default: 0] += 1
@@ -265,7 +264,7 @@ public struct WorkflowRegistry: Sendable {
                 }
             }
         }
-        guard visited == graph.nodes.count else { throw DIssue("工作流不能包含环。", code: "workflow.issue.graphCycle") }
+        guard visited == graph.nodes.count else { throw DIssue(code: "workflow.issue.graphCycle") }
     }
 
     public func plan(_ graph: WorkflowGraph, target: UUID, only: Bool, tools: [WorkflowToolDefinition] = []) throws -> [UUID] {
@@ -277,7 +276,7 @@ public struct WorkflowRegistry: Sendable {
     private func plannedOrder(_ graph: WorkflowGraph, target: UUID, only: Bool,
                               incoming: [UUID: [WorkflowConnection]]) throws -> [UUID] {
         guard graph.nodes.contains(where: { $0.id == target }) else {
-            throw DIssue("目标节点不存在。", nodeID: target, code: "workflow.validation.targetNodeMissing")
+            throw DIssue(nodeID: target, code: "workflow.validation.targetNodeMissing")
         }
         if only { return [target] }
 
@@ -347,7 +346,7 @@ public struct WorkflowRegistry: Sendable {
         canonical.append("d.workflow.signature.v1")
 
         for id in nodeOrder {
-            guard let node = nodes[id] else { throw DIssue("签名节点不存在。", nodeID: id, code: "workflow.validation.signatureNodeMissing") }
+            guard let node = nodes[id] else { throw DIssue(nodeID: id, code: "workflow.validation.signatureNodeMissing") }
             canonical.append("node")
             canonical.append(Self.uuidString(id))
             canonical.append(node.operationID)
@@ -404,23 +403,23 @@ public struct WorkflowRegistry: Sendable {
     ) throws {
         try validate(node)
         guard let definition = definition(for: node) else {
-            throw DIssue("未知操作：\(node.operationID)。", nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
+            throw DIssue(nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
         }
         let ports = Dictionary(uniqueKeysWithValues: definition.inputs.map { ($0.id, $0) })
         for port in connectedPorts where ports[port] == nil {
-            throw DIssue("已连接端口不存在。", nodeID: node.id, port: port, code: "workflow.validation.connectedPortMissing")
+            throw DIssue(nodeID: node.id, port: port, code: "workflow.validation.connectedPortMissing")
         }
         for key in inputs.keys where ports[key] == nil {
-            throw DIssue("收到未知输入。", nodeID: node.id, port: key, code: "workflow.validation.unknownInput")
+            throw DIssue(nodeID: node.id, port: key, code: "workflow.validation.unknownInput")
         }
         for port in definition.inputs where port.required || connectedPorts.contains(port.id) {
             guard inputs[port.id] != nil else {
-                throw DIssue("输入尚未就绪。", nodeID: node.id, port: port.id, code: "workflow.validation.boundInputNotReady")
+                throw DIssue(nodeID: node.id, port: port.id, code: "workflow.validation.boundInputNotReady")
             }
         }
         for (key, value) in inputs {
             guard let port = ports[key], port.kinds.contains(value.kind) else {
-                throw DIssue("输入实际类型不兼容。", nodeID: node.id, port: key, code: "workflow.validation.inputTypeMismatch")
+                throw DIssue(nodeID: node.id, port: key, code: "workflow.validation.inputTypeMismatch")
             }
             if port.assetListKind != nil { _ = try port.resolveAssets(value) }
         }
@@ -431,30 +430,30 @@ public struct WorkflowRegistry: Sendable {
         if definition.modelKind != nil {
             guard let field = definition.fields.first(where: { $0.id == "modelID" }),
                   case .text = field.kind, case .text = field.defaultValue else {
-                throw DIssue("模型操作必须声明稳定的 modelID 文字字段。", code: "workflow.issue.modelIDFieldRequired")
+                throw DIssue(code: "workflow.issue.modelIDFieldRequired")
             }
         }
-        guard definition.version > 0 else { throw DIssue("操作版本必须为正数：\(definition.id)。", code: "workflow.issue.operationVersionPositive", arguments: ["id": String(describing: definition.id)]) }
+        guard definition.version > 0 else { throw DIssue(code: "workflow.issue.operationVersionPositive", arguments: ["id": String(describing: definition.id)]) }
         guard definition.outputs.allSatisfy({ $0.assetListKind == nil }) else {
-            throw DIssue("有序资产约束目前只用于输入；输出请使用已有值类型声明。", code: "workflow.issue.orderedAssetOutputUnsupported")
+            throw DIssue(code: "workflow.issue.orderedAssetOutputUnsupported")
         }
         for port in definition.inputs where port.assetListKind != nil {
             guard port.kinds.contains(.list),
                   let kind = port.assetListKind,
                   [.image, .audio, .video, .text, .notes, .chords, .tempo, .pitch].contains(kind),
                   port.kinds.allSatisfy({ $0 == .list || $0 == kind }) else {
-                throw DIssue("有序资产端口的类型声明无效：\(port.id)。", code: "workflow.issue.orderedAssetPortInvalid", arguments: ["id": String(describing: port.id)])
+                throw DIssue(code: "workflow.issue.orderedAssetPortInvalid", arguments: ["id": String(describing: port.id)])
             }
         }
         guard Set(definition.inputs.map(\.id)).count == definition.inputs.count,
               Set(definition.outputs.map(\.id)).count == definition.outputs.count,
               Set(definition.fields.map(\.id)).count == definition.fields.count else {
-            throw DIssue("操作定义含重复端口或字段：\(definition.id)。", code: "workflow.issue.operationDuplicateFields", arguments: ["id": String(describing: definition.id)])
+            throw DIssue(code: "workflow.issue.operationDuplicateFields", arguments: ["id": String(describing: definition.id)])
         }
         guard definition.inputs.allSatisfy({ !$0.id.isEmpty && !$0.kinds.isEmpty }),
               definition.outputs.allSatisfy({ !$0.id.isEmpty && !$0.kinds.isEmpty }),
               definition.fields.allSatisfy({ !$0.id.isEmpty }) else {
-            throw DIssue("操作定义含空端口、字段或类型：\(definition.id)。", code: "workflow.issue.operationEmptyFields", arguments: ["id": String(describing: definition.id)])
+            throw DIssue(code: "workflow.issue.operationEmptyFields", arguments: ["id": String(describing: definition.id)])
         }
     }
 
@@ -467,16 +466,16 @@ public struct WorkflowRegistry: Sendable {
             guard text.utf8.count <= maximumTextBytes ||
                     (orderedMessages && text.first(where: { !$0.isWhitespace }) == "[" &&
                      text.last(where: { !$0.isWhitespace }) == "]") else {
-                throw DIssue("字段文本超过 \(maximumTextBytes) 字节。", nodeID: nodeID, code: "workflow.validation.fieldTextTooLarge", arguments: ["maximumBytes": String(describing: maximumTextBytes)])
+                throw DIssue(nodeID: nodeID, code: "workflow.validation.fieldTextTooLarge", arguments: ["maximumBytes": String(describing: maximumTextBytes)])
             }
         case (.integer, .integer): break
         case (.decimal, .decimal(let number)):
-            guard number.isFinite else { throw DIssue("字段必须是有限小数。", nodeID: nodeID, code: "workflow.validation.finiteDecimalRequired") }
+            guard number.isFinite else { throw DIssue(nodeID: nodeID, code: "workflow.validation.finiteDecimalRequired") }
         case (.flag, .flag): break
         case (.choice(let choices), .text(let choice)):
-            guard choices.contains(choice) else { throw DIssue("字段选项无效：\(choice)。", nodeID: nodeID, code: "workflow.validation.fieldChoiceInvalid", arguments: ["choice": String(describing: choice)]) }
+            guard choices.contains(choice) else { throw DIssue(nodeID: nodeID, code: "workflow.validation.fieldChoiceInvalid", arguments: ["choice": String(describing: choice)]) }
         default:
-            throw DIssue("字段标量类型不符：\(field.id)。", nodeID: nodeID, code: "workflow.validation.fieldScalarTypeMismatch", arguments: ["fieldID": String(describing: field.id)])
+            throw DIssue(nodeID: nodeID, code: "workflow.validation.fieldScalarTypeMismatch", arguments: ["fieldID": String(describing: field.id)])
         }
     }
 

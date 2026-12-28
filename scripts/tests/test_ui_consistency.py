@@ -20,6 +20,16 @@ class UIConsistencyGuardTests(unittest.TestCase):
         self.assertCountEqual(GUARD.product_name_problems(data, rules),
                               ["未列名 cn", "未列名 other", "未列名 bad", "过期 old"])
 
+    def test_archived_issue_id_has_copy_without_a_second_translation(self):
+        code = '''// DIssue("示例")
+DIssue(nodeID: id, port: port, code: "missing.key")
+DIssue("内嵌正文", code: "good.key")
+DIssue(code: "good.key", arguments: cause(DIssue("里面", code: "good.key")))
+DIssue(raw, code: historicalCode)
+DIssue(code: "good.key")'''
+        self.assertEqual(list(GUARD.issue_language_problems(code, {"good.key"})),
+                         [(2, "missing.key"), (3, "中文正文"), (4, "中文正文")])
+
     def test_issue_calls_include_interpolation_named_arguments_and_english(self):
         source = '''// DIssue("example")
 let sample = "DIssue(ignored)"

@@ -59,12 +59,12 @@ enum WorkflowBatchValidation {
         guard let original = parent.planCheckpoint, original.state == .waiting || original.state == .paused,
               !original.records.isEmpty,
               original.records.contains(where: { $0.step.humanTask?.decision != nil || $0.step.decision?.accepted == true }) else {
-            throw DIssue("请先保存本次尝试的全部人工决定；未采用、拒绝或失败的分支不能作为下一阶段输入。", code: "workflow.batch.issue.saveDecisions")
+            throw DIssue(code: "workflow.batch.issue.saveDecisions")
         }
         for record in original.records where ![.completed, .partial].contains(record.step.status) {
             if isWithinSettledControl(record, in: original) { continue }
             guard [.running, .queued].contains(record.step.status), record.step.node.control != nil else {
-                throw DIssue("本次尝试仍有未采用或未成功的关卡；不能继续其下游。", code: "workflow.batch.issue.unsettled")
+                throw DIssue(code: "workflow.batch.issue.unsettled")
             }
         }
         return original
@@ -94,7 +94,7 @@ enum WorkflowBatchValidation {
         var result = source; result.runID = runID
         for i in result.records.indices {
             let old = result.records[i].id
-            guard let replacement = stepIDs[old] else { throw DIssue("派生调用身份缺失。", code: "workflow.issue.derivedCallIdentityMissing") }
+            guard let replacement = stepIDs[old] else { throw DIssue(code: "workflow.issue.derivedCallIdentityMissing") }
             result.records[i].address.runID = runID
             result.records[i].step.id = replacement
             if var human = result.records[i].step.humanTask { human.id = replacement; result.records[i].step.humanTask = human }
@@ -120,38 +120,38 @@ enum WorkflowBatchValidation {
                   Set(parent.stepIDs.keys) == Set(sourceCP.records.map(\.id)),
                   Set(parent.stepIDs.values).count == parent.stepIDs.count,
                   Set(parent.stepIDs.values).isDisjoint(with: Set(sourceCP.records.map(\.id))) else {
-                throw DIssue("批次的固定父输入、计划或派生身份不匹配。", code: "workflow.issue.batchParentMismatch")
+                throw DIssue(code: "workflow.issue.batchParentMismatch")
             }
             _ = try acceptedPrefix(source)
             let expectedSeeds = WorkflowBatchSeedSchedule.inheritedAssignments(from: sourceCP, registry: registry)
             guard (cp.batchSeeds?.inherited ?? []) == expectedSeeds || (cp.batchSeeds == nil && sourceCP.batchSeeds == nil) else {
-                throw DIssue("下一阶段丢失或改写了前缀的精确种子。", code: "workflow.issue.batchPrefixSeedChanged")
+                throw DIssue(code: "workflow.issue.batchPrefixSeedChanged")
             }
             let inherited = try remap(sourceCP, runID: run.id, stepIDs: parent.stepIDs)
             for old in inherited.records {
                 guard let record = cp.records.first(where: { $0.address == old.address }), record.id == old.id else {
-                    throw DIssue("批次丢失已采用的前缀调用。", code: "workflow.issue.batchAdoptedPrefixMissing")
+                    throw DIssue(code: "workflow.issue.batchAdoptedPrefixMissing")
                 }
                 if [.completed, .partial].contains(old.step.status) || isWithinSettledControl(old, in: inherited) {
-                    guard record == old else { throw DIssue("批次改写了冻结前缀，不能重新计算已采用输入。", code: "workflow.issue.batchFrozenPrefixChanged") }
+                    guard record == old else { throw DIssue(code: "workflow.issue.batchFrozenPrefixChanged") }
                 } else {
                     // An enclosing Map/Loop/tool may finish while its bound input stays fixed.
                     guard old.step.node.control != nil, record.step.node == old.step.node, record.step.inputs == old.step.inputs,
                           record.step.inputsBound == old.step.inputsBound, record.step.signature == old.step.signature else {
-                        throw DIssue("批次改写了外层控制调用的固定输入。", code: "workflow.issue.batchControlInputChanged")
+                        throw DIssue(code: "workflow.issue.batchControlInputChanged")
                     }
                 }
             }
             var ancestor: UUID? = parent.runID, visited: Set<UUID> = [run.id]
             while let id = ancestor {
-                guard visited.insert(id).inserted, visited.count <= 256 else { throw DIssue("批次来源循环或超过预算。", code: "workflow.issue.batchProvenanceLimit") }
+                guard visited.insert(id).inserted, visited.count <= 256 else { throw DIssue(code: "workflow.issue.batchProvenanceLimit") }
                 ancestor = byID[id]?.batchParent?.runID
             }
         }
     }
 
     static func validate(_ stages: [WorkflowBatchStage], runs: [WorkflowRun], registry: WorkflowRegistry = .standard) throws {
-        guard stages.count <= ProjectStorageBudget.workflowRuns, Set(stages.map(\.id)).count == stages.count else { throw DIssue("批次数量或身份无效。", code: "workflow.issue.batchCountIdentityInvalid") }
+        guard stages.count <= ProjectStorageBudget.workflowRuns, Set(stages.map(\.id)).count == stages.count else { throw DIssue(code: "workflow.issue.batchCountIdentityInvalid") }
         let byID = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, $0) })
         var dispatched = Set<UUID>(), owned = Set<UUID>()
         for stage in stages {
@@ -159,10 +159,10 @@ enum WorkflowBatchValidation {
             guard (1...64).contains(stage.repetitions), !stage.attempts.isEmpty, stage.attempts.count <= 256,
                   parents * stage.repetitions == stage.attempts.count,
                   Set(stage.parentRunIDs).count == stage.parentRunIDs.count,
-                  stage.parentRunIDs.allSatisfy({ byID[$0] != nil }) else { throw DIssue("批次展开数量无效。", code: "workflow.issue.batchExpansionInvalid") }
+                  stage.parentRunIDs.allSatisfy({ byID[$0] != nil }) else { throw DIssue(code: "workflow.issue.batchExpansionInvalid") }
             for parent in stage.parentRunIDs {
                 guard stage.attempts.filter({ byID[$0.runID]?.batchParent?.runID == parent }).count == stage.repetitions else {
-                    throw DIssue("每个已选输入必须恰好对应明确授权的次数。", code: "workflow.issue.batchInputCountAuthorization")
+                    throw DIssue(code: "workflow.issue.batchInputCountAuthorization")
                 }
             }
             if stage.parentRunIDs.isEmpty, let first = stage.attempts.first.flatMap({ byID[$0.runID] }), let cp = first.planCheckpoint {
@@ -171,7 +171,7 @@ enum WorkflowBatchValidation {
                           run.graph == first.graph, run.scope == first.scope, run.targetNodeID == first.targetNodeID,
                           other.plan == cp.plan, other.arguments == cp.arguments,
                           other.externalInputs == cp.externalInputs, other.modelDefaults == cp.modelDefaults else {
-                        throw DIssue("同一批次的固定配方、范围或输入不一致。", code: "workflow.issue.batchFrozenInputsMismatch")
+                        throw DIssue(code: "workflow.issue.batchFrozenInputsMismatch")
                     }
                 }
             }
@@ -181,20 +181,20 @@ enum WorkflowBatchValidation {
                       run.planCheckpoint != nil, (run.scope?.recomputeSelected == true || run.batchParent != nil),
                       attempt.activeSeconds.map({ $0.isFinite && $0 >= 0 }) ?? true,
                       (stage.parentRunIDs.isEmpty ? run.batchParent == nil : stage.parentRunIDs.contains(run.batchParent?.runID ?? UUID())) else {
-                    throw DIssue("批次派发身份、运行来源或耗时无效。", code: "workflow.issue.batchDispatchInvalid")
+                    throw DIssue(code: "workflow.issue.batchDispatchInvalid")
                 }
                 let seeds = run.planCheckpoint?.batchSeeds
                 guard seeds?.singleRun != true, (seeds?.strategy ?? .fixed) == (stage.seedStrategy ?? .fixed),
                       !stage.parentRunIDs.isEmpty || seeds?.inherited.isEmpty != false else {
-                    throw DIssue("批次种子策略或继承来源与阶段不一致。", code: "workflow.issue.batchSeedStageMismatch")
+                    throw DIssue(code: "workflow.issue.batchSeedStageMismatch")
                 }
             }
         }
-        guard runs.filter({ $0.batchParent != nil }).allSatisfy({ owned.contains($0.id) }) else { throw DIssue("派生尝试缺少唯一阶段所有者。", code: "workflow.issue.batchStageOwnerMissing") }
+        guard runs.filter({ $0.batchParent != nil }).allSatisfy({ owned.contains($0.id) }) else { throw DIssue(code: "workflow.issue.batchStageOwnerMissing") }
         for run in runs where run.planCheckpoint?.batchSeeds != nil && !owned.contains(run.id) {
             guard run.batchParent == nil, let checkpoint = run.planCheckpoint,
                   let seeds = checkpoint.batchSeeds, seeds.singleRun == true else {
-                throw DIssue("种子调度必须属于明确授权的批次。", code: "workflow.issue.batchSeedAuthorization")
+                throw DIssue(code: "workflow.issue.batchSeedAuthorization")
             }
             // This exception is restricted to the exact explicit Random fields
             // of one frozen plan. It cannot authorize other seeds or a batch.

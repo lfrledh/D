@@ -23,11 +23,11 @@ public struct DIssue: Error, LocalizedError, Codable, Sendable, Equatable {
     /// The caller supplies the identity and substitutions, never a second translation.
     /// Keep an original system cause verbatim in the archive without publishing it as a UI string.
     public init(nodeID: UUID? = nil, port: String? = nil, code: String,
-                arguments: [String: String] = [:], diagnosticCause: String? = nil) {
+                arguments: [String: String] = [:], diagnosticCause: String? = nil, diagnosticKey: String? = nil) {
         var values = arguments
         if let port { values["port"] = port }
         if let diagnosticCause { values["cause"] = diagnosticCause }
-        self.init(BuiltInText.diagnostic(code, arguments: values), nodeID: nodeID, port: port,
+        self.init(BuiltInText.diagnostic(diagnosticKey ?? code, arguments: values, cause: diagnosticCause), nodeID: nodeID, port: port,
                   code: code, arguments: arguments)
     }
 

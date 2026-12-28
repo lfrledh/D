@@ -18,8 +18,12 @@ public enum BuiltInText {
         return [:]
     }()
 
-    static func diagnostic(_ key: String, arguments: [String: String], depth: Int = 0) -> String {
-        guard depth < 8, let template = source[key] else { return key }
+    static func diagnostic(_ key: String, arguments: [String: String], cause: String? = nil, depth: Int = 0) -> String {
+        // Some archived diagnostics need details not shown in short UI captions.
+        guard depth < 8, let template = source[key] else {
+            if let cause, !cause.isEmpty { return key + "\n" + cause }
+            return key
+        }
         var values = arguments
         for name in ["cause", "additionalCause"] where values[name] == nil {
             guard let code = arguments[name + "Code"] else { continue }
@@ -30,7 +34,11 @@ public enum BuiltInText {
             }
             values[name] = diagnostic(code, arguments: nested, depth: depth + 1)
         }
-        return render(template, arguments: values)
+        let text = render(template, arguments: values)
+        // Some concise summaries deliberately omit the cause. Keep the original
+        // diagnostic in the archive even where the localized caption omits it.
+        if let cause, !cause.isEmpty, !template.contains("{cause}") { return text + "\n" + cause }
+        return text
     }
 
     public static func render(_ template: String, arguments: [String: String]) -> String {

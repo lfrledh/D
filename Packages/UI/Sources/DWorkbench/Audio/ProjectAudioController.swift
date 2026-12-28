@@ -73,12 +73,10 @@ public final class ProjectAudioController {
     public var navigationBlockIssue: DIssue? { navigationBlockIssue(discardInputs: false) }
     private func navigationBlockIssue(discardInputs: Bool) -> DIssue? {
         if hasUnsubmittedInput && !discardInputs {
-            return DIssue("原声备注或片段输入尚未提交。请保存，或明确放弃这些输入后再切换。",
-                code: "audio.navigation.unsubmitted")
+            return DIssue(code: "audio.navigation.unsubmitted")
         }
         if captureFailureBlocksNavigation {
-            return DIssue("录音文件仍处于待恢复状态。请重试恢复，或明确选择保留待恢复文件后再关闭。",
-                code: "audio.navigation.recovery")
+            return DIssue(code: "audio.navigation.recovery")
         }
         return nil
     }
@@ -185,7 +183,7 @@ public final class ProjectAudioController {
         let id = document.id
         let hasClip = clipRangeInput != nil || !clipNameInput.isEmpty || !clipNoteInput.isEmpty
         if hasClip && clipRangeInput == nil {
-            present(DIssue("片段范围尚未设置，原声稿没有改变。", code: "media.audio.clipRangeMissing"))
+            present(DIssue(code: "media.audio.clipRangeMissing"))
             return false
         }
         if !sameUTF8(noteInput, document.note), !(await saveNote(contextID: contextID, documentID: id)) { return false }
@@ -206,7 +204,7 @@ public final class ProjectAudioController {
     public func addClip(contextID: UUID, documentID: UUID) async -> Bool {
         guard canEdit, matches(contextID: contextID, documentID: documentID),
               let range = clipRangeInput else {
-            present(DIssue("片段范围尚未设置，原声稿没有改变。", code: "media.audio.clipRangeMissing"))
+            present(DIssue(code: "media.audio.clipRangeMissing"))
             return false
         }
         let clip = AudioClip(name: clipNameInput, range: range, note: clipNoteInput)
@@ -227,7 +225,7 @@ public final class ProjectAudioController {
     public func selectClip(id: UUID, contextID: UUID, documentID: UUID) async -> Bool {
         guard canEdit, matches(contextID: contextID, documentID: documentID),
               document?.clips.contains(where: { $0.id == id }) == true else {
-            present(DIssue("找不到要选择的已保存片段。", code: "media.audio.savedClipSelectionMissing"))
+            present(DIssue(code: "media.audio.savedClipSelectionMissing"))
             return false
         }
         guard await enqueue(.selection(id), contextID: contextID, documentID: documentID,
@@ -276,7 +274,7 @@ public final class ProjectAudioController {
                            contextID: UUID, documentID: UUID) async -> Bool {
         guard admissionsOpen, matches(contextID: contextID, documentID: documentID),
               let range = document?.clips.first(where: { $0.id == id })?.range else {
-            present(DIssue("找不到要导出的已保存片段。", code: "media.audio.savedClipExportMissing"))
+            present(DIssue(code: "media.audio.savedClipExportMissing"))
             return false
         }
         let scoped = destination.startAccessingSecurityScopedResource()
@@ -331,7 +329,7 @@ public final class ProjectAudioController {
         }
         guard isActive, !isStartingRecording, activeCaptureID == nil, finalizeTask == nil,
               transport.state != .requestingPermission, transport.state != .recording else {
-            present(DIssue("已有录音或最终化操作正在进行。", code: "media.audio.captureAlreadyActive"))
+            present(DIssue(code: "media.audio.captureAlreadyActive"))
             return false
         }
         captureGeneration &+= 1
@@ -386,7 +384,7 @@ public final class ProjectAudioController {
             guard isActive, generation == captureGeneration else { return false }
             return transport.state == .recording || finalizingCaptureID == reservation.id
         } catch is CancellationError {
-            present(DIssue("录音许可请求已取消；预约已保留，可稍后恢复。", code: "media.audio.capturePermissionCancelled"))
+            present(DIssue(code: "media.audio.capturePermissionCancelled"))
             return false
         } catch {
             report(error, context: "录音未能开始；已登记的预约将保留供恢复", code: "media.audio.captureStartRetained")
@@ -464,7 +462,7 @@ public final class ProjectAudioController {
     public func retryPendingCapture(id: UUID) async -> Bool {
         guard isActive, pendingCaptures.contains(where: { $0.id == id }), finalizeTask == nil,
               transport.state != .recording, transport.state != .requestingPermission else {
-            present(DIssue("找不到可恢复的录音预约，或另一音频操作尚未结束。", code: "media.audio.captureRecoveryUnavailable"))
+            present(DIssue(code: "media.audio.captureRecoveryUnavailable"))
             return false
         }
         return await awaitFinalize(scheduleFinalize(id: id, expectedURL: nil, capture: nil))
@@ -476,7 +474,7 @@ public final class ProjectAudioController {
               pendingCaptures.contains(where: { $0.id == id }),
               !isStartingRecording, finalizeTask == nil,
               transport.state != .recording, transport.state != .requestingPermission else {
-            present(DIssue("待恢复录音当前不能安全重试；请先提交编辑并停止其他音频操作。", code: "media.audio.captureRetryUnavailable"))
+            present(DIssue(code: "media.audio.captureRetryUnavailable"))
             return false
         }
         admissionsOpen = false
@@ -639,8 +637,7 @@ public final class ProjectAudioController {
               url.standardizedFileURL == expected.standardizedFileURL else { return }
         if let error {
             let cause = DIssue(error, code: transport.errorCode, arguments: transport.errorArguments)
-            present(DIssue("录音设备已关闭，预约和原始文件已保留：\(error)",
-                code: "media.audio.captureClosedRetained", arguments: DIssue.causeArguments(for: cause)))
+            present(DIssue(code: "media.audio.captureClosedRetained", arguments: DIssue.causeArguments(for: cause), diagnosticCause: error))
             captureFailureBlocksNavigation = true
             return
         }
@@ -715,7 +712,7 @@ public final class ProjectAudioController {
     }
 
     private func rejectStaleEditor() {
-        present(DIssue("原声编辑器所属的项目或文档已改变；未对当前文档执行操作。", code: "media.audio.editorTargetChanged"))
+        present(DIssue(code: "media.audio.editorTargetChanged"))
     }
 
     private func present(_ issue: DIssue?) {

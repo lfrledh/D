@@ -225,8 +225,8 @@ enum ChatContextSessionList {
 @MainActor enum ChatContextCommands {
     static func open(_ hit: ChatSearchHit, in chat: ChatController) throws -> ChatSearchJump? {
         guard let session = chat.state.sessions.first(where: { $0.id == hit.sessionID }),
-              session.contextChoices?.deletedAt == nil else { throw DIssue("对话已删除或不存在。", code: "chat.error.deletedConversation") }
-        guard ChatHistorySearch.isCurrent(hit, in: session) else { throw DIssue("搜索命中的内容已变化，请重新搜索。", code: "chat.error.searchChanged") }
+              session.contextChoices?.deletedAt == nil else { throw DIssue(code: "chat.error.deletedConversation") }
+        guard ChatHistorySearch.isCurrent(hit, in: session) else { throw DIssue(code: "chat.error.searchChanged") }
         try chat.selectSession(session.id)
         guard let messageID = hit.messageID else { return nil }
         // An ancestor is already visible; changing the leaf would discard the rest of this path.
@@ -239,12 +239,12 @@ enum ChatContextSessionList {
     static func adopt(_ text: String, messageID: UUID, sessionID: UUID,
                       in chat: ChatController, origin: ChatTextRevision.Origin? = nil) throws {
         guard chat.state.selectedSessionID == sessionID else {
-            throw DIssue("请返回原对话后再采用此回答。", code: "chat.error.returnToAdopt")
+            throw DIssue(code: "chat.error.returnToAdopt")
         }
         guard let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw DIssue("回答仍在运行、待保存或等待工具完成，不能采用。", code: "chat.error.answerNotReadyToAdopt")
+            throw DIssue(code: "chat.error.answerNotReadyToAdopt")
         }
         _ = try chat.adoptAnswer(messageID, text: text, sessionID: sessionID, origin: origin)
     }
@@ -252,7 +252,7 @@ enum ChatContextSessionList {
     static func choices(_ session: ChatSession, mutate: (inout ChatContextChoices) -> Void,
                         in chat: ChatController) throws {
         guard let current = chat.state.sessions.first(where: { $0.id == session.id }) else {
-            throw DIssue("对话不存在。", code: "chat.error.missingConversation")
+            throw DIssue(code: "chat.error.missingConversation")
         }
         var value = current.contextChoices ?? .init()
         mutate(&value)
@@ -271,7 +271,7 @@ enum ChatContextSessionList {
               let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw DIssue("请等待回答完成并返回原对话后再选择版本。", code: "chat.error.versionNotReady")
+            throw DIssue(code: "chat.error.versionNotReady")
         }
         let previous = session.selectedAnswer(messageID: messageID)?.revisionID
         try chat.selectAnswerRevision(revisionID, messageID: messageID, sessionID: sessionID)
@@ -329,231 +329,6 @@ struct ChatSheetQueue<Detail: Identifiable> {
             detail = pendingDetail
             self.pendingDetail = nil
         }
-    }
-}
-
-struct ChatScrollPosition: Equatable {
-    let offset: CGFloat
-    let distanceToBottom: CGFloat
-    var viewport: CGSize = .zero
-    var contentHeight: CGFloat = 0
-
-    static func movedUpToRead(previous: Self, current: Self) -> Bool {
-        let previousExtent = previous.offset + previous.distanceToBottom
-        let currentExtent = current.offset + current.distanceToBottom
-        return abs(currentExtent - previousExtent) <= 1
-            && current.offset < previous.offset - 1 && current.distanceToBottom > 1
-    }
-
-    static func followsBottom(previous: Self, current: Self, wasFollowing: Bool) -> Bool {
-        guard abs(previous.offset - current.offset) > 1 else { return wasFollowing }
-        return current.distanceToBottom <= 1
-    }
-}
-
-struct ChatSessionScrollState {
-    var followsBottom: Bool
-    var hasNewContent: Bool
-    var anchor: UUID?
-    var readingPoint: ChatReadingPoint?
-    var leafID: UUID?
-}
-
-/// Owned by the existing presentation facade, not the conditional chat view. No project I/O,
-/// native view ownership or model history retention. Rebinding a controller drops old snapshots.
-@MainActor final class ChatReadingStateStore {
-    private weak var owner: AnyObject?
-    private var snapshots: [UUID: ChatSessionScrollState] = [:]
-    weak var markers: ChatReadingMarkers?
-
-    func bind(_ owner: AnyObject) {
-        guard self.owner !== owner else { return }
-        reset(); self.owner = owner
-    }
-    func reset() { owner = nil; snapshots.removeAll(); markers = nil }
-    func isOwned(by owner: AnyObject) -> Bool { self.owner === owner }
-    func state(for session: ChatSession, owner: AnyObject) -> ChatSessionScrollState? {
-        bind(owner)
-        guard var saved = snapshots[session.id], saved.leafID == session.selectedLeafID,
-              saved.anchor.map({ id in ((try? session.path(to: session.selectedLeafID)) ?? []).contains { $0.id == id } }) ?? true else { return nil }
-        // A changed output invalidates exact internal geometry, not the user's intent to
-        // stay away from Bottom. Restore only the still-current message anchor in that case.
-        if saved.readingPoint?.matches(session) == false { saved.readingPoint = nil }
-        return saved
-    }
-    subscript(sessionID: UUID) -> ChatSessionScrollState? {
-        get { owner == nil ? nil : snapshots[sessionID] }
-        set { if owner != nil { snapshots[sessionID] = newValue } }
-    }
-    func capture(_ chat: ChatController) {
-        guard owner === chat, let session = chat.selectedSession,
-              var saved = state(for: session, owner: chat), !saved.followsBottom,
-              var point = markers?.capture(sessionID: session.id, path: chat.selectedPath.map(\.id)) else { return }
-        point.leafID = session.selectedLeafID
-        point.revisionID = session.selectedAnswer(messageID: point.messageID)?.revisionID
-        point.outputBytes = session.messages.first { $0.id == point.messageID }?.attemptID
-            .flatMap { id in session.attempts.first { $0.id == id } }?.rawText.utf8.count ?? 0
-        saved.anchor = point.messageID; saved.readingPoint = point
-        snapshots[session.id] = saved
-    }
-}
-
-/// Ephemeral view geometry, never project data or a continuously bound scroll target.
-struct ChatReadingPoint: Equatable {
-    let messageID: UUID
-    let offset: CGFloat
-    let width: CGFloat
-    let height: CGFloat
-    var leafID: UUID?
-    var revisionID: UUID?
-    var outputBytes: Int = 0
-
-    func matches(_ session: ChatSession) -> Bool {
-        let message = session.messages.first { $0.id == messageID }
-        let bytes = message?.attemptID.flatMap { id in session.attempts.first { $0.id == id } }?.rawText.utf8.count ?? 0
-        return session.selectedLeafID == leafID && message != nil
-            && session.selectedAnswer(messageID: messageID)?.revisionID == revisionID && bytes == outputBytes
-    }
-}
-
-@MainActor final class ChatReadingMarkers {
-    private struct Key: Hashable { let sessionID: UUID; let messageID: UUID }
-    private struct Entry { weak var view: NSView? }
-    private var entries: [Key: Entry] = [:]
-
-    func register(_ view: NSView, messageID: UUID, sessionID: UUID) {
-        entries[Key(sessionID: sessionID, messageID: messageID)] = Entry(view: view)
-    }
-
-    func capture(sessionID: UUID, path: [UUID]) -> ChatReadingPoint? {
-        entries = entries.filter { $0.value.view != nil }
-        for id in path {
-            guard let entry = entries[Key(sessionID: sessionID, messageID: id)],
-                  let view = entry.view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-                  let scroll = view.enclosingScrollView else { continue }
-            let rect = view.convert(view.bounds, to: nil)
-            let viewport = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
-            // Window coordinates have an upward y axis. Keep the first visible
-            // message and its internal reading point, including a small top gap.
-            guard rect.intersects(viewport), rect.height > 0 else { continue }
-            return .init(messageID: id, offset: rect.maxY - viewport.maxY,
-                         width: rect.width, height: rect.height)
-        }
-        return nil
-    }
-
-    func isOnScreen(messageID: UUID, sessionID: UUID) -> Bool {
-        guard let view = entries[Key(sessionID: sessionID, messageID: messageID)]?.view,
-              view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              let clip = view.enclosingScrollView?.contentView else { return false }
-        return view.convert(view.bounds, to: nil).intersects(clip.convert(clip.bounds, to: nil))
-    }
-
-    /// Puts the end of the lowest message that was laid out in the middle of the viewport.
-    /// Rows scrolled far out of view are hidden but keep their place in the document.
-    func returnToLaidOutMessages(sessionID: UUID) -> Bool {
-        let views = entries.filter { $0.key.sessionID == sessionID }.compactMap { $0.value.view }
-            .filter { $0.window != nil && $0.bounds.height > 0 }
-        guard let last = views.min(by: { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }),
-              let scroll = last.enclosingScrollView else { return false }
-        let rect = last.convert(last.bounds, to: nil)
-        return align(offset: rect.height - scroll.contentView.bounds.height / 2, rect: rect, in: scroll)
-    }
-
-    struct TopAlignment: Equatable {
-        let offset: CGFloat
-        let messageSize: CGSize
-        let viewportSize: CGSize
-        var isAligned: Bool { abs(offset) <= 0.5 }
-    }
-
-    /// A collapsing live thought can leave the old clip outside the new document.
-    /// Never force layout while SwiftUI is replacing the lazy rows.
-    func constrain(sessionID: UUID, answer: UUID? = nil, settled: ((Bool) -> Void)? = nil) -> Bool {
-        let target = answer.flatMap { entries[Key(sessionID: sessionID, messageID: $0)]?.view }
-        let view = target ?? entries.first(where: {
-            $0.key.sessionID == sessionID && $0.value.view?.window != nil &&
-                $0.value.view?.isHiddenOrHasHiddenAncestor == false
-        })?.value.view
-        guard let view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              let scroll = view.enclosingScrollView else { return false }
-        let clip = scroll.contentView
-        if target != nil, view.bounds.height > 0 {
-            _ = align(offset: -clip.bounds.height / 3, rect: view.convert(view.bounds, to: nil), in: scroll)
-            if let document = scroll.documentView {
-                let remaining = document.isFlipped
-                    ? document.bounds.maxY - document.visibleRect.maxY
-                    : document.visibleRect.minY - document.bounds.minY
-                settled?(remaining <= 1)
-            }
-            return true
-        }
-        let point = clip.constrainBoundsRect(clip.bounds).origin
-        if abs(point.y - clip.bounds.origin.y) > 0.5 {
-            clip.scroll(to: point)
-            scroll.reflectScrolledClipView(clip)
-        }
-        return false
-    }
-
-    /// Reports geometry before correction so a later layout can confirm that the
-    /// explicit search stayed aligned, rather than treating a scroll call as success.
-    func alignTop(messageID: UUID, sessionID: UUID, layoutIfNeeded: Bool = true) -> TopAlignment? {
-        guard let view = entries[Key(sessionID: sessionID, messageID: messageID)]?.view,
-              view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              let scroll = view.enclosingScrollView else { return nil }
-        if layoutIfNeeded { scroll.layoutSubtreeIfNeeded() }
-        // Lazy content may retain the former version's hidden native marker.
-        // Its coordinates cannot establish that the selected answer is visible.
-        guard view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              view.enclosingScrollView === scroll else { return nil }
-        let rect = view.convert(view.bounds, to: nil)
-        let viewport = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
-        guard !rect.isEmpty, !viewport.isEmpty, rect.minY.isFinite, rect.maxY.isFinite,
-              viewport.minY.isFinite, viewport.maxY.isFinite else { return nil }
-        let measured = TopAlignment(offset: rect.maxY - viewport.maxY,
-            messageSize: rect.size, viewportSize: viewport.size)
-        if !measured.isAligned { _ = align(offset: 0, rect: rect, in: scroll) }
-        return measured
-    }
-
-    /// Called only after Reader has made the saved message available. It neither
-    /// changes focus nor responds to a link's focus/geometry notifications.
-    func restore(_ point: ChatReadingPoint, sessionID: UUID, reflow: Bool = false) -> Bool {
-        guard let entry = entries[Key(sessionID: sessionID, messageID: point.messageID)],
-              let view = entry.view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              let scroll = view.enclosingScrollView else { return false }
-        if !reflow { scroll.layoutSubtreeIfNeeded() }
-        let rect = view.convert(view.bounds, to: nil)
-        let clip = scroll.contentView
-        let viewport = clip.convert(clip.bounds, to: nil)
-        guard !rect.isEmpty, !viewport.isEmpty, rect.minY.isFinite, rect.maxY.isFinite,
-              viewport.minY.isFinite, viewport.maxY.isFinite else { return false }
-        // A remounted Markdown view may still have its temporary literal-text size.
-        // Do not consume the bounded restoration while layout is incomplete. Permanent
-        // reflow keeps Reader's message anchor after that bounded attempt expires.
-        guard reflow || (abs(rect.width - point.width) < 1 && abs(rect.height - point.height) < 1) else { return false }
-        // If a wide window makes the same paragraph shorter than its old
-        // reading offset, keep the anchor message on screen.
-        let offset = reflow && point.offset >= rect.height ? 0 : point.offset
-        if abs(rect.maxY - viewport.maxY - offset) <= 0.5 { return true }
-        return align(offset: offset, rect: rect, in: scroll)
-    }
-
-    private func align(offset: CGFloat, rect: CGRect, in scroll: NSScrollView) -> Bool {
-        let clip = scroll.contentView
-        let viewport = clip.convert(clip.bounds, to: nil)
-        guard !rect.isEmpty, !viewport.isEmpty, rect.minY.isFinite, rect.maxY.isFinite,
-              viewport.minY.isFinite, viewport.maxY.isFinite, offset.isFinite else { return false }
-        let delta = offset - (rect.maxY - viewport.maxY)
-        let before = clip.bounds.origin.y
-        var proposed = clip.bounds
-        proposed.origin.y += clip.isFlipped ? delta : -delta
-        clip.scroll(to: clip.constrainBoundsRect(proposed).origin)
-        scroll.reflectScrolledClipView(clip)
-        let movement = clip.bounds.origin.y - before
-        let reached = rect.maxY - viewport.maxY + (clip.isFlipped ? movement : -movement)
-        return abs(reached - offset) <= 0.5
     }
 }
 
@@ -1086,7 +861,7 @@ struct ChatWorkbenchView: View {
         case .knowledgeDirectory(let owner, let url, let inventory, let scoped):
             ChatKnowledgeDirectorySheet(inventory: inventory, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
                 importEntries: { entries in
-                    guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw DIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
+                    guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw DIssue(code: "chat.error.originalSessionClosed") }
                     await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
                     if let failure = importFailures[owner]?.first {
                         throw DIssue(failure.raw, code: failure.code ?? "workflow.stepStatus.failed", arguments: failure.arguments)
@@ -1108,7 +883,7 @@ struct ChatWorkbenchView: View {
                     let envelope = try await chat.saveAnswerField(field, assetID: publication, name: workflowText(language, "chat.answerFieldSheet.assetName"), sourceName: workflowText(language, "chat.message.responseAssetName"))
                     try Task.checkCancellation()
                     if chat.isTemporary {
-                        guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw DIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw DIssue(code: "chat.error.retainUnavailable") }
                         if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
                         else { try await onRetainTemporary(source, false, activity) }
                     } else {
@@ -1120,7 +895,7 @@ struct ChatWorkbenchView: View {
             ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
                 onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
                     if chat.isTemporary {
-                        guard let onRetainTemporary else { throw DIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
+                        guard let onRetainTemporary else { throw DIssue(code: "chat.error.retainUnavailable") }
                         try await onRetainTemporary(reference, workflow, activity)
                     } else {
                         onAssetsChanged()
@@ -2023,8 +1798,8 @@ struct ChatWorkbenchView: View {
     private func changeMessageChoice(session: ChatSession,
                                      mutate: (inout ChatContextChoices) -> Void) {
         perform(sessionID: session.id) {
-            guard chat.state.selectedSessionID == session.id else { throw DIssue("请返回原对话后再修改消息。", code: "chat.error.returnToEdit") }
-            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw DIssue("请先恢复已删除的对话。", code: "chat.error.restoreConversation") }
+            guard chat.state.selectedSessionID == session.id else { throw DIssue(code: "chat.error.returnToEdit") }
+            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw DIssue(code: "chat.error.restoreConversation") }
             try ChatContextCommands.choices(session, mutate: mutate, in: chat)
         }
     }
@@ -3685,7 +3460,7 @@ struct ChatWorkbenchView: View {
                     manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID)
                 if local { source = store }
                 else {
-                    guard let onResolveSharedAsset else { throw DIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
+                    guard let onResolveSharedAsset else { throw DIssue(code: "consistency.ownedIssue.e28") }
                     source = try await onResolveSharedAsset(selection.project, selection.instance)
                 }
                 let sourceManifest = await source.snapshot()
@@ -3934,7 +3709,7 @@ struct ChatWorkbenchView: View {
                       session.selectedAnswer(messageID: messageID)?.revisionID == revision else { return }
             }
             if owner.isTemporary {
-                guard let onRetainTemporary else { throw DIssue("长期保存入口不可用；成果仍在临时会话。", code: "chat.error.retainTemporary") }
+                guard let onRetainTemporary else { throw DIssue(code: "chat.error.retainTemporary") }
                 try await onRetainTemporary(asset, useInWorkflow, activity)
             } else {
                 onAssetsChanged()
@@ -4012,19 +3787,19 @@ struct ChatWorkbenchView: View {
                 switch edit.kind {
                 case .rename: try chat.rename(edit.sessionID, title: text)
                 case .message:
-                    guard let id = edit.messageID else { throw DIssue("消息不存在。", code: "chat.error.missingMessage") }
-                    guard chat.state.selectedSessionID == edit.sessionID else { throw DIssue("请返回原对话后再编辑消息。", code: "chat.error.returnToEditMessage") }
+                    guard let id = edit.messageID else { throw DIssue(code: "chat.error.missingMessage") }
+                    guard chat.state.selectedSessionID == edit.sessionID else { throw DIssue(code: "chat.error.returnToEditMessage") }
                     let replacement = try chat.editUserMessage(id, text: text, sessionID: edit.sessionID)
                     if pendingMessageFocus?.editID == edit.id {
                         pendingMessageFocus?.messageID = replacement
                         pendingMessageFocus?.leafID = replacement
                     }
                 case .answer:
-                    guard let id = edit.messageID else { throw DIssue("回答不存在。", code: "chat.error.missingAnswer") }
+                    guard let id = edit.messageID else { throw DIssue(code: "chat.error.missingAnswer") }
                     try ChatContextCommands.adopt(text, messageID: id, sessionID: edit.sessionID, in: chat)
                 case .tags:
                     guard let session = chat.state.sessions.first(where: { $0.id == edit.sessionID }) else {
-                        throw DIssue("对话不存在。", code: "chat.error.missingConversation")
+                        throw DIssue(code: "chat.error.missingConversation")
                     }
                     let tags = text.split(separator: "\n", omittingEmptySubsequences: false)
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

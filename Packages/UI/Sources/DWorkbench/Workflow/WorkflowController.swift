@@ -1,36 +1,6 @@
 import Foundation
 import Observation
 
-public struct WorkflowAssetBindingTarget: Sendable, Equatable {
-    public let instanceID: UUID
-    public let graphID: UUID
-    public let revision: UUID
-    public let path: [WorkflowBodyLocation]
-    public let node: WorkflowNode
-}
-
-public struct WorkflowCanvasInsertionTarget: Sendable, Equatable {
-    public let projectID: UUID
-    public let instanceID: UUID
-    public let rootID: UUID?
-    public let revision: UUID
-    public let bodyID: UUID?
-    public let path: [WorkflowBodyLocation]
-}
-
-/// Display evidence only; execution admission continues to validate independently.
-public enum WorkflowOutputComparison: Equatable, Sendable {
-    case matching, changed, missingUpstream
-    case unavailable(String)
-    public var stale: Bool { self != .matching }
-}
-
-public struct WorkflowNodePresentationStatus: Equatable, Sendable {
-    public let status: WorkflowStepStatus
-    public let comparison: WorkflowOutputComparison
-    public var stale: Bool { comparison.stale }
-}
-
 /// Coordinates compiled structured workflows; all expensive model work is still admitted by the shared InferenceRuntime.
 @MainActor @Observable public final class WorkflowController {
     public let registry: WorkflowRegistry
@@ -251,7 +221,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             self.presentedLanguageResult = content; self.presentedLanguageRunID = runID; self.presentedLanguageStepID = stepID
         }
         services.candidatesChanged = { [weak self] stepID, items in
-            guard let self, let executor = self.activeExecutor else { throw DIssue("图像进度没有当前执行所有者。", code: "workflow.issue.imageProgressOwnerMissing") }
+            guard let self, let executor = self.activeExecutor else { throw DIssue(code: "workflow.issue.imageProgressOwnerMissing") }
             do { try await executor.updateCandidates(stepID: stepID, candidates: items) }
             catch { throw WorkflowSaveFailure(cause: error) }
         }
@@ -314,7 +284,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     var hasUnwrittenChanges: Bool { readOnlyReason == nil && contentGeneration != savedContentGeneration }
 
     public func prepareForClose(discardEdits: Bool = false) async throws {
-        guard !isRunning, !toolPublicationBusy, !collectionWriting, !collectingAssets, !copyingCollection, !services.hasPendingSaves else { throw DIssue("请先取消运行或恢复待保存结果。", code: "workflow.issue.cancelOrRecoverSave") }
+        guard !isRunning, !toolPublicationBusy, !collectionWriting, !collectingAssets, !copyingCollection, !services.hasPendingSaves else { throw DIssue(code: "workflow.issue.cancelOrRecoverSave") }
         closing = true
         do { if readOnlyReason == nil && !discardEdits { try await persist() } }
         catch { closing = false; throw error }
@@ -342,7 +312,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func metadata(_ ref: WorkflowAssetReference) async throws -> String {
         let state = try await services.store.workflowState()
-        guard let record = state.archive?.assets.first(where: { $0.reference == ref }) else { throw DIssue("来源记录不存在。", code: "workflow.issue.sourceRecordMissing") }
+        guard let record = state.archive?.assets.first(where: { $0.reference == ref }) else { throw DIssue(code: "workflow.issue.sourceRecordMissing") }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(record), as: UTF8.self)
     }
@@ -358,10 +328,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func saveAssetAnnotations(expected: ProjectAssetEditBaseline, name: String?, note: String?, isFavorite: Bool?) async throws {
         guard canEditLibraryMetadata, projectID == expected.projectID, projectInstanceID == expected.instanceID else {
-            throw DIssue("作品所属实例已改变，草稿未提交。", code: "workflow.issue.artworkInstanceChanged")
+            throw DIssue(code: "workflow.issue.artworkInstanceChanged")
         }
         _ = try await services.store.updateAsset(id: expected.assetID, name: name, note: note, isFavorite: isFavorite, expected: expected)
-        guard !closed, projectInstanceID == expected.instanceID else { throw DIssue("注释已写入原实例，请重新打开原作品查看。", code: "workflow.issue.annotationSavedOriginal") }
+        guard !closed, projectInstanceID == expected.instanceID else { throw DIssue(code: "workflow.issue.annotationSavedOriginal") }
         await refreshAvailableAssets(instanceID: expected.instanceID); await onChange()
     }
 
@@ -630,9 +600,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard let target = assetBindingTarget(nodeID: nodeID) else { return }
         do {
             let ref = try await services.store.pinWorkflowAsset(id)
-            guard canEditCanvas, isCurrent(target) else { throw DIssue("流程或输入节点已改变；素材未绑定到另一位置。", code: "workflow.issue.inputNodeChanged") }
+            guard canEditCanvas, isCurrent(target) else { throw DIssue(code: "workflow.issue.inputNodeChanged") }
             attach(ref, nodeID: nodeID)
-            guard graph?.nodes.first(where: { $0.id == nodeID })?.assetReference == ref else { throw DIssue("素材已保存，但节点未绑定；请在当前编辑副本中重新选择。", code: "workflow.issue.assetSavedEditCopyRequired") }
+            guard graph?.nodes.first(where: { $0.id == nodeID })?.assetReference == ref else { throw DIssue(code: "workflow.issue.assetSavedEditCopyRequired") }
             try await persist()
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
@@ -656,9 +626,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         do {
             let ref = try await services.store.pinWorkflowAsset(id)
-            guard canEditCanvas, isCurrent(target), ref.kind == .audio else { throw DIssue("录音已保存，但原输入位置已改变；请从项目素材中重新选择。", code: "workflow.issue.recordingInputChanged") }
+            guard canEditCanvas, isCurrent(target), ref.kind == .audio else { throw DIssue(code: "workflow.issue.recordingInputChanged") }
             attach(ref, nodeID: target.node.id)
-            guard graph?.nodes.first(where: { $0.id == target.node.id })?.assetReference == ref else { throw DIssue("录音已保存，但节点未绑定；请重新选择。", code: "workflow.issue.recordingUnbound") }
+            guard graph?.nodes.first(where: { $0.id == target.node.id })?.assetReference == ref else { throw DIssue(code: "workflow.issue.recordingUnbound") }
             try await persist(); await onChange()
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
@@ -776,7 +746,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard graph?.id == graphID else { reportIssue(.init("编辑目标已切换。", code: "workflow.controller.editTargetChanged")); return }
         edit { graph in
             guard let index = graph.nodes.firstIndex(where: { $0.id == node.id }), graph.nodes[index].operationID == node.operationID else {
-                throw DIssue("编辑节点已改变。", code: "workflow.issue.editingNodeChanged")
+                throw DIssue(code: "workflow.issue.editingNodeChanged")
             }
             graph.nodes[index] = node
         }
@@ -850,17 +820,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                                  expectedGraphID: UUID, expectedRevision: UUID) async throws {
         guard canEditCanvas, !isRunning, !isSaving, !hasPendingSaves, let current = graph,
               current.id == expectedGraphID, current.revision == expectedRevision,
-              let interface = current.interface, !interface.outputs.isEmpty else { throw DIssue("流程或公开接口已改变；草稿保留。", code: "workflow.issue.interfaceChangedDraftKept") }
+              let interface = current.interface, !interface.outputs.isEmpty else { throw DIssue(code: "workflow.issue.interfaceChangedDraftKept") }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title.utf8.count <= 256 else { throw DIssue("名称不能为空或过长。", code: "workflow.language.tools.invalidName") }
+        guard !title.isEmpty, title.utf8.count <= 256 else { throw DIssue(code: "workflow.language.tools.invalidName") }
         try registration.validate(interface: interface)
         var body = current; body.toolSource = nil
         var tool = WorkflowToolDefinition(name: title, graph: body, registration: registration)
         if let source = current.toolSource {
             guard let original = tools.first(where: { $0.id == source.id && $0.version == source.version }),
-                  try WorkflowPlanCompiler.digest(original) == source.digest else { throw DIssue("原工具版本或摘要已改变。", code: "workflow.issue.toolVersionChanged") }
+                  try WorkflowPlanCompiler.digest(original) == source.digest else { throw DIssue(code: "workflow.issue.toolVersionChanged") }
             let latest = tools.filter { $0.id == source.id }.map(\.version).max() ?? source.version
-            guard latest < 1_000_000 else { throw DIssue("工具版本超过预算。", code: "workflow.issue.toolVersionBudget") }
+            guard latest < 1_000_000 else { throw DIssue(code: "workflow.issue.toolVersionBudget") }
             tool.id = source.id; tool.version = latest + 1
         }
         _ = try WorkflowPlanCompiler(registry: registry).compile(body, tools: tools + [tool])
@@ -872,7 +842,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditCanvas, x.isFinite, y.isFinite,
               let definition = registry.operation("d.control.invoke")?.definition else { return }
         do {
-            guard tools.contains(tool), let interface = tool.graph.interface else { throw DIssue("工具版本不在项目中。", code: "workflow.issue.toolVersionMissing") }
+            guard tools.contains(tool), let interface = tool.graph.interface else { throw DIssue(code: "workflow.issue.toolVersionMissing") }
             var node = makeNewNode(definition); node.title = tool.name
             node.control = .invoke(.init(id: tool.id, version: tool.version, digest: try WorkflowPlanCompiler.digest(tool)))
             node.dataConfiguration = .init(fields: interface.inputs)
@@ -889,7 +859,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditCanvas, !isRunning, !toolPublicationBusy,
               let tool = tools.first(where: { $0.id == reference.id && $0.version == reference.version }) else { return }
         do {
-            guard try WorkflowPlanCompiler.digest(tool) == reference.digest else { throw DIssue("工具内容与引用不一致。", code: "workflow.issue.toolReferenceMismatch") }
+            guard try WorkflowPlanCompiler.digest(tool) == reference.digest else { throw DIssue(code: "workflow.issue.toolReferenceMismatch") }
             let suffix = suffix ?? creationText("workflow.language.tools.copySuffix", "· Editable copy")
             var draft = WorkflowToolEditing.editableCopy(of: tool, suffix: suffix); draft.toolSource = reference
             undoStack.append(editSnapshot); redoStack = []; graphs.append(draft); selectedGraphID = draft.id; selectedNodeID = draft.nodes.first?.id
@@ -899,7 +869,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditCanvas, !isRunning, !toolPublicationBusy, let graph else { return }
         do {
             let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty, title.utf8.count <= 256, !tools.contains(where: { $0.name == title }), graph.interface?.outputs.isEmpty == false else { throw DIssue("请填写唯一名称，并在公开接口中指定输出。", code: "workflow.issue.toolNameOutputRequired") }
+            guard !title.isEmpty, title.utf8.count <= 256, !tools.contains(where: { $0.name == title }), graph.interface?.outputs.isEmpty == false else { throw DIssue(code: "workflow.issue.toolNameOutputRequired") }
             let tool = WorkflowToolDefinition(name: title, graph: graph)
             _ = try WorkflowPlanCompiler(registry: registry).compile(graph, tools: tools + [tool])
             undoStack.append(editSnapshot); redoStack = []; tools.append(tool); setProgress(.init("toolAdded"))
@@ -992,13 +962,13 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
 
     public func insertQuickSettings(_ draft: QuickDraft, target: WorkflowCanvasInsertionTarget) async throws {
         if let issue = QuickGenerationController.validationIssue(draft, forCanvas: true) { throw issue }
-        guard isCurrent(target) else { throw DIssue("目标流程已改变，未添加到其他流程。", code: "workflow.issue.workflowChangedNotAdded") }
+        guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedNotAdded") }
         try registry.validate(draft.node)
         var model = draft.node; model.id = UUID()
         var inputs: [(WorkflowNode, String)] = []
         for (port, value) in draft.inputs.sorted(by: { $0.key < $1.key }) {
             guard let datum = value.datum, let definition = registry.operation("d.value.input")?.definition else {
-                throw DIssue("此输入必须先选择单项结果，不能隐式转换。", code: "workflow.issue.inputRequiresSingleResult")
+                throw DIssue(code: "workflow.issue.inputRequiresSingleResult")
             }
             var node = makeNewNode(definition); node.title = port
             node.dataConfiguration = .init(value: datum)
@@ -1012,7 +982,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 graph.layout.append(.init(nodeID: input.0.id, x: 60, y: 100 + Double(index) * 180))
                 graph.connections.append(.init(sourceNode: input.0.id, targetNode: model.id, targetPort: input.1))
             }
-        }) else { throw DIssue("设置未插入；请在当前编辑副本中重试。", code: "workflow.issue.settingsNotInserted") }
+        }) else { throw DIssue(code: "workflow.issue.settingsNotInserted") }
         selectedNodeID = model.id
         try await persist(); await onChange()
     }
@@ -1101,14 +1071,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func insertQuickResult(_ reference: WorkflowAssetReference, target: WorkflowCanvasInsertionTarget, x: Double = 80, y: Double = 100, title: String? = nil) async throws {
         try Task.checkCancellation()
-        guard x.isFinite, y.isFinite, isCurrent(target), let definition = registry.operation("d.asset.reference")?.definition else { throw DIssue("目标流程已改变。", code: "workflow.issue.targetWorkflowChanged") }
+        guard x.isFinite, y.isFinite, isCurrent(target), let definition = registry.operation("d.asset.reference")?.definition else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
         _ = try await services.store.workflowData(reference)
         try Task.checkCancellation()
-        guard isCurrent(target) else { throw DIssue("读取期间流程已改变。", code: "workflow.issue.workflowChangedDuringRead") }
+        guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.assetReference = reference
         if let title { node.title = title }
         _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: x, y: y)) }
-        guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue("没有插入结果节点。", code: "workflow.issue.resultNodeNotInserted") }
+        guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue(code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()
     }
@@ -1116,14 +1086,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     /// A structured published result is a frozen value input, not a generator or hidden execution.
     public func insertQuickValue(_ value: WorkflowDatum, target: WorkflowCanvasInsertionTarget) async throws {
         try Task.checkCancellation()
-        guard isCurrent(target), let definition = registry.operation("d.value.input")?.definition else { throw DIssue("目标流程已改变。", code: "workflow.issue.targetWorkflowChanged") }
+        guard isCurrent(target), let definition = registry.operation("d.value.input")?.definition else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
         try value.validate()
         for reference in value.assetReferences { _ = try await services.store.workflowData(reference) }
         try Task.checkCancellation()
-        guard isCurrent(target) else { throw DIssue("读取期间流程已改变。", code: "workflow.issue.workflowChangedDuringRead") }
+        guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.dataConfiguration = .init(value: value)
         _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: 80, y: 100)) }
-        guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue("没有插入结果节点。", code: "workflow.issue.resultNodeNotInserted") }
+        guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue(code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()
     }
@@ -1151,7 +1121,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               availableAssets.contains(where: { $0.id == assetID }), x.isFinite, y.isFinite else { return }
         do {
             let ref = try await services.store.pinWorkflowAsset(assetID)
-            guard isCurrent(target) else { throw DIssue("拖入期间流程已改变；资产保留，未添加到其他流程。", code: "workflow.issue.workflowChangedDuringDrop") }
+            guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedDuringDrop") }
             try await insertQuickResult(ref, target: target, x: x, y: y,
                 title: availableAssets.first(where: { $0.id == assetID })?.name)
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
@@ -1162,10 +1132,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         do {
             let ref = try await services.store.pinWorkflowAsset(assetID)
             guard canEditCanvas, projectID == expectedProject, isCurrent(target) else {
-                throw DIssue("资产输入已改变；素材未绑定到其他节点。", code: "workflow.issue.assetInputChanged")
+                throw DIssue(code: "workflow.issue.assetInputChanged")
             }
             attach(ref, nodeID: target.node.id)
-            guard graph?.nodes.first(where: { $0.id == target.node.id })?.assetReference == ref else { throw DIssue("素材已保存，但节点未绑定；请重新选择。", code: "workflow.issue.assetSavedUnbound") }
+            guard graph?.nodes.first(where: { $0.id == target.node.id })?.assetReference == ref else { throw DIssue(code: "workflow.issue.assetSavedUnbound") }
             try await persist(); await onChange()
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
@@ -1177,7 +1147,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     /// Shared commands must receive the failure, rather than reporting a successful
     /// import after this controller has only stored an error for its records panel.
     public func importLibraryFileReportingFailure(_ url: URL, mode: AssetImportMode = .copy) async throws {
-        guard canEditCanvas else { throw DIssue("目标流程已改变。", code: "workflow.issue.targetWorkflowChanged") }
+        guard canEditCanvas else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
         _ = try await services.store.importWorkflowMediaFile(at: url, mode: mode)
         await refreshAssets(); await onChange()
     }
@@ -1199,7 +1169,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func setAssetTags(id: UUID, tags: [String]) async throws {
         guard canEditCanvas, availableAssets.contains(where: { $0.id == id }) else {
-            throw DIssue("当前不能编辑此资产标签。", code: "workflow.issue.assetTagsNotEditable")
+            throw DIssue(code: "workflow.issue.assetTagsNotEditable")
         }
         _ = try await services.store.updateAsset(id: id, tags: tags)
         await refreshAssets(); await onChange()
@@ -1359,7 +1329,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard isCurrent(target), target.previousIdentity.isEmpty, displayed.isAutomatic,
               let identity = displayed.identity, let node = graph?.nodes.first(where: { $0.id == target.nodeID }),
               modelSelection(for: node) == displayed else {
-            throw DIssue("目标节点已改变，模型未绑定到其他节点。", code: "workflow.controller.modelTargetChanged")
+            throw DIssue(code: "workflow.controller.modelTargetChanged")
         }
         try target.validateSelection(identity)
         return identity
@@ -1459,16 +1429,16 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
     public func attach(_ reference: WorkflowAssetReference, nodeID: UUID) {
-        edit { g in guard let i = g.nodes.firstIndex(where: { $0.id == nodeID }), registry.operation(g.nodes[i].operationID)?.definition.interaction == .assetInput else { throw DIssue("请选择文件／资产输入节点。", code: "workflow.issue.fileInputNodeRequired") }; g.nodes[i].assetReference = reference }
+        edit { g in guard let i = g.nodes.firstIndex(where: { $0.id == nodeID }), registry.operation(g.nodes[i].operationID)?.definition.interaction == .assetInput else { throw DIssue(code: "workflow.issue.fileInputNodeRequired") }; g.nodes[i].assetReference = reference }
     }
     public func importFile(_ url: URL, nodeID: UUID, mode: AssetImportMode = .copy) async {
         guard canEditCanvas else { return }
         guard let target = assetBindingTarget(nodeID: nodeID) else { return }
         do {
             let asset = try await services.store.importWorkflowMediaFile(at: url, mode: mode)
-            guard canEditCanvas, isCurrent(target) else { throw DIssue("导入期间流程或输入已改变；资产已保存，未绑定到另一位置。", code: "workflow.issue.importTargetChanged") }
+            guard canEditCanvas, isCurrent(target) else { throw DIssue(code: "workflow.issue.importTargetChanged") }
             attach(asset.record.reference, nodeID: nodeID)
-            guard graph?.nodes.first(where: { $0.id == nodeID })?.assetReference == asset.record.reference else { throw DIssue("导入素材已保存，但节点未绑定；请在当前编辑副本中重新选择。", code: "workflow.issue.importSavedUnbound") }
+            guard graph?.nodes.first(where: { $0.id == nodeID })?.assetReference == asset.record.reference else { throw DIssue(code: "workflow.issue.importSavedUnbound") }
             try await persist(); await onChange()
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
@@ -1488,18 +1458,18 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             try Task.checkCancellation()
             guard isCurrentTextPublication(target), activeRunID == execution, editingOriginalID == original,
                   target.rootID.flatMap({ editingCopies[$0] }) == copy else {
-                throw DIssue("文稿素材已保存，但目标流程已改变或当前不可编辑，未添加节点。", code: "workflow.issue.documentTargetChanged")
+                throw DIssue(code: "workflow.issue.documentTargetChanged")
             }
             // Preserve the existing first-publication text example. Only an
             // originally empty project may take this path, never a changed selection.
             if target.rootID == nil {
                 if canAddExample("text") { addExample("text") } else { addBlankGraph() }
             }
-            guard let operation = registry.operation("d.asset.reference") else { throw DIssue("文稿素材已保存，但素材节点不可用。", code: "workflow.issue.documentNodeUnavailable") }
+            guard let operation = registry.operation("d.asset.reference") else { throw DIssue(code: "workflow.issue.documentNodeUnavailable") }
             var node = makeNewNode(operation.definition); node.assetReference = asset.record.reference; node.title = creationText("workflow.creation.publishedText", "Published Text")
             edit { g in g.nodes.append(node); g.layout.append(.init(nodeID: node.id, x: 40, y: 360)) }
             guard graph?.nodes.contains(where: { $0.id == node.id }) == true else {
-                throw DIssue("文稿素材已保存，但节点未加入流程。", code: "workflow.issue.documentNodeNotAdded")
+                throw DIssue(code: "workflow.issue.documentNodeNotAdded")
             }
             selectedNodeID = node.id; try await persist()
         } catch {
@@ -1882,11 +1852,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
 
     public func plan(target: UUID, only: Bool) throws -> [String] {
-        guard bodyPath.isEmpty else { throw DIssue("局部流程是编辑模板；请返回外层运行，或在运行详情选择具体调用。", code: "workflow.issue.localGraphTemplateOnly") }
-        guard let graph else { throw DIssue("请先创建流程。", code: "workflow.issue.workflowRequired") }
+        guard bodyPath.isEmpty else { throw DIssue(code: "workflow.issue.localGraphTemplateOnly") }
+        guard let graph else { throw DIssue(code: "workflow.issue.workflowRequired") }
         let ids = try WorkflowPlanCompiler(registry: registry).compile(graph, tools: tools, target: target, only: only).steps.map(\.id)
         return try ids.map { id in
-            guard let node = graph.nodes.first(where: { $0.id == id }) else { throw DIssue("节点已不存在。", code: "workflow.issue.nodeNoLongerExists") }
+            guard let node = graph.nodes.first(where: { $0.id == id }) else { throw DIssue(code: "workflow.issue.nodeNoLongerExists") }
             if only {
                 let old = graph.connections.filter { $0.targetNode == id }.contains { edge in
                     reusable(nodeID: edge.sourceNode, graph: graph, inputs: nil).map(isStale) ?? true
@@ -1939,7 +1909,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         try Task.checkCancellation()
         guard !closed, !closing, !(isRunning && cancelled) else { throw CancellationError() }
         guard generation == contentGeneration else {
-            throw DIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave")
+            throw DIssue(code: "project.failure.workflowChangedBeforeSave")
         }
     }
 
@@ -2000,7 +1970,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditCanvas, !isRunning, !isSaving, !hasPendingSaves, bodyPath.isEmpty,
               let original = rootGraph, original.id == expectedGraphID, original.revision == expectedRevision,
               (1...64).contains(repetitions), runs.count + repetitions <= ProjectStorageBudget.workflowRuns else {
-            throw DIssue("批次范围已改变、次数超限或仍有未完成保存。", code: "workflow.issue.batchStartUnavailable")
+            throw DIssue(code: "workflow.issue.batchStartUnavailable")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
         let defaults = services.capturedModelDefaults(), frozen = services.freezeModels(in: original, using: defaults)
@@ -2045,14 +2015,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               readOnlyReason == nil, !toolPublicationBusy, (1...64).contains(repetitions),
               !parentRunIDs.isEmpty, Set(parentRunIDs).count == parentRunIDs.count,
               parentRunIDs.count <= 256 / repetitions, runs.count + parentRunIDs.count * repetitions <= ProjectStorageBudget.workflowRuns else {
-            throw DIssue("请选择已采用的尝试；每项 1—64 次、单阶段最多 256 次，且先完成保存。", code: "workflow.issue.batchAdoptedSelectionRequired")
+            throw DIssue(code: "workflow.issue.batchAdoptedSelectionRequired")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
         let known = Set(batchStages.flatMap(\.attempts).map(\.runID))
         var additions: [WorkflowRun] = []
         for id in parentRunIDs {
             guard containerSubmission(forParent: id) == nil else { throw DIssue("Use the container’s saved continuation instead of creating another stage.", code: "workflow.batch.issue.continuationExists") }
-            guard known.contains(id), let parent = runs.first(where: { $0.id == id }) else { throw DIssue("父尝试不属于已保存批次。", code: "workflow.issue.batchParentNotSaved") }
+            guard known.contains(id), let parent = runs.first(where: { $0.id == id }) else { throw DIssue(code: "workflow.issue.batchParentNotSaved") }
             try WorkflowArchiveInspection.validateRun(parent, tools: tools, registry: registry)
             let cp = try WorkflowBatchValidation.acceptedPrefix(parent)
             let seeds = try WorkflowBatchSeedSchedule.allocate(plan: cp.plan, parent: cp, strategy: seedStrategy,
@@ -2104,7 +2074,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 guard batchStages[si].attempts[ai].state == .queued else { continue }
                 let runID = batchStages[si].attempts[ai].runID
                 guard let ri = runs.firstIndex(where: { $0.id == runID }), let cp = runs[ri].planCheckpoint,
-                      cp.state == .ready else { throw DIssue("排队恢复点不是未派发状态；没有自动重算。", code: "workflow.issue.queuedRecoveryAlreadyDispatched") }
+                      cp.state == .ready else { throw DIssue(code: "workflow.issue.queuedRecoveryAlreadyDispatched") }
                 do {
                     try await admitRuns(runs, dispatching: runID)
                 } catch where cancelled {
@@ -2173,7 +2143,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             let queued = batchStages[si].attempts.filter { $0.state == .queued }
             // Validate all identities before changing any record.
             guard queued.allSatisfy({ attempt in runs.contains { $0.id == attempt.runID && $0.planCheckpoint?.state == .ready } }) else {
-                throw DIssue("排队恢复点不是未派发状态；没有取消其他运行。", code: "workflow.issue.queuedCancelAlreadyDispatched")
+                throw DIssue(code: "workflow.issue.queuedCancelAlreadyDispatched")
             }
             for ai in batchStages[si].attempts.indices where batchStages[si].attempts[ai].state == .queued {
                 let ri = runs.firstIndex { $0.id == batchStages[si].attempts[ai].runID }!
@@ -2208,15 +2178,15 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         do {
             for ai in batchStages[si].attempts.indices {
                 guard let ri = runs.firstIndex(where: { $0.id == batchStages[si].attempts[ai].runID }),
-                      var cp = runs[ri].planCheckpoint else { throw DIssue("批次恢复点不存在。", code: "workflow.issue.batchCheckpointMissing") }
+                      var cp = runs[ri].planCheckpoint else { throw DIssue(code: "workflow.issue.batchCheckpointMissing") }
                 for record in cp.records where services.hasPendingPublication(stepID: record.id) {
                     guard record.step.status == .saving else {
-                        throw DIssue("此内容来自尚未保存的人工决定。请在原关卡再次保存决定；队列未计算或自动采用。", code: "workflow.issue.humanDecisionNotSaved")
+                        throw DIssue(code: "workflow.issue.humanDecisionNotSaved")
                     }
                     guard let context = services.retainedPublicationContext(stepID: record.id),
                           context.node == record.step.node, context.inputs == record.step.inputs,
-                          context.address == record.address else { throw DIssue("待保存内容与冻结调用不符。", code: "workflow.issue.pendingSaveCallMismatch") }
-                    let saver = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue("保存恢复禁止计算。", code: "workflow.issue.saveRecoveryNoComputation") },
+                          context.address == record.address else { throw DIssue(code: "workflow.issue.pendingSaveCallMismatch") }
+                    let saver = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue(code: "workflow.issue.saveRecoveryNoComputation") },
                         save: { [unowned self] value in self.capture(value, runIndex: ri); try await self.persist() })
                     do {
                         do {
@@ -2229,7 +2199,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                     capture(cp, runIndex: ri); services.acknowledgePublication(stepID: record.id)
                 }
                 if cp.state == .saving {
-                    let saver = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue("恢复保存不能执行节点。", code: "workflow.issue.saveRecoveryNoNodeExecution") },
+                    let saver = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue(code: "workflow.issue.saveRecoveryNoNodeExecution") },
                         save: { [unowned self] value in self.capture(value, runIndex: ri); try await self.persist() })
                     var saved = try await saver.saveOnly(cp)
                     if saved.state == .running { saved.state = .ready }
@@ -2267,7 +2237,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               readOnlyReason == nil, !toolPublicationBusy,
               batchStages.flatMap(\.attempts).contains(where: { $0.runID == runID && [.failed, .interrupted].contains($0.state) }),
               let old = runs.first(where: { $0.id == runID }), var cp = old.planCheckpoint else {
-            throw DIssue("此尝试不能重算，或仍需恢复保存。", code: "workflow.issue.attemptCannotRecompute")
+            throw DIssue(code: "workflow.issue.attemptCannotRecompute")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
         var replacement: WorkflowRun
@@ -2277,7 +2247,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         if let source = old.batchParent {
             guard let parent = runs.first(where: { $0.id == source.runID }),
                   let parentCP = parent.planCheckpoint, try WorkflowBatchValidation.digest(parentCP) == source.checkpointDigest else {
-                throw DIssue("原阶段输入已改变；没有使用最新结果替代。", code: "workflow.issue.originalStageInputsChanged")
+                throw DIssue(code: "workflow.issue.originalStageInputsChanged")
             }
             replacement = try WorkflowBatchValidation.continuation(of: parent); parents = [parent.id]
             parentCheckpoint = parentCP
@@ -2309,7 +2279,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             for field in plan.interface.inputs {
                 if let input = frozen.nodes.first(where: { $0.operationID == "d.value.input" && $0.parameters["publicName"]?.string == field.name }), let value = input.dataConfiguration?.value {
                     try value.validate(as: field.type); arguments[field.name] = value
-                } else if field.required { throw DIssue("公开输入尚未填写：\(field.name)。", code: "workflow.issue.publicInputMissing", arguments: ["name": String(describing: field.name)]) }
+                } else if field.required { throw DIssue(code: "workflow.issue.publicInputMissing", arguments: ["name": String(describing: field.name)]) }
             }
             var checkpoint = WorkflowPlanCheckpoint(plan: plan, arguments: arguments)
             checkpoint.modelDefaults = defaults
@@ -2319,7 +2289,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                     count: 1, registry: registry, nextSeed: batchSeedSource, singleRun: true)[0]
             }
             if only {
-                guard let node = frozen.nodes.first(where: { $0.id == target }) else { throw DIssue("节点不存在。", code: "workflow.issue.nodeMissing") }
+                guard let node = frozen.nodes.first(where: { $0.id == target }) else { throw DIssue(code: "workflow.issue.nodeMissing") }
                 checkpoint.externalInputs[target] = try inputs(for: node, run: .init(graph: frozen, targetNodeID: target))
                 let address = WorkflowExecutionAddress(runID: checkpoint.runID, path: [.node(target)])
                 let runtimeNode = WorkflowBatchSeedLookup(checkpoint.batchSeeds).applying(to: plan.steps[0].node, at: address)
@@ -2337,7 +2307,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
 
     public func scopeBoundaries(_ selection: WorkflowGraphSelection) throws -> [WorkflowScopeBoundary] {
-        guard bodyPath.isEmpty, let graph = rootGraph else { throw DIssue("请返回外层选择运行范围；模板不能冒充实际调用。", code: "workflow.issue.outerRunScopeRequired") }
+        guard bodyPath.isEmpty, let graph = rootGraph else { throw DIssue(code: "workflow.issue.outerRunScopeRequired") }
         return try WorkflowScopePlanner.select(graph: graph, selection: selection, tools: tools, registry: registry).boundaries
     }
 
@@ -2453,11 +2423,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         defer { editingOriginalID = nil; editingCopies = [:]; isRunning = false; activeRunID = nil; activeExecutor = nil; streamingText = ""; streamingStepID = nil }
         var failure: (any Error)?
         do {
-            guard let old = runs.first(where: { $0.id == reference.address.runID }) else { throw DIssue("原调用记录不存在。", code: "workflow.issue.originalCallMissing") }
+            guard let old = runs.first(where: { $0.id == reference.address.runID }) else { throw DIssue(code: "workflow.issue.originalCallMissing") }
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
             let source = try WorkflowArchiveInspection.scopeSource(old, tools: tools, registry: registry)
             let resolved = try WorkflowScopePlanner.resolveCall(reference, source: source, tools: tools, registry: registry)
-            guard let node = resolved.plan.steps.first?.node else { throw DIssue("具体调用为空。", code: "workflow.issue.emptyConcreteCall") }
+            guard let node = resolved.plan.steps.first?.node else { throw DIssue(code: "workflow.issue.emptyConcreteCall") }
             var checkpoint = WorkflowPlanCheckpoint(plan: resolved.plan, arguments: resolved.arguments)
             checkpoint.modelDefaults = resolved.modelDefaults; checkpoint.externalInputs = resolved.externalInputs
             services.captureBindings(&checkpoint)
@@ -2476,7 +2446,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             if let input = graph.nodes.first(where: { $0.operationID == "d.value.input" && $0.parameters["publicName"]?.string == field.name }),
                let value = input.dataConfiguration?.value {
                 try value.validate(as: field.type); result[field.name] = value
-            } else if field.required { throw DIssue("公开输入尚未填写：\(field.name)。", code: "workflow.issue.publicInputMissing", arguments: ["name": String(describing: field.name)]) }
+            } else if field.required { throw DIssue(code: "workflow.issue.publicInputMissing", arguments: ["name": String(describing: field.name)]) }
         }
         return result
     }
@@ -2487,7 +2457,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             let source = run.steps.last { $0.node.id == edge.sourceNode && [.completed, .partial].contains($0.status) }
                 ?? reusable(nodeID: edge.sourceNode, graph: run.graph, inputs: nil)
             guard let value = source?.outputs[edge.sourcePort] else {
-                throw DIssue("已连接的输入尚未就绪；先运行上游或完成确认。", nodeID: node.id, port: edge.targetPort, code: "workflow.validation.connectedInputNotReady")
+                throw DIssue(nodeID: node.id, port: edge.targetPort, code: "workflow.validation.connectedInputNotReady")
             }
             result[edge.targetPort] = value
         }
@@ -2511,7 +2481,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
     }
     private func executePlan(runID: UUID, force: UUID? = nil, confirmedExportStep: UUID? = nil) async throws {
-        guard let ri = runs.firstIndex(where: { $0.id == runID }), let checkpoint = runs[ri].planCheckpoint else { throw DIssue("结构化恢复点不存在。", code: "workflow.issue.structuredCheckpointMissing") }
+        guard let ri = runs.firstIndex(where: { $0.id == runID }), let checkpoint = runs[ri].planCheckpoint else { throw DIssue(code: "workflow.issue.structuredCheckpointMissing") }
         if cancelled {
             var stopped = checkpoint; stopped.state = .cancelled
             for i in stopped.records.indices where [.queued, .running].contains(stopped.records[i].step.status) { stopped.records[i].step.status = .cancelled }
@@ -2605,7 +2575,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         if hasPendingSaves, failedRun == nil {
             setProgress(.init("savePending"))
-            if errorMessage == nil { reportIssue(DIssue("运行记录或结果尚未保存，请恢复保存。", code: "workflow.status.pendingSave")) }
+            if errorMessage == nil { reportIssue(DIssue(code: "workflow.status.pendingSave")) }
         } else if failedRun == nil && (failure is CancellationError || (failure == nil && runs.first(where: { $0.id == activeRunID })?.status == .cancelled)) {
             errorMessage = nil
             setProgress(.init("cancelled"))
@@ -2814,18 +2784,18 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                   var human = cp.records[ci].step.humanTask, human.id == stepID, human == expectedTask,
                   cp.records[ci].step.status == .waiting, human.decision == nil, !human.rejected,
                   waitingSnapshotIsCurrent(runs[ri]) else {
-                throw DIssue("等待点或原图已改变；未应用到其他调用。", code: "workflow.issue.waitingPointChanged")
+                throw DIssue(code: "workflow.issue.waitingPointChanged")
             }
             if !reject {
-                guard let value else { throw DIssue("请明确提供人工结果。", code: "workflow.issue.humanResultRequired") }
+                guard let value else { throw DIssue(code: "workflow.issue.humanResultRequired") }
                 try value.validate(as: human.resultSchema)
                 for ref in value.assetReferences { try await services.verifyAsset(ref) }
             }
-            guard waitingSnapshotIsCurrent(runs[ri]) else { throw DIssue("确认期间流程已改变。", code: "workflow.issue.workflowChangedDuringConfirmation") }
+            guard waitingSnapshotIsCurrent(runs[ri]) else { throw DIssue(code: "workflow.issue.workflowChangedDuringConfirmation") }
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
             human.decision = reject ? nil : value; human.rejected = reject
             cp.records[ci].step.humanTask = human
-            let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue("提交人工结果不执行下游。", code: "workflow.issue.humanResultNoDownstream") }, save: { [unowned self] latest in
+            let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue(code: "workflow.issue.humanResultNoDownstream") }, save: { [unowned self] latest in
                 self.capture(latest, runIndex: ri); try await self.persist()
             })
             do { let settled = try await executor.settleWaiting(cp, stepID: stepID); capture(settled, runIndex: ri) }
@@ -2870,38 +2840,38 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         defer { isRunning = false }
         do {
             guard let ri = runs.firstIndex(where: { $0.steps.contains { $0.id == stepID } || $0.planCheckpoint?.records.contains { $0.id == stepID } == true }),
-                  let step = runs[ri].planCheckpoint?.records.first(where: { $0.id == stepID })?.step ?? runs[ri].steps.first(where: { $0.id == stepID }) else { throw DIssue("等待点不存在。", code: "workflow.issue.waitingPointMissing") }
+                  let step = runs[ri].planCheckpoint?.records.first(where: { $0.id == stepID })?.step ?? runs[ri].steps.first(where: { $0.id == stepID }) else { throw DIssue(code: "workflow.issue.waitingPointMissing") }
             if step.decision != nil { return } // Idempotent replay never creates a second derived asset.
-            guard step.status == .waiting, canDecide(step, in: runs[ri]) else { throw DIssue("此等待点已经过期；原输入或连接已改变，请运行新的快照。", code: "workflow.issue.waitingPointExpired") }
+            guard step.status == .waiting, canDecide(step, in: runs[ri]) else { throw DIssue(code: "workflow.issue.waitingPointExpired") }
             var output: WorkflowAssetReference?
             if accept {
                 if registry.operation(step.node.operationID)?.definition.interaction == .textReview {
                     guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          let parent = step.outputs["preview"]?.asset else { throw DIssue("确认文字不能为空。", code: "workflow.issue.confirmationTextEmpty") }
+                          let parent = step.outputs["preview"]?.asset else { throw DIssue(code: "workflow.issue.confirmationTextEmpty") }
                     output = try await services.publishText(text, parents: [parent], context: .init(node: step.node, stepID: step.id, inputs: step.inputs))
                 } else {
                     let items = step.outputs["preview"]?.candidates ?? []
                     guard let chosen = items.first(where: { $0.id == candidateID }), let asset = chosen.asset,
-                          acceptPartial || items.allSatisfy({ $0.asset != nil }) else { throw DIssue("请选择成功候选；部分集合需要明确同意。", code: "workflow.issue.successfulCandidateRequired") }
+                          acceptPartial || items.allSatisfy({ $0.asset != nil }) else { throw DIssue(code: "workflow.issue.successfulCandidateRequired") }
                     try await services.verifyAsset(asset); output = asset
                 }
             }
             guard canDecide(step, in: runs[ri]) else {
-                throw DIssue("确认期间原输入已改变；派生资产保留，但未采用到新的流程。", code: "workflow.issue.confirmationInputChanged")
+                throw DIssue(code: "workflow.issue.confirmationInputChanged")
             }
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
             // Do not resume downstream here. Confirmation and expensive continuation are separate user actions.
             let decision = WorkflowDecision(waitingStepID: stepID, accepted: accept, selectedCandidateID: candidateID, output: output)
             if var cp = runs[ri].planCheckpoint, let ci = cp.records.firstIndex(where: { $0.step.id == stepID }) {
                 cp.records[ci].step.decision = decision
-                let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue("提交决定不能运行节点。", code: "workflow.issue.decisionNoNodeExecution") }, save: { [unowned self] value in
+                let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in throw DIssue(code: "workflow.issue.decisionNoNodeExecution") }, save: { [unowned self] value in
                     self.capture(value, runIndex: ri); try await self.persist()
                 })
                 do { let settled = try await executor.settleWaiting(cp, stepID: stepID); capture(settled, runIndex: ri) }
                 catch { if let latest = executor.checkpoint { capture(latest, runIndex: ri) }; throw error }
             } else {
                 // Historical checkpoint-free wait: retain its established decision format.
-                guard let si = runs[ri].steps.firstIndex(where: { $0.id == stepID }) else { throw DIssue("等待点不存在。", code: "workflow.issue.waitingPointMissing") }
+                guard let si = runs[ri].steps.firstIndex(where: { $0.id == stepID }) else { throw DIssue(code: "workflow.issue.waitingPointMissing") }
                 runs[ri].steps[si].decision = decision
                 runs[ri].steps[si].outputs = output.map { ["output": .asset($0)] } ?? [:]
                 runs[ri].steps[si].status = accept ? .completed : .rejected
@@ -2930,7 +2900,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             return copy
         }
         let saver = WorkflowPlanExecutor(registry: registry,
-            executeCall: { _ in throw DIssue("保存恢复禁止计算。", code: "workflow.issue.saveRecoveryNoComputation") },
+            executeCall: { _ in throw DIssue(code: "workflow.issue.saveRecoveryNoComputation") },
             save: { [unowned self] value in
                 self.capture(pausedIfReady(value), runIndex: ri)
                 try await self.persist()
@@ -2940,17 +2910,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             // A failed terminal write must never be fed to saveOnly's derived-state
             // recovery: every recorded step may already be complete at pause time.
             if pendingPausedStopRunID == runID {
-                guard cp.state == .cancelled else { throw DIssue("待保存的停止记录已改变。", code: "workflow.issue.pendingStopRecordChanged") }
+                guard cp.state == .cancelled else { throw DIssue(code: "workflow.issue.pendingStopRecordChanged") }
                 try await persist(); pendingPausedStopRunID = nil
                 errorMessage = nil; setProgress(.init("cancelled")); await onChange(); return
             }
             for record in cp.records where services.hasPendingPublication(stepID: record.id) {
                 guard record.step.status == .saving else {
-                    throw DIssue("此内容来自尚未保存的人工决定。请在原关卡再次保存决定；未计算或自动采用。", code: "workflow.issue.humanDecisionPending")
+                    throw DIssue(code: "workflow.issue.humanDecisionPending")
                 }
                 guard let context = services.retainedPublicationContext(stepID: record.id),
                       context.node == record.step.node, context.inputs == record.step.inputs,
-                      context.address == record.address else { throw DIssue("待保存内容与冻结调用不符。", code: "workflow.issue.pendingSaveCallMismatch") }
+                      context.address == record.address else { throw DIssue(code: "workflow.issue.pendingSaveCallMismatch") }
                 do {
                     let outputs = try await services.retryWorkflowPublications(context)
                     cp = try await saver.restorePublication(cp, stepID: record.id, outputs: outputs)
@@ -3131,7 +3101,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                       let original = source.records.first(where: { $0.step.id == old.id }),
                       WorkflowBatchSeedLookup(source.batchSeeds).applying(
                         to: compiled.steps[0].node, at: original.address) == old.node else {
-                    throw DIssue("批次种子计划与真实生成操作不匹配。", code: "workflow.issue.batchSeedOperationMismatch")
+                    throw DIssue(code: "workflow.issue.batchSeedOperationMismatch")
                 }
                 checkpoint.batchSeeds = .init(strategy: .fixed,
                     assignments: [.init(path: [.node(old.node.id)], value: seed)], inherited: [], singleRun: true)

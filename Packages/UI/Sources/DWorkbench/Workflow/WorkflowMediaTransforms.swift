@@ -11,7 +11,7 @@ extension WorkflowServices {
     public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         try await publishTransform(context, parents: [reference]) {
             let (url, asset) = try await store.workflowMedia(reference)
-            guard let audio = asset.metadata.audio else { throw DIssue("缺少原声音频规格。", code: "workflow.issue.missingSourceAudioFormat") }
+            guard let audio = asset.metadata.audio else { throw DIssue(code: "workflow.issue.missingSourceAudioFormat") }
             let p = context.node.parameters
             let range = p["whole"]?.flag == false ? AudioFrameRange(startFrame: Int64(p["startFrame"]?.integer ?? -1), endFrame: Int64(p["endFrame"]?.integer ?? -1)) : nil
             let rate = p["sampleRate"]?.integer ?? 0, channels = p["channels"]?.integer ?? 0

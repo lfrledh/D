@@ -289,7 +289,7 @@ public enum VideoMediaInspector {
         }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法开始完整视频解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.videoDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法开始完整视频解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.videoDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
 
         do {
@@ -302,7 +302,7 @@ public enum VideoMediaInspector {
         }
         guard reader.status == .completed else {
             reader.cancelReading()
-            throw VideoInspectionError.invalid("视频未完整解码：\(reader.error?.localizedDescription ?? "读取被中断")", presentationCode: "media.video.invalid.videoDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取被中断", code: "media.read.interrupted")))
+            throw VideoInspectionError.invalid("视频未完整解码：\(reader.error?.localizedDescription ?? "读取被中断")", presentationCode: "media.video.invalid.videoDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.interrupted")))
         }
         try controller.check()
         let audioMetadata: VideoAudioTrackMetadata?
@@ -382,7 +382,7 @@ public enum VideoMediaInspector {
         guard reader.status == .completed, frameIndex == expected.frameCount else {
             throw VideoInspectionError.invalid(
                 "视频完整解码得到 \(frameIndex) 帧，预期 \(expected.frameCount) 帧；\(reader.error?.localizedDescription ?? "读取未完成")"
-            , presentationCode: "media.video.invalid.decodedFrameCountMismatch", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取未完成", code: "media.read.incomplete")) .merging(["actualFrameCount": String(describing: frameIndex), "expectedFrameCount": String(describing: expected.frameCount)]) { _, value in value })
+            , presentationCode: "media.video.invalid.decodedFrameCountMismatch", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.incomplete")) .merging(["actualFrameCount": String(describing: frameIndex), "expectedFrameCount": String(describing: expected.frameCount)]) { _, value in value })
         }
     }
 
@@ -397,7 +397,7 @@ public enum VideoMediaInspector {
         }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法读取 H264 采样表：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.h264SampleTableReadFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法读取 H264 采样表：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.h264SampleTableReadFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
         let frameDuration = CMTime(value: Int64(expected.frameRate.denominator),
                                    timescale: expected.frameRate.numerator)
@@ -538,7 +538,7 @@ public enum VideoMediaInspector {
         guard reader.canAdd(output) else { throw VideoInspectionError.invalid("无法建立 AAC PCM 解码输出", presentationCode: "media.video.invalid.aacPCMOutputUnavailable") }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法开始 AAC 完整解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.aacDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法开始 AAC 完整解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.aacDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
         var firstPTS: CMTime?
         var nextPTS: CMTime?
@@ -591,7 +591,7 @@ public enum VideoMediaInspector {
         }
         guard reader.status == .completed, let firstPTS, let nextPTS, decodedCount > 0,
               firstPTS.timescale > 0, nextPTS.isNumeric else {
-            throw VideoInspectionError.invalid("AAC PCM 未完整解码：\(reader.error?.localizedDescription ?? "读取未完成")", presentationCode: "media.video.invalid.aacPCMDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取未完成", code: "media.read.incomplete")))
+            throw VideoInspectionError.invalid("AAC PCM 未完整解码：\(reader.error?.localizedDescription ?? "读取未完成")", presentationCode: "media.video.invalid.aacPCMDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.incomplete")))
         }
         let tolerance = audioVisualTolerance(frameDuration: frameDuration, sampleRate: sampleRate)
         guard abs(firstPTS.seconds) <= tolerance,

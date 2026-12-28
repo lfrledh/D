@@ -33,7 +33,7 @@ import DInference
 
     /// Persist held results and derive their state without entering executePlan or a Call.
     public func saveOnly(_ supplied: WorkflowPlanCheckpoint) async throws -> WorkflowPlanCheckpoint {
-        guard !executing else { throw DIssue("运行期间不能并发恢复保存。", code: "workflow.issue.concurrentSaveRecovery") }
+        guard !executing else { throw DIssue(code: "workflow.issue.concurrentSaveRecovery") }
         checkpoint = supplied
         if supplied.state == .saving { try await retrySavingCheckpoint() }
         else { try await persist() }
@@ -41,15 +41,15 @@ import DInference
     }
 
     public func execute(_ supplied: WorkflowPlanCheckpoint) async throws -> WorkflowPlanCheckpoint {
-        guard !executing else { throw DIssue("结构化计划已有一次执行正在进行。", code: "workflow.issue.planAlreadyExecuting") }
+        guard !executing else { throw DIssue(code: "workflow.issue.planAlreadyExecuting") }
         executing = true
         defer { executing = false; pauseAvailabilityChanged(false) }
         if let held = checkpoint, held.state == .saving {
             guard held.runID == supplied.runID else {
-                throw DIssue("另一运行仍有结果等待保存；必须先保存或由所有者明确放弃。", code: "workflow.issue.otherRunPendingSave")
+                throw DIssue(code: "workflow.issue.otherRunPendingSave")
             }
             guard held == supplied else {
-                throw DIssue("收到旧的保存恢复点；请使用 executor.checkpoint 重试保存。", code: "workflow.issue.staleSaveCheckpoint")
+                throw DIssue(code: "workflow.issue.staleSaveCheckpoint")
             }
             checkpoint = held
             try await retrySavingCheckpoint()
@@ -59,7 +59,7 @@ import DInference
                       held.arguments == supplied.arguments,
                       held.batchSeeds == supplied.batchSeeds,
                       held.externalInputs == supplied.externalInputs else {
-                    throw DIssue("运行开始后的计划、参数和外部输入不可变。", code: "workflow.issue.frozenPlanImmutable")
+                    throw DIssue(code: "workflow.issue.frozenPlanImmutable")
                 }
                 try validateResumeCheckpoint(held: held, supplied: supplied)
             }
@@ -74,7 +74,7 @@ import DInference
         seedLookup = WorkflowBatchSeedLookup(checkpoint?.batchSeeds)
         try validateExternalInputs()
         try validateSubmittedWaitingDecisions()
-        guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         if value.state == .completed || value.state == .cancelled || value.state == .failed { return value }
         value.state = .running
         value.error = nil
@@ -84,7 +84,7 @@ import DInference
         do {
             let base = WorkflowExecutionAddress(runID: value.runID)
             let outputs = try await executePlan(value.plan, arguments: value.arguments, base: base, allowExtraArguments: false)
-            guard var completed = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+            guard var completed = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
             completed.outputs = outputs
             completed.state = .completed
             completed.error = nil
@@ -120,11 +120,11 @@ import DInference
 
     /// Settle exactly one explicit human decision, never continue another step.
     public func settleWaiting(_ supplied: WorkflowPlanCheckpoint, stepID: UUID) async throws -> WorkflowPlanCheckpoint {
-        guard !executing else { throw DIssue("运行中不能提交另一等待决定。", code: "workflow.issue.waitingDecisionWhileRunning") }
+        guard !executing else { throw DIssue(code: "workflow.issue.waitingDecisionWhileRunning") }
         checkpoint = supplied
         try validateCheckpoint(); try validateSubmittedWaitingDecisions()
-        guard let record = supplied.records.first(where: { $0.step.id == stepID }), record.step.status == .waiting else { throw DIssue("等待点不存在。", code: "workflow.issue.waitingPointMissing") }
-        guard let planned = plannedStep(supplied.plan, path: record.address.path[...]) else { throw DIssue("等待地址不属于计划。", code: "workflow.issue.waitingAddressMismatch") }
+        guard let record = supplied.records.first(where: { $0.step.id == stepID }), record.step.status == .waiting else { throw DIssue(code: "workflow.issue.waitingPointMissing") }
+        guard let planned = plannedStep(supplied.plan, path: record.address.path[...]) else { throw DIssue(code: "workflow.issue.waitingAddressMismatch") }
         do { _ = try await resumeWaiting(at: record.address, planned: planned) }
         catch PlanSuspension.stopped { }
         catch PlanSuspension.waiting { }
@@ -149,7 +149,7 @@ import DInference
                                    outputs: [String: WorkflowValue]) async throws -> WorkflowPlanCheckpoint {
         guard !executing, let record = supplied.records.first(where: { $0.id == stepID }),
               record.step.status == .saving, record.step.node.control == nil,
-              let planned = plannedStep(supplied.plan, path: record.address.path[...]) else { throw DIssue("待保存调用不可恢复。", code: "workflow.issue.pendingCallNotRecoverable") }
+              let planned = plannedStep(supplied.plan, path: record.address.path[...]) else { throw DIssue(code: "workflow.issue.pendingCallNotRecoverable") }
         checkpoint = supplied
         try validateCheckpoint()
         _ = try await finish(planned, outputs: outputs, address: record.address)
@@ -172,7 +172,7 @@ import DInference
     func restorePublicationFailure(_ supplied: WorkflowPlanCheckpoint, stepID: UUID,
                                    failure: WorkflowOutputValidationFailure) async throws -> WorkflowPlanCheckpoint {
         guard !executing, let record = supplied.records.first(where: { $0.id == stepID }), record.step.status == .saving else {
-            throw DIssue("待保存失败不属于原调用。", code: "workflow.issue.pendingFailureCallMismatch")
+            throw DIssue(code: "workflow.issue.pendingFailureCallMismatch")
         }
         checkpoint = supplied; try validateCheckpoint()
         try updateRecord(at: record.address) {
@@ -192,7 +192,7 @@ import DInference
     /// Called only by the current Call's owner; keeps partial candidate evidence durable.
     public func updateCandidates(stepID: UUID, candidates: [WorkflowCandidate]) async throws {
         guard executing, let index = checkpoint?.records.firstIndex(where: { $0.step.id == stepID }),
-              checkpoint.map({ WorkflowModelRoutes.isImage($0.records[index].step.node.operationID) }) == true else { throw DIssue("候选进度不属于当前图像调用。", code: "workflow.issue.candidateProgressOwnerMismatch") }
+              checkpoint.map({ WorkflowModelRoutes.isImage($0.records[index].step.node.operationID) }) == true else { throw DIssue(code: "workflow.issue.candidateProgressOwnerMismatch") }
         checkpoint?.records[index].step.outputs["output"] = .collection(candidates)
         let records = (checkpoint?.records[index].step.executionRecords ?? []).mergingExecutionRecords(executionRecords(stepID))
         if !records.isEmpty { checkpoint?.records[index].step.executionRecords = records }
@@ -202,7 +202,7 @@ import DInference
     /// An explicit retry reuses bound inputs and successful candidates; rejection is never revived.
     public static func preparingRetry(_ supplied: WorkflowPlanCheckpoint) throws -> WorkflowPlanCheckpoint {
         guard !supplied.records.contains(where: { $0.step.status == .rejected || $0.step.humanTask?.rejected == true || $0.step.decision?.accepted == false }) else {
-            throw DIssue("人工拒绝的运行不能恢复。", code: "workflow.issue.rejectedRunNotRecoverable")
+            throw DIssue(code: "workflow.issue.rejectedRunNotRecoverable")
         }
         var result = supplied
         if result.state == .saving { return result }
@@ -321,7 +321,7 @@ import DInference
                 )
                 let definition = try bodyOutput(child.interface, purpose: "Branch")
                 guard let output = result[definition.name] else {
-                    throw DIssue("Branch 子图没有返回约定输出。", nodeID: runtimeNode.id, code: "workflow.validation.branchExpectedOutputMissing")
+                    throw DIssue(nodeID: runtimeNode.id, code: "workflow.validation.branchExpectedOutputMissing")
                 }
                 return try await finish(planned, outputs: ["output": output], address: address)
             case .map(let body, let continueOnFailure):
@@ -343,7 +343,6 @@ import DInference
                     guard let value = inputs[field.name]?.datum else {
                         if field.required {
                             throw DIssue(
-                                "Invoke 缺少必填输入；地址 \(describe(address))。",
                                 nodeID: runtimeNode.id, port: field.name
                             , code: "workflow.validation.invokeRequiredInputAtAddress", arguments: ["address": String(describing: describe(address))])
                         }
@@ -427,7 +426,7 @@ import DInference
         address: WorkflowExecutionAddress,
         graphID: UUID, recovering: Bool
     ) async throws -> [String: WorkflowValue] {
-        guard let current = record(at: address) else { throw DIssue("调用记录不存在。", nodeID: node.id, code: "workflow.validation.callRecordMissing") }
+        guard let current = record(at: address) else { throw DIssue(nodeID: node.id, code: "workflow.validation.callRecordMissing") }
         let context = WorkflowExecutionContext(
             node: node,
             stepID: current.step.id,
@@ -470,7 +469,7 @@ import DInference
             try await wait()
         case .humanTask(let task):
             guard task.id == current.step.id else {
-                throw DIssue("人工任务身份必须等于本次实际 stepID。", nodeID: node.id, code: "workflow.validation.humanTaskActualStepRequired")
+                throw DIssue(nodeID: node.id, code: "workflow.validation.humanTaskActualStepRequired")
             }
             try validateDataSchema(task.resultSchema, path: "humanTask.resultSchema")
             try task.materials.validate()
@@ -486,7 +485,7 @@ import DInference
         at address: WorkflowExecutionAddress,
         planned: WorkflowPlannedStep
     ) async throws -> [String: WorkflowValue] {
-        guard let current = record(at: address) else { throw DIssue("等待记录不存在。", code: "workflow.issue.waitingRecordMissing") }
+        guard let current = record(at: address) else { throw DIssue(code: "workflow.issue.waitingRecordMissing") }
         if let task = current.step.humanTask {
             if task.rejected {
                 let reason = "Human task rejected: \(task.id.uuidString)"
@@ -556,9 +555,9 @@ import DInference
     ) async throws -> [String: WorkflowValue] {
         let input = try requiredDatum(inputs["input"], node: planned.node, port: "input")
         guard case .list(_, let items) = input else {
-            throw DIssue("Map input 必须是列表。", nodeID: planned.node.id, port: "input", code: "workflow.validation.mapInputRequiresList")
+            throw DIssue(nodeID: planned.node.id, port: "input", code: "workflow.validation.mapInputRequiresList")
         }
-        guard items.count <= 4_096 else { throw DIssue("Map 输入超过 4096 项。", nodeID: planned.node.id, code: "workflow.validation.mapInputLimit") }
+        guard items.count <= 4_096 else { throw DIssue(nodeID: planned.node.id, code: "workflow.validation.mapInputLimit") }
         let shared = try sharedFields(inputs["shared"], node: planned.node)
         let outputDefinition = try bodyOutput(body.interface, purpose: "Map")
         var results: [WorkflowDataItem] = []
@@ -572,7 +571,7 @@ import DInference
                 "index": .number(Double(offset + 1), unit: nil),
             ]
             guard Set(shared.keys).isDisjoint(with: reserved.keys) else {
-                throw DIssue("Map shared 字段与 item/value/index 冲突。", nodeID: planned.node.id, code: "workflow.validation.mapSharedFieldConflict")
+                throw DIssue(nodeID: planned.node.id, code: "workflow.validation.mapSharedFieldConflict")
             }
             let arguments = shared.merging(reserved) { current, _ in current }
             do {
@@ -583,7 +582,7 @@ import DInference
                     allowExtraArguments: true
                 )
                 guard let value = outputs[outputDefinition.name]?.datum else {
-                    throw DIssue("Map body 没有返回可验证的数据：\(outputDefinition.name)。", code: "workflow.issue.mapOutputInvalid", arguments: ["name": String(describing: outputDefinition.name)])
+                    throw DIssue(code: "workflow.issue.mapOutputInvalid", arguments: ["name": String(describing: outputDefinition.name)])
                 }
                 try value.validate(as: outputDefinition.schema)
                 let result = WorkflowDataResult(status: .success, expected: outputDefinition.schema, value: value)
@@ -633,7 +632,7 @@ import DInference
         try state.validate(as: stateSchema)
         let shared = try sharedFields(inputs["shared"], node: planned.node)
         guard shared["state"] == nil, shared["iteration"] == nil else {
-            throw DIssue("Loop shared 不能覆盖 state/iteration。", nodeID: planned.node.id, code: "workflow.validation.loopSharedFieldConflict")
+            throw DIssue(nodeID: planned.node.id, code: "workflow.validation.loopSharedFieldConflict")
         }
         let outputDefinition = try loopBodyOutput(body.interface)
         let exitChoices = ["conditionMet", "iterationLimit", "failed", "cancelled"]
@@ -656,7 +655,7 @@ import DInference
                     allowExtraArguments: true
                 )
                 guard let next = outputs[outputDefinition.name]?.datum else {
-                    throw DIssue("Loop body 没有返回 state。", nodeID: planned.node.id, code: "workflow.validation.loopStateMissing")
+                    throw DIssue(nodeID: planned.node.id, code: "workflow.validation.loopStateMissing")
                 }
                 try next.validate(as: stateSchema)
                 state = next
@@ -724,14 +723,14 @@ import DInference
     private func validateOutputs(_ outputs: [String: WorkflowValue], for step: WorkflowPlannedStep) throws {
         let ports = try outputPorts(for: step)
         for key in outputs.keys where ports[key] == nil {
-            throw DIssue("调用返回未知输出。", nodeID: step.node.id, port: key, code: "workflow.validation.callReturnedUnknownOutput")
+            throw DIssue(nodeID: step.node.id, port: key, code: "workflow.validation.callReturnedUnknownOutput")
         }
         for (name, port) in ports where port.required && outputs[name] == nil {
-            throw DIssue("调用缺少必需输出。", nodeID: step.node.id, port: name, code: "workflow.validation.callMissingOutput")
+            throw DIssue(nodeID: step.node.id, port: name, code: "workflow.validation.callMissingOutput")
         }
         for (name, value) in outputs {
             guard let port = ports[name], port.kinds.contains(value.kind) else {
-                throw DIssue("调用输出类型不兼容。", nodeID: step.node.id, port: name, code: "workflow.validation.callOutputTypeInvalid")
+                throw DIssue(nodeID: step.node.id, port: name, code: "workflow.validation.callOutputTypeInvalid")
             }
             if case .data(let datum) = value {
                 try datum.validate()
@@ -760,13 +759,12 @@ import DInference
         for input in step.inputs {
             if plannedNodeIDs.contains(input.sourceNode) {
                 guard external[input.port] == nil else {
-                    throw DIssue("已规划连接与 externalInputs 同时绑定同一端口。", nodeID: runtimeNode.id, port: input.port, code: "workflow.validation.plannedExternalInputConflict")
+                    throw DIssue(nodeID: runtimeNode.id, port: input.port, code: "workflow.validation.plannedExternalInputConflict")
                 }
                 let sourceAddress = base.appending(.node(input.sourceNode))
                 guard let source = record(at: sourceAddress), [.completed, .partial].contains(source.step.status),
                       let value = source.step.outputs[input.sourcePort] else {
                     throw DIssue(
-                        "已规划的上游输出尚未完成；地址 \(describe(base.appending(.node(runtimeNode.id))))。",
                         nodeID: runtimeNode.id, port: input.port
                     , code: "workflow.validation.plannedUpstreamIncomplete", arguments: ["address": String(describing: describe(base.appending(.node(runtimeNode.id))))])
                 }
@@ -774,7 +772,6 @@ import DInference
             } else {
                 guard let value = external[input.port] else {
                     throw DIssue(
-                        "计划边界外的输入必须由 externalInputs 明确提供；地址 \(describe(base.appending(.node(runtimeNode.id))))。",
                         nodeID: runtimeNode.id, port: input.port
                     , code: "workflow.validation.boundaryExplicitInputRequired", arguments: ["address": String(describing: describe(base.appending(.node(runtimeNode.id))))])
                 }
@@ -790,18 +787,18 @@ import DInference
     }
 
     private func validateExternalInputs() throws {
-        guard let checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard let checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         let steps = Dictionary(uniqueKeysWithValues: checkpoint.plan.steps.map { ($0.node.id, $0) })
         let selected = Set(steps.keys)
         for (nodeID, values) in checkpoint.externalInputs {
-            guard let step = steps[nodeID] else { throw DIssue("externalInputs 引用了未知计划节点。", nodeID: nodeID, code: "workflow.validation.externalInputUnknownNode") }
+            guard let step = steps[nodeID] else { throw DIssue(nodeID: nodeID, code: "workflow.validation.externalInputUnknownNode") }
             let ports = try inputPorts(for: step)
             for (name, value) in values {
                 guard let port = ports[name] else {
-                    throw DIssue("externalInputs 引用了未知端口。", nodeID: nodeID, port: name, code: "workflow.validation.externalInputUnknownPort")
+                    throw DIssue(nodeID: nodeID, port: name, code: "workflow.validation.externalInputUnknownPort")
                 }
                 if step.inputs.contains(where: { $0.port == name && selected.contains($0.sourceNode) }) {
-                    throw DIssue("externalInputs 与计划内连接重复。", nodeID: nodeID, port: name, code: "workflow.validation.externalInputConnectionConflict")
+                    throw DIssue(nodeID: nodeID, port: name, code: "workflow.validation.externalInputConnectionConflict")
                 }
                 try validateValue(value, port: port, nodeID: nodeID, name: name)
             }
@@ -809,29 +806,29 @@ import DInference
     }
 
     private func validateCheckpoint() throws {
-        guard let checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard let checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         try checkpoint.batchSeeds?.validate(in: checkpoint, registry: registry)
-        guard checkpoint.plan.version == 1 else { throw DIssue("不支持的结构化计划版本。", code: "workflow.issue.planVersionUnsupported") }
+        guard checkpoint.plan.version == 1 else { throw DIssue(code: "workflow.issue.planVersionUnsupported") }
         guard Set(checkpoint.plan.steps.map(\.node.id)).count == checkpoint.plan.steps.count else {
-            throw DIssue("顶层计划节点身份重复。", code: "workflow.issue.duplicateTopLevelNode")
+            throw DIssue(code: "workflow.issue.duplicateTopLevelNode")
         }
         guard checkpoint.records.allSatisfy({ $0.address.runID == checkpoint.runID }) else {
-            throw DIssue("调用记录引用了不同的 runID。", code: "workflow.issue.callRunIDMismatch")
+            throw DIssue(code: "workflow.issue.callRunIDMismatch")
         }
         guard Set(checkpoint.records.map(\.address)).count == checkpoint.records.count else {
-            throw DIssue("调用记录地址重复。", code: "workflow.issue.duplicateCallAddress")
+            throw DIssue(code: "workflow.issue.duplicateCallAddress")
         }
         guard Set(checkpoint.records.map(\.step.id)).count == checkpoint.records.count else {
-            throw DIssue("调用记录 stepID 重复。", code: "workflow.issue.duplicateCallStepID")
+            throw DIssue(code: "workflow.issue.duplicateCallStepID")
         }
     }
 
     private func validateSubmittedWaitingDecisions() throws {
-        guard let checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard let checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         for record in checkpoint.records where record.step.status == .waiting {
             guard let task = record.step.humanTask else { continue }
             guard task.id == record.step.id else {
-                throw DIssue("人工任务身份与实际 stepID 不一致。", nodeID: record.step.node.id, code: "workflow.validation.humanTaskActualStepMismatch")
+                throw DIssue(nodeID: record.step.node.id, code: "workflow.validation.humanTaskActualStepMismatch")
             }
             if !task.rejected, let decision = task.decision {
                 try decision.validate(as: task.resultSchema)
@@ -847,14 +844,14 @@ import DInference
               held.outputs == supplied.outputs,
               held.error == supplied.error,
               held.records.count == supplied.records.count else {
-            throw DIssue("收到过期或被改写的恢复点。", code: "workflow.issue.checkpointStale")
+            throw DIssue(code: "workflow.issue.checkpointStale")
         }
         for (old, new) in zip(held.records, supplied.records) {
             guard old.address == new.address, old.loopExit == new.loopExit else {
-                throw DIssue("恢复点调用地址或循环状态被改写。", code: "workflow.issue.checkpointCallChanged")
+                throw DIssue(code: "workflow.issue.checkpointCallChanged")
             }
             if old.step.status != .waiting {
-                guard old.step == new.step else { throw DIssue("非等待步骤的快照不可改写。", code: "workflow.issue.nonwaitingSnapshotImmutable") }
+                guard old.step == new.step else { throw DIssue(code: "workflow.issue.nonwaitingSnapshotImmutable") }
                 continue
             }
             var oldStep = old.step
@@ -876,7 +873,7 @@ import DInference
                 newStep.humanTask = newTask
             }
             guard oldStep == newStep else {
-                throw DIssue("等待步骤只能更新草稿或明确决定。", code: "workflow.issue.waitingStepChangesLimited")
+                throw DIssue(code: "workflow.issue.waitingStepChangesLimited")
             }
         }
     }
@@ -888,7 +885,7 @@ import DInference
             })
         }
         guard let definition = registry.definition(for: step.node) else {
-            throw DIssue("未知操作。", nodeID: step.node.id, code: "workflow.validation.unknownOperation")
+            throw DIssue(nodeID: step.node.id, code: "workflow.validation.unknownOperation")
         }
         return Dictionary(uniqueKeysWithValues: definition.inputs.map {
             ($0.id, RuntimePort(kinds: $0.kinds, required: $0.required, schema: nil))
@@ -902,7 +899,7 @@ import DInference
             })
         }
         guard let definition = registry.definition(for: step.node) else {
-            throw DIssue("未知操作。", nodeID: step.node.id, code: "workflow.validation.unknownOperation")
+            throw DIssue(nodeID: step.node.id, code: "workflow.validation.unknownOperation")
         }
         return Dictionary(uniqueKeysWithValues: definition.outputs.map { port in
             let required: Bool
@@ -924,12 +921,11 @@ import DInference
         address: WorkflowExecutionAddress? = nil
     ) throws {
         for name in values.keys where ports[name] == nil {
-            throw DIssue("收到未知输入。", nodeID: nodeID, port: name, code: "workflow.validation.unknownInput")
+            throw DIssue(nodeID: nodeID, port: name, code: "workflow.validation.unknownInput")
         }
         if requireAll {
             for (name, port) in ports where port.required && values[name] == nil {
-                let location = address.map { "；地址 \(describe($0))" } ?? ""
-                throw DIssue("输入尚未就绪\(location)。", nodeID: nodeID, port: name, code: address == nil ? "workflow.validation.boundInputNotReady" : "workflow.validation.inputNotReadyAtAddress", arguments: address.map { ["address": describe($0)] } ?? [:])
+                throw DIssue(nodeID: nodeID, port: name, code: address == nil ? "workflow.validation.boundInputNotReady" : "workflow.validation.inputNotReadyAtAddress", arguments: address.map { ["address": describe($0)] } ?? [:])
             }
         }
         for (name, value) in values {
@@ -939,7 +935,7 @@ import DInference
 
     private func validateValue(_ value: WorkflowValue, port: RuntimePort, nodeID: UUID, name: String) throws {
         guard port.kinds.contains(value.kind) else {
-            throw DIssue("输入实际类型不兼容。", nodeID: nodeID, port: name, code: "workflow.validation.inputTypeMismatch")
+            throw DIssue(nodeID: nodeID, port: name, code: "workflow.validation.inputTypeMismatch")
         }
         if case .data(let datum) = value {
             try datum.validate()
@@ -975,7 +971,7 @@ import DInference
         let fields = Dictionary(uniqueKeysWithValues: interface.inputs.map { ($0.name, $0) })
         if !allowExtra {
             for name in arguments.keys where fields[name] == nil {
-                throw DIssue("收到未声明的流程参数：\(name)。", code: "workflow.issue.undeclaredWorkflowArgument", arguments: ["name": String(describing: name)])
+                throw DIssue(code: "workflow.issue.undeclaredWorkflowArgument", arguments: ["name": String(describing: name)])
             }
         }
         for (name, field) in fields {
@@ -986,7 +982,6 @@ import DInference
                     }?.node.id
                     let address = nodeID.map { base.appending(.node($0)) } ?? base
                     throw DIssue(
-                        "缺少必填流程参数；地址 \(describe(address))。",
                         nodeID: nodeID, port: name
                     , code: "workflow.validation.missingArgumentAtCallAddress", arguments: ["address": String(describing: describe(address))])
                 }
@@ -1002,7 +997,7 @@ import DInference
             for output in plan.interface.outputs {
                 let address = base.appending(.node(output.nodeID))
                 guard let value = record(at: address)?.step.outputs[output.port], let datum = value.datum else {
-                    throw DIssue("流程命名输出尚未产生。", nodeID: output.nodeID, port: output.port, code: "workflow.validation.namedOutputNotProduced")
+                    throw DIssue(nodeID: output.nodeID, port: output.port, code: "workflow.validation.namedOutputNotProduced")
                 }
                 try datum.validate(as: output.schema)
                 result[output.name] = value
@@ -1014,7 +1009,7 @@ import DInference
     }
 
     private func requiredDatum(_ value: WorkflowValue?, node: WorkflowNode, port: String) throws -> WorkflowDatum {
-        guard let datum = value?.datum else { throw DIssue("控制输入必须是结构化数据。", nodeID: node.id, port: port, code: "workflow.validation.structuredControlInputRequired") }
+        guard let datum = value?.datum else { throw DIssue(nodeID: node.id, port: port, code: "workflow.validation.structuredControlInputRequired") }
         try datum.validate()
         return datum
     }
@@ -1023,7 +1018,7 @@ import DInference
         guard let value else { return [:] }
         let datum = try requiredDatum(value, node: node, port: "shared")
         guard case .record(_, let fields) = datum else {
-            throw DIssue("shared 必须是记录。", nodeID: node.id, port: "shared", code: "workflow.validation.sharedRecordRequired")
+            throw DIssue(nodeID: node.id, port: "shared", code: "workflow.validation.sharedRecordRequired")
         }
         return fields
     }
@@ -1031,7 +1026,7 @@ import DInference
     private func bodyOutput(_ interface: WorkflowGraphInterface, purpose: String) throws -> WorkflowNamedOutput {
         if let output = interface.outputs.first(where: { $0.name == "output" }) { return output }
         guard interface.outputs.count == 1, let output = interface.outputs.first else {
-            throw DIssue("\(purpose) body 必须声明 output 或唯一命名输出。", code: "workflow.issue.bodyOutputRequired", arguments: ["purpose": String(describing: purpose)])
+            throw DIssue(code: "workflow.issue.bodyOutputRequired", arguments: ["purpose": String(describing: purpose)])
         }
         return output
     }
@@ -1047,7 +1042,7 @@ import DInference
 
     private func honorRequests() async throws {
         if stopRequested {
-            guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+            guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
             value.state = .cancelled
             value.error = nil
             for index in value.records.indices where value.records[index].step.status == .running {
@@ -1058,7 +1053,7 @@ import DInference
             throw PlanSuspension.stopped
         }
         if pauseRequested {
-            guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+            guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
             value.state = .paused
             value.error = nil
             checkpoint = value
@@ -1068,7 +1063,7 @@ import DInference
     }
 
     private func wait() async throws -> Never {
-        guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         value.state = .waiting
         value.error = nil
         checkpoint = value
@@ -1077,7 +1072,7 @@ import DInference
     }
 
     private func cancelPlan(reason: String) async throws -> Never {
-        guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         value.state = .cancelled
         value.error = reason
         checkpoint = value
@@ -1086,7 +1081,7 @@ import DInference
     }
 
     private func persist() async throws {
-        guard var value = checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard var value = checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         do {
             try await save(value)
         } catch {
@@ -1181,32 +1176,32 @@ import DInference
     ) throws {
         guard var value = checkpoint,
               let index = value.records.firstIndex(where: { $0.address == address }) else {
-            throw DIssue("计划调用记录不存在。", code: "workflow.issue.planCallMissing")
+            throw DIssue(code: "workflow.issue.planCallMissing")
         }
         try update(&value.records[index])
         checkpoint = value
     }
 
     private func currentCheckpoint() throws -> WorkflowPlanCheckpoint {
-        guard let checkpoint else { throw DIssue("计划恢复点不存在。", code: "workflow.issue.planCheckpointMissing") }
+        guard let checkpoint else { throw DIssue(code: "workflow.issue.planCheckpointMissing") }
         return checkpoint
     }
 
     private func validateDataSchema(_ schema: WorkflowDataSchema, path: String, depth: Int = 0) throws {
-        guard depth <= 24 else { throw DIssue("\(path)：结构层级超过上限。", code: "workflow.issue.schemaDepthLimit", arguments: ["path": String(describing: path)]) }
+        guard depth <= 24 else { throw DIssue(code: "workflow.issue.schemaDepthLimit", arguments: ["path": String(describing: path)]) }
         switch schema {
         case .text, .boolean, .asset:
             break
         case .number(let unit):
-            if let unit, unit.utf8.count > 256 { throw DIssue("\(path)：单位名称过长。", code: "workflow.issue.schemaUnitLength", arguments: ["path": String(describing: path)]) }
+            if let unit, unit.utf8.count > 256 { throw DIssue(code: "workflow.issue.schemaUnitLength", arguments: ["path": String(describing: path)]) }
         case .enumeration(let choices):
             guard !choices.isEmpty, Set(choices).count == choices.count,
                   choices.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 }) else {
-                throw DIssue("\(path)：枚举选项无效或重复。", code: "workflow.issue.schemaEnumInvalid", arguments: ["path": String(describing: path)])
+                throw DIssue(code: "workflow.issue.schemaEnumInvalid", arguments: ["path": String(describing: path)])
             }
         case .record(let fields):
             guard fields.count <= 256, Set(fields.map(\.name)).count == fields.count else {
-                throw DIssue("\(path)：记录字段无效或重复。", code: "workflow.issue.schemaFieldsInvalid", arguments: ["path": String(describing: path)])
+                throw DIssue(code: "workflow.issue.schemaFieldsInvalid", arguments: ["path": String(describing: path)])
             }
             for field in fields {
                 try validateDataSchema(field.type, path: path + "." + field.name, depth: depth + 1)

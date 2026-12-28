@@ -59,19 +59,19 @@ enum WorkflowTextResponseFile {
     }
     private static func encoded(_ envelope: Envelope) throws -> Data {
         let bytes = try JSONEncoder().encode(envelope)
-        guard bytes.count <= maximumBytes else { throw DIssue("完整模型响应超过 64 MiB 应用资产预算；未截断响应。", code: "workflow.issue.fullResponseAssetBudget") }
+        guard bytes.count <= maximumBytes else { throw DIssue(code: "workflow.issue.fullResponseAssetBudget") }
         return bytes
     }
     static func decodeContent(_ bytes: Data) throws -> WorkflowLanguageContent {
-        guard bytes.count <= maximumBytes else { throw DIssue("模型响应超过解析预算。", code: "workflow.issue.modelResponseParseBudget") }
+        guard bytes.count <= maximumBytes else { throw DIssue(code: "workflow.issue.modelResponseParseBudget") }
         let envelope = try JSONDecoder().decode(Envelope.self, from: bytes)
         guard [1, 2].contains(envelope.version),
               let raw = envelope.response?.rawText ?? envelope.rawText,
-              envelope.rawText == nil || envelope.response == nil else { throw DIssue("模型响应文件版本或内容无效。", code: "workflow.issue.responseFileInvalid") }
+              envelope.rawText == nil || envelope.response == nil else { throw DIssue(code: "workflow.issue.responseFileInvalid") }
         return .init(rawText: raw, response: envelope.response, end: envelope.end)
     }
     static func decode(_ bytes: Data) throws -> TextResponse {
-        guard let response = try decodeContent(bytes).response else { throw DIssue("原始内容尚未分离为正文或思考。", code: "workflow.issue.rawResponseNotSeparated") }
+        guard let response = try decodeContent(bytes).response else { throw DIssue(code: "workflow.issue.rawResponseNotSeparated") }
         return response
     }
 }

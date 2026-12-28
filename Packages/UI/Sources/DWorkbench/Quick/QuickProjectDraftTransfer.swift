@@ -24,7 +24,7 @@ enum QuickProjectDraftTransfer {
         let savedProfile = source.imageSettings.executionProfile
         guard [ImageExecutionCapability.verified512.profile, capability.profile,
                ImageExecutionCapability.referenceKlein4B.profile].contains(savedProfile) else {
-            throw DIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "quick.failure.modelExecutionRecipeMismatch")
+            throw DIssue(code: "quick.failure.modelExecutionRecipeMismatch")
         }
         node.parameters["projectImageProfile"] = .text(savedProfile.identifier)
         node.parameters["projectImageProfileRevision"] = .integer(savedProfile.revision)

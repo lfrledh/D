@@ -48,18 +48,18 @@ public struct ChatContextChoices: Codable, Sendable, Equatable {
               Set(excludedMessageIDs).isSubset(of: ids),
               Set(favoriteMessageIDs).count == favoriteMessageIDs.count,
               Set(favoriteMessageIDs).isSubset(of: ids), tags.count <= 24,
-              Set(tags).count == tags.count else { throw DIssue("聊天选择记录的身份或范围无效。", code: "chat.error.invalidContextChoices") }
+              Set(tags).count == tags.count else { throw DIssue(code: "chat.error.invalidContextChoices") }
         var adoptedMessages = Set<UUID>()
         for revision in revisions {
             guard assistantIDs.contains(revision.messageID),
-                  !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DIssue("人工回答版本无效。", code: "chat.error.invalidAdoptedVersion") }
+                  !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DIssue(code: "chat.error.invalidAdoptedVersion") }
             if adoptedIDs.contains(revision.id), !adoptedMessages.insert(revision.messageID).inserted {
-                throw DIssue("同一消息只能采用一个人工版本。", code: "chat.error.oneAdoptedVersion")
+                throw DIssue(code: "chat.error.oneAdoptedVersion")
             }
         }
         for tag in tags {
             guard !tag.isEmpty, tag.count <= 32, tag == tag.trimmingCharacters(in: .whitespacesAndNewlines) else {
-                throw DIssue("标签须为1至32个字符。", code: "chat.error.tagLength")
+                throw DIssue(code: "chat.error.tagLength")
             }
         }
     }

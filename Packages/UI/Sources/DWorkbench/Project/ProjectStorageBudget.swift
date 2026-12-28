@@ -82,7 +82,7 @@ enum ProjectStorageBudget {
               let header = try? JSONDecoder().decode(QuickHeader.self, from: bytes),
               header.drafts.value <= 512, header.runs.value <= quickRuns,
               bytes.count <= quickLimit(runs: header.runs.value) else {
-            throw DIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
+            throw DIssue(code: "project.failure.quickRecordSizeLimit")
         }
     }
 

@@ -36,7 +36,7 @@ enum WorkflowACEOperation {
                   (p["steps"]?.integer ?? 0) > 0,
                   ["automatic", "resident", "ssdLayered"].contains(p["loadingStrategy"]?.string ?? "resident"),
                   let duration = p["duration"]?.decimal, duration.isFinite, duration > 0,
-                  ["generate", "cover", "repaint"].contains(p["mode"]?.string ?? "") else { throw DIssue("ACE参数无效。", code: "workflow.issue.aceParametersInvalid") }
+                  ["generate", "cover", "repaint"].contains(p["mode"]?.string ?? "") else { throw DIssue(code: "workflow.issue.aceParametersInvalid") }
         }, validateResolvedInputs: { node, inputs in
             if ["cover", "repaint"].contains(node.parameters["mode"]?.string ?? ""), inputs["source"] == nil {
                 throw DIssue("Cover / repaint requires source audio.", nodeID: node.id, port: "source", code: "workflow.input.aceSourceRequired")
@@ -47,20 +47,20 @@ enum WorkflowACEOperation {
                         reference: AudioSourceReference?, source: AudioSourceReference?) throws -> AudioRequest {
         let p = node.parameters
         guard let seed = UInt64(p["seed"]?.string ?? ""),
-              let mode = p["mode"]?.string else { throw DIssue("ACE操作或seed无效。", code: "workflow.issue.aceOperationSeedInvalid") }
+              let mode = p["mode"]?.string else { throw DIssue(code: "workflow.issue.aceOperationSeedInvalid") }
         let rawLoading = p["loadingStrategy"]?.string ?? "resident"
-        guard let strategy = ACELoadingStrategy(rawValue: rawLoading == "automatic" ? "resident" : rawLoading) else { throw DIssue("未知ACE加载方式。", code: "workflow.issue.aceLoadingUnknown") }
+        guard let strategy = ACELoadingStrategy(rawValue: rawLoading == "automatic" ? "resident" : rawLoading) else { throw DIssue(code: "workflow.issue.aceLoadingUnknown") }
         let hasLyrics = p["vocal"]?.string == "lyrics"
-        guard hasLyrics || lyrics.isEmpty else { throw DIssue("器乐模式不能静默忽略歌词；请选择歌词模式或显式清空。", code: "workflow.issue.aceInstrumentalLyricsConflict") }
+        guard hasLyrics || lyrics.isEmpty else { throw DIssue(code: "workflow.issue.aceInstrumentalLyricsConflict") }
         let meter = p["meter"]?.string ?? "auto"
-        guard meter == "auto" || ACETimeSignature(rawValue: meter) != nil else { throw DIssue("不支持的拍数。", code: "workflow.issue.beatCountUnsupported") }
+        guard meter == "auto" || ACETimeSignature(rawValue: meter) != nil else { throw DIssue(code: "workflow.issue.beatCountUnsupported") }
         let edit: ACEEditOptions?
         let operation: AudioOperation
         switch mode {
         case "generate": operation = .generate; edit = nil
         case "cover": operation = .variation; edit = .cover(audioCoverStrength: Float(p["coverStrength"]?.decimal ?? 1), noiseStrength: Float(p["noiseStrength"]?.decimal ?? 0))
         case "repaint": operation = .inpaint; edit = .repaint(strength: Float(p["repaintStrength"]?.decimal ?? 1))
-        default: throw DIssue("未知ACE操作。", code: "workflow.issue.aceOperationUnknown")
+        default: throw DIssue(code: "workflow.issue.aceOperationUnknown")
         }
         if operation != .generate, source == nil { throw DIssue("Cover", code: "workflow.issue.aceReferenceAudioRequired") }
         let bpm = p["bpm"]?.integer ?? 0, key = p["keyScale"]?.string ?? ""

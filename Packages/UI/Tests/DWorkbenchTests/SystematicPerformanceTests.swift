@@ -48,7 +48,7 @@ struct SystematicPerformanceTests {
         #expect(throws: DIssue.self) { try state.validate() }
         state.sessions[0].messages[0] = replacingParent(first, with: state.sessions[0].messages.last!.id)
         do { try state.validate(); Issue.record("Cycle accepted") }
-        catch { #expect(error.localizedDescription == "聊天分支引用或循环无效。") }
+        catch { #expect(error.localizedDescription == "对话分支引用或循环无效。") }
         state.sessions[0].messages[0] = replacingParent(first, with: state.sessions[0].messages.last!.id, text: " ")
         do { try state.validate(); Issue.record("Invalid user accepted") }
         catch { #expect(error.localizedDescription == "用户消息文字或父助手消息无效。") }

@@ -16,7 +16,7 @@ public struct ChatMemoryValidationLimits: Codable, Sendable, Equatable {
 
     fileprivate func validate() throws {
         guard maxSourceBytes > 0, maxTextBytes > 0, maxCoveredMessages > 0 else {
-            throw DIssue("摘要或记忆的容量限制必须为正数。", code: "chat.error.positiveMemoryCapacity")
+            throw DIssue(code: "chat.error.positiveMemoryCapacity")
         }
     }
 }
@@ -48,16 +48,16 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
                                limits: ChatMemoryValidationLimits = .init()) throws -> Self {
         try limits.validate()
         guard let leaf = session.selectedLeafID else {
-            throw DIssue("请先选择有消息的聊天分支，再记录来源。", code: "chat.error.chooseSourceBranch")
+            throw DIssue(code: "chat.error.chooseSourceBranch")
         }
         guard Set(session.messages.map(\.id)).count == session.messages.count,
               Set(session.attempts.map(\.id)).count == session.attempts.count else {
-            throw DIssue("聊天来源存在重复的消息或尝试身份。", code: "chat.error.duplicateSourceIdentities")
+            throw DIssue(code: "chat.error.duplicateSourceIdentities")
         }
         try session.contextChoices?.validate(messages: session.messages)
         let path = try session.path(to: leaf)
         guard !path.isEmpty, path.count <= limits.maxCoveredMessages else {
-            throw DIssue("聊天来源路径为空或超过消息数量限制。", code: "chat.error.invalidSourcePathLength")
+            throw DIssue(code: "chat.error.invalidSourcePathLength")
         }
         let pathIDs = path.map(\.id)
         let excluded = Set(session.contextChoices?.excludedMessageIDs ?? []).intersection(pathIDs)
@@ -66,7 +66,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
         guard !coveredMessageIDs.isEmpty, covered.count == coveredMessageIDs.count,
               coveredMessageIDs.count <= limits.maxCoveredMessages,
               coveredMessageIDs == available.filter({ covered.contains($0) }) else {
-            throw DIssue("摘要覆盖的消息须按当前分支顺序列出，且不能包含排除项。", code: "chat.error.summaryCoverageOrder")
+            throw DIssue(code: "chat.error.summaryCoverageOrder")
         }
 
         let choices = session.contextChoices
@@ -85,7 +85,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
                   let attempt = byAttempt[id],
                   attempt.sessionID == session.id, attempt.assistantMessageID == message.id,
                   attempt.userMessageID == parentID else {
-                throw DIssue("聊天来源缺少对应的助手尝试。", code: "chat.error.missingSourceAttempt")
+                throw DIssue(code: "chat.error.missingSourceAttempt")
             }
             if !excluded.contains(message.id) {
                 let isAdopted = adopted.contains { $0.messageID == message.id }
@@ -94,7 +94,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
                       attempt.response?.finishReason != .toolCalls,
                       attempt.response?.finishReason != .incomplete,
                       isAdopted || (attempt.status == .completed && attempt.response?.finalText?.isEmpty == false) else {
-                    throw DIssue("未完成、工具待处理或未采用的部分回答不能作为摘要来源。", code: "chat.error.summaryNeedsAdoptedContent")
+                    throw DIssue(code: "chat.error.summaryNeedsAdoptedContent")
                 }
             }
             attempts.append(attempt)
@@ -114,7 +114,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
         var hasher = SHA256(), remaining = limits.maxSourceBytes
         func feed(_ data: Data) throws {
             guard data.count <= remaining else {
-                throw DIssue("聊天来源快照超过设定容量；请缩短所选分支。", code: "chat.error.sourceSnapshotCapacity")
+                throw DIssue(code: "chat.error.sourceSnapshotCapacity")
             }
             remaining -= data.count
             hasher.update(data: data)
@@ -144,7 +144,7 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
               coveredMessageIDs == pathMessageIDs.filter({ covered.contains($0) }),
               sha256.count == 64,
               sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-            throw DIssue("聊天来源摘要、路径或覆盖消息无效。", code: "chat.error.invalidSourceSnapshot")
+            throw DIssue(code: "chat.error.invalidSourceSnapshot")
         }
     }
 
@@ -152,14 +152,14 @@ public struct ChatContextSource: Codable, Sendable, Equatable {
     public func validate(current session: ChatSession,
                          limits: ChatMemoryValidationLimits = .init()) throws {
         try validate(limits: limits)
-        guard session.id == sessionID else { throw DIssue("摘要来源属于另一聊天会话。", code: "chat.error.summaryConversationMismatch") }
-        guard session.selectedLeafID == selectedLeafID else { throw DIssue("摘要来源分支已改变。", code: "chat.error.summarySourceBranchChanged") }
+        guard session.id == sessionID else { throw DIssue(code: "chat.error.summaryConversationMismatch") }
+        guard session.selectedLeafID == selectedLeafID else { throw DIssue(code: "chat.error.summarySourceBranchChanged") }
         let current = try Self.capture(session: session, coveredMessageIDs: coveredMessageIDs, limits: limits)
         guard current.pathMessageIDs == pathMessageIDs else {
-            throw DIssue("摘要覆盖的原消息已缺失或路径已改变。", code: "chat.error.summaryCoveredMessagesChanged")
+            throw DIssue(code: "chat.error.summaryCoveredMessagesChanged")
         }
         guard current.sha256 == sha256 else {
-            throw DIssue("摘要来源消息、采用版本、排除项或附件已改变；请重新审核摘要。", code: "chat.error.summaryReviewRequired")
+            throw DIssue(code: "chat.error.summaryReviewRequired")
         }
     }
 }
@@ -185,7 +185,7 @@ public struct ChatContextSummary: Codable, Sendable, Equatable, Identifiable {
     public func validate(limits: ChatMemoryValidationLimits = .init()) throws {
         try limits.validate()
         guard revision > 0, !text.isEmpty, text.utf8.count <= limits.maxTextBytes else {
-            throw DIssue("摘要版本、正文、来源或容量无效。", code: "chat.error.invalidSummaryArchive")
+            throw DIssue(code: "chat.error.invalidSummaryArchive")
         }
         try source.validate(limits: limits)
     }
@@ -197,14 +197,14 @@ public struct ChatContextSummary: Codable, Sendable, Equatable, Identifiable {
     }
 
     public func edited(text: String, limits: ChatMemoryValidationLimits = .init()) throws -> Self {
-        guard revision < UInt64.max else { throw DIssue("摘要版本已达上限。", code: "chat.error.summaryVersionLimit") }
+        guard revision < UInt64.max else { throw DIssue(code: "chat.error.summaryVersionLimit") }
         return try .init(id: id, revision: revision + 1, text: text, source: source,
                          createdAt: createdAt, auxiliaryAttemptID: auxiliaryAttemptID,
                          enabled: enabled, limits: limits)
     }
 
     public func settingEnabled(_ value: Bool, limits: ChatMemoryValidationLimits = .init()) throws -> Self {
-        guard revision < UInt64.max else { throw DIssue("摘要版本已达上限。", code: "chat.error.summaryVersionLimit") }
+        guard revision < UInt64.max else { throw DIssue(code: "chat.error.summaryVersionLimit") }
         return try .init(id: id, revision: revision + 1, text: text, source: source,
                          createdAt: createdAt, auxiliaryAttemptID: auxiliaryAttemptID,
                          enabled: value, limits: limits)
@@ -260,7 +260,7 @@ public struct ChatMemoryEntry: Codable, Sendable, Equatable, Identifiable {
         guard revision > 0, !text.isEmpty, text.utf8.count <= limits.maxTextBytes,
               !(enabled && acceptance != .accepted), !(enabled && forgottenAt != nil),
               (forgottenAt == nil || forgottenAt! >= createdAt) else {
-            throw DIssue("记忆正文、版本、采用状态或容量无效。", code: "chat.error.invalidMemoryEntry")
+            throw DIssue(code: "chat.error.invalidMemoryEntry")
         }
         if case .chat(let source) = source {
             try source.validate(limits: limits)
@@ -273,28 +273,28 @@ public struct ChatMemoryEntry: Codable, Sendable, Equatable, Identifiable {
 
     /// Explicit review changes only the acceptance state; it does not enable injection.
     public func approved(limits: ChatMemoryValidationLimits = .init()) throws -> Self {
-        guard forgottenAt == nil else { throw DIssue("已忘记的记忆不能重新采用。", code: "chat.error.forgottenMemoryCannotAdopt") }
+        guard forgottenAt == nil else { throw DIssue(code: "chat.error.forgottenMemoryCannotAdopt") }
         return try changed(text: text, acceptance: .accepted, enabled: enabled,
                            forgottenAt: nil, limits: limits)
     }
 
     public func settingEnabled(_ value: Bool, limits: ChatMemoryValidationLimits = .init()) throws -> Self {
         guard !value || (acceptance == .accepted && forgottenAt == nil) else {
-            throw DIssue("只有未忘记且已审核采用的记忆可以启用。", code: "chat.error.reviewedMemoryRequired")
+            throw DIssue(code: "chat.error.reviewedMemoryRequired")
         }
         return try changed(text: text, acceptance: acceptance, enabled: value,
                            forgottenAt: forgottenAt, limits: limits)
     }
 
     public func forgotten(at date: Date = Date(), limits: ChatMemoryValidationLimits = .init()) throws -> Self {
-        guard forgottenAt == nil else { throw DIssue("这条记忆已经忘记。", code: "chat.error.memoryAlreadyForgotten") }
+        guard forgottenAt == nil else { throw DIssue(code: "chat.error.memoryAlreadyForgotten") }
         return try changed(text: text, acceptance: acceptance, enabled: false,
                            forgottenAt: date, limits: limits)
     }
 
     private func changed(text: String, acceptance: ChatMemoryAcceptance, enabled: Bool,
                          forgottenAt: Date?, limits: ChatMemoryValidationLimits) throws -> Self {
-        guard revision < UInt64.max else { throw DIssue("记忆版本已达上限。", code: "chat.error.memoryVersionLimit") }
+        guard revision < UInt64.max else { throw DIssue(code: "chat.error.memoryVersionLimit") }
         return try .init(id: id, revision: revision + 1, text: text, scope: scope,
                          source: source, acceptance: acceptance, enabled: enabled,
                          forgottenAt: forgottenAt, createdAt: createdAt, limits: limits)
@@ -337,7 +337,7 @@ public struct ChatMemoryUse: Codable, Sendable, Equatable {
 extension ChatContextSource {
     /// A summary covers an unchanged ancestor, not unrelated later messages.
     public func validateAncestor(of session: ChatSession, path: [ChatMessage]) throws {
-        guard path.contains(where: { $0.id == selectedLeafID }) else { throw DIssue("摘要不属于当前路径，请停用或重新整理。", code: "chat.error.summaryPathMismatch") }
+        guard path.contains(where: { $0.id == selectedLeafID }) else { throw DIssue(code: "chat.error.summaryPathMismatch") }
         var anchor = session; anchor.selectedLeafID = selectedLeafID
         try validate(current: anchor)
     }
