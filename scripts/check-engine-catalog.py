@@ -54,6 +54,17 @@ def collect(root):
     return {"catalog": catalog, "keys": sorted(keys)}
 
 
+def verify_compilation_roots(root):
+    package = root / "Backends/MLX"
+    for alias, source in [("EnginePackages", "Engines"), ("Registry", "Engines/_host/Registry")]:
+        target = root / source
+        link = package / alias
+        if (not link.is_symlink() or os.readlink(link) != "../../" + source
+                or not target.is_dir() or target.resolve() != root.resolve() / source
+                or link.resolve(strict=True) != target.resolve()):
+            raise ValueError("incorrect engine compilation root: " + alias)
+
+
 def factory_source(root, catalog):
     """A direct reference per compiled entry point. No dynamic lookup in the app."""
     names, modules = [], []
@@ -97,6 +108,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--generate", action="store_true")
     args = parser.parse_args()
+    verify_compilation_roots(ROOT)
     payload = collect(ROOT)
     if any(payload["catalog"].values()):
         # Keep ephemeral compiler files in the target's Xcode TEMP_DIR.

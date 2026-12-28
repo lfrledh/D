@@ -13,6 +13,17 @@ struct CompiledRegistrationTests {
             }
             if candidates.count == 1 {
                 let command = try CompiledEngines.command(for: task)
+                let catalog = try SignedEngineIndex.catalog.get()
+                for removed in entries {
+                    let remaining = entries.filter { $0.registration != removed.registration }.map(\.implementation)
+                    if removed.registration.tasks.contains(task) {
+                        #expect(throws: InferenceFailure.self) {
+                            try CompiledEngines.command(for: task, catalog: catalog, factories: remaining)
+                        }
+                    } else {
+                        _ = try CompiledEngines.command(for: task, catalog: catalog, factories: remaining)
+                    }
+                }
                 switch (task, command) {
                 case (.text, .text), (.image, .image), (.music, .audio), (.video, .video): break
                 default: Issue.record("Unexpected command binding: \(task)")

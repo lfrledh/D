@@ -293,6 +293,8 @@
 			files = ();
 			inputPaths = (
 				"$(SRCROOT)/scripts/check-engine-catalog.py",
+				"$(SRCROOT)/Backends/MLX/EnginePackages",
+				"$(SRCROOT)/Backends/MLX/Registry",
 				"$(SRCROOT)/scripts/engine-catalog.swift",
 				"$(SRCROOT)/Sources/DInference/",
 				"$(SRCROOT)/Engines/",

@@ -49,6 +49,18 @@ class EngineCatalogTests(unittest.TestCase):
             "preparation": [], "offered": True
         }))
 
+    def test_compiler_and_index_must_use_the_same_implementation(self):
+        package = self.root / "Backends/MLX"
+        package.mkdir(parents=True)
+        (self.root / "Engines/_host/Registry").mkdir(parents=True)
+        (package / "EnginePackages").symlink_to("../../Engines")
+        (package / "Registry").symlink_to("../../Engines/_host/Registry")
+        GATE["verify_compilation_roots"](self.root)
+        (package / "EnginePackages").unlink()
+        (package / "EnginePackages").symlink_to("../../Models")
+        with self.assertRaisesRegex(ValueError, "incorrect engine compilation root"):
+            GATE["verify_compilation_roots"](self.root)
+
     def test_factory_from_source_tree_only(self):
         catalog = GATE["collect"](self.root)["catalog"]
         generate = GATE["factory_source"]
