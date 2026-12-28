@@ -59,8 +59,8 @@ struct ArchiveCopyChecks {
                     try #require(logical.data == preserved)
                     print("read-only workflow \(tag) \(reason)")
                 }
-                _ = try await first.quickCreationState()
-                _ = try await first.chatState()
+                let quick = try await first.quickCreationState()
+                let chat = try await first.chatState()
                 var previews = 0
                 for asset in manifest.assets where asset.fileLocations == nil {
                     _ = try await first.readOnlyAsset(id: asset.id)
@@ -90,9 +90,29 @@ struct ArchiveCopyChecks {
                     let recovery = dir.appendingPathComponent("recovered.dproject")
                     try FileManager.default.copyItem(at: root, to: recovery)
                     try recovered.write(to: recovery.appendingPathComponent("project.json"), options: .atomic)
+                    let chatName = "quick-chat.json"
+                    let sourceChat = source.appendingPathComponent(chatName)
+                    if FileManager.default.fileExists(atPath: sourceChat.path) {
+                        let savedChat = root.appendingPathComponent("quick-chat.v\(original.v).backup.json")
+                        let chatBytes = try Data(contentsOf: savedChat)
+                        let originalChat = try Data(contentsOf: sourceChat)
+                        try #require(chatBytes == originalChat)
+                        try chatBytes.write(to: recovery.appendingPathComponent(chatName), options: .atomic)
+                    }
                     let replica = try await ProjectStore.open(at: recovery)
                     let copy = await replica.snapshot()
                     try #require(copy.id == manifest.id && copy.documents == manifest.documents && copy.assets == manifest.assets)
+                    let recoveredWorkflow = try await replica.workflowState()
+                    try #require(recoveredWorkflow.readOnlyCode == workflow.readOnlyCode)
+                    try #require(recoveredWorkflow.originalBytes == workflow.originalBytes)
+                    try #require(recoveredWorkflow.archive?.runs == workflow.archive?.runs)
+                    let restoredQuick = try await replica.quickCreationState()
+                    let restoredChat = try await replica.chatState()
+                    try #require(restoredQuick == quick)
+                    try #require(restoredChat == chat)
+                    for asset in copy.assets where asset.fileLocations == nil {
+                        _ = try await replica.readOnlyAsset(id: asset.id)
+                    }
                     try await replica.close()
                 }
                 try #require(try Data(contentsOf: source.appendingPathComponent("project.json")) == before)
