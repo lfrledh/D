@@ -388,9 +388,13 @@ class Fixture:
         module.mkdir(parents=True)
         for name in ("d_audio_mrt2_backend.py", "d_mrt2_export.py"):
             (module / name).write_text("# synthetic engine\n", encoding="utf-8")
+        diffusion = self.source / "Engines/mlx.audio.sa3/Python"
+        diffusion.mkdir(parents=True)
+        for name in ("d_audio_backend.py", "d_audio_sa3.py"):
+            (diffusion / name).write_text("# synthetic engine\n", encoding="utf-8")
         providers = self.source / "Backends/Audio/Python"
         for name in (
-            "d_audio_backend.py", "d_audio_contract.py", "d_audio_sa3.py",
+            "d_audio_contract.py",
             "d_audio_mrt2_contract.py", "d_audio_access.py",
         ):
             (providers / name).write_text("# synthetic provider\n", encoding="utf-8")

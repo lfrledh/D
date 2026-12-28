@@ -1,19 +1,20 @@
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 
 /// AUDIO1 host bridge for the separately pinned local Python SA3 provider. The child process,
 /// not this Swift adapter, imports MLX. One instance belongs to one InferenceRuntime.
-public actor MLXAudioBackend: InferenceExecutionPlanning {
-    public nonisolated let descriptor = BackendDescriptor(
+public actor DiffusionAudioEngine: ModelEngine {
+    static let descriptor = BackendDescriptor(
         id: "mlx.audio.sa3", version: "1", capabilities: [.audioGeneration])
     public nonisolated let executionCapability: AudioExecutionCapability
 
-    private let configuration: AudioBackendConfiguration
+    let configuration: AudioBackendConfiguration
     private var lease: UUID?
     private var executing = false
     private var releasing = false
-    private var lastRunDirectory: URL?
+    private var cleanupUnconfirmed = false
 
     public init(configuration: AudioBackendConfiguration) throws {
         guard configuration.timeoutSeconds.isFinite, configuration.timeoutSeconds > 0,
@@ -25,47 +26,10 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
         self.executionCapability = AudioExecutionCapabilities.sa3(profile: configuration.profile)
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        try configuration.confirmDeployment?()
-        let inventory = try AudioModelInventory.inspect(request, configuration: configuration)
-        return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes, confidence: .estimated)
-    }
-
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        let inventory = try AudioModelInventory.inspect(request, configuration: configuration)
-        guard inventory.profile == .smMusic else {
-            throw InferenceFailure.invalidRequest("This SA3 profile has no validated layered route.")
-        }
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: inventory.weights.map(\.path))
-    }
-
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
-            strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .layered, plan.strategyVersion == 1,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved SA3 files changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-
-    private func execute(
-        _ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-        emit: @escaping @Sendable (InferenceOutput) async throws -> Void
-    ) async throws -> InferenceResult {
+    public func run(_ task: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let request = InferenceRequest(id: task.id, model: task.model,
+            input: .audio(try Self.audio(task.invocation)), memoryBudgetBytes: task.memoryBudgetBytes)
         guard !executing, !releasing, lease == nil else {
             throw InferenceFailure.backendFailed("Audio execution requires release of the preceding run.")
         }
@@ -75,12 +39,15 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
 
         try configuration.confirmDeployment?()
         let inventory = try AudioModelInventory.inspect(request, configuration: configuration)
-        if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
+        if try Self.seal(task.model, inventory) != task.seal {
             throw InferenceFailure.inputIntegrityChanged("Approved SA3 files changed before execution.")
         }
         try Task.checkCancellation()
         guard case .audio(let audio) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
+        }
+        guard inventory.estimatedPeakBytes <= task.memoryBudgetBytes else {
+            throw InferenceFailure.invalidResourceEstimate
         }
         let sourceInfo: AudioWAV.SourceInfo?
         if let source = audio.source {
@@ -95,18 +62,18 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
         try inventory.confirmUnchanged()
-        if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
+        if try Self.seal(task.model, inventory) != task.seal {
             throw InferenceFailure.inputIntegrityChanged("Approved SA3 files changed while queued.")
         }
         let runDirectory: URL
         do {
             runDirectory = try Self.makeRunDirectory(root: inventory.configuration.artifactDirectory,
-                                                     requestID: request.id)
+                                                     requestID: request.id,
+                reserved: task.invocation.reservedTaskName(under: configuration.artifactDirectory, owner: task.id))
         } catch {
             // The lease remains owned until runtime calls release, matching every other MLX backend.
             throw error
         }
-        lastRunDirectory = runDirectory
 
         do {
             let job = runDirectory.appendingPathComponent("job", isDirectory: true)
@@ -128,14 +95,11 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
                 "TMPDIR": temporary.path,
                 "XDG_CACHE_HOME": cache.path,
             ]
-            var arguments = [
-                "-B", inventory.configuration.providerScript.path,
-                "--request", requestURL.path,
-                "--job-directory", job.path,
-                "--model-directory", inventory.directory.path,
-                "--profile", inventory.profile.rawValue,
-                "--manifest", inventory.configuration.modelManifest.path,
-                "--vendor-directory", inventory.configuration.vendorDirectory.path,
+            var paths = [
+                "request": requestURL.path, "job_directory": job.path, "model_directory": inventory.directory.path,
+                "profile": inventory.profile.rawValue, "manifest": inventory.configuration.modelManifest.path,
+                "vendor_directory": inventory.configuration.vendorDirectory.path,
+                "revision": AudioModelInventory.revision, "runID": request.id.uuidString.lowercased()
             ]
             let access: AudioProviderAccess?
             if let root = configuration.accessBootstrapRoot {
@@ -143,49 +107,55 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
                 if let source = audio.source {
                     let directory = source.url.deletingLastPathComponent().standardizedFileURL
                     directories.append(directory)
-                    arguments += ["--access-source-directory", directory.path]
+                    paths["access_source_directory"] = directory.path
                 }
                 access = try AudioProviderAccess.prepare(root: root, runID: request.id,
                                                          directories: directories)
-                arguments += ["--access-manifest", access!.manifest.path,
-                              "--access-run-id", request.id.uuidString.lowercased()]
+                paths["access_manifest"] = access!.manifest.path
+                paths["access_run_id"] = request.id.uuidString.lowercased()
             } else { access = nil }
-            let terminal: AudioProviderResult
+            let response: Result<AudioProviderResult, Error>
             do {
                 try configuration.confirmDeployment?()
-                let process = AudioProviderProcess(
-                    executable: inventory.configuration.pythonExecutable, arguments: arguments,
-                    environment: environment,
-                    // The child acquires dynamic external directory access before opening
-                    // request/model/source files. Initial cwd is already statically accessible.
-                    currentDirectory: access?.directory ?? runDirectory,
-                    timeoutSeconds: inventory.configuration.timeoutSeconds,
-                    cancellationGraceSeconds: inventory.configuration.cancellationGraceSeconds)
-                terminal = try await process.run(runID: request.id, emit: emit)
-            } catch {
-                // run() throws only after the owned child and both readers actually stop.
-                // Keep the global compute lease until runtime release, including cleanup failure.
-                do { try access?.finish() }
-                catch { throw InferenceFailure.backendFailed("Audio stopped but private access cleanup failed: \(error.localizedDescription)") }
-                throw error
-            }
-            try access?.finish()
-            try configuration.confirmDeployment?()
-            try inventory.confirmUnchanged()
-            if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
-                throw InferenceFailure.inputIntegrityChanged("Approved SA3 files changed during execution.")
-            }
-
-            // The process and both pipe readers have exited before any artifact becomes visible
-            // through the runtime event stream.
-            try inventory.confirmUnchanged()
-            if let source = audio.source {
-                let after = try AudioWAV.validateSource(source.url, reference: source)
-                guard after.sha256 == sourceInfo?.sha256,
-                      after.sampleEncoding == sourceInfo?.sampleEncoding else {
-                    throw InferenceFailure.backendFailed("Audio source changed while the provider was running.")
+                let process = try SubprocessModelEngine(interpreter: inventory.configuration.pythonExecutable,
+                    host: SubprocessModelEngine.signedHost(), implementation: inventory.configuration.providerScript,
+                    workspace: access?.directory ?? runDirectory, environment: environment,
+                    timeout: inventory.configuration.timeoutSeconds, grace: inventory.configuration.cancellationGraceSeconds)
+                let data: String = try await process.call("run", declaration, paths,
+                                                          maximumStreamBytes: 16 * 1024 * 1024,
+                                                          maximumMessageBytes: 2 * 1024 * 1024, emit)
+                guard data.utf8.count <= 2 * 1024 * 1024 else {
+                    throw InferenceFailure.backendFailed("Audio terminal exceeds limit")
                 }
+                response = .success(try AudioProviderProtocol.parseResultSnapshot(Data(data.utf8), runID: request.id))
+            } catch {
+                if case InferenceFailure.resourceCleanupUnconfirmed = error {
+                    cleanupUnconfirmed = true
+                    throw error
+                }
+                response = .failure(error)
             }
+            // Even after cancellation, verify the frozen inputs after both pipes and
+            // the process have drained. Hold the lease until this check completes.
+            try await Task.detached(priority: .utility) { [configuration] in
+                try access?.finish()
+                try configuration.confirmDeployment?()
+                try inventory.confirmUnchanged()
+                let sent = try AudioFileSystem.readRegularFile(
+                    requestURL, label: "Audio request", maximumBytes: UInt64(requestData.count))
+                guard sent.0 == requestData, try Self.seal(task.model, inventory) == task.seal else {
+                    throw InferenceFailure.inputIntegrityChanged("Audio request or weights changed during execution.")
+                }
+                if let source = audio.source {
+                    let after = try AudioWAV.validateSource(source.url, reference: source)
+                    guard after.sha256 == sourceInfo?.sha256,
+                          after.sampleEncoding == sourceInfo?.sampleEncoding else {
+                        throw InferenceFailure.inputIntegrityChanged("Audio source changed during execution.")
+                    }
+                }
+            }.value
+            let terminal = try response.get()
+            try Task.checkCancellation()
             let output = job.appendingPathComponent("output.wav")
             let recordURL = job.appendingPathComponent("result.json")
             let expectedFrames = audio.source?.frameCount
@@ -226,19 +196,18 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
     }
 
     public func release() async {
-        guard !executing, !releasing, let token = lease else { return }
+        guard !executing, !releasing, !cleanupUnconfirmed, let token = lease else { return }
         releasing = true
         defer { releasing = false }
         // No scanning or deletion: valid publications and failed diagnostic directories survive.
-        lastRunDirectory = nil
         lease = nil
         await MLXExecutionLease.shared.relinquish(token)
     }
 
-    private static func makeRunDirectory(root: URL, requestID: UUID) throws -> URL {
+    private static func makeRunDirectory(root: URL, requestID: UUID, reserved: String?) throws -> URL {
         let rootDescriptor = try AudioFileSystem.openDirectory(root, label: "Audio artifact directory")
         defer { Darwin.close(rootDescriptor) }
-        let name = requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased()
+        let name = reserved ?? (requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased())
         guard Darwin.mkdirat(rootDescriptor, name, 0o700) == 0 else {
             throw InferenceFailure.backendFailed(
                 "Cannot create unique audio run directory: \(String(cString: strerror(errno)))")
@@ -282,7 +251,7 @@ public actor MLXAudioBackend: InferenceExecutionPlanning {
         let loadingStrategy: AudioDiffusionLoadingStrategy?
     }
 
-    private static func encodeRequest(_ request: InferenceRequest, audio: AudioRequest) throws -> Data {
+    static func encodeRequest(_ request: InferenceRequest, audio: AudioRequest) throws -> Data {
         guard let diffusion = audio.diffusion else {
             throw InferenceFailure.invalidRequest("SA3 requires diffusion parameters; note conditioning is not supported by this provider.")
         }

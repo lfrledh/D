@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse
+from types import SimpleNamespace
 import hashlib
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 import signal
 import sys
 import time
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 import uuid
 
 from d_audio_access import AudioAccessError, acquire_file_access
@@ -62,29 +62,21 @@ def _neutralize_descriptor(descriptor: int) -> None:
 
 
 class EventWriter:
-    def __init__(self) -> None:
-        self.broken = False
-        self.terminal = False
+    def __init__(self, owner, forward):
+        self.owner = owner
+        self.forward = forward
+        self.terminal = None
 
-    def emit(self, value: dict[str, Any], *, terminal: bool = False) -> None:
-        if self.broken:
-            raise OutputDeliveryError("stdout is unavailable")
-        if terminal and self.terminal:
-            raise OutputDeliveryError("terminal event already emitted")
-        try:
-            text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            sys.stdout.write(text + "\n")
-            sys.stdout.flush()
-        except (BrokenPipeError, OSError, UnicodeError, ValueError) as exc:
-            self.broken = True
-            _neutralize_descriptor(1)
-            raise OutputDeliveryError(f"stdout delivery failed: {exc}") from exc
-        if terminal:
-            self.terminal = True
+    def emit(self, value, *, terminal=False):
+        if self.terminal is not None or not terminal or value.get("runID") not in (self.owner, None):
+            raise OutputDeliveryError("Unexpected terminal")
+        self.terminal = value
 
-    def progress(self, run_id: str, phase: str, completed: int, total: int) -> None:
-        self.emit({"schemaVersion": 1, "type": "progress", "runID": run_id,
-                   "phase": phase, "completed": completed, "total": total})
+    def progress(self, run_id, phase, completed, total):
+        if (self.terminal is not None or self.owner != run_id
+                or type(completed) is not int or type(total) is not int or not 0 <= completed <= total or total <= 0):
+            raise OutputDeliveryError("Invalid progress")
+        self.forward({"progress": {"completed": completed, "total": total}})
 
 
 class _DeferredTerminalWriter:
@@ -117,21 +109,6 @@ def _diagnostic(message: str) -> None:
         sys.stderr.flush()
     except (BrokenPipeError, OSError, UnicodeError):
         _neutralize_descriptor(2)
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="d_audio_backend.py", exit_on_error=False)
-    parser.add_argument("--request", required=True)
-    parser.add_argument("--job-directory", required=True)
-    parser.add_argument("--model-directory", required=True)
-    parser.add_argument("--profile", required=True, choices=("sm-music", "sm-sfx", "medium"))
-    parser.add_argument("--manifest", required=True)
-    parser.add_argument("--vendor-directory", required=True)
-    parser.add_argument("--inspect", action="store_true")
-    parser.add_argument("--access-manifest")
-    parser.add_argument("--access-run-id")
-    parser.add_argument("--access-source-directory")
-    return parser
 
 
 def _error_event(run_id: str | None, kind: str, message: str) -> dict[str, Any]:
@@ -185,7 +162,7 @@ def _metadata(
 
 
 def _run(
-    arguments: argparse.Namespace,
+    arguments: SimpleNamespace,
     request_path: Path,
     job: Path,
     model: Path,
@@ -317,7 +294,7 @@ def _paths_overlap(first: Path, second: Path) -> bool:
 
 
 def _access_arguments(
-    arguments: argparse.Namespace,
+    arguments: SimpleNamespace,
     request_path: Path,
     job: Path,
     model: Path,
@@ -378,16 +355,12 @@ def _emit_configuration_error(writer: EventWriter, message: str) -> int:
 
 
 def _execute(
-    argv: Sequence[str] | None,
+    arguments: SimpleNamespace,
     writer: EventWriter,
     engine: Callable[..., InferenceResult],
     cancelled: Callable[[], bool],
 ) -> int:
     try:
-        try:
-            arguments = _parser().parse_args(argv)
-        except (argparse.ArgumentError, SystemExit) as exc:
-            raise ContractError(f"invalid CLI arguments: {exc}", "configuration") from exc
         request_path = checked_absolute_path(arguments.request, label="--request")
         job = checked_absolute_path(arguments.job_directory, label="--job-directory")
         model = checked_absolute_path(arguments.model_directory, label="--model-directory")
@@ -427,8 +400,19 @@ def _execute(
     return code
 
 
-def main(argv: Sequence[str] | None = None, *, engine: Callable[..., InferenceResult] = run_inference) -> int:
-    writer = EventWriter()
+def run(declaration, payload, emit):
+    from d_engine import EngineFault
+    if (declaration["revision"] != payload["revision"]
+            or declaration["repository"] != "stabilityai/stable-audio-3-optimized"
+            or payload["profile"] not in ("sm-music", "sm-sfx", "medium")):
+        raise ValueError("Incorrect music binding")
+    writer = EventWriter(payload["runID"], emit)
+    arguments = SimpleNamespace(
+        request=payload["request"], job_directory=payload["job_directory"],
+        model_directory=payload["model_directory"], profile=payload["profile"],
+        manifest=payload["manifest"], vendor_directory=payload["vendor_directory"],
+        access_manifest=payload.get("access_manifest"), access_run_id=payload.get("access_run_id"),
+        access_source_directory=payload.get("access_source_directory"), inspect=False)
     cancellation = {"requested": False}
 
     def handle_signal(_signum: int, _frame: Any) -> None:
@@ -439,11 +423,15 @@ def main(argv: Sequence[str] | None = None, *, engine: Callable[..., InferenceRe
         old_handlers[number] = signal.getsignal(number)
         signal.signal(number, handle_signal)
     try:
-        return _execute(argv, writer, engine, lambda: cancellation["requested"])
+        code = _execute(arguments, writer, run_inference, lambda: cancellation["requested"])
     finally:
         for number, old in old_handlers.items():
             signal.signal(number, old)
+    terminal = writer.terminal or {}
+    if code or terminal.get("type") != "result":
+        raise EngineFault("execution", "Audio request failed: " + str(terminal.get("kind", "unknown")))
+    return json.dumps(terminal, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def release():
+    pass

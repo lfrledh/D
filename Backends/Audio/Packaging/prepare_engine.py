@@ -318,7 +318,12 @@ def prepare(args: argparse.Namespace) -> None:
     # AudioEngine's SA3 entry imports exactly this local closure. Other audio
     # engines have independently packaged providers and must not leak in here.
     required_provider = ("d_audio_backend.py", "d_audio_access.py", "d_audio_contract.py", "d_audio_sa3.py")
-    if any(not (provider / name).is_file() for name in required_provider):
+    module = _absolute_directory(args.module_directory, "module-directory")
+    _reject_overlap(output, [module])
+    _validate_tree(module, "module-directory")
+    def provider_file(name):
+        return (module if name in ("d_audio_sa3.py", "d_audio_backend.py") else provider) / name
+    if any(not provider_file(name).is_file() or provider_file(name).is_symlink() for name in required_provider):
         raise PackagingError("provider-directory must contain " + ", ".join(required_provider))
 
     staging: Path | None = None
@@ -331,7 +336,7 @@ def prepare(args: argparse.Namespace) -> None:
         _copy_site_packages(site_packages, target_python / "lib" / "python3.12" / "site-packages")
         (staging / "provider").mkdir()
         for name in required_provider:
-            shutil.copy2(provider / name, staging / "provider" / name)
+            shutil.copy2(provider_file(name), staging / "provider" / name)
         _copy_tree(vendor, staging / "vendor")
         _copy_tree(manifests, staging / "model-manifests")
         manifest = _manifest(staging)
@@ -352,8 +357,7 @@ def parse_arguments(argv: list[str], *, module: bool = False) -> argparse.Namesp
     parser.add_argument("--python-root", required=True)
     parser.add_argument("--site-packages", required=True)
     parser.add_argument("--provider-directory", required=True)
-    if module:
-        parser.add_argument("--module-directory", required=True)
+    parser.add_argument("--module-directory", required=True)
     parser.add_argument("--vendor-directory", required=True)
     parser.add_argument("--model-manifests", required=True)
     parser.add_argument("--output", required=True)

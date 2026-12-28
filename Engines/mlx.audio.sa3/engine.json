@@ -1,0 +1,9 @@
+{
+  "id": "mlx.audio.sa3",
+  "version": 1,
+  "mode": "subprocess",
+  "tasks": [
+    "music.generate"
+  ],
+  "converters": {}
+}

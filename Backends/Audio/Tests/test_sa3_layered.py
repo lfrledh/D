@@ -9,6 +9,7 @@ from unittest import mock
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / 'Python'))
+sys.path.insert(0, str(BASE.parents[1] / 'Engines/mlx.audio.sa3/Python'))
 import d_audio_sa3 as adapter
 
 @unittest.skipUnless(os.environ.get('D_SA3_LAYERED_NUMERICS') == '1', 'explicit real-model MLX environment')

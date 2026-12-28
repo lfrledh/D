@@ -8114,6 +8114,14 @@
     "release.report.body": "遇到的问题：\n\n（提示词和结果没有自动附上。需要的话，请自己粘贴。）\n\n模型：{model}\n版本：{version}\n系统：{system}",
     "release.privacy.title": "D 隐私说明",
     "release.privacy.body": "**简单说**：D 在你的 Mac 上运行。我们不要求注册账号，不放广告，不做使用统计，也收不到你的提示词、对话和作品。\n\n**保存在你 Mac 上的内容**\n项目、对话、提示词、生成的结果、导入的素材、设置和模型文件，都保存在这台 Mac 或你选择的磁盘上。删除它们，就从这台 Mac 上移除了。备份只会保存到你选择的位置。\n\n**什么时候会联网**\n- **下载模型**：向 Hugging Face 请求你选择的模型文件，个别文件来自 GitHub。对方会看到你的网络地址和请求了哪些文件。如果你设置了访问令牌，它只会发给 Hugging Face。\n- **搜索网页**：只有你打开这个功能并填入自己的密钥后才会使用。搜索词会发给你选的服务（Brave Search 或博查），接着可能打开搜到的网页。自动搜索会把你当前这条消息作为搜索词。\n- **工具服务器**：只连接你自己添加的服务器，发送你允许的内容。\n- **打赏**：付款由 Apple 处理。D 会通过系统核对打赏记录，记录保存在这台 Mac 上。我们看不到你的付款方式。\n\n这些服务各有自己的隐私政策。\n\n**麦克风和语音**\n只在你点击录音后使用麦克风，录音保存在项目里。语音转文字在这台 Mac 上完成。\n\n**密钥和令牌**\n只在你选择保存时放进系统钥匙串，或从你指定的文件读取。不会写进项目、备份和导出的文件。\n\n**文件**\nD 只能访问你选择的文件和文件夹。\n\n**报告问题**\n只有你主动写邮件或反馈时，我们才会收到你写的内容，只用来处理这个问题。需要删除来往邮件时，写信告诉我们。\n\n**儿童**\nD 不是专门给儿童使用的，我们也不会有意收集儿童的信息。\n\n**变更**\n内容有重要变化时，会在新版本和网页上更新，并修改生效日期。",
-    "release.privacy.contact": "联系\n{support_email}"
+    "release.privacy.contact": "联系\n{support_email}",
+    "model.stable-audio-small-music.field.mode": "操作",
+    "model.stable-audio-small-music.field.duration": "生成时长（秒；编辑取原声时长）",
+    "model.stable-audio-small-music.field.steps": "步数",
+    "model.stable-audio-small-music.field.guidance": "引导强度",
+    "model.stable-audio-small-music.field.strength": "强度",
+    "model.stable-audio-small-music.field.seed": "种子",
+    "model.stable-audio-small-music.field.startFrame": "重绘起始采样帧",
+    "model.stable-audio-small-music.field.endFrame": "重绘结束采样帧（不含）"
   }
 }

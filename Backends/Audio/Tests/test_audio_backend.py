@@ -23,7 +23,9 @@ from unittest import mock
 
 PYTHON_DIR = Path(__file__).resolve().parents[1] / "Python"
 sys.path.insert(0, str(PYTHON_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import audio_cli_fixture as cli
 import d_audio_backend as backend
 import d_audio_contract as contract
 import d_audio_sa3 as sa3
@@ -666,7 +668,7 @@ class AudioBackendTests(unittest.TestCase):
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         environment["TMPDIR"] = str(self.root)
         completed = subprocess.run(
-            [sys.executable, "-B", str(PYTHON_DIR / "d_audio_backend.py"), *args, "--inspect"],
+            [sys.executable, "-B", str(Path(cli.__file__)), *args, "--inspect"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, env=environment,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -767,7 +769,7 @@ class AudioBackendTests(unittest.TestCase):
                                                     "peakBytes": None})
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = backend.main(args, engine=fake_engine)
+            code = cli.main(args, engine=fake_engine)
         self.assertEqual(code, 0)
         terminal = json.loads(output.getvalue().splitlines()[-1])
         self.assertEqual(terminal, json.loads((job / "result.json").read_text()))
@@ -778,7 +780,7 @@ class AudioBackendTests(unittest.TestCase):
         environment = os.environ.copy()
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         completed = subprocess.run(
-            [sys.executable, "-B", str(PYTHON_DIR / "d_audio_backend.py")],
+            [sys.executable, "-B", str(Path(cli.__file__))],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, env=environment,
         )
         self.assertEqual(completed.returncode, 2)
@@ -791,7 +793,7 @@ class AudioBackendTests(unittest.TestCase):
             stderr_fd = os.open(protected, os.O_RDONLY) if stderr_readonly else subprocess.PIPE
             try:
                 child = subprocess.run(
-                    [sys.executable, "-B", str(PYTHON_DIR / "d_audio_backend.py")],
+                    [sys.executable, "-B", str(Path(cli.__file__))],
                     stdin=subprocess.DEVNULL, stdout=stdout_fd, stderr=stderr_fd,
                     timeout=10, env=environment,
                 )

@@ -1,0 +1,212 @@
+{
+  "files": [
+    {
+      "path": "MLX/dit_sm-music_f16.npz",
+      "sha256": "8ed3f38e2597f361ee675051f1265d9aa2ae2fffce1c61acd2e9fe31e1db1cbc",
+      "size": 919193814,
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "MLX/t5gemma_f16.npz",
+      "sha256": "8deb20489f36d9aec539f26c9c67321f99bc5fe300d470435ed6e76be4f16bbd",
+      "size": 567443068,
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "MLX/same_s_encoder_f32.npz",
+      "sha256": "a48f80d81c30d74c45e2a3047082c4891f715e24c44645adb9c1f4f07afdaf0c",
+      "size": 214946620,
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "MLX/same_s_decoder_f32.npz",
+      "sha256": "909928a8e6937c1ebe6ac4b729f0462bd3773704a11ea18278e42671dc69bfe4",
+      "size": 218090820,
+      "digestAlgorithm": "sha256"
+    }
+  ],
+  "display": {
+    "family": "Stable Audio",
+    "name": "Stable Audio Small Music",
+    "precision": "FP16 / FP32",
+    "purposeKey": "modelNode.owned.extra8"
+  },
+  "engine": {
+    "id": "mlx.audio.sa3",
+    "minVersion": 1,
+    "config": {
+      "sampleRate": 44100,
+      "channels": 2,
+      "profile": "sm-music"
+    }
+  },
+  "tasks": [
+    {
+      "task": "music.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        },
+        "sourceAudio": {
+          "required": false
+        }
+      },
+      "output": {
+        "format": "audio/wav",
+        "channels": 2,
+        "sampleRate": 44100
+      },
+      "parameters": [
+        {
+          "id": "mode",
+          "type": "text",
+          "default": "generate",
+          "group": "basic",
+          "helpKey": "model.stable-audio-small-music.field.mode",
+          "oneOf": [
+            "generate",
+            "variation",
+            "inpaint"
+          ]
+        },
+        {
+          "id": "duration",
+          "type": "decimal",
+          "default": 6,
+          "group": "basic",
+          "helpKey": "model.stable-audio-small-music.field.duration",
+          "min": 0,
+          "max": 120
+        },
+        {
+          "id": "steps",
+          "type": "integer",
+          "default": 8,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.steps",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "id": "guidance",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.guidance",
+          "min": 1,
+          "max": 15
+        },
+        {
+          "id": "strength",
+          "type": "decimal",
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.strength"
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.seed",
+          "min": 0,
+          "max": 4294967294
+        },
+        {
+          "id": "startFrame",
+          "type": "integer",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.startFrame",
+          "min": 0,
+          "optional": true
+        },
+        {
+          "id": "endFrame",
+          "type": "integer",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "model.stable-audio-small-music.field.endFrame",
+          "min": 1,
+          "optional": true
+        },
+        {
+          "id": "recordedLoading",
+          "type": "boolean",
+          "default": false,
+          "group": "advanced",
+          "helpKey": "workflow.loading.resident"
+        }
+      ],
+      "conditions": [
+        {
+          "when": {
+            "mode": "generate"
+          },
+          "fixed": {
+            "strength": 1
+          },
+          "forbid": [
+            "sourceAudio",
+            "startFrame",
+            "endFrame"
+          ],
+          "hide": [
+            "sourceAudio",
+            "strength",
+            "startFrame",
+            "endFrame"
+          ]
+        },
+        {
+          "when": {
+            "mode": "variation"
+          },
+          "require": [
+            "sourceAudio"
+          ],
+          "forbid": [
+            "startFrame",
+            "endFrame"
+          ],
+          "hide": [
+            "startFrame",
+            "endFrame"
+          ]
+        },
+        {
+          "when": {
+            "mode": "inpaint"
+          },
+          "require": [
+            "sourceAudio",
+            "startFrame",
+            "endFrame"
+          ]
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "baseBytes": 1073741824,
+    "perSecondBytes": 67108864,
+    "layeredTextBytes": 407379584,
+    "layeredDiTBytes": 71502368
+  },
+  "residency": [
+    "full",
+    "low"
+  ],
+  "preparation": [],
+  "verification": [
+    "DiffusionParameterProbe",
+    "AudioBackendTests",
+    "DiffusionRealTests"
+  ],
+  "id": "stable-audio-small-music",
+  "repository": "stabilityai/stable-audio-3-optimized",
+  "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+  "offered": false
+}

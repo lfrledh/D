@@ -17,7 +17,9 @@ from unittest import mock
 
 PYTHON_DIR = Path(__file__).resolve().parents[1] / "Python"
 sys.path.insert(0, str(PYTHON_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import audio_cli_fixture as cli
 import d_audio_backend as backend
 import d_audio_contract as contract
 from d_audio_access import AudioAccessError
@@ -194,7 +196,7 @@ class AudioProviderAccessTests(unittest.TestCase):
             mock.patch.object(backend, "validate_launch_paths", side_effect=validate),
             mock.patch.object(backend, "verify_vendor", return_value={}),
         ):
-            code = backend._execute(args, writer, self.engine(lifecycle), lambda: False)
+            code = cli.execute(args, writer, self.engine(lifecycle), lambda: False)
         self.assertEqual(code, 0)
         self.assertLess(lifecycle.index("acquire"), lifecycle.index("external-read"))
         self.assertLess(lifecycle.index("external-read"), lifecycle.index("engine"))
@@ -216,7 +218,7 @@ class AudioProviderAccessTests(unittest.TestCase):
             mock.patch.object(backend, "validate_launch_paths") as validate,
             mock.patch.object(backend, "publish_exclusive") as publish,
         ):
-            code = backend._execute(args, writer, self.engine(), lambda: False)
+            code = cli.execute(args, writer, self.engine(), lambda: False)
         self.assertEqual(code, 2)
         validate.assert_not_called()
         publish.assert_not_called()
@@ -239,7 +241,7 @@ class AudioProviderAccessTests(unittest.TestCase):
         writer = RecordingWriter(lifecycle)
         engine = mock.Mock(side_effect=AssertionError("engine must not run"))
         with mock.patch.object(backend, "acquire_file_access", receiver):
-            code = backend._execute(args, writer, engine, lambda: False)
+            code = cli.execute(args, writer, engine, lambda: False)
         self.assertEqual(code, 2)
         engine.assert_not_called()
         self.assertEqual(lifecycle[-2:], ["release", "terminal:error"])
@@ -258,7 +260,7 @@ class AudioProviderAccessTests(unittest.TestCase):
             with self.subTest(candidate=candidate[-2]):
                 writer = RecordingWriter()
                 with mock.patch.object(backend, "acquire_file_access") as receiver:
-                    code = backend._execute(candidate, writer, self.engine(), lambda: False)
+                    code = cli.execute(candidate, writer, self.engine(), lambda: False)
                 self.assertEqual(code, 2)
                 receiver.assert_not_called()
                 self.assertEqual(writer.terminals[0]["kind"], "configuration")
@@ -293,7 +295,7 @@ class AudioProviderAccessTests(unittest.TestCase):
                 writer = RecordingWriter()
                 engine = mock.Mock(side_effect=AssertionError("engine must not run"))
                 with mock.patch.object(backend, "acquire_file_access", receiver):
-                    code = backend._execute(args, writer, engine, lambda: False)
+                    code = cli.execute(args, writer, engine, lambda: False)
                 self.assertEqual(code, 2)
                 self.assertEqual(released, [True])
                 engine.assert_not_called()
@@ -333,7 +335,7 @@ class AudioProviderAccessTests(unittest.TestCase):
                 with contextlib.ExitStack() as stack:
                     for patcher in patches:
                         stack.enter_context(patcher)
-                    code = backend._execute(
+                    code = cli.execute(
                         args,
                         writer,
                         self.engine(error=engine_error),
@@ -362,7 +364,7 @@ class AudioProviderAccessTests(unittest.TestCase):
             mock.patch.object(backend, "acquire_file_access", receiver),
             mock.patch.object(backend, "verify_vendor", return_value={}),
         ):
-            code = backend._execute(args, writer, self.engine(), lambda: False)
+            code = cli.execute(args, writer, self.engine(), lambda: False)
         self.assertEqual(code, 2)
         self.assertEqual([item["type"] for item in writer.terminals], ["error"])
         self.assertEqual(writer.terminals[0]["kind"], "configuration")
@@ -388,7 +390,7 @@ class AudioProviderAccessTests(unittest.TestCase):
         for candidate in cases:
             writer = RecordingWriter()
             with mock.patch.object(backend, "acquire_file_access") as receiver:
-                code = backend._execute(candidate, writer, self.engine(), lambda: False)
+                code = cli.execute(candidate, writer, self.engine(), lambda: False)
             self.assertEqual(code, 2)
             receiver.assert_not_called()
 
@@ -407,7 +409,7 @@ class AudioProviderAccessTests(unittest.TestCase):
         access_manifest.chmod(0o600)
         for candidate in (partial, args):
             completed = subprocess.run(
-                [str(PYTHON), "-B", str(PYTHON_DIR / "d_audio_backend.py"), *candidate],
+                [str(PYTHON), "-B", str(Path(cli.__file__)), *candidate],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -432,6 +434,8 @@ from pathlib import Path
 import sys
 from unittest import mock
 sys.path.insert(0, {str(PYTHON_DIR)!r})
+sys.path.insert(0, {str(PYTHON_DIR.parent / "Tests")!r})
+import audio_cli_fixture as cli
 import d_audio_backend as backend
 
 events = []
@@ -446,7 +450,7 @@ def forbidden_engine(*_args, **_kwargs):
     raise AssertionError("engine must not run after stdout delivery failure")
 
 with mock.patch.object(backend, "acquire_file_access", receiver):
-    code = backend._execute(sys.argv[1:], backend.EventWriter(), forbidden_engine, lambda: False)
+    code = cli.execute(sys.argv[1:], cli.EventWriter(), forbidden_engine, lambda: False)
 events.append("returned")
 raise SystemExit(0 if code == 2 and events == ["enter", "release", "returned"] else 91)
 """
@@ -476,7 +480,7 @@ raise SystemExit(0 if code == 2 and events == ["enter", "release", "returned"] e
         self.assertEqual(list(job.iterdir()), [])
 
     def test_syntax_is_compiled_in_memory_without_importing_targets(self):
-        for target in (PYTHON_DIR / "d_audio_backend.py", Path(__file__)):
+        for target in (Path(backend.__file__), Path(__file__)):
             with tokenize.open(target) as handle:
                 source = handle.read()
             compile(source, str(target), "exec", dont_inherit=True)

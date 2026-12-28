@@ -33,6 +33,24 @@ struct ReleaseModelCatalogTests {
         }
     }
 
+    @Test func retiredAudioOnlySupportsHistoricalReferences() throws {
+        let id = "stable-audio-small-music"
+        let release = try #require(try ModelCatalog.entries().first { $0.id == id })
+        let declaration = try #require(DeclaredModel.supplied.first { $0.id == id })
+        let task = try #require(declaration.tasks.first)
+        let binding = DeclaredModel(model: declaration, schema: task)
+        #expect(!declaration.offered)
+        #expect(declaration.revision == release.revision)
+        #expect(binding.identity == "music:" + release.revision)
+        #expect(!WorkbenchModelAvailability.offers(catalogID: id))
+        #expect(!WorkbenchModelAvailability.offers(configurationIdentity: binding.identity))
+        #expect(!WorkbenchModelAvailability.offers(configurationIdentity: "audio:" + release.revision))
+        #expect(DeclaredModel.route(binding.id) == nil)
+        for legacy in ["sm-music", "sm-sfx", "medium"] {
+            #expect(!WorkbenchModelAvailability.offers(descriptorID: legacy))
+        }
+    }
+
     @Test func newCatalogModelNodesDoNotEncodeDefaultAsUserFixedLoading() throws {
         for entry in try ModelCatalog.entries() {
             // SA3 is the existing separate audio entry; SwiftF0 has one bounded

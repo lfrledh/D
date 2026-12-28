@@ -8114,6 +8114,14 @@
     "release.report.body": "What went wrong:\n\n(Your prompt and result are not attached. Paste them here only if you want to.)\n\nModel: {model}\nVersion: {version}\nSystem: {system}",
     "release.privacy.title": "D Privacy",
     "release.privacy.body": "**In short**: D runs on your Mac. There’s no account, no ads and no usage tracking, and we don’t receive your prompts, conversations or creations.\n\n**What stays on your Mac**\nProjects, conversations, prompts, results, imported media, settings and model files are kept on this Mac or on a disk you choose. Deleting them removes them from this Mac. Backups are saved only where you choose.\n\n**When D uses the internet**\n- **Downloading models**: requests the model files you choose from Hugging Face, and a few files from GitHub. They can see your network address and which files were requested. If you set an access token, it’s sent only to Hugging Face.\n- **Web search**: used only after you turn it on and enter your own key. Search terms go to the service you choose (Brave Search or Bocha), and pages in the results may be opened. Automatic search uses your current message as the search terms.\n- **Tool servers**: connects only to servers you add, and sends only what you allow.\n- **Tips**: Apple handles payment. D checks tip records through the system and keeps them on this Mac. We don’t see your payment method.\n\nEach of these services has its own privacy policy.\n\n**Microphone and speech**\nThe microphone is used only after you choose to record. Recordings are saved in your project. Speech is turned into text on this Mac.\n\n**Keys and tokens**\nStored in your Keychain only if you choose to save them, or read from a file you pick. They’re never written to projects, backups or exports.\n\n**Files**\nD can access only the files and folders you choose.\n\n**Reporting a problem**\nWe receive only what you write in an email or a report, and use it only to deal with that problem. Email us if you want past messages deleted.\n\n**Children**\nD isn’t designed for children, and we don’t knowingly collect information from them.\n\n**Changes**\nImportant changes will appear in a new version and on the web page, with a new effective date.",
-    "release.privacy.contact": "Contact\n{support_email}"
+    "release.privacy.contact": "Contact\n{support_email}",
+    "model.stable-audio-small-music.field.mode": "Operation",
+    "model.stable-audio-small-music.field.duration": "Duration (seconds; edits use source duration)",
+    "model.stable-audio-small-music.field.steps": "Steps",
+    "model.stable-audio-small-music.field.guidance": "Guidance scale",
+    "model.stable-audio-small-music.field.strength": "Strength",
+    "model.stable-audio-small-music.field.seed": "Seed",
+    "model.stable-audio-small-music.field.startFrame": "Repaint start sample frame",
+    "model.stable-audio-small-music.field.endFrame": "Repaint end sample frame (exclusive)"
   }
 }

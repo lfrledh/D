@@ -159,8 +159,8 @@ public enum WorkbenchModelAvailability {
         (catalogID != FluxDevRegistration.id || FluxDevRegistration.offered) &&
         CompiledTextRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         CompiledImageRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
-        DeclaredModel.supplied.first(where: { $0.id == catalogID })?.offered != false &&
-            catalogID != "stable-audio-small-music" &&
+        (DeclaredModel.supplied.first(where: { $0.id == catalogID })?.offered ??
+            !RetiredEditorIdentities.catalog.contains(catalogID)) &&
             TextModelProfiles.definitions.first(where: { $0.catalogID == catalogID })?.offered != false
     }
 
@@ -172,14 +172,9 @@ public enum WorkbenchModelAvailability {
         if let text = CompiledTextRegistration.all.first(where: { $0.id == descriptorID }) { return text.offered }
         if let image = CompiledImageRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
-        switch descriptorID {
-        case "sm-music", "sm-sfx", "medium", "audio.singing.qixuan": return false
-        default: return true
-        }
+        return !RetiredEditorIdentities.descriptors.contains(descriptorID)
     }
 
-    // Old sound-editor references used the pinned SA3 revision across its three profiles.
-    // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
     public static func offers(configurationIdentity: String) -> Bool {
         if let offered = DeclaredModel.availability[configurationIdentity] { return offered }
         if configurationIdentity == "image:" + FluxDevRegistration.revision { return FluxDevRegistration.offered }
@@ -188,7 +183,7 @@ public enum WorkbenchModelAvailability {
             if let text = CompiledTextRegistration.identity(configurationIdentity) { return text.offered }
             return TextModelProfiles.byRevision[String(configurationIdentity.dropFirst(5))]?.offered != false
         }
-        return configurationIdentity != "audio:da6edc54ddba10bfd79a077102ded687f80e882b"
+        return !RetiredEditorIdentities.configurations.contains(configurationIdentity)
     }
 }
 

@@ -7,6 +7,18 @@ import Testing
 
 @Suite("AUDIO1 inventory and owned provider process", .serialized)
 struct AudioBackendTests {
+    @Test("A withdrawn declaration cannot run through application registration")
+    func retiredProductDoesNotRun() async throws {
+        let fixture = try AudioFixture()
+        defer { fixture.remove() }
+        let host = try MLXAudioBackend(configuration: fixture.configuration())
+        #expect(host.declarations.count == 1 && host.declarations.first?.offered == false)
+        await #expect(throws: InferenceFailure.self) {
+            try await host.execute(fixture.request()) { _ in }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.artifacts.path).isEmpty)
+    }
+
     @Test("Post-provider integrity and cleanup failures keep their runtime classification")
     func terminalFailuresKeepClassification() async throws {
         for expected in [InferenceFailure.inputIntegrityChanged("changed selection"), .resourceCleanupUnconfirmed("unconfirmed cleanup")] {
@@ -18,9 +30,10 @@ struct AudioBackendTests {
                     .contains { FileManager.default.fileExists(atPath: $0.appendingPathComponent("job/provider-finished").path) }
             }
             let script = try String(contentsOf: fixture.script, encoding: .utf8)
-                + "\nfrom pathlib import Path\n(Path(a.job_directory)/'provider-finished').write_text('done')\n"
+                .replacingOccurrences(of: "# before return", with:
+                    "open(os.path.join(a.job_directory,'provider-finished'),'x').close()")
             try script.write(to: fixture.script, atomically: false, encoding: .utf8)
-            let backend = try MLXAudioBackend(configuration: fixture.configuration(deployment: {
+            let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(deployment: {
                 if finished() { throw expected }
             }))
             do {
@@ -179,7 +192,7 @@ struct AudioBackendTests {
                 try fixture.editRequest(operation: .variation, duration: 44.500_001 / 44_100),
                 configuration: fixture.configuration())
         }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let generation = try await backend.execute(fixture.request(duration: 2.5 / 44_100)) { _ in }
         await backend.release()
         #expect(generation.artifacts.count == 1)
@@ -254,7 +267,7 @@ struct AudioBackendTests {
             vendorDirectory: fixture.vendor, modelManifest: fixture.manifest,
             artifactDirectory: fixture.artifacts, profile: .smMusic,
             modelUseAcknowledged: { Issue.record("Obsolete rights callback was invoked"); return false })
-        let backend = try MLXAudioBackend(configuration: configuration)
+        let backend = try IsolatedDiffusionDriver(configuration: configuration)
         let result = try await backend.execute(fixture.request()) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -266,7 +279,7 @@ struct AudioBackendTests {
     func validProcess() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let request = fixture.request(prompt: "stderr")
         let recorder = AudioEventRecorder()
         let result = try await backend.execute(request) { await recorder.append($0) }
@@ -287,7 +300,7 @@ struct AudioBackendTests {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
         let acknowledgement = fixture.root.appendingPathComponent("progress-ack-\(mode)")
-        let backend = try MLXAudioBackend(configuration: fixture.configuration(timeout: 6))
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(timeout: 6))
         let recorder = AudioEventRecorder()
         let prompt = "live-progress-\(mode)|\(acknowledgement.path)"
 
@@ -315,6 +328,20 @@ struct AudioBackendTests {
         #expect(result.artifacts.count == 1)
     }
 
+    @Test("A same-size request replacement is rejected before publication")
+    func requestReplacement() async throws {
+        let fixture = try AudioFixture()
+        defer { fixture.remove() }
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        do {
+            _ = try await backend.execute(fixture.request(prompt: "changed-request")) { event in
+                if case .artifact = event { Issue.record("Published after request mutation") }
+            }
+            Issue.record("Accepted changed request")
+        } catch InferenceFailure.inputIntegrityChanged { }
+        await backend.release()
+    }
+
     @Test("Malformed, stale, wrong-run, duplicate-terminal, nonzero, WAV, hash, and metadata failures drain",
           .timeLimit(.minutes(1)),
           arguments: ["malformed", "long-line", "excess-stdout", "missing-terminal", "stale", "wrong-run",
@@ -322,8 +349,9 @@ struct AudioBackendTests {
     func controlledFailures(mode: String) async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
-        await expectBackendFailure { try await backend.execute(fixture.request(prompt: mode)) { _ in } }
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let reason = ["excess-stdout": "Engine stream exceeds limit", "long-line": "Oversize d-engine/1 message"][mode]
+        await expectBackendFailure(containing: reason) { try await backend.execute(fixture.request(prompt: mode)) { _ in } }
         await backend.release()
         // Failed provider runs remain for diagnostics and release never scans or deletes them.
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.artifacts.path).count == 1)
@@ -337,7 +365,7 @@ struct AudioBackendTests {
     func metadataCounterexamples(mode: String) async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let request = mode == "bad-source-digest"
             ? try fixture.editRequest(operation: .variation, prompt: mode)
             : fixture.request(prompt: mode)
@@ -351,7 +379,7 @@ struct AudioBackendTests {
         let fixture = try AudioFixture(frames: 8192)
         defer { fixture.remove() }
         let sourceBefore = try Data(contentsOf: fixture.source)
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let request = try fixture.editRequest(operation: .inpaint, prompt: mode,
                                              frames: 8192, duration: 8192.0 / 44_100.0)
         await expectBackendFailure { try await backend.execute(request) { _ in } }
@@ -366,7 +394,7 @@ struct AudioBackendTests {
     func partialMeasurementMetadata() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let result = try await backend.execute(fixture.request(prompt: "partial-measurements")) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -376,7 +404,7 @@ struct AudioBackendTests {
     func semanticResultCopies() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let result = try await backend.execute(fixture.request(prompt: "semantic-number")) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -387,7 +415,7 @@ struct AudioBackendTests {
     func emitFailureThenNextJob() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         await expectBackendFailure {
             try await backend.execute(fixture.request(prompt: "slow-after-progress")) { _ in
                 throw FixtureError.consumer
@@ -404,7 +432,7 @@ struct AudioBackendTests {
     func cancellationThenNextJob() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let running = Task { try await backend.execute(fixture.request(prompt: "slow")) { _ in } }
         try await Task.sleep(for: .milliseconds(150))
         running.cancel()
@@ -422,7 +450,7 @@ struct AudioBackendTests {
     func timeoutIgnoringTERM() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try MLXAudioBackend(configuration: fixture.configuration(timeout: 0.1, grace: 0.1))
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(timeout: 0.1, grace: 0.1))
         await expectBackendFailure(containing: "timed out") {
             try await backend.execute(fixture.request(prompt: "ignore-term")) { _ in }
         }
@@ -439,7 +467,7 @@ struct AudioBackendTests {
             try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
             try fixture.installAccessAssertions()
             let originalSource = try Data(contentsOf: fixture.source)
-            let backend = try MLXAudioBackend(configuration: fixture.accessConfiguration(
+            let backend = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
                 root: bootstrap, timeout: mode == "ignore-term" ? 0.2 : 5))
             if mode == "valid" {
                 let result = try await backend.execute(fixture.request()) { _ in }
@@ -461,7 +489,7 @@ struct AudioBackendTests {
         let bootstrap = fixture.root.appendingPathComponent("private-access")
         try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
         try fixture.installAccessAssertions()
-        let backend = try MLXAudioBackend(configuration: fixture.accessConfiguration(root: bootstrap))
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(root: bootstrap))
         let started = AudioEventRecorder()
         let task = Task {
             try await backend.execute(fixture.request(prompt: "slow")) { await started.append($0) }
@@ -487,14 +515,14 @@ struct AudioBackendTests {
         let fixture = try AudioFixture(); defer { fixture.remove() }
         let bootstrap = fixture.root.appendingPathComponent("private-access")
         try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
-        let invalid = try MLXAudioBackend(configuration: fixture.accessConfiguration(
+        let invalid = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
             root: bootstrap, deployment: { throw FixtureError.consumer }))
         do { _ = try await invalid.execute(fixture.request()) { _ in }; Issue.record("Expected deployment refusal") }
         catch {}
         await invalid.release()
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.artifacts.path).isEmpty)
         try fixture.installAccessAssertions()
-        let granted = try MLXAudioBackend(configuration: fixture.accessConfiguration(
+        let granted = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
             root: bootstrap, acknowledged: false, check: { Issue.record("Obsolete rights callback was invoked"); return false }))
         _ = try await granted.execute(fixture.request()) { _ in }
         await granted.release()
@@ -509,7 +537,7 @@ struct AudioBackendTests {
         let sourceBefore = try Data(contentsOf: fixture.source)
         let weight = fixture.model.appendingPathComponent("MLX/dit_sm-music_f16.npz")
         let weightBefore = try Data(contentsOf: weight)
-        let backend = try MLXAudioBackend(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
         let result = try await backend.execute(try fixture.editRequest(operation: .variation)) { _ in }
         await backend.release()
         #expect(try Data(contentsOf: fixture.source) == sourceBefore)
@@ -602,17 +630,14 @@ private struct AudioFixture {
 
     func installAccessAssertions() throws {
         var body = try String(contentsOf: script, encoding: .utf8)
-        body = body.replacingOccurrences(of: "a=p.parse_args()", with: #"""
-for flag in ('access-manifest','access-run-id','access-source-directory'):
-    p.add_argument('--'+flag)
-a=p.parse_args()
-assert a.access_manifest and a.access_run_id
-assert os.getcwd() == os.path.dirname(a.access_manifest)
-assert os.stat(a.access_manifest).st_mode & 0o777 == 0o600
-with open(a.access_manifest,'r',encoding='utf-8') as f: capability=json.load(f)
-assert capability['runID']==a.access_run_id
-assert {item['path'] for item in capability['grants']} == {a.model_directory,os.path.dirname(a.request)}
-assert all(item['bookmark'] for item in capability['grants'])
+        body = body.replacingOccurrences(of: "    # assert file access", with: #"""
+    assert a.access_manifest and a.access_run_id
+    assert os.getcwd() == os.path.dirname(a.access_manifest)
+    assert os.stat(a.access_manifest).st_mode & 0o777 == 0o600
+    with open(a.access_manifest,'r',encoding='utf-8') as f: capability=json.load(f)
+    assert capability['runID']==a.access_run_id
+    assert {item['path'] for item in capability['grants']} == {a.model_directory,os.path.dirname(a.request)}
+    assert all(item['bookmark'] for item in capability['grants'])
 """#)
         try Data(body.utf8).write(to: script)
     }
@@ -659,96 +684,106 @@ assert all(item['bookmark'] for item in capability['grants'])
     }
 
     private static let providerScript = #"""
-import argparse, hashlib, json, math, os, signal, struct, sys, time
-p=argparse.ArgumentParser()
-for name in ('request','job-directory','model-directory','profile','manifest','vendor-directory'):
-    p.add_argument('--'+name, required=True)
-a=p.parse_args()
-with open(a.request,'r',encoding='utf-8') as f: r=json.load(f)
-if 'HOME' in os.environ: print('{"unexpected":"HOME"}'); sys.exit(2)
-mode=r['prompt']
-run=r['runID']
-if mode=='malformed': print('{'); sys.exit(0)
-if mode=='long-line': print('x'*(2*1024*1024+1)); sys.exit(0)
-if mode=='excess-stdout': sys.stdout.write('x'*(16*1024*1024+1)); sys.stdout.flush(); sys.exit(0)
-if mode=='nonzero': print(json.dumps({'schemaVersion':1,'type':'error','runID':run,'kind':'engine','message':'fixture failure'})); sys.exit(1)
-ack_path=None
-if mode.startswith('live-progress-'):
-    mode,ack_path=mode.split('|',1)
-    time.sleep(0.2)
-print(json.dumps({'schemaVersion':1,'type':'progress','runID':run,'phase':'validating','completed':1,'total':2}),flush=True)
-if mode=='live-progress-large-stderr':
-    sys.stderr.buffer.write(b'e'*(512*1024))
-    sys.stderr.buffer.flush()
-if ack_path is not None:
-    deadline=time.monotonic()+2.0
-    while not os.path.exists(ack_path) and time.monotonic()<deadline: time.sleep(0.01)
-    if not os.path.exists(ack_path):
-        print('progress acknowledgement timed out',file=sys.stderr,flush=True)
-        sys.exit(3)
-if mode=='missing-terminal': sys.exit(0)
-if mode=='slow-after-progress': time.sleep(5)
-if mode=='slow': time.sleep(5)
-if mode=='ignore-term':
-    signal.signal(signal.SIGTERM, lambda *_: None)
-    time.sleep(5)
-if mode=='stderr': print('fixture diagnostic only',file=sys.stderr,flush=True)
-frames=r.get('source',{}).get('frameCount',round(r['durationSeconds']*44100))
-pcm=b''.join(struct.pack('<f',0.0) for _ in range(frames*2))
-wav=b'RIFF'+struct.pack('<I',36+len(pcm))+b'WAVEfmt '+struct.pack('<IHHIIHH',16,3,2,44100,352800,8,32)+b'data'+struct.pack('<I',len(pcm))+pcm
-if mode=='bad-wav': wav=b'not a wave'
-out=os.path.join(a.job_directory,'output.wav')
-with open(out,'xb') as f: f.write(wav)
-sha=hashlib.sha256(wav).hexdigest()
-artifact={'path':out,'sha256':sha,'byteCount':len(wav),'frameCount':frames,'sampleRate':44100,'channels':2,'encoding':'float32'}
-if mode=='stale': artifact['path']=os.path.join(a.job_directory,'..','stale.wav')
-if mode=='bad-hash': artifact['sha256']='0'*64
-if mode=='bad-metadata': artifact['frameCount']=frames+1
-with open(a.manifest,'r',encoding='utf-8') as f: manifest=json.load(f)
-snapshot=json.loads(json.dumps(r))
-if 'source' in snapshot: snapshot['source'].pop('path',None)
-metadata={
-    'request':snapshot,
-    'profile':a.profile,
-    'modelRepository':'stabilityai/stable-audio-3-optimized',
-    'modelRevision':manifest['revision'],
-    'weightManifest':manifest['files'],
-    'vendorRevision':'779434a908193105335fd8d833418603625b2859',
-    'precision':{'dit':'float16','text':'float16','encoder':'float32','decoder':'float32','master':'float32'},
-    'timingsSeconds':{'fixture':0.0},
-    'mlxAllocations':{'measurementKind':'unavailable','measurementPhase':'notMeasured',
-                      'activeBytes':None,'cacheBytes':None,'peakBytes':None},
-}
-if 'source' in r:
-    metadata['sourceSampleEncoding']='float32'
-    metadata['sourceToMasterConversion']='IEEE-float32-preserved'
-if r['operation']=='variation':
-    metadata['variationGuarantee']='approximate reference; no exact melody guarantee'
-if r['operation']=='inpaint':
-    region=r['editRegion']
-    latent_count=max(1,math.ceil(r['durationSeconds']*44100/4096))
-    metadata['requestedRegionFrames']={'startFrame':region['startFrame'],'endFrame':region['endFrame']}
-    metadata['effectiveLatentRegion']={'start':max(0,round(region['startFrame']/4096)),
-                                       'end':min(latent_count,round(region['endFrame']/4096))}
-    metadata['inpaintBoundaryPolicy']='no-crossfade; exact float32 source conversion outside requested frames'
-if mode=='missing-requested-region': metadata.pop('requestedRegionFrames',None)
-if mode=='missing-effective-region': metadata.pop('effectiveLatentRegion',None)
-if mode=='partial-measurements':
-    metadata['mlxAllocations'].update(measurementKind='partial-mlx-allocator',activeBytes=1,observedActiveLowerBoundBytes=1)
-if mode=='bad-request-prompt': metadata['request']['prompt']='corrupted'
-if mode=='bad-request-seed': metadata['request']['seed']=metadata['request']['seed']+1
-if mode=='bad-request-boolean': metadata['request']['seed']=True
-if mode=='bad-source-digest': metadata['request']['source']['sha256']='0'*64
-if mode=='bad-profile': metadata['profile']='sm-sfx'
-if mode=='bad-revision': metadata['modelRevision']='wrong-revision'
-if mode=='bad-precision': metadata['precision']['dit']='float32'
-if mode=='bad-weight-hash': metadata['weightManifest'][0]['sha256']='0'*64
-event={'schemaVersion':1,'type':'result','runID':run,'artifact':artifact,'metadata':metadata}
-with open(os.path.join(a.job_directory,'result.json'),'x',encoding='utf-8') as f: json.dump(event,f,separators=(',',':'))
-if mode=='wrong-run': event['runID']='00000000-0000-0000-0000-000000000000'
-if mode=='semantic-number': event['metadata']['request']['seed']=42.0
-print(json.dumps(event,separators=(',',':')),flush=True)
-if mode=='duplicate': print(json.dumps(event,separators=(',',':')),flush=True)
+import hashlib, json, math, os, signal, struct, sys, time, types
+def release(): pass
+def run(spec, payload, emit):
+    a=types.SimpleNamespace(**payload)
+    # assert file access
+    with open(a.request,'r',encoding='utf-8') as f: r=json.load(f)
+    if 'HOME' in os.environ: print('{"unexpected":"HOME"}'); sys.exit(2)
+    mode=r['prompt']
+    if mode=='changed-request':
+        with open(a.request,'r+b') as file:
+            data=file.read()
+            file.seek(0)
+            file.write(data.replace(b'changed-request',b'altered-request'))
+    run=r['runID']
+    if mode=='malformed': return '{'
+    if mode=='excess-stdout':
+        # Valid small frames: exceed the total without hitting the per-frame limit.
+        for n in range(18):
+            emit({'progress':{'completed':n,'total':19},'padding':' '*(1024*1024)})
+            time.sleep(0.03)
+    if mode=='nonzero': print(json.dumps({'schemaVersion':1,'type':'error','runID':run,'kind':'engine','message':'fixture failure'})); sys.exit(1)
+    ack_path=None
+    if mode.startswith('live-progress-'):
+        mode,ack_path=mode.split('|',1)
+        time.sleep(0.2)
+    emit({'progress':{'completed':1,'total':2}})
+    if mode=='live-progress-large-stderr':
+        sys.stderr.buffer.write(b'e'*(512*1024))
+        sys.stderr.buffer.flush()
+    if ack_path is not None:
+        deadline=time.monotonic()+2.0
+        while not os.path.exists(ack_path) and time.monotonic()<deadline: time.sleep(0.01)
+        if not os.path.exists(ack_path):
+            print('progress acknowledgement timed out',file=sys.stderr,flush=True)
+            sys.exit(3)
+    if mode=='missing-terminal': sys.exit(0)
+    if mode=='slow-after-progress': time.sleep(5)
+    if mode=='slow': time.sleep(5)
+    if mode=='ignore-term':
+        signal.signal(signal.SIGTERM, lambda *_: None)
+        time.sleep(5)
+    if mode=='stderr': print('fixture diagnostic only',file=sys.stderr,flush=True)
+    frames=r.get('source',{}).get('frameCount',round(r['durationSeconds']*44100))
+    pcm=b''.join(struct.pack('<f',0.0) for _ in range(frames*2))
+    wav=b'RIFF'+struct.pack('<I',36+len(pcm))+b'WAVEfmt '+struct.pack('<IHHIIHH',16,3,2,44100,352800,8,32)+b'data'+struct.pack('<I',len(pcm))+pcm
+    if mode=='bad-wav': wav=b'not a wave'
+    out=os.path.join(a.job_directory,'output.wav')
+    with open(out,'xb') as f: f.write(wav)
+    sha=hashlib.sha256(wav).hexdigest()
+    artifact={'path':out,'sha256':sha,'byteCount':len(wav),'frameCount':frames,'sampleRate':44100,'channels':2,'encoding':'float32'}
+    if mode=='stale': artifact['path']=os.path.join(a.job_directory,'..','stale.wav')
+    if mode=='bad-hash': artifact['sha256']='0'*64
+    if mode=='bad-metadata': artifact['frameCount']=frames+1
+    with open(a.manifest,'r',encoding='utf-8') as f: manifest=json.load(f)
+    snapshot=json.loads(json.dumps(r))
+    if 'source' in snapshot: snapshot['source'].pop('path',None)
+    metadata={
+        'request':snapshot,
+        'profile':a.profile,
+        'modelRepository':'stabilityai/stable-audio-3-optimized',
+        'modelRevision':manifest['revision'],
+        'weightManifest':manifest['files'],
+        'vendorRevision':'779434a908193105335fd8d833418603625b2859',
+        'precision':{'dit':'float16','text':'float16','encoder':'float32','decoder':'float32','master':'float32'},
+        'timingsSeconds':{'fixture':0.0},
+        'mlxAllocations':{'measurementKind':'unavailable','measurementPhase':'notMeasured',
+                          'activeBytes':None,'cacheBytes':None,'peakBytes':None},
+    }
+    if 'source' in r:
+        metadata['sourceSampleEncoding']='float32'
+        metadata['sourceToMasterConversion']='IEEE-float32-preserved'
+    if r['operation']=='variation':
+        metadata['variationGuarantee']='approximate reference; no exact melody guarantee'
+    if r['operation']=='inpaint':
+        region=r['editRegion']
+        latent_count=max(1,math.ceil(r['durationSeconds']*44100/4096))
+        metadata['requestedRegionFrames']={'startFrame':region['startFrame'],'endFrame':region['endFrame']}
+        metadata['effectiveLatentRegion']={'start':max(0,round(region['startFrame']/4096)),
+                                           'end':min(latent_count,round(region['endFrame']/4096))}
+        metadata['inpaintBoundaryPolicy']='no-crossfade; exact float32 source conversion outside requested frames'
+    if mode=='missing-requested-region': metadata.pop('requestedRegionFrames',None)
+    if mode=='missing-effective-region': metadata.pop('effectiveLatentRegion',None)
+    if mode=='partial-measurements':
+        metadata['mlxAllocations'].update(measurementKind='partial-mlx-allocator',activeBytes=1,observedActiveLowerBoundBytes=1)
+    if mode=='bad-request-prompt': metadata['request']['prompt']='corrupted'
+    if mode=='bad-request-seed': metadata['request']['seed']=metadata['request']['seed']+1
+    if mode=='bad-request-boolean': metadata['request']['seed']=True
+    if mode=='bad-source-digest': metadata['request']['source']['sha256']='0'*64
+    if mode=='bad-profile': metadata['profile']='sm-sfx'
+    if mode=='bad-revision': metadata['modelRevision']='wrong-revision'
+    if mode=='bad-precision': metadata['precision']['dit']='float32'
+    if mode=='bad-weight-hash': metadata['weightManifest'][0]['sha256']='0'*64
+    event={'schemaVersion':1,'type':'result','runID':run,'artifact':artifact,'metadata':metadata}
+    with open(os.path.join(a.job_directory,'result.json'),'x',encoding='utf-8') as f: json.dump(event,f,separators=(',',':'))
+    if mode=='wrong-run': event['runID']='00000000-0000-0000-0000-000000000000'
+    if mode=='semantic-number': event['metadata']['request']['seed']=42.0
+    # before return
+    if mode=='duplicate': emit({'result':event})
+    if mode=='long-line': return ' '*(2*1024*1024)+json.dumps(event,separators=(',',':'))
+    return json.dumps(event,separators=(',',':'))
 """#
 }
 

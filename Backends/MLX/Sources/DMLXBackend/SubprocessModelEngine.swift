@@ -125,7 +125,8 @@ public struct SubprocessModelEngine: ModelEngine {
     /// use this transport. They release it only after postprocessing and drain.
     func call<Payload: Encodable, Result: Decodable & Sendable>(
         _ action: String, _ spec: EngineDeclaration, _ value: Payload, record: URL? = nil,
-        maximumStreamBytes: Int = .max, _ emit: EngineEmitter? = nil
+        maximumStreamBytes: Int = .max, maximumMessageBytes: Int = 32 * 1024 * 1024,
+        _ emit: EngineEmitter? = nil
     ) async throws -> Result {
         try Task.checkCancellation()
         let id = UUID()
@@ -175,7 +176,7 @@ public struct SubprocessModelEngine: ModelEngine {
                     while !remainder.isEmpty {
                         let end = remainder.firstIndex(of: 10) ?? remainder.endIndex
                         pending.append(remainder[..<end])
-                        guard pending.count <= 32 * 1024 * 1024 else {
+                        guard pending.count <= min(32 * 1024 * 1024, maximumMessageBytes) else {
                             throw InferenceFailure.backendFailed("Oversize d-engine/1 message")
                         }
                         if end == remainder.endIndex { break }

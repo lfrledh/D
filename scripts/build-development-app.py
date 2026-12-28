@@ -429,9 +429,13 @@ def _validate_packaging_inputs(paths: dict[str, Path], source_root: Path) -> Non
     audio_provider = source_root / "Backends/Audio/Python"
     _validate_plain_tree(audio_provider, "audio provider source")
     for name in {
-        "d_audio_backend.py", "d_audio_contract.py", "d_audio_sa3.py", *mrt_api["PROVIDERS"],
+        "d_audio_contract.py", *mrt_api["PROVIDERS"],
     }:
         _regular(audio_provider / name, f"audio provider {name}")
+    module = source_root / "Engines/mlx.audio.sa3/Python"
+    _validate_plain_tree(module, "audio diffusion module")
+    for name in ("d_audio_backend.py", "d_audio_sa3.py"):
+        _regular(module / name, f"audio diffusion provider {name}")
     _validate_plain_tree(source_root / "Vendor/stable-audio3-mlx", "SA3 vendor")
     _validate_plain_tree(source_root / "Backends/Audio/MRT2Vendor", "MRT2 vendor")
     audio_models = source_root / "Backends/Audio/Models"
@@ -1604,7 +1608,7 @@ def _test_digest(inventory):
 
 _REVIEWED_TESTS = {
     "ACEMusicEngine.dengine": "8f44d325615c8324ec3caa5e5baf1645d1d9b827ffc9920fc1d271b94e3ade2e",
-    "AudioEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
+    "AudioEngine.dengine": "98b266f8d8700b254d27dbd7b6ef2239fd1595c0b1308cc7df8aaf019bc22259",
     "ExternalVideoEngine.dengine": "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
     "MRT2MusicEngine.dengine": "eb9194227b6037ad1bc2e365a9e20e1a63b65e3d66af049420895c67f6dbc665",
     "PitchEngine.dengine": "37f83b137b7d622b70e47c8dfb62d7953079c1ea1ce14d0ca980b5dfd94c6387",

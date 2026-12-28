@@ -74,7 +74,7 @@ class EnginePackagingTests(unittest.TestCase):
         self.temp.cleanup()
 
     def command(self, output: Path) -> list[str]:
-        return [sys.executable, "-B", str(TARGET), "--python-root", str(self.python_root), "--site-packages", str(self.site), "--provider-directory", str(self.provider), "--vendor-directory", str(self.vendor), "--model-manifests", str(self.models), "--output", str(output)]
+        return [sys.executable, "-B", str(TARGET), "--python-root", str(self.python_root), "--site-packages", str(self.site), "--provider-directory", str(self.provider), "--module-directory", str(self.provider), "--vendor-directory", str(self.vendor), "--model-manifests", str(self.models), "--output", str(output)]
 
     def run_cli(self, output: Path) -> subprocess.CompletedProcess[str]:
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
