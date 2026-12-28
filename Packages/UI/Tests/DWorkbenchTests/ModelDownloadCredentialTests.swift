@@ -11,7 +11,7 @@ struct ModelDownloadCredentialTests {
         private var entered = false
         func download(_ range: ModelByteRange, to descriptor: Int32) async throws {
             entered = true
-            try await Task.sleep(for: .seconds(30))
+            try await waitForTestCancellation(within: .seconds(30))
         }
         func hasEntered() -> Bool { entered }
     }

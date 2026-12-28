@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import Foundation
 import Testing
@@ -44,7 +45,7 @@ private actor WaitingPageTransport: ChatWebTransport {
         entered = true
         entryWaiter?.resume()
         entryWaiter = nil
-        try await Task.sleep(for: .seconds(30))
+        try await waitForTestCancellation(within: .seconds(30))
         throw ChatWebPageError.transportFailure
     }
 

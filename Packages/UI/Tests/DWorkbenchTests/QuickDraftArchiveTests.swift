@@ -52,17 +52,36 @@ struct QuickDraftArchiveTests {
         try await store.close()
     }
 
+    // Use the original 300 main-actor observations. During the parallel suite,
+    // an unrelated synchronous encode may consume several seconds in a single turn.
+    // This is a persistence check, not a latency assertion. Never flush on behalf
+    // of the autosaver or treat a timeout as a successful correction.
+    private func observeAutosave(_ stage: String, until ready: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        for tick in 0...300 {
+            if ready() {
+                print("AUTOSAVE", stage, "polls", tick, "elapsed", start.duration(to: clock.now))
+                return
+            }
+            if tick < 300 { try await clock.sleep(for: .milliseconds(20)) }
+        }
+        Issue.record("Autosave did not reach \(stage) after 300 checks")
+    }
+
     @Test func r5AutosaveCorrectionClearsOnlyItsOwnSizeFailure() async throws {
         let (store, quick, _) = try await fixture()
         let selected = try #require(quick.draft?.id)
         quick.setParameter("task", value: .text(String(repeating: "田", count: 5_600_000)), draftID: selected)
-        try await waitForTestState(.milliseconds(6000), poll: .milliseconds(20), onTimeout: { Issue.record($0) }) { quick.saveIssue != nil }
+        try await observeAutosave("oversize") { quick.saveIssue != nil }
         try #require(quick.saveIssueCode == "project.failure.quickRecordSizeLimit")
         quick.setParameter("task", value: .text("fits"), draftID: selected)
-        try await waitForTestState(.milliseconds(6000), poll: .milliseconds(20), onTimeout: { Issue.record($0) }) { !(quick.hasUnwrittenChanges) }
+        try await observeAutosave("corrected") { !quick.hasUnwrittenChanges }
         #expect(quick.saveIssue == nil && quick.errorCode == nil && quick.error == nil)
         #expect(!quick.hasUnwrittenChanges)
-        #expect(try await store.quickCreationState() == quick.state)
+        let saved = try await store.quickCreationState()
+        #expect(saved == quick.state)
+        #expect(saved.drafts.first { $0.id == selected }?.node.parameters["task"] == .text("fits"))
         try await store.close()
     }
 

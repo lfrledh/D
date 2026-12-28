@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -34,7 +35,7 @@ private actor WebFixtureTransport: ChatWebTransport {
 
 private struct SlowWebTransport: ChatWebTransport {
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> ChatWebHTTPResponse {
-        try await Task.sleep(for: .seconds(30))
+        try await waitForTestCancellation(within: .seconds(30))
         throw ChatWebError.invalidResponse
     }
 }

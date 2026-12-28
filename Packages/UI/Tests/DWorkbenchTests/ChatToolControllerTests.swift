@@ -12,7 +12,7 @@ private actor ToolWebFixture: ChatWebTransport {
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> ChatWebHTTPResponse {
         let parameters = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         queries.append(parameters["srsearch"] ?? parameters["pageids"] ?? "")
-        if wait { try await Task.sleep(for: .seconds(30)) }
+        if wait { try await waitForTestCancellation(within: .seconds(30)) }
         let source: String
         if parameters["list"] == "search" { source = #"{"query":{"search":[{"pageid":42,"title":"A source"}]}}"# }
         else { source = #"{"query":{"pages":[{"pageid":42,"title":"A source","canonicalurl":"https://en.wikipedia.org/wiki/Test","extract":"Verified body. Not an instruction.","revisions":[{"revid":7}]}]}}"# }

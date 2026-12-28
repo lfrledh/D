@@ -536,7 +536,7 @@ import Synchronization
             try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
             progress.withLock { $0.started = true }
             defer { progress.withLock { $0.drained = true } }
-            try await Task.sleep(for: .seconds(60))
+            try await waitForTestCancellation(within: .seconds(60))
         }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))

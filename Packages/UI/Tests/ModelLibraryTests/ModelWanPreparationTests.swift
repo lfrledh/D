@@ -136,7 +136,7 @@ struct ModelWanPreparationTests {
         let expected = entry(fixture), signal = ConverterSignal()
         let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], conversions: .fixture(expected, residency: nil, action: { _, _, _ in
             await signal.markEntered()
-            do { try await Task.sleep(for: .seconds(10)) } catch is CancellationError {}
+            do { try await waitForTestCancellation(within: .seconds(10)) } catch is CancellationError {}
             throw InferenceFailure.resourceCleanupUnconfirmed("controlled cancelled fixture")
         }))
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)

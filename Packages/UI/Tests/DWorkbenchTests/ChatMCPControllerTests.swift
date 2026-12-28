@@ -103,7 +103,7 @@ private actor UnrelatedSlowWeb: ChatWebTransport {
     private(set) var entered = false
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> ChatWebHTTPResponse {
         entered = true
-        try await Task.sleep(for: .seconds(30))
+        try await waitForTestCancellation(within: .seconds(30))
         throw CancellationError()
     }
 }
