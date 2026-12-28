@@ -5,7 +5,7 @@ import DRuntime
 import Foundation
 
 extension SpeechEngine: EngineFactory {
-    public static let engineID = "torch.speech.qwen3"
+    public static var engineID: String { descriptor.id }
     public static var package: EnginePackageLayout? {
         .init(directory: "SpeechEngine.dengine", kind: "speech", script: "provider/speech.py",
               model: "model.json", vendor: "provider", dependencies: ["provider/speech_core.py"])
@@ -26,7 +26,7 @@ extension SpeechEngine: EngineFactory {
 
 /// Development-only signed declaration. No external Python fallback and no deployment in 1.0.
 public actor SpeechEngine: ModelEngine {
-    private static let descriptor = BackendDescriptor(id: engineID, version: "1", capabilities: [.audioGeneration])
+    private static let descriptor = BackendDescriptor(id: "torch.speech.qwen3", version: "1", capabilities: [.audioGeneration])
     private static let changed = InferenceFailure.inputIntegrityChanged("Speech installation changed")
     private let context: EngineLaunch
 
