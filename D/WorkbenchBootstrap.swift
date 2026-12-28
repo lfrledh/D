@@ -293,11 +293,11 @@ final class WorkbenchBootstrap {
             checkingEngines = true
             defer { checkingEngines = false }
             async let audio = scan(.stableAudio, accessRoot)
-            async let music = scan(.registered(.mrt2Music), accessRoot)
+            async let music = scan(.mrt2Music, accessRoot)
             async let ace = scan(.aceMusic, accessRoot)
-            async let video = scan(.registered(.video), videoAccessRoot, "app.engine.videoUnavailable")
+            async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
             async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
-            async let pitch = scan(.registered(.pitch), accessRoot, "app.engine.pitchUnavailable")
+            async let pitch = scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
             let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
                 = try await (audio, music, ace, video, external, pitch)
             let temporaryCleanupPending = await temporaryRecovery
@@ -321,9 +321,9 @@ final class WorkbenchBootstrap {
             }
             let quickURL = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent(ProjectPackageFormat.quickFilename, isDirectory: true)
-            if let engine = aceAvailability.engine {
+            if let engine = aceAvailability.engine, let script = engine.preparationScript {
                 let preparer = try ACEModelPreparation(configuration: .init(pythonExecutable: engine.pythonExecutable,
-                    providerScript: engine.providerScript.deletingLastPathComponent().appendingPathComponent("d_ace_prepare.py"),
+                    providerScript: script,
                     modelManifest: engine.modelManifest, vendorDirectory: engine.vendorDirectory,
                     reusablePreparationRoot: quickURL.appendingPathComponent("Tasks/PreparedACE-F32-v1"),
                     accessBootstrapRoot: accessRoot))

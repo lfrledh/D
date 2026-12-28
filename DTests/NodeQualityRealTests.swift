@@ -28,7 +28,7 @@ struct NodeQualityRealTests {
         print("D_NODE_QUALITY_ROOT=\(root.path)")
         let resources = try #require(Bundle.main.resourceURL)
         let engine = try #require(try BundledAudioEngine.resolve(resourceDirectory: resources,
-                                   family: kind == .video ? .registered(.video) : .registered(.mrt2Music)))
+                                   family: kind == .video ? .video : .mrt2Music))
         let suite = "D.NodeQuality." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }

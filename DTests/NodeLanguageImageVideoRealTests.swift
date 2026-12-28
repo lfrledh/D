@@ -1,3 +1,4 @@
+import DMLXBackend
 @preconcurrency import AVFoundation
 import CryptoKit
 import DInference
@@ -392,7 +393,7 @@ struct NodeLanguageImageVideoRealTests {
 
         let resources = try #require(Bundle.main.resourceURL)
         let videoEngine = try #require(try BundledAudioEngine.resolve(
-            resourceDirectory: resources, family: .registered(.video)))
+            resourceDirectory: resources, family: .video))
         let store = try await ProjectStore.create(at: projectURL, name: "Node language real video")
         var runtime: WorkbenchSession?
         var controller: WorkflowController?

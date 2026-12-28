@@ -67,8 +67,8 @@ enum AppSessionFactory {
             for profile in ExternalVideoExecutionProfile.allCases {
                 let implementation = try ExternalVideoBackend(configuration: .init(profile: profile,
                     pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                    h3Executable: profile == .h3BF16Full ? engine.externalVideoTool("h3") : nil,
-                    h3Shader: profile == .h3BF16Full ? engine.externalVideoTool("h3_shaders.metal") : nil, artifactDirectory: artifactDirectory,
+                    h3Executable: profile == .h3BF16Full ? engine.bundledTool("h3") : nil,
+                    h3Shader: profile == .h3BF16Full ? engine.bundledTool("h3_shaders.metal") : nil, artifactDirectory: artifactDirectory,
                     accessBootstrapRoot: accessRoot, timeoutSeconds: 43_200,
                     confirmDeployment: { try engine.confirmUnchanged() }))
                 externalVideoBackends.append(implementation)

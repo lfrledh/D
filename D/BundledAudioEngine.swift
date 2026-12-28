@@ -5,77 +5,7 @@ import Foundation
 
 /// Read-only description of a fixed inference engine bundled with an application.
 struct BundledAudioEngine: Sendable {
-    enum Family: Sendable, Equatable {
-        case stableAudio, externalVideo, aceMusic
-        case registered(EnginePackageLayout)
-        var maximumManifestBytes: Int { self == .aceMusic ? 16 * 1024 * 1024 : 4 * 1024 * 1024 }
-        var maximumFiles: Int {
-            if case .registered(let layout) = self { return layout.maximumFiles }
-            return self == .aceMusic ? 40_000 : 10_000
-        }
-        var directory: String {
-            switch self {
-            case .stableAudio: "AudioEngine.dengine"
-            case .registered(let layout): layout.directory
-            case .externalVideo: "ExternalVideoEngine.dengine"
-            case .aceMusic: "ACEMusicEngine.dengine"
-            }
-        }
-        var kind: String {
-            switch self {
-            case .stableAudio: "d-audio-engine"
-            case .registered(let layout): layout.kind
-            case .externalVideo: "d-external-video-engine"
-            case .aceMusic: "d-ace-music-engine"
-            }
-        }
-        var script: String {
-            switch self {
-            case .stableAudio: "provider/d_audio_backend.py"
-            case .registered(let layout): layout.script
-            case .externalVideo: "provider/app_video_driver.py"
-            case .aceMusic: "provider/d_audio_ace_backend.py"
-            }
-        }
-        var model: String {
-            switch self {
-            case .stableAudio: "model-manifests/sm-music.json"
-            case .registered(let layout): layout.model
-            case .externalVideo: "model-manifests/h3-fl2va-bf16.json"
-            case .aceMusic: "model-manifests/ace-xl-sft.json"
-            }
-        }
-        var vendor: String {
-            switch self {
-            case .registered(let layout): layout.vendor
-            case .stableAudio, .aceMusic: "vendor"
-            case .externalVideo: "native"
-            }
-        }
-        var required: [String] {
-            switch self {
-            case .aceMusic:
-                ["python/bin/python3", script, "provider/d_audio_access.py", model,
-                 "provider/d_ace_prepare.py", "provider/d_ace_ssd.py",
-                 "provider/d_audio_ace_contract.py", "provider/d_audio_contract.py", "provider/d_audio_mrt2_contract.py", "provider/d_ace_offline_runtime.py",
-                 "vendor/acestep/handler.py", "vendor/LICENSE"]
-            case .externalVideo:
-                ["python/bin/python3", script, "provider/d_audio_access.py", model,
-                 "native/h3", "native/h3_shaders.metal",
-                 "provider/Resources/h3-fl2va-bf16.json",
-                 "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",
-                 "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
-                 "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
-                 "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx-reject-token-truncation.json",
-                 "provider/Patches/ltx-raw.json", "provider/Patches/h3-raw.json",
-                 "provider/Patches/LTX-MIT-LICENSE.txt", "Licenses/h3-MIT.txt", "Licenses/h3-THIRD_PARTY_NOTICES.md"]
-            case .stableAudio:
-                ["python/bin/python3", script, "provider/d_audio_access.py", "provider/d_audio_contract.py", model,
-                 "provider/d_audio_sa3.py"]
-            case .registered(let layout): layout.required
-            }
-        }
-    }
+    typealias Family = EnginePackageLayout
     let family: Family
     let pythonExecutable: URL
     let providerScript: URL
@@ -90,15 +20,15 @@ struct BundledAudioEngine: Sendable {
     private let entries: [String: Entry]
 
     var preparationScript: URL? {
-        guard case .registered(let layout) = family, let script = layout.preparation,
-              entries[script] != nil, layout.preparationDependencies.allSatisfy({ entries[$0] != nil }) else { return nil }
+        guard let script = family.preparation,
+              entries[script] != nil, family.preparationDependencies.allSatisfy({ entries[$0] != nil }) else { return nil }
         return root.appendingPathComponent(script)
     }
 
-    func externalVideoTool(_ name: String) -> URL? {
-        guard case .externalVideo = family,
-              ["h3", "h3_shaders.metal"].contains(name) else { return nil }
-        return root.appendingPathComponent("native/" + name)
+    func bundledTool(_ name: String) -> URL? {
+        let path = family.vendor + "/" + name
+        guard !name.isEmpty, !name.contains("/"), family.nativeTools.contains(name), entries[path] != nil else { return nil }
+        return root.appendingPathComponent(path)
     }
 
     private static let maximumFileBytes: Int64 = 512 * 1024 * 1024
@@ -132,7 +62,7 @@ struct BundledAudioEngine: Sendable {
         }
     }
 
-    static func resolve(resourceDirectory: URL, family: Family = .stableAudio) throws -> BundledAudioEngine? {
+    static func resolve(resourceDirectory: URL, family: Family) throws -> BundledAudioEngine? {
         guard let plan = try inspect(resourceDirectory: resourceDirectory, family: family) else { return nil }
         try plan.check(plan.files[...])
         return try plan.finish()

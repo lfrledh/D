@@ -64,7 +64,7 @@ private final class SuspendedCloseDecision {
 @MainActor
 struct AudioDeploymentIsolationTests {
     @Test func musicEngineUsesAnIndependentBackendAndRejectsChangedDeployment() async throws {
-        let fixture = try TinyBundledEngine(family: .registered(.mrt2Music))
+        let fixture = try TinyBundledEngine(family: .mrt2Music)
         defer { fixture.remove() }
         let suite = "D.Tests.MusicDeployment." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))
@@ -112,9 +112,9 @@ struct AudioDeploymentIsolationTests {
         try FileManager.default.createDirectory(at: grouped, withIntermediateDirectories: false)
         let moved = grouped.appendingPathComponent("AudioEngine.dengine")
         try FileManager.default.moveItem(at: original, to: moved)
-        #expect(try BundledAudioEngine.resolve(resourceDirectory: resources)?.providerScript.path.hasPrefix(moved.path) == true)
+        #expect(try BundledAudioEngine.resolve(resourceDirectory: resources, family: .stableAudio)?.providerScript.path.hasPrefix(moved.path) == true)
         try FileManager.default.createDirectory(at: original, withIntermediateDirectories: false)
-        #expect(throws: (any Error).self) { try BundledAudioEngine.resolve(resourceDirectory: resources) }
+        #expect(throws: (any Error).self) { try BundledAudioEngine.resolve(resourceDirectory: resources, family: .stableAudio) }
     }
 
     @Test func largeEngineStartupReadsEveryFileBeforeAccepting() async throws {
@@ -123,6 +123,7 @@ struct AudioDeploymentIsolationTests {
         let resources = fixture.root.appendingPathComponent("Resources")
         let engine = try await BundledAudioEngine.resolveForStartup(resourceDirectory: resources, family: .aceMusic)
         #expect(engine?.providerScript == fixture.engine.providerScript)
+        #expect(engine?.bundledTool("LICENSE") == nil)
         let path = resources.appendingPathComponent(BundledAudioEngine.Family.aceMusic.directory)
         for relative in ["vendor/r5-0", "vendor/r5-1023"] {
             let url = path.appendingPathComponent(relative)
@@ -144,11 +145,11 @@ struct AudioDeploymentIsolationTests {
         defer { fixture.remove() }
         let resources = fixture.root.appendingPathComponent("Resources")
         try FileManager.default.createSymbolicLink(at: resources.appendingPathComponent("Engines"), withDestinationURL: resources)
-        #expect(throws: (any Error).self) { try BundledAudioEngine.resolve(resourceDirectory: resources) }
+        #expect(throws: (any Error).self) { try BundledAudioEngine.resolve(resourceDirectory: resources, family: .stableAudio) }
     }
 
     @Test func audioBackendsAssembleWithoutLocalRightsAssertions() async throws {
-        let audio = try TinyBundledEngine(), music = try TinyBundledEngine(family: .registered(.mrt2Music))
+        let audio = try TinyBundledEngine(), music = try TinyBundledEngine(family: .mrt2Music)
         defer { audio.remove(); music.remove() }
         let session = try await AppSessionFactory.makeSession(artifactDirectory: audio.root.appendingPathComponent("tasks"),
             bundledAudioEngine: audio.engine, bundledMusicEngine: music.engine,
@@ -191,7 +192,7 @@ struct AudioDeploymentIsolationTests {
     }
 
     @Test func changedPitchEngineDoesNotBlockOtherBackends() async throws {
-        let fixture = try TinyBundledEngine(family: .registered(.pitch))
+        let fixture = try TinyBundledEngine(family: .pitch)
         defer { fixture.remove() }
         try fixture.engine.confirmUnchanged()
         try Data("changed".utf8).write(to: fixture.engine.providerScript)
@@ -232,10 +233,10 @@ private struct TinyBundledEngine {
         root = base.appendingPathComponent("D-audio-deployment-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("tasks"), withIntermediateDirectories: true)
         let resources = root.appendingPathComponent("Resources")
-        let music = family == .registered(.mrt2Music)
+        let music = family == .mrt2Music
         let bundle = resources.appendingPathComponent(family.directory)
         let provider = family.script
-        let files = (family == .registered(.pitch) || family == .aceMusic || family == .externalVideo) ? family.required : music
+        let files = (family == .pitch || family == .aceMusic || family == .externalVideo) ? family.required : music
             ? ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_access.py",
                "provider/d_audio_mrt2_contract.py", "provider/d_mrt2_export.py", "model-manifests/mrt2-small.json", "vendor/example"]
             : ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_sa3.py",

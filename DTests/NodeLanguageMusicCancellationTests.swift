@@ -45,7 +45,7 @@ struct NodeLanguageMusicCancellationTests {
 
         let resources = try #require(Bundle.main.resourceURL)
         let musicEngine = try #require(try BundledAudioEngine.resolve(
-            resourceDirectory: resources, family: .registered(.mrt2Music)
+            resourceDirectory: resources, family: .mrt2Music
         ))
         let settingsSuite = "D.NodeLanguage.MusicCancellation." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: settingsSuite))
