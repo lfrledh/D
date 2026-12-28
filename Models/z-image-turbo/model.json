@@ -114,9 +114,11 @@
     "family": "Z-Image",
     "name": "Z-Image-Turbo",
     "precision": "BF16 / F32",
-    "purposeKey": "workflow.start.generate",
+    "purposeKey": "modelManagement.catalog.z-image-turbo.purpose",
     "distilled": true,
-    "engineLabel": "mlx.image.z-image"
+    "engineLabel": "mlx.image.z-image",
+    "deviceKey": "modelManagement.catalog.z-image-turbo.device",
+    "parameterCount": 6154908736
   },
   "engine": {
     "id": "mlx.image.z-image",
@@ -197,5 +199,35 @@
   "offered": false,
   "verification": [
     "D-ARCH-01 S7. Component fixtures only. No full-weight validation."
-  ]
+  ],
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-12-28",
+    "commercialUse": "unverified",
+    "licenseFee": "notStated",
+    "access": "publicRepository",
+    "summaryKey": "modelManagement.catalog.z-image-turbo.source",
+    "components": [
+      {
+        "id": "repository",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelManagement.catalog.z-image-turbo.source",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/tree/f332072aa78be7aecdf3ee76d5c247082da564a6",
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+            "evidence": "fixedPublisherModelCard"
+          },
+          {
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  }
 }
