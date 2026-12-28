@@ -66,13 +66,30 @@ struct CompiledRegistrationTests {
         }
     }
 
+    @Test func allRegisteredKeysAreRequiredByTheSignedCatalog() throws {
+        let catalog = try SignedEngineIndex.catalog.get()
+        let keys = SignedEngineIndex.registrationKeys(for: catalog.models)
+        try catalog.validate(languageKeys: keys)
+        // Prove the backend projection includes every device, disclosure and
+        // evidence key, without weakening validation of an incomplete bundle.
+        for model in catalog.models {
+            let local = SignedEngineIndex.registrationKeys(for: [model])
+            let versions = [model.engine.id: model.engine.minVersion]
+            try model.validate(engines: versions, keys: local)
+            for key in local {
+                #expect(throws: InferenceFailure.self) {
+                    try model.validate(engines: versions, keys: local.subtracting([key]))
+                }
+            }
+        }
+    }
+
     @Test func removingAnyImplementationWithItsModelsLeavesOtherBindingsUnchanged() throws {
         let entries = try CompiledEngines.entries()
         for removed in entries {
             let others = entries.filter { $0.registration.id != removed.registration.id }
             let models = others.flatMap(\.models)
-            let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey)
-                + models.flatMap { $0.tasks.flatMap { $0.parameters.map(\.helpKey) } })
+            let keys = SignedEngineIndex.registrationKeys(for: models)
             let reduced = try EngineCatalog(engines: others.map(\.registration), models: models, languageKeys: keys)
             let installed = try CompiledEngines.entries(for: reduced, factories: others.map(\.implementation))
             #expect(installed.map(\.registration) == others.map(\.registration))

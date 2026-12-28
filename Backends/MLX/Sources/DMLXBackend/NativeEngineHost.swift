@@ -43,9 +43,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         self.implementation = implementation
         // The build checks these keys against both language bundles. The backend
         // itself deliberately does not link UI or load a user's language pack.
-        let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey) + models.flatMap { model in
-            model.tasks.flatMap { $0.parameters.map(\.helpKey) }
-        })
+        let keys = SignedEngineIndex.registrationKeys(for: models)
         registration = try RegisteredEngine(id: id, implementationVersion: engine.implementationVersion,
             versions: [id: engine.version], engine: implementation,
             models: models, languageKeys: keys) { request in
@@ -131,4 +129,23 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         try await registration.execute(bind(request), emit: emit)
     }
     public func release() async { await registration.release() }
+}
+
+extension SignedEngineIndex {
+    package static func registrationKeys(for declarations: [EngineDeclaration]) -> Set<String> {
+        var keys: Set<String> = []
+        for spec in declarations {
+            let display = spec.display
+            keys.formUnion([display.purposeKey, display.precisionKey, display.deviceKey].compactMap { $0 })
+            for task in spec.tasks { keys.formUnion(task.parameters.map(\.helpKey)) }
+            guard let origin = spec.acquisitionDisclosure else { continue }
+            keys.insert(origin.summaryKey)
+            for component in origin.components {
+                keys.insert(component.summaryKey)
+                keys.formUnion(component.scopes.map { "modelAcquisition.scope." + $0 })
+                keys.formUnion(component.sources.map { "modelAcquisition.evidence." + $0.evidence })
+            }
+        }
+        return keys
+    }
 }
