@@ -8,7 +8,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts/model-neutral-baseline.json"
-PUBLIC = ("Sources", "Packages/UI/Sources", "D")
+PUBLIC = ("Sources", "Packages/UI/Sources", "D", "Backends/MLX/Sources")
 # Family spellings also used in implementation identifiers, retired records
 # and component names. Declarations automatically extend this vocabulary.
 FAMILIES = set("""
@@ -92,6 +92,15 @@ def scan(root, *, indirect=False):
         if not folder.is_dir():
             raise ValueError(f"Missing source tree: {tree}")
         for file in sorted(folder.rglob("*")):
+            if file.is_symlink():
+                # rglob silently skips linked source trees. Only private engine
+                # modules may be linked from the shared build during migration.
+                target = file.resolve(strict=True)
+                engines = root.resolve() / "Engines"
+                if (tree == "Backends/MLX/Sources" and target.is_dir()
+                        and target.parent.parent == engines and target.name == "Sources"):
+                    continue
+                raise ValueError(f"Unexpected link in public sources: {file}")
             if file.suffix not in SUFFIXES or not file.is_file():
                 continue
             path = file.relative_to(root).as_posix()

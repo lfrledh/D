@@ -2,7 +2,7 @@
 
 ## 适用范围
 
-`codex/arch-20261228` 上的接入依据。S0 记录基线与迁移目标，不能把目标当作现在可用的 API。生产模型仍然只走原有执行入口，未切换任何模型、安装或项目。接入有新需求时先提供通用能力，再由声明开启。新增底层计算必须进入引擎目录。
+`codex/arch-20261228` 上的接入依据。S0 记录基线与迁移目标，不能把目标当作现在可用的 API。当前迁移进度和旧入口退役范围见[架构记录](tasks/D-ARCH-01.md)。引擎共用层和命令行工具同样属于公共代码。接入有新需求时先提供通用能力，再由声明开启。新增底层计算必须进入引擎目录。
 
 ## 一项能力从哪里开始
 
@@ -12,9 +12,18 @@
 4. 只承诺实际验证过的入口与精度。新增端口或限制需形成独立通用变更。每次迁移保留原参数数值、种子、端口顺序、内存决策、安装与文件封印、取消等待和保存保护。迁移引擎时在同一次提交删旧执行路径。只在 LegacyMigration 读取列明的历史格式，原件先备份，旧安装不得重新复制或抹掉。
 5. 验证时分别列出静态声明、真实入口、受控执行、真实模型数值及旧项目副本。触发真实推理前仍须检查用户的 D 是否正在运行。未试的单元格保留未测。
 
+### 共用层纳入检查（1000fb62）
+
+脚本同时扫描 `Backends/MLX/Sources` 下的命令行和共用实现。迁移过程中只有指向 `Engines/<id>/Sources` 的目录链接由对应引擎负责。其余源码链接拒绝。原三处目录的每文件上限完全不变。主扫描增加 344 行，分隔名和固定身份增加 40 行，交集 9 行，净增加 375 行。下列按职责分组，位置以本次基线文件为准。
+
+- CLIOptions、DInferenceCLI 的默认值和选择逻辑归到任务、参数与引擎装配。ChatTemplateOverride、AudioExecutionCapabilities 改从引擎取能力。
+- ACE*、ExternalACEBackend、ExternalVideo* 及 AudioModelInventory、AudioBackendConfiguration、AudioProviderProcess、MLXAudioBackend 的专用计算和协议归入对应引擎，通用封印检查、进程和提交仍共用。
+- 图像数学、视频条件及文件索引中的特定事实由对应引擎或声明提供。未装配的歌声实现退出公共编译路径。
+- 旧匹配中 `Packages/UI/Sources/DWorkbench/Chat/ChatWebPage.swift` 的 `let blocks: Set<String> = ["p", "div", "section", "article", "main", "br", "li", "h1", "h2", "h3",` 指 HTML 块级标题，与系列重名，现阶段照计，未扩充允许名单。
+
 ## S1 构建与请求
 
-- 操作仅在源码树进行。每个引擎放置 [engine.json](../Engines/README.md)，每个安装规格放置 [model.json 及来源文件](../Models/README.md)。运行 `python3 scripts/check-engine-catalog.py --generate` 写入 DWorkbench 资源索引。普通构建只校验，不自动改源码。当前生产索引为空，迁移前的安装继续由原有模块管理。
+- 操作仅在源码树进行。每个引擎放置 [engine.json](../Engines/README.md)，每个安装规格放置 [model.json 及来源文件](../Models/README.md)。运行 `python3 scripts/check-engine-catalog.py --generate` 写入 DWorkbench 资源索引。普通构建只校验，不自动改源码。生产索引随已迁移的声明构建，迁移不更换用户已有的安装身份。
 - `EngineCatalog.validate` 同时校验两种语言的键、身份、来源、可调用任务、准备版本、默认值和约束。检查脚本先拒绝重复键和符号链接，使用产品源码编译校验器，反向编码检查未识别字段。命令在 Xcode 工程及工作台测试前置检查中执行。仅运行已有命令行测试不代表签名 App 已加载声明。
 - 参数定义必填 id、type、default、helpKey、group；单位按需给出。条件按 when 中所有字段相等触发，require、hide 和 forbid 分开声明。maxProduct 每项给 factors 和 limit。调用 `EngineDeclaration.invocation` 校验有序端口与参数。传给 `InferenceRuntime.submit` 的模型引用仍须有安装身份和准确修订。运行时只在执行副本解析默认预算，获准低内存条件不包括复制授权。引擎从当前授权取得输出位置，每次重新核对。
 

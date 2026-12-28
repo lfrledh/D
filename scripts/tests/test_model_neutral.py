@@ -30,6 +30,25 @@ class ModelNeutralTests(unittest.TestCase):
         self.assertEqual([(path, line) for path, line, _ in GATE["scan"](self.root)],
                          [(prefix + "/Bindings.generated.swift", i) for prefix in GATE["PUBLIC"] for i in (1, 2, 3)])
 
+    def test_shared_engine_source_includes_cli_but_not_engine_modules(self):
+        shared = self.root / "Backends/MLX/Sources"
+        cli = shared / "DInferenceCLI/CLIOptions.swift"
+        cli.parent.mkdir(parents=True, exist_ok=True)
+        cli.write_text("struct NewFamilyAdapter {}")
+        target = self.root / "Engines/example/Sources"
+        target.mkdir(parents=True)
+        (target / "Engine.swift").write_text("struct NewFamilyEngine {}")
+        (shared / "Implementation").symlink_to(target)
+        self.assertEqual([(p, n) for p, n, _ in GATE["scan"](self.root)],
+                         [("Backends/MLX/Sources/DInferenceCLI/CLIOptions.swift", 1)])
+        for alias in ("Hidden", "Hidden.swift"):
+            with self.subTest(alias=alias):
+                link = shared / alias
+                link.symlink_to(self.root / "D")
+                with self.assertRaises(ValueError):
+                    list(GATE["scan"](self.root))
+                link.unlink()
+
     def test_family_boundaries_and_non_literal_identities(self):
         self.model.write_text(json.dumps({"id": "new-family-4", "display": {"family": "ACE"}}))
         source = self.root / "D/Route.swift"
