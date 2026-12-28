@@ -130,9 +130,9 @@ public final class ProjectSession {
     @ObservationIgnored private var pitchAdmissions: [UUID: Task<Void, Never>] = [:]
     public var hasPitchEngine: Bool { session?.pitchBackendID != nil }
     public var pitchModelIdentity: String {
-        if explicitModelChoices.contains(where: { $0.kind == .pitch && $0.id == ModelCatalog.pitchIdentity }) {
-            return ModelCatalog.pitchIdentity
-        }
+        let choices = Set(explicitModelChoices.lazy.filter { $0.kind == .pitch }.map(\.id))
+        if choices.count == 1, let choice = choices.first,
+           DeclaredModel.availability[choice] == true { return choice }
         return session?.pitchModel.map { "pitch:" + ($0.revision ?? $0.directory.lastPathComponent) } ?? ""
     }
     @ObservationIgnored private var pitchRunBindings: [UUID: WorkflowModelBinding] = [:]
@@ -1615,9 +1615,10 @@ public final class ProjectSession {
         let entry = try await library.catalogEntry(for: id)
         let lease = try await library.acquire(id)
         do {
-            let isFixedPitch = kind == .pitch && ModelCatalog.isPitch(entry)
-                && lease.reference.revision == ModelCatalog.pitchSourceRevision && identity == ModelCatalog.pitchIdentity
-            guard isFixedPitch || identity == kind.rawValue + ":" + (lease.reference.revision ?? "") else { throw DIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch") }
+            let artifact = entry.directArtifactRevision
+            let revision = artifact ?? lease.reference.revision
+            guard artifact == nil || lease.reference.revision == entry.revision,
+                  identity == kind.rawValue + ":" + (revision ?? "") else { throw DIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch") }
             let reference: ModelReference
             let backendID: String
             var operationID: String?, textCapability: TextExecutionCapability?, imageRecipe: WorkflowImageRecipe?, videoRecipe: WorkflowVideoRecipe?
@@ -1664,8 +1665,7 @@ public final class ProjectSession {
             guard reference.directory.isFileURL,
                   reference.directory.standardizedFileURL.path == lease.reference.directory.standardizedFileURL.path,
                   reference.installationID == nil || reference.installationID == lease.modelID.rawValue,
-                  isFixedPitch ? reference.revision == PitchAnalysisRequest.modelSHA256
-                    : reference.revision == lease.reference.revision else { throw DIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
+                  reference.revision == revision else { throw DIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
             // Keep the user's selection separate from a derived execution copy.
             let pinned = ModelReference(directory: lease.reference.directory, revision: reference.revision,
                                         installationID: lease.modelID.rawValue)
@@ -1700,8 +1700,7 @@ public final class ProjectSession {
         else if let operation = entry.workflowProfileID,
                 let known = WorkflowRegistry.standard.operation(operation)?.definition.modelKind { kind = known }
         else { throw DIssue("模型文件仍需准备，尚不能绑定执行操作。", code: "state.failure.modelFilesRequirePreparation") }
-        let identity = kind == .pitch && ModelCatalog.isPitch(entry) ? ModelCatalog.pitchIdentity
-            : kind.rawValue + ":" + (execution?.executionRevision ?? entry.revision)
+        let identity = kind.rawValue + ":" + (execution?.executionRevision ?? entry.directArtifactRevision ?? entry.revision)
         let binding = try await resolveInstalledWorkflowModel(id, kind: kind, identity: identity, session: session, library: library)
         await binding.release()
         let installationSnapshot = await library.checkAvailability(ids: [id])

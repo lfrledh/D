@@ -96,7 +96,7 @@ extension ModelLibrary {
         do {
         for (entry, recipe) in recipes {
             let catalogID = entry.id
-            guard entry.acceptsDownload else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.", presentationCode: "model.failure.localRecipeOnly") }
+            guard entry.transferable else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.", presentationCode: "model.failure.localRecipeOnly") }
             let existing = existingResource(catalogID: catalogID, recipe: recipe)
             let id: ModelID
             if let existing {
@@ -212,9 +212,9 @@ extension ModelLibrary {
     }
     private func matchesRevision(_ reference: ModelReference, _ value: StoredRecord) throws -> Bool {
         let entry = try entry(for: value.record.id)
-        let exactPitchContent = ModelCatalog.isPitch(entry) && value.record.revision == ModelCatalog.pitchSourceRevision
-            && value.control?.role != .execution && reference.revision == PitchAnalysisRequest.modelSHA256
-        return exactPitchContent || reference.revision == (value.control?.executionRevision ?? value.record.revision)
+        if let digest = entry.directArtifactRevision, value.record.revision == entry.revision,
+           value.control?.role != .execution, reference.revision == digest { return true }
+        return reference.revision == (value.control?.executionRevision ?? value.record.revision)
     }
 
     // Include offline and revoked rows. Filtering by availability or by the

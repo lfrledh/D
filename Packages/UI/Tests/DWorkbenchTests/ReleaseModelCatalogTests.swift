@@ -181,6 +181,54 @@ struct ReleaseModelCatalogTests {
         }
     }
 
+    @Test func aKnownRouteAloneDoesNotAuthenticateTheInstallation() throws {
+        let all = try ModelCatalog.entries()
+        let selectable = all.filter { $0.preparation == .none && $0.installationDeclaration?.offered == true }
+        try #require(!selectable.isEmpty)
+        let active = DeclaredModel.authorizedIDs(in: DeclaredModel.supplied, rows: all)
+        for e in all where e.installationDeclaration?.offered == true {
+            #expect(active.contains(e.id))
+            let filtered = DeclaredModel.supplied.filter { $0.id != e.id }
+            #expect(DeclaredModel.authorizedIDs(in: filtered, rows: all) == active.subtracting([e.id]))
+        }
+        for e in selectable {
+            let identity = try #require(e.workflowIdentity)
+            let record = ModelRecord(id: ModelID(), catalogID: e.id, revision: e.revision, storage: .managed,
+                state: .installed, availability: .available, downloadedBytes: e.totalBytes,
+                totalBytes: e.totalBytes, error: nil, directory: nil, activeLeaseCount: 0)
+            func usable(_ entry: ModelCatalogEntry) -> Bool {
+                ModelLibrarySelection.canUse(record, entry: entry, hasPendingAction: false)
+            }
+            func offered(_ entry: ModelCatalogEntry) -> Bool {
+                let matching = ModelRecord(id: record.id, catalogID: entry.id, revision: entry.revision, storage: record.storage,
+                    state: record.state, availability: record.availability, downloadedBytes: entry.totalBytes,
+                    totalBytes: entry.totalBytes, error: nil, directory: nil, activeLeaseCount: 0)
+                let snapshot = ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [entry], records: [matching],
+                    downloadCredentialConnected: false, copyProgress: nil,
+                    resources: [.init(record: matching, control: .init(fileState: .verified, origin: .local))])
+                return snapshot.uniqueRunnableResource(identity: identity) != nil
+            }
+            #expect(usable(e) && offered(e), "\(e.id)")
+            var files = e.files
+            let f = try #require(files.first)
+            files[0] = ModelFile(path: f.path, size: f.size, sha256: f.sha256, digestAlgorithm: f.digestAlgorithm,
+                sourceRepository: f.sourceRepository, sourceRevision: f.sourceRevision, remotePath: "another/path",
+                source: f.source)
+            let wrongOrigin = ModelCatalogEntry(id: e.id, title: e.title, repository: e.repository,
+                revision: e.revision, files: files, imageProfile: e.imageProfile,
+                workflowProfileID: e.workflowProfileID, workflowIdentity: identity)
+            #expect(!usable(wrongOrigin) && !offered(wrongOrigin), "\(e.id)")
+            #expect(!wrongOrigin.acceptsDownload)
+            let alias = ModelCatalogEntry(id: "unregistered", title: e.title, repository: e.repository,
+                revision: e.revision, files: e.files, imageProfile: e.imageProfile,
+                workflowProfileID: e.workflowProfileID, workflowIdentity: identity)
+            #expect(!offered(alias) && !alias.acceptsDownload)
+            let noRoute = ModelCatalogEntry(id: e.id, title: e.title, repository: e.repository,
+                revision: e.revision, files: files, imageProfile: .flux2Klein)
+            #expect(!usable(noRoute))
+        }
+    }
+
     @Test func verifiedWorkflowChoicesRequireKnownRouteAndNoPreparation() throws {
         let entries = try ModelCatalog.entries()
         func record(_ entry: ModelCatalogEntry) -> ModelRecord {

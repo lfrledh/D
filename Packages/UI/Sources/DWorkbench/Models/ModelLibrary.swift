@@ -762,7 +762,7 @@ public actor ModelLibrary {
                      attachmentRecoveryIssue: libraryAttachmentIssue,
                      attachmentRecoveryRecord: attachmentLibraryRecoveryName.flatMap(attachmentRecoveryRecord),
                      attachmentRecoveryModelIDs: Set(attachmentRecoveryFailures.values.filter { !$0.committed }.compactMap(\.owner)),
-                     attachmentFinalizationIssues: attachmentFinalizationIssues)
+                     attachmentFinalizationIssues: attachmentFinalizationIssues, inventory: catalog)
     }
 
     // Replacing one connected token with another must invalidate access checks.

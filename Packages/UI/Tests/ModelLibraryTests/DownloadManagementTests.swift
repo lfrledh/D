@@ -2176,7 +2176,7 @@ extension DownloadManagementTests {
     func fixedPitchContentRevisionPassesActualEngineAdmissionAndPinsLease() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let source = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_PITCH_MODEL_DIRECTORY"]))
-        let entry = try #require(ModelCatalog.entries().first { $0.id == ModelCatalog.pitchID })
+        let entry = try #require(ModelCatalog.entries().first { $0.id == "swift-f0-0.1.2-cpu-v1" })
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [entry])
         let id = try await library.registerExisting(at: source, catalogID: entry.id)
         let reference = ModelReference(directory: source, revision: PitchAnalysisRequest.modelSHA256)

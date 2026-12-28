@@ -39,3 +39,24 @@ enum ModelDownloadListFilter {
         }
     }
 }
+
+extension ModelLibraryModel {
+    func nodeDownloadEntry(operationID: String, identity: String) -> ModelCatalogEntry? {
+        guard let snapshot else { return nil }
+        return Self.matchingDownload(operationID: operationID, identity: identity,
+                                     entries: snapshot.catalog.filter { snapshot.permitsDownload($0) })
+    }
+
+    static func nodeDownloadEntry(operationID: String, identity: String,
+                                  catalog: [ModelCatalogEntry]) -> ModelCatalogEntry? {
+        matchingDownload(operationID: operationID, identity: identity, entries: catalog.filter(\.acceptsDownload))
+    }
+
+    private static func matchingDownload(operationID: String, identity: String,
+                                         entries: [ModelCatalogEntry]) -> ModelCatalogEntry? {
+        guard let choice = WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity),
+              WorkflowRegistry.standard.operation(operationID)?.definition.modelKind == choice.kind else { return nil }
+        let matches = entries.filter { WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
+        return matches.count == 1 ? matches.first : nil
+    }
+}

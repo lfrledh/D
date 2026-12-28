@@ -144,24 +144,10 @@ public enum ModelLibrarySelection {
         if CompiledTextRegistration.claims(entry) {
             return CompiledTextRegistration.matchingEntry(entry)?.offered == true
         }
-        // Old Klein installations predate the workflow fields.
-        if entry.imageProfile != nil, entry.workflowProfileID == nil, entry.workflowIdentity == nil { return true }
-        guard let operationID = entry.workflowProfileID,
-              let identity = entry.workflowIdentity else { return false }
-        switch operationID {
-        case "d.music.pitch":
-            return ModelCatalog.isPitch(entry)
-        case "d.model.language":
-            return identity == "text:" + entry.revision && WorkflowModelRoutes.legacyTextOperations(identity: identity).contains(operationID)
-        case WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38:
-            return TextModelProfiles.matches(entry)
-        case WorkflowModelRoutes.fluxDev, "d.image.generate":
-            return identity == "image:" + entry.revision
-        case WorkflowModelRoutes.ace, "d.music.generate":
-            return identity == "music:" + entry.revision
-        default:
-            return false
+        if entry.workflowProfileID == nil && entry.workflowIdentity == nil {
+            return ModelLibrary.imageWithoutWorkflowFields(entry)
         }
+        return entry.availableDeclaration != nil
     }
 }
 
@@ -171,8 +157,7 @@ public enum WorkbenchModelAvailability {
         (catalogID != FluxDevRegistration.id || FluxDevRegistration.offered) &&
         CompiledTextRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         CompiledImageRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
-        (DeclaredModel.supplied.first(where: { $0.id == catalogID })?.offered ??
-            !RetiredEditorIdentities.catalog.contains(catalogID)) &&
+        DeclaredModel.permitsInstallation(catalogID) &&
             TextModelProfiles.definitions.first(where: { $0.catalogID == catalogID })?.offered != false
     }
 
@@ -203,7 +188,11 @@ extension ModelCatalogEntry {
     /// An independently compiled local implementation may use user-supplied
     /// files without claiming a public download endpoint for its repository.
     public var acceptsDownload: Bool {
-        guard !localPreparedOnly, WorkbenchModelAvailability.offers(catalogID: id) else { return false }
+        ModelCatalog.publicInventory.contains(self) && transferable
+    }
+
+    var transferable: Bool {
+        guard !repository.hasPrefix("local-only/"), !localPreparedOnly, WorkbenchModelAvailability.offers(catalogID: id) else { return false }
         if CompiledTextRegistration.claims(self) {
             return !repository.hasPrefix("local-only/") && CompiledTextRegistration.matchingEntry(self)?.offered == true
         }
@@ -212,19 +201,10 @@ extension ModelCatalogEntry {
 }
 
 public enum ModelCatalog {
-    public static let pitchID = "swift-f0-0.1.2-cpu-v1"
-    public static let pitchSourceRevision = "8e968fe53b818da318d46e14b84b3d0b41192ad1"
-    public static let pitchIdentity = "pitch:" + PitchAnalysisRequest.modelSHA256
-    /// Source commit and frozen execution digest are different identities. Only this
-    /// exact, checksum-verified catalog mapping joins them; no generic revision bypass.
+    static let publicInventory = (try? entries()) ?? []
+
     public static func isPitch(_ entry: ModelCatalogEntry) -> Bool {
-        entry.id == pitchID && entry.repository == "lars76/swift-f0"
-            && entry.revision == pitchSourceRevision && entry.workflowProfileID == "d.music.pitch"
-            && entry.workflowIdentity == pitchIdentity && entry.preparation == .none
-            && entry.files.contains { $0.path == "model.onnx" && $0.size == 399_114
-                && $0.sha256 == PitchAnalysisRequest.modelSHA256 && $0.digestAlgorithm == .sha256
-                && $0.source == .githubRaw && $0.remotePath == "swift_f0/model.onnx"
-                && $0.sourceRepository == nil && $0.sourceRevision == nil }
+        entry.availableDeclaration?.tasks.contains { $0.task == .pitch } == true
     }
     public static let flux2ID = "flux2-klein-4b-q8"
     public static func entries() throws -> [ModelCatalogEntry] { try FrozenModelCatalog.entries() + DeclaredModel.entries() }
@@ -379,6 +359,13 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var attachmentRecoveryRecord: ModelAttachmentRecoveryRecord? = nil
     public var attachmentRecoveryModelIDs: Set<ModelID> = []
     public var attachmentFinalizationIssues: [ModelID: DIssue] = [:]
+
+    // Only the owning library supplies the immutable inventory it validated.
+    // Detached snapshots must authenticate against the bundled catalog.
+    var inventory: [ModelCatalogEntry] = ModelCatalog.publicInventory
+    public func permitsDownload(_ entry: ModelCatalogEntry) -> Bool {
+        entry.transferable && catalog.contains(entry) && inventory.contains(entry)
+    }
 }
 
 /// The exact library-wide journal shown by the recovery banner.
@@ -703,16 +690,17 @@ extension ModelLibrarySnapshot {
             guard resource.record.registrationState == .registered, resource.record.state == .installed,
                   WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID),
                   resource.record.availability == .available, resource.control.fileState == .verified,
-                  WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID),
                   let entry = catalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }) else { return false }
             if CompiledTextRegistration.claims(entry) {
                 return resource.control.role != .execution && entry.preparation == .none && entry.workflowIdentity == identity &&
                     CompiledTextRegistration.matchingEntry(entry)?.offered == true
             }
+            guard inventory.contains(entry), entry.workflowIdentity == identity else { return false }
             if resource.control.role == .execution {
-                return identity == "video:" + (resource.control.executionRevision ?? "")
+                guard let revision = resource.control.executionRevision, !revision.isEmpty else { return false }
+                return entry.preparation == .required && identity.split(separator: ":", maxSplits: 1).last.map(String.init) == revision
             }
-            return entry.preparation == .none && entry.workflowIdentity == identity
+            return entry.preparation == .none
         }
     }
 }

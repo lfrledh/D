@@ -57,7 +57,7 @@ public final class ModelLibraryModel {
         let intent = UUID(); acquisitionIntent = intent
         await refresh()
         guard acquisitionIntent == intent, acquisitionRequest == nil else { return }
-        guard isCurrent(), let entry = Self.nodeDownloadEntry(operationID: operationID, identity: identity, catalog: catalog) else {
+        guard isCurrent(), let entry = nodeDownloadEntry(operationID: operationID, identity: identity) else {
             errorMessage = nodeText("targetChanged", "目标已改变；文件保留，未绑定到其他节点。"); errorCode = "workflow.node.prepare.targetChanged"
             return
         }
@@ -71,7 +71,7 @@ public final class ModelLibraryModel {
         let intent = queueOnly ?? snapshot?.holdsNewDownloads
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
-        guard !entries.isEmpty, entries.allSatisfy({ $0.acceptsDownload && acquisitionCatalog.contains($0) }) else {
+        guard !entries.isEmpty, entries.allSatisfy({ snapshot?.permitsDownload($0) == true && acquisitionCatalog.contains($0) }) else {
             errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
             return
         }
@@ -81,7 +81,7 @@ public final class ModelLibraryModel {
         let accepted: Bool
         if useTarget {
             guard register, let target = request.target, target.isCurrent(), entries.count == 1,
-                  Self.nodeDownloadEntry(operationID: target.operationID, identity: target.identity, catalog: catalog) == entries[0] else {
+                  nodeDownloadEntry(operationID: target.operationID, identity: target.identity) == entries[0] else {
                 errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
                 return
             }
@@ -107,7 +107,7 @@ public final class ModelLibraryModel {
         guard snapshot?.resources.contains(resource) == true, resource.control.fileState == .verified,
               let entry = acquisitionCatalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }),
               !useTarget || (request.target?.isCurrent() == true && request.target.map {
-                  Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) == entry
+                  nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity) == entry
               } == true) else { errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"; return }
         acquisitionSubmissionID = requestID
         defer { if acquisitionSubmissionID == requestID { acquisitionSubmissionID = nil } }
@@ -547,7 +547,7 @@ public final class ModelLibraryModel {
         }
         do {
             let target = acquisitionRequest?.target
-            let route = target.flatMap { Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) }
+            let route = target.flatMap { nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity) }
             guard target == nil || route != nil else { throw ModelLibraryError.unsupportedLocalFiles }
             let requested = route?.id ?? (reuse.catalogIDs.count == 1 ? reuse.catalogIDs.first : nil)
             let found = try await inspectCandidates(at: originals ?? reuse.source,
@@ -635,7 +635,7 @@ public final class ModelLibraryModel {
         intent.minimumRevision = current.revision
         pendingReturns[next.id] = intent
         if next.postAction == .filesOnly, nodePreparations[intent.target.identity] == nil,
-           let entry = Self.nodeDownloadEntry(operationID: intent.target.operationID, identity: intent.target.identity, catalog: catalog),
+           let entry = nodeDownloadEntry(operationID: intent.target.operationID, identity: intent.target.identity),
            entry.id == next.catalogID {
             preparingNodeIdentities.insert(intent.target.identity)
             nodePreparations[intent.target.identity] = .init(entry: entry, resource: next.resourceID)
@@ -649,7 +649,7 @@ public final class ModelLibraryModel {
               snapshot?.connectedRootID == value.root, task.state == .completed,
               snapshot?.downloads.first(where: { $0.id == task.id }) == task,
               task.resourceID == value.resourceID, value.target.isCurrent(),
-              let entry = Self.nodeDownloadEntry(operationID: value.target.operationID, identity: value.target.identity, catalog: catalog),
+              let entry = nodeDownloadEntry(operationID: value.target.operationID, identity: value.target.identity),
               entry.id == task.catalogID, let parent = currentDownloadResource(for: task),
               parent.control.automaticRegistrationRevoked != true else { return nil }
         let candidate = entry.preparation == .none ? parent : preparedDownloadResource(for: task)
@@ -1280,7 +1280,7 @@ public final class ModelLibraryModel {
         return committed
     }
 
-    public func registerExisting(catalogID: String = ModelCatalog.flux2ID,
+    public func registerExisting(catalogID: String,
                                  storage: ModelStorageKind = .external) async {
         guard !isChoosingLocation, globalOperation == nil, !hasActiveWork else { return }
         guard let entry = catalog.first(where: { $0.id == catalogID }) else {
@@ -1302,7 +1302,7 @@ public final class ModelLibraryModel {
         await registerExisting(at: url, catalogID: catalogID, storage: storage)
     }
 
-    public func registerExisting(at url: URL, catalogID: String = ModelCatalog.flux2ID,
+    public func registerExisting(at url: URL, catalogID: String,
                                  storage: ModelStorageKind = .external) async {
         guard !isChoosingLocation, globalOperation == nil, !hasActiveWork else { return }
         globalOperation = storage == .external ? .registering : .copying
@@ -1530,7 +1530,7 @@ extension ModelLibraryModel {
               (request.catalogIDs.contains(entry.id) || (request.target == nil && request.catalogIDs.isEmpty)), catalog.contains(entry),
               resource.map({ Self.acquisitionResources(entry, snapshot: snapshot).contains($0) }) ?? true else { return }
         if let target = request.target {
-            guard target.isCurrent(), Self.nodeDownloadEntry(operationID: target.operationID, identity: target.identity, catalog: catalog) == entry else {
+            guard target.isCurrent(), nodeDownloadEntry(operationID: target.operationID, identity: target.identity) == entry else {
                 errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"; return
             }
             let generation = UUID()
@@ -1652,14 +1652,6 @@ extension ModelLibraryModel {
         return errorMessage == nil
     }
 
-    static func nodeDownloadEntry(operationID: String, identity: String,
-                                  catalog: [ModelCatalogEntry]) -> ModelCatalogEntry? {
-        guard let choice = WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity),
-              WorkflowRegistry.standard.operation(operationID)?.definition.modelKind == choice.kind else { return nil }
-        let matches = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && $0.acceptsDownload && WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
-        return matches.count == 1 ? matches.first : nil
-    }
-
     @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, credentialVersion: UUID? = nil, targetTitle: String? = nil,
                      isCurrent: @escaping @MainActor () -> Bool,
                      bind: @escaping @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void) async -> Bool {
@@ -1671,7 +1663,7 @@ extension ModelLibraryModel {
         defer { if nodePreparations[identity] == nil { preparingNodeIdentities.remove(identity) } }
         do {
             await refresh()
-            guard isCurrent(), let entry = Self.nodeDownloadEntry(operationID: operationID, identity: identity, catalog: catalog) else {
+            guard isCurrent(), let entry = nodeDownloadEntry(operationID: operationID, identity: identity) else {
                 throw DIssue(nodeText("unavailable", "此配置没有内置下载，或目标已改变。已有文件和节点保留。"), code: "workflow.node.prepare.unavailable")
             }
             if rootURL == nil { await chooseRoot() }

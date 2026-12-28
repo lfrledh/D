@@ -150,3 +150,45 @@ extension EngineDeclaration {
         }
     }
 }
+
+extension DeclaredModel {
+    // Keep the set of reserved IDs independent from successful offer checks.
+    // Dropping a declaration must never turn a signed installation into a
+    // user-provided directory with the same identifier.
+    private static let reserved = Set(supplied.map(\.id)).union(
+        (try? FrozenModelCatalog.entries().map(\.id)) ?? [])
+    private static let active = authorizedIDs(in: supplied, rows: ModelCatalog.publicInventory)
+    static func authorizedIDs(in declarations: [EngineDeclaration], rows: [ModelCatalogEntry]) -> Set<String> {
+        Set(rows.compactMap { entry in
+            guard let spec = entry.availableDeclaration, declarations.contains(spec) else { return nil }
+            return entry.id
+        })
+    }
+    static func permitsInstallation(_ id: String) -> Bool {
+        reserved.contains(id) ? active.contains(id) : !RetiredEditorIdentities.catalog.contains(id)
+    }
+}
+
+extension ModelCatalogEntry {
+    /// Local inventory is sufficient for inspection. Selecting or downloading
+    /// also requires the exact signed origin, operation and execution identity.
+    var availableDeclaration: EngineDeclaration? {
+        guard let model = installationDeclaration, model.offered,
+              let canonical = ModelCatalog.publicInventory.first(where: { $0.id == id }),
+              canonical.installationDeclaration == model,
+              canonical.files == files, canonical.imageProfile == imageProfile,
+              let operation = workflowProfileID, canonical.workflowProfileID == operation,
+              let identity = workflowIdentity, canonical.workflowIdentity == identity,
+              model.tasks.contains(where: { DeclaredModel(model: model, schema: $0).identity == identity })
+        else { return nil }
+        return model
+    }
+
+    /// A source revision and an executable file digest can be different.
+    /// No inference from a filename, an arbitrary revision or a model label.
+    var directArtifactRevision: String? {
+        guard preparation == .none, let model = availableDeclaration,
+              model.executionArtifact != nil else { return nil }
+        return model.executionRevision
+    }
+}

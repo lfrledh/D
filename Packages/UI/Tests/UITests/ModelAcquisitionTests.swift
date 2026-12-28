@@ -65,7 +65,7 @@ import DWorkbench
         }
         let q8 = try #require(entries.first { $0.id == ModelCatalog.flux2ID }?.acquisitionDisclosure)
         #expect(q8.commercialUse == .unverified && q8.access == .publicRepository)
-        let pitch = try #require(entries.first { $0.id == ModelCatalog.pitchID }?.acquisitionDisclosure)
+        let pitch = try #require(entries.first { $0.id == "swift-f0-0.1.2-cpu-v1" }?.acquisitionDisclosure)
         #expect(pitch.commercialUse == .unverified && pitch.access == .publicRepository)
         let gated = try #require(entries.first { $0.id == "flux2-dev-bf16" }?.acquisitionDisclosure)
         #expect(gated.access == .sourceWebsiteApproval && gated.commercialUse == .separateCommercialLicense)

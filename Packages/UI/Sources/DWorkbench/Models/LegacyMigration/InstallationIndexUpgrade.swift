@@ -216,4 +216,15 @@ extension ModelLibrary {
     func registerLegacyBookmark(at url: URL) async throws -> ModelID {
         try await registerExisting(at: url, catalogID: ModelCatalog.flux2ID)
     }
+
+    /// Before operation fields, only this exact recipe could be selected as
+    /// the application's image installation. A profile by itself grants nothing.
+    static func imageWithoutWorkflowFields(_ candidate: ModelCatalogEntry) -> Bool {
+        guard candidate.workflowIdentity == nil, candidate.workflowProfileID == nil,
+              let old = try? ModelCatalog.flux2(), candidate.imageProfile == old.imageProfile,
+              candidate.id == old.id, candidate.repository == old.repository,
+              candidate.revision == old.revision, candidate.files == old.files,
+              candidate.preparation == old.preparation, !candidate.localPreparedOnly else { return false }
+        return true
+    }
 }
