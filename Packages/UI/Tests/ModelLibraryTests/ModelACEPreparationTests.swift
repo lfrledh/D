@@ -53,7 +53,7 @@ import Synchronization
         let derived = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
         let available = f.entry.totalBytes + derived + 64 * 1024 * 1024
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
-            availableBytesOverride: available, acePreparation: { source, target in try f.prepare(source, target) })
+            availableBytesOverride: available, conversions: .fixture(f.entry, residency: .low, action: { _, source, target in try f.prepare(source, target) }))
         try await library.configureRoot(at: f.destination)
         try await library.pauseQueue()
         _ = try await library.enqueueDownloads([download.entry.id], startIfIdle: false)
@@ -106,32 +106,6 @@ import Synchronization
         #expect(try await library!.modelFilePreparation(for: request, entryToken: UUID()) == nil)
         try await library!.shutdown()
     }
-    @Test func declaredPreparationUsesTheSameFileConsentAndInstallation() async throws {
-        let f = try ACEFileFixture(id: ModelACEPreparation.catalogID)
-        defer { f.clean() }
-        let library = try await f.library()
-        try await library.configureRoot(at: f.destination)
-        let spec = try #require(DeclaredModel.supplied.first { $0.id == f.entry.id })
-        func request(_ ref: ModelReference, method: LowMemoryMethod?) throws -> InferenceRequest {
-            let call = try spec.invocation(for: .music, inputs: ["prompt": [.text("fixture")]],
-                parameters: ["seed": .number(42)], method: method, outputDirectory: f.root)
-            return .init(model: ref, input: .declared(call))
-        }
-        let low = try request(f.request.model, method: .layered)
-        let full = try request(f.request.model, method: nil)
-        #expect(try await library.modelFilePreparation(for: full, entryToken: UUID()) == nil)
-        let proposal = try #require(await library.modelFilePreparation(for: low, entryToken: UUID()))
-        let old = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
-        #expect(!proposal.alreadyAuthorized && proposal.additionalBytes == old.additionalBytes)
-        #expect(proposal.retainedBytes == old.retainedBytes && proposal.catalogID == f.entry.id)
-        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent(ModelACEPreparation.directory).path))
-        let lease = try await library.prepareModelFiles(proposal)
-        let new = try request(lease.reference, method: .layered)
-        #expect(try await library.modelFilePreparation(for: new, entryToken: UUID()) == nil)
-        await library.release(lease)
-        try await library.shutdown()
-    }
-
     @Test func lowSpaceStopsBeforeCopyAndPreparedOriginalRemainsAllowed() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let library = try await f.library(available: 1); try await library.configureRoot(at: f.destination)
@@ -217,7 +191,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, other.entry],
-            acePreparation: { try f.prepare($0, $1) })
+            conversions: .fixture(f.entry, residency: .low, action: { try f.prepare($1, $2) }))
         let sourceID = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
         let sourceLease = try await library.acquire(sourceID)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
@@ -319,7 +293,7 @@ import Synchronization
         let available = derived + f.entry.totalBytes + 64 * 1024 * 1024
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
             availableBytesOverride: available,
-            acePreparation: { source, destination in await gate.pause(); try f.prepare(source, destination) })
+            conversions: .fixture(f.entry, residency: .low, action: { _, source, destination in await gate.pause(); try f.prepare(source, destination) }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let preparing = Task { try await library.prepareModelFiles(proposal) }
@@ -359,7 +333,7 @@ import Synchronization
         let phase = Mutex(0)
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, next.entry],
             sourceBaseURL: URL(string: "http://127.0.0.1:1"), availableBytesOverride: available,
-            acePreparation: { _, target in
+            conversions: .fixture(f.entry, residency: .low, action: { _, _, target in
                 try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
                 phase.withLock { $0 = 1 }
                 while phase.withLock({ $0 }) == 1 { try await Task.sleep(for: .milliseconds(5)) }
@@ -373,7 +347,7 @@ import Synchronization
                     try FileManager.default.moveItem(at: output.appendingPathComponent(name),
                                                      to: target.appendingPathComponent(name))
                 }
-            })
+            }))
         try await library.configureRoot(at: f.destination)
         let request = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let task = Task { try await library.prepareModelFiles(request) }
@@ -419,7 +393,7 @@ import Synchronization
         let gate = ACEPreparationGate()
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
             transport: URLSessionModelRangeTransport(allowsLocalHTTP: true), sourceBaseURL: server.url,
-            acePreparation: { source, destination in await gate.pause(); try f.prepare(source, destination) })
+            conversions: .fixture(f.entry, residency: .low, action: { _, source, destination in await gate.pause(); try f.prepare(source, destination) }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let preparing = Task { try await library.prepareModelFiles(proposal) }
@@ -463,7 +437,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let conversions = Mutex(0), fail = Mutex(true)
         var library: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
-            acePreparation: { source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) },
+            conversions: .fixture(f.entry, residency: .low, action: { _, source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) }),
             checkpoint: { point in
                 if point == "aceAttachment.beforeWrite", fail.withLock({ value in let old = value; value = false; return old }) {
                     throw CocoaError(.fileWriteOutOfSpace)
@@ -482,7 +456,7 @@ import Synchronization
         await #expect(throws: ModelLibraryError.self) { try await library!.deleteOwnedCopy(managed.id) }
         try await library!.shutdown(); library = nil
         library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 0,
-            acePreparation: { source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) })
+            conversions: .fixture(f.entry, residency: .low, action: { _, source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) }))
         let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
         let lease = try await library!.prepareModelFiles(retry)
@@ -498,13 +472,13 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let conversions = Mutex(0)
         var library: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
-            acePreparation: { source, target in
+            conversions: .fixture(f.entry, residency: .low, action: { _, source, target in
                 conversions.withLock { $0 += 1 }
                 try f.prepare(source, target)
                 // The provider may finish its atomic rename before parent fsync
                 // reports a failure. Its return status is not output completeness.
                 throw CocoaError(.fileWriteOutOfSpace)
-            })
+            }))
         try await library!.configureRoot(at: f.destination)
         let first = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
         do {
@@ -531,10 +505,10 @@ import Synchronization
         try await library!.shutdown(); library = nil
 
         library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 0,
-            acePreparation: { _, _ in
+            conversions: .fixture(f.entry, residency: .low, action: { _, _, _ in
                 conversions.withLock { $0 += 1 }
                 throw CocoaError(.fileWriteOutOfSpace)
-            })
+            }))
         let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
         let lease = try await library!.prepareModelFiles(retry)
@@ -549,11 +523,11 @@ import Synchronization
 
     @Test func incompleteFailedPreparationCleansOnlyItsOwnedStage() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
-        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], conversions: .fixture(f.entry, residency: .low, action: { _, _, target in
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
             throw CocoaError(.fileWriteOutOfSpace)
-        })
+        }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         await #expect(throws: (any Error).self) { _ = try await library.prepareModelFiles(proposal) }
@@ -589,13 +563,13 @@ import Synchronization
     @Test func cancellationDrainsConverterBeforeCleaningStageAndReleasingUses() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let progress = Mutex((started: false, drained: false))
-        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], conversions: .fixture(f.entry, residency: .low, action: { _, _, target in
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
             progress.withLock { $0.started = true }
             defer { progress.withLock { $0.drained = true } }
             try await Task.sleep(for: .seconds(60))
-        })
+        }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let task = Task { try await library.prepareModelFiles(proposal) }
@@ -637,12 +611,12 @@ import Synchronization
 
     @Test func failedPreparationPreservesUnknownFilesAndAllKnownNeighbors() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
-        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], conversions: .fixture(f.entry, residency: .low, action: { _, _, target in
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
             try Data([9]).write(to: target.appendingPathComponent("unknown.txt"))
             throw CocoaError(.fileWriteOutOfSpace)
-        })
+        }))
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         await #expect(throws: ModelLibraryError.self) { _ = try await library.prepareModelFiles(proposal) }
@@ -1722,7 +1696,7 @@ import Synchronization
     private func open(_ fixture: ACEFileFixture, _ other: LibraryFixture,
                       checkpoint: @escaping @Sendable (String) throws -> Void = { _ in }) async throws -> ModelLibrary {
         try await ModelLibrary(stateDirectory: fixture.state, catalog: [fixture.entry, other.entry],
-            acePreparation: { try fixture.prepare($0, $1) }, checkpoint: checkpoint)
+            conversions: .fixture(fixture.entry, residency: .low, action: { try fixture.prepare($1, $2) }), checkpoint: checkpoint)
     }
     private func makePending(_ fault: Fault, fixture f: ACEFileFixture, other: LibraryFixture) async throws -> Pending {
         let point = fault.cleanup ? "aceCleanup.beforeWrite" : fault == .attachmentPublished ? "prepared.afterRename" : "prepared.beforeWrite"

@@ -25,16 +25,20 @@ struct ACEBackendTests {
             def release(): pass
             """
         try Data(program.utf8).write(to: fixture.provider)
-        try await action.prepare(source: fixture.model, destination: target)
+        await #expect(throws: InferenceFailure.self) {
+            try await action.prepare(modelID: "other", revision: ACEModelInventory.modelRevision, source: fixture.model, destination: target)
+        }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        try await action.prepare(modelID: "ace-step-1.5-xl-sft-f32-no-lm", revision: ACEModelInventory.modelRevision, source: fixture.model, destination: target)
         #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).count == 34)
         #expect(!FileManager.default.fileExists(atPath: fixture.model.appendingPathComponent("D-ACE-F32-v1").path))
         await #expect(throws: InferenceFailure.self) {
-            try await action.prepare(source: fixture.model, destination: target)
+            try await action.prepare(modelID: "ace-step-1.5-xl-sft-f32-no-lm", revision: ACEModelInventory.modelRevision, source: fixture.model, destination: target)
         }
         let partial = fixture.artifacts.appendingPathComponent("partial")
         try Data(program.replacingOccurrences(of: "range(32)", with: "range(31)").utf8).write(to: fixture.provider)
         await #expect(throws: InferenceFailure.self) {
-            try await action.prepare(source: fixture.model, destination: partial)
+            try await action.prepare(modelID: "ace-step-1.5-xl-sft-f32-no-lm", revision: ACEModelInventory.modelRevision, source: fixture.model, destination: partial)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).count == 34)
     }

@@ -310,29 +310,28 @@ final class WorkbenchBootstrap {
             let videoEngine = videoAvailability.engine
             audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
             videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
-            let wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)?
+            var conversions = ModelConversionTable()
             if let videoEngine, let script = videoEngine.preparationScript {
                 let preparer = try WanModelPreparation(configuration: .init(pythonExecutable: videoEngine.pythonExecutable,
                     providerScript: script, accessBootstrapRoot: videoAccessRoot))
-                wanPreparation = { selected, source, destination in
+                try conversions.register(engineID: WanModelPreparation.engineID) { selected, source, destination in
                     try videoEngine.confirmUnchanged()
                     try await preparer.prepare(modelID: selected.id, revision: selected.revision, source: source, destination: destination)
                 }
-            } else { wanPreparation = nil }
+            }
             let quickURL = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent(ProjectPackageFormat.quickFilename, isDirectory: true)
-            let acePreparation: (@Sendable (URL, URL) async throws -> Void)?
             if let engine = aceAvailability.engine {
                 let preparer = try ACEModelPreparation(configuration: .init(pythonExecutable: engine.pythonExecutable,
                     providerScript: engine.providerScript.deletingLastPathComponent().appendingPathComponent("d_ace_prepare.py"),
                     modelManifest: engine.modelManifest, vendorDirectory: engine.vendorDirectory,
                     reusablePreparationRoot: quickURL.appendingPathComponent("Tasks/PreparedACE-F32-v1"),
                     accessBootstrapRoot: accessRoot))
-                acePreparation = { source, destination in
+                try conversions.register(engineID: ACEModelPreparation.engineID) { selected, source, destination in
                     try engine.confirmUnchanged()
-                    try await preparer.prepare(source: source, destination: destination)
+                    try await preparer.prepare(modelID: selected.id, revision: selected.revision, source: source, destination: destination)
                 }
-            } else { acePreparation = nil }
+            }
             let library: ModelLibrary
             openingLibrary = true
             #if DEBUG
@@ -340,9 +339,9 @@ final class WorkbenchBootstrap {
                 let destination = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Files", isDirectory: true)
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
                 library = try await ModelDownloadReviewFixture.makeLibrary(stateDirectory: libraryDirectory, destination: destination, source: review.source)
-            } else { library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation) }
+            } else { library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, conversions: conversions) }
             #else
-            library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
+            library = try await ModelLibrary(workbenchStateDirectory: libraryDirectory, conversions: conversions)
             #endif
             openingLibrary = false
             if let failure = library.indexFailure { Self.logFailure("modelIndex", failure) }

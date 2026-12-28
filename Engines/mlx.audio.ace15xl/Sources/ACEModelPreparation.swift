@@ -30,6 +30,7 @@ public struct ACEModelPreparationConfiguration: Sendable {
 /// The app owns the grant and publication. Resolve a recipe from the signed
 /// catalog and enter the same engine action as an already declared request.
 public struct ACEModelPreparation: Sendable {
+    public static var engineID: String { ACEEngine.descriptor.id }
     private let configuration: ACEModelPreparationConfiguration
     private let converter: ACEConversion
     public init(configuration: ACEModelPreparationConfiguration) throws {
@@ -37,10 +38,13 @@ public struct ACEModelPreparation: Sendable {
         converter = try ACEConversion(configuration: configuration)
     }
 
-    public func prepare(source: URL, destination: URL) async throws {
+    public func prepare(modelID: String, revision: String, source: URL, destination: URL) async throws {
         let catalog = try ExternalACEBackend.catalog(id: ACEEngine.descriptor.id, mode: .subprocess)
-        guard let declaration = catalog.1.first(where: { $0.revision == ACEModelInventory.modelRevision }),
-              let step = declaration.preparation.first(where: { $0.residency == .low }) else {
+        let matches = catalog.1.filter { $0.id == modelID && $0.revision == revision }
+        guard matches.count == 1, let declaration = matches.first, declaration.offered,
+              declaration.engine.id == catalog.0.id, declaration.engine.minVersion <= catalog.0.version,
+              let step = declaration.preparation.first(where: { $0.residency == .low }),
+              step.engine == catalog.0.id, catalog.0.converters[step.converter] == step.version else {
             throw InferenceFailure.invalidRequest("No matching converter")
         }
         let engine = try ACEEngine(configuration: .init(pythonExecutable: configuration.pythonExecutable,

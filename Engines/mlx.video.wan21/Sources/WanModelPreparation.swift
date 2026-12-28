@@ -27,6 +27,7 @@ public struct WanModelPreparationConfiguration: Sendable {
 /// Resolve the selected installation's exact recipe when it is needed.
 /// Starting a library does not require any particular offering to exist.
 public struct WanModelPreparation: Sendable {
+    public static var engineID: String { WanEngine.descriptor.id }
     private let engine: WanEngine
 
     public init(configuration: WanModelPreparationConfiguration) throws {

@@ -31,7 +31,6 @@ enum ModelACEPreparation {
     static func supports(_ entry: ModelCatalogEntry) -> Bool {
         entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" && entry.revision == revision
     }
-    typealias Converter = @Sendable (URL, URL) async throws -> Void
     struct Source: Decodable { let converter: String; let files: [SourceFile] }
     struct SourceFile: Decodable { let path: String; let size: UInt64; let sha256: String }
     struct Manifest: Decodable { let schemaVersion: Int; let source: Source; let layerCount: Int; let files: [File] }

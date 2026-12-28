@@ -135,8 +135,17 @@ enum AppSessionFactory {
                 }
                 try Task.checkCancellation()
                 let lease = try await library.prepareModelFiles(proposal)
-                return PreparedInferenceModel(reference: lease.reference, preparationIdentity: "ace-xl-f32-ssd-v1",
-                    release: { await library.release(lease) })
+                do {
+                    guard let preparation = try await library.preparationIdentity(for: lease), !preparation.isEmpty else {
+                        throw InferenceFailure.inputIntegrityChanged("Missing prepared installation identity")
+                    }
+                    try Task.checkCancellation()
+                    return PreparedInferenceModel(reference: lease.reference, preparationIdentity: preparation,
+                                                  release: { await library.release(lease) })
+                } catch {
+                    await library.release(lease)
+                    throw error
+                }
             }
         } else { prepareModelFiles = nil }
         let runtime = try InferenceRuntime(

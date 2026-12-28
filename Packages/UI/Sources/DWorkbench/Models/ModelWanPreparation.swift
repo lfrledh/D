@@ -12,7 +12,6 @@ enum ModelWanPreparation {
     static func allowsExternalRawProjection(_ entry: ModelCatalogEntry) -> Bool {
         supports(entry) && entry.repository == "Wan-AI/Wan2.1-T2V-1.3B" && entry.preparation == .required
     }
-    typealias Converter = @Sendable (ModelCatalogEntry, URL, URL) async throws -> Void
     private struct Manifest: Decodable {
         var schemaVersion: Int
         var complete: Bool
@@ -71,7 +70,7 @@ enum ModelWanPreparation {
     }
 
     static func prepare(source: ModelDirectory, entry: ModelCatalogEntry, parent: ModelDirectory,
-                        name: String, externalRawProjection: Bool = false, converter: Converter, beforePublish: @Sendable (ModelDirectory, [String: ModelFileIdentity]) throws -> Void = { _, _ in }) async throws -> URL {
+                        name: String, externalRawProjection: Bool = false, converter: ModelConversionTable.Action, beforePublish: @Sendable (ModelDirectory, [String: ModelFileIdentity]) throws -> Void = { _, _ in }) async throws -> URL {
         guard supports(entry), try ModelDirectory.parts(name).count == 1 else { throw ModelLibraryError.invalidCatalog("此资源不是固定 Wan 转换配方。", presentationCode: "model.failure.wanRecipeMismatch") }
         guard !externalRawProjection || allowsExternalRawProjection(entry) else {
             throw ModelLibraryError.invalidCatalog("原始目录投影仅适用于固定 Wan 外部仓。", presentationCode: "model.failure.wanProjectionUnsupported")

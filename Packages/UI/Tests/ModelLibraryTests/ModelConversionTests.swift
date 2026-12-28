@@ -1,0 +1,98 @@
+import DInference
+import Foundation
+import Testing
+@testable import DWorkbench
+
+extension ModelConversionTable {
+    static func fixture(_ entry: ModelCatalogEntry, residency: EngineResidency?,
+                        converter: String = "test", version: Int = 1,
+                        action: @escaping Action) throws -> Self {
+        var table = Self()
+        try table.bind(entry, engine: "fixture", converter: converter, version: version,
+                       residency: residency, action: action)
+        return table
+    }
+}
+
+struct ModelConversionTests {
+    @Test func missingConversionCannotGrantCopyPermission() throws {
+        let table = ModelConversionTable()
+        for entry in try ModelCatalog.entries() {
+            #expect(table.converter(for: entry, residency: .low) == nil)
+            #expect(throws: ModelLibraryError.self) { try table.identity(for: entry, residency: .low) }
+        }
+    }
+
+    @Test func signedActionsRequireExactOriginVersionAndSelectedRoute() throws {
+        let catalog = try DeclaredModel.catalog.get()
+        var table = ModelConversionTable()
+        let ids = Set(catalog.models.flatMap { $0.preparation.map(\.engine) })
+        #expect(!ids.isEmpty)
+        for id in ids {
+            try table.register(engineID: id) { _, _, _ in }
+            #expect(throws: InferenceFailure.self) { try table.register(engineID: id) { _, _, _ in } }
+        }
+        #expect(throws: InferenceFailure.self) { try table.register(engineID: UUID().uuidString) { _, _, _ in } }
+        for declaration in catalog.models {
+            let task = try #require(declaration.tasks.first)
+            let entry = DeclaredModel(model: declaration, schema: task).entry
+            for route: EngineResidency? in [nil, .low, .full] {
+                let expected = declaration.offered && declaration.preparation.contains { $0.residency == route }
+                #expect((table.converter(for: entry, residency: route) != nil) == expected)
+                if expected {
+                    let released = try #require(try ModelCatalog.entries().first { $0.id == entry.id })
+                    #expect(table.converter(for: released, residency: route) != nil)
+                }
+                for index in 0...3 {
+                    let other = ModelCatalogEntry(id: index == 0 ? "other" : entry.id, title: entry.title,
+                        repository: index == 1 ? "other" : entry.repository, revision: index == 2 ? "other" : entry.revision,
+                        files: index == 3 ? entry.files.map {
+                            ModelFile(path: $0.path, size: $0.size, sha256: String(repeating: "0", count: $0.sha256.count),
+                                      digestAlgorithm: $0.digestAlgorithm, sourceRepository: $0.sourceRepository,
+                                      sourceRevision: $0.sourceRevision)
+                        } : entry.files)
+                    #expect(table.converter(for: other, residency: route) == nil)
+                }
+            }
+        }
+    }
+}
+
+extension ModelACEPreparationTests {
+    @Test func declaredPreparationUsesTheSameFileConsentAndInstallation() async throws {
+        let f = try ACEFileFixture(id: ModelACEPreparation.catalogID)
+        defer { f.clean() }
+        let library = try await f.library()
+        try await library.configureRoot(at: f.destination)
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == f.entry.id })
+        func request(_ ref: ModelReference, method: LowMemoryMethod?) throws -> InferenceRequest {
+            let call = try spec.invocation(for: .music, inputs: ["prompt": [.text("fixture")]],
+                parameters: ["seed": .number(42)], method: method, outputDirectory: f.root)
+            return .init(model: ref, input: .declared(call))
+        }
+        let low = try request(f.request.model, method: .layered)
+        let full = try request(f.request.model, method: nil)
+        #expect(try await library.modelFilePreparation(for: full, entryToken: UUID()) == nil)
+        let proposal = try #require(await library.modelFilePreparation(for: low, entryToken: UUID()))
+        let old = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        #expect(!proposal.alreadyAuthorized && proposal.additionalBytes == old.additionalBytes)
+        for table in [
+            try ModelConversionTable.fixture(f.entry, residency: .low, converter: "changed") { _, _, _ in },
+            try ModelConversionTable.fixture(f.entry, residency: .low, version: 2) { _, _, _ in }
+        ] {
+            let changed = try table.identity(for: f.entry, residency: .low)
+            #expect(changed != proposal.conversionReceipt)
+            #expect(try !proposal.validates(f.entry, directory: ModelDirectory(proposal.source.directory), recipe: changed))
+        }
+        let source = try ModelDirectory(proposal.source.directory)
+        #expect(try proposal.validates(f.entry, directory: source, recipe: proposal.conversionReceipt))
+        #expect(try !proposal.validates(f.entry, directory: source, recipe: "different-preparation-version"))
+        #expect(proposal.retainedBytes == old.retainedBytes && proposal.catalogID == f.entry.id)
+        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent(ModelACEPreparation.directory).path))
+        let lease = try await library.prepareModelFiles(proposal)
+        let new = try request(lease.reference, method: .layered)
+        #expect(try await library.modelFilePreparation(for: new, entryToken: UUID()) == nil)
+        await library.release(lease)
+        try await library.shutdown()
+    }
+}

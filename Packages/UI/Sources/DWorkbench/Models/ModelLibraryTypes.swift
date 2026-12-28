@@ -732,8 +732,15 @@ public struct ModelFilePreparationProposal: Identifiable, Sendable {
     public let requiredFreeBytes: UInt64
     public let availableBytes: UInt64?
     public let alreadyAuthorized: Bool
+    let conversionReceipt: String
     let sourceRoot: ModelFileIdentity
     let sourceTree: ModelRequiredTree
+
+    func validates(_ entry: ModelCatalogEntry, directory: ModelDirectory, recipe: String) throws -> Bool {
+        guard conversionReceipt == recipe, catalogID == entry.id, source.revision == entry.revision,
+              directory.identity.sameNode(sourceRoot) else { return false }
+        return try directory.requiredTree(paths: Set(entry.files.map(\.path))) == sourceTree
+    }
 }
 
 /// Logical file roles for a newly created copy. Actual acquisition still checks

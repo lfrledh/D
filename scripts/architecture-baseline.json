@@ -1,7 +1,7 @@
 {
   "large": {
     "Packages/UI/Sources/DWorkbench/Chat/ChatController.swift": 3258,
-    "Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift": 6977,
+    "Packages/UI/Sources/DWorkbench/Models/ModelLibrary.swift": 6964,
     "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6811,
     "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 1521,
     "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3887,
@@ -21,7 +21,7 @@
     "Packages/UI/Tests/DWorkbenchTests/QuickGenerationTests.swift": 2622,
     "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5781,
     "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2709,
-    "Packages/UI/Tests/ModelLibraryTests/ModelACEPreparationTests.swift": 1927,
+    "Packages/UI/Tests/ModelLibraryTests/ModelACEPreparationTests.swift": 1901,
     "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1905,
     "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2701,
     "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2071,

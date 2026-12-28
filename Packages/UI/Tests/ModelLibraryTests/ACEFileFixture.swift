@@ -66,7 +66,7 @@ struct ACEFileFixture: Sendable {
         try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]).write(to: destination.appendingPathComponent("manifest.json"))
     }
     func library(available: UInt64? = nil, checkpoint: @escaping @Sendable (String) throws -> Void = { _ in }) async throws -> ModelLibrary {
-        try await ModelLibrary(stateDirectory: state, catalog: [entry], availableBytesOverride: available, acePreparation: { source, destination in try self.prepare(source, destination) }, checkpoint: checkpoint)
+        try await ModelLibrary(stateDirectory: state, catalog: [entry], availableBytesOverride: available, conversions: .fixture(entry, residency: .low, action: { _, source, destination in try self.prepare(source, destination) }), checkpoint: checkpoint)
     }
     var request: InferenceRequest {
         .init(model: .init(directory: source, revision: entry.revision), input: .audio(.init(operation: .generate, prompt: "fixture", durationSeconds: 6, seed: 42,

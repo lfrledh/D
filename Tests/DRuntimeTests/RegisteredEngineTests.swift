@@ -107,6 +107,22 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    @Test func conversionRouteMustBeUnambiguous() throws {
+        func validate(_ steps: String) throws {
+            let model = try definition(.music, model: "example", engine: "engine") { original in
+                original.replacingOccurrences(of: #""preparation":[]"#, with: #""preparation":[\#(steps)]"#)
+            }
+            try model.validate(engines: ["engine": 2], keys: keys)
+        }
+        let acquire = #"{"engine":"engine","converter":"index","version":1}"#
+        let onDemand = #"{"engine":"engine","converter":"split","version":1,"residency":"low"}"#
+        try validate(acquire + "," + onDemand)
+        for step in [acquire, onDemand] {
+            let next = step.replacingOccurrences(of: #""version":1"#, with: #""version":2"#)
+            #expect(throws: InferenceFailure.self) { try validate(step + "," + next) }
+        }
+    }
+
     @Test(arguments: EngineTask.allCases)
     func frozenLeasesOnlyChangeExecutionFiles(task: EngineTask) throws {
         let fixture = try Fixture(task)

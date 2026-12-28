@@ -103,6 +103,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && display.identityLabel?.isEmpty != true, "display")
         try requireModel(!verification.isEmpty && verification.allSatisfy { !$0.isEmpty }
             && !memory.isEmpty && !residency.isEmpty && Set(residency).count == residency.count, "evidence or residency")
+        // A conversion authorizes one signed action on one route. A different
+        // converter cannot silently win because it appears earlier in the list.
+        try requireModel(Set(preparation.map(\.residency)).count == preparation.count, "ambiguous preparation")
         for step in preparation {
             try requireModel((engines[step.engine] ?? 0) > 0 && Self.identifier(step.converter)
                 && step.version > 0 && step.residency.map(residency.contains) != false, "preparation")

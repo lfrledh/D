@@ -63,8 +63,7 @@ public actor ModelLibrary {
     private let sleepUntil: @Sendable (Date) async throws -> Void
     private let credentialServices: ModelCredentialServices
     private let checkpoint: @Sendable (String) throws -> Void
-    private let wanPreparation: ModelWanPreparation.Converter?
-    private let acePreparation: ModelACEPreparation.Converter?
+    private let conversions: ModelConversionTable
     private var acePreparationJob: Task<Void, Error>?
     private let stateDirectory: ModelDirectory
     private let stateLock: ModelFileHandle
@@ -192,21 +191,21 @@ public actor ModelLibrary {
         return value
     }
 
-    public init(stateDirectory: URL, wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)? = nil, acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
-        try await self.init(stateDirectory: stateDirectory, catalog: ModelCatalog.entries(), wanPreparation: wanPreparation, acePreparation: acePreparation)
+    public init(stateDirectory: URL, conversions: ModelConversionTable = .init()) async throws {
+        try await self.init(stateDirectory: stateDirectory, catalog: ModelCatalog.entries(), conversions: conversions)
     }
 
     /// Keep the same locked owner in every workbench session. Only index
     /// validation can degrade here. Lock, catalog and publication failures throw.
-    public init(workbenchStateDirectory: URL, wanPreparation: (@Sendable (ModelCatalogEntry, URL, URL) async throws -> Void)? = nil,
-                acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
+    public init(workbenchStateDirectory: URL, conversions: ModelConversionTable = .init()) async throws {
         try await self.init(stateDirectory: workbenchStateDirectory, catalog: ModelCatalog.entries(),
-                            wanPreparation: wanPreparation, acePreparation: acePreparation, tolerateInvalidIndex: true)
+                            conversions: conversions, tolerateInvalidIndex: true)
     }
 
     /// Internal seams use tiny deterministic catalogs and loopback HTTP; production is fixed and HTTPS-only.
     init(stateDirectory: URL, catalog: [ModelCatalogEntry],
-         transport: any ModelRangeTransport = URLSessionModelRangeTransport(), sourceBaseURL: URL? = nil, availableBytesOverride: UInt64? = nil, wanPreparation: ModelWanPreparation.Converter? = nil, acePreparation: ModelACEPreparation.Converter? = nil,
+         transport: any ModelRangeTransport = URLSessionModelRangeTransport(), sourceBaseURL: URL? = nil, availableBytesOverride: UInt64? = nil,
+         conversions: ModelConversionTable = .init(),
          now: @escaping @Sendable () -> Date = { Date() },
          sleepUntil: @escaping @Sendable (Date) async throws -> Void = { deadline in try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) },
          credentialServices: ModelCredentialServices = .init(),
@@ -229,7 +228,7 @@ public actor ModelLibrary {
         stateLock = lock.handle
         self.transport = transport; self.sourceBaseURL = sourceBaseURL
         self.availableBytesOverride = availableBytesOverride
-        self.wanPreparation = wanPreparation; self.acePreparation = acePreparation
+        self.conversions = conversions
         self.now = now; self.sleepUntil = sleepUntil; self.checkpoint = checkpoint; self.credentialServices = credentialServices
         let index: StartupIndex
         do {
@@ -1449,7 +1448,7 @@ public actor ModelLibrary {
         }
     }
     public func canPrepareVideo(_ id: ModelID) throws -> Bool {
-        try stored(id).record.state == .preparationRequired && (ModelVideoPreparation.profile(for: entry(for: id)) != nil || (wanPreparation != nil && ModelWanPreparation.supports(entry(for: id))))
+        try stored(id).record.state == .preparationRequired && (ModelVideoPreparation.profile(for: entry(for: id)) != nil || (conversions.converter(for: entry(for: id)) != nil && ModelWanPreparation.supports(entry(for: id))))
     }
     /// A separate prepared copy is returned for the existing explicit-model
     /// registration path. Raw download records deliberately remain raw resources.
@@ -1472,7 +1471,7 @@ public actor ModelLibrary {
         leases[lease.id] = lease; disk.revision &+= 1
         let publicationID = managedOutput ?? (completeAddition == nil ? nil : ModelID())
         let name = managedOutput?.description ?? (entry.id + "-" + UUID().uuidString)
-        let converter = wanPreparation
+        let converter = conversions.converter(for: entry)
         let journal = stateDirectory
         let writeIntent: @Sendable (ModelDirectory, [String: ModelFileIdentity]) throws -> Void = { stage, files in
             guard let publicationID else { return }
@@ -2417,22 +2416,6 @@ public actor ModelLibrary {
         return try recipeIdentity(legacyACESourceEntry(entry)) == recorded
     }
 
-    static func recipeIdentity(_ entry: ModelCatalogEntry) throws -> String {
-        struct Recipe: Encodable {
-            let id: String
-            let repository: String
-            let revision: String
-            let files: [ModelFile]
-            let preparation: ModelPreparation
-            let workflowProfileID: String?
-            let workflowIdentity: String?
-        }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let recipe = Recipe(id: entry.id, repository: entry.repository, revision: entry.revision,
-                            files: entry.files, preparation: entry.preparation,
-                            workflowProfileID: entry.workflowProfileID, workflowIdentity: entry.workflowIdentity)
-        return DChecksum.sha256(try encoder.encode(recipe))
-    }
     private static func exists(_ path: String, in directory: ModelDirectory) throws -> Bool {
         let (parent, name) = try directory.parent(path); defer { Darwin.close(parent) }
         var value = stat()
@@ -2623,8 +2606,9 @@ extension ModelLibrary {
                     totalBytes: entry.totalBytes, error: nil, directory: nil, activeLeaseCount: 0,
                     registrationState: .unregistered), recipeIdentity: recipe,
                     control: .init(fileState: .partial, origin: .download)))
-                if postAction == .register, ModelACEPreparation.supports(entry) {
-                    mutate(id) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
+                if postAction == .register, conversions.converter(for: entry, residency: .low) != nil {
+                    let identity = try conversions.identity(for: entry, residency: .low)
+                    mutate(id) { $0.control?.weightPreparationConsent = identity }
                 }
             }
             if let deadline = try stored(id).control?.retryNotBefore, deadline > now() {
@@ -4371,7 +4355,8 @@ extension ModelLibrary {
         if entry.preparation == .none {
             let result = try await copyExistingToLibrary(source, checkpoint: { _ in }, additionOwner: owner)
             if ModelACEPreparation.supports(entry) {
-                mutate(result) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
+                let identity = try conversions.identity(for: entry, residency: .low)
+                mutate(result) { $0.control?.weightPreparationConsent = identity }
                 try persist()
                 try await attachACEFiles(result, additionOwner: owner)
             }
@@ -6018,7 +6003,8 @@ private extension ModelLibrary {
         guard value.record.storage == .managed, journal.record.record.storage == .managed,
               value.record.catalogID == journal.record.record.catalogID, value.record.revision == journal.record.record.revision,
               value.deletion == nil, value.control?.fileState == .verified, ModelACEPreparation.supports(entry),
-              value.control?.weightPreparationConsent == ModelACEPreparation.recipe,
+              let consent = value.control?.weightPreparationConsent, consent == journal.record.control?.weightPreparationConsent,
+              try consent == ModelACEPreparation.recipe || consent == conversions.identity(for: entry, residency: .low),
               journal.record.control?.preparationRecipe == ModelACEPreparation.recipe,
               sourcePaths == Set(journal.sourceFiles.keys), Set(journal.derived.keys) == Self.aceDerivedPaths,
               combined == journal.record.verifiedFiles, journal.record.control?.requiredPaths == combined.keys.sorted(),
@@ -6235,14 +6221,14 @@ private extension ModelLibrary {
         try requireIdleWorker(additionOwner: additionOwner); try requireACERecovery(for: id); try Task.checkCancellation()
         let original = try stored(id), entry = try entry(for: id)
         guard ModelACEPreparation.supports(entry), original.record.storage == .managed,
-              original.control?.weightPreparationConsent == ModelACEPreparation.recipe else {
+              original.control?.weightPreparationConsent == (try conversions.identity(for: entry, residency: .low)) else {
             throw ModelLibraryError.unavailable("Explicit model-copy preparation is required.", presentationCode: "modelManagement.local.lowMemoryCopyRequired")
         }
         if original.control?.preparationRecipe == ModelACEPreparation.recipe {
             try validatePreparedACEPackage(original, entry: entry); return
         }
         try requireACELibraryRecoveryCleared()
-        guard let converter = acePreparation, let root = libraryRoot else {
+        guard let converter = conversions.converter(for: entry, residency: .low), let root = libraryRoot else {
             throw ModelLibraryError.unavailable("Explicit model-copy preparation is required.", presentationCode: "modelManagement.local.lowMemoryCopyRequired")
         }
         let source = try resolved(original)
@@ -6290,7 +6276,7 @@ private extension ModelLibrary {
             if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() }
         }
         let job = Task {
-            if !resumeComplete { try await converter(source.url, stageURL) }
+            if !resumeComplete { try await converter(entry, source.url, stageURL) }
         }
         acePreparationJob = job
         do {
@@ -6413,8 +6399,9 @@ private extension ModelLibrary {
 
     private func acceptPreparedACEPackage(_ copy: StoredRecord, entry: ModelCatalogEntry) throws {
         try validatePreparedACEPackage(copy, entry: entry)
-        if copy.control?.weightPreparationConsent != ModelACEPreparation.recipe {
-            mutate(copy.record.id) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
+        let identity = try conversions.identity(for: entry, residency: .low)
+        if copy.control?.weightPreparationConsent != identity {
+            mutate(copy.record.id) { $0.control?.weightPreparationConsent = identity }
             do { try persist() }
             catch {
                 if case ModelAtomicWriteError.publishedButUnsynced = error { throw error }
@@ -6462,11 +6449,12 @@ public extension ModelLibrary {
         }
         if let reusableID { try requireACERecovery(for: reusableID) }
         let reusable = try reusableID.map { try stored($0) }
+        let identity = try conversions.identity(for: entry, residency: .low)
         let readyCopy = reusable?.control?.preparationRecipe == ModelACEPreparation.recipe
         if let reusable, readyCopy { try validatePreparedACEPackage(reusable, entry: entry) }
         if !readyCopy {
             try requireACELibraryRecoveryCleared()
-            guard acePreparation != nil else { throw ModelLibraryError.unavailable("Model preparation engine is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
+            guard conversions.converter(for: entry, residency: .low) != nil else { throw ModelLibraryError.unavailable("Model preparation engine is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
             if let reusable { _ = try resolved(reusable) }
         }
         let managed = known?.record.storage == .managed
@@ -6483,8 +6471,8 @@ public extension ModelLibrary {
             sourceID: known?.record.id, reusableCopyID: reusable?.record.id, destination: libraryRoot?.url.appendingPathComponent("Installations"),
             retainedBytes: try addingBytes(entry.totalBytes, derived), additionalBytes: addition,
             requiredFreeBytes: try localRequiredFreeBytes(addition), availableBytes: available,
-            alreadyAuthorized: (managed && known?.control?.weightPreparationConsent == ModelACEPreparation.recipe) || reusable?.control?.weightPreparationConsent == ModelACEPreparation.recipe,
-            sourceRoot: directory.identity, sourceTree: tree)
+            alreadyAuthorized: (managed && known?.control?.weightPreparationConsent == identity) || reusable?.control?.weightPreparationConsent == identity,
+            conversionReceipt: identity, sourceRoot: directory.identity, sourceTree: tree)
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) throws -> ModelFileSpace? {
         let entry = try catalogEntry(selection.catalogID)
@@ -6651,9 +6639,8 @@ public extension ModelLibrary {
         if let id = proposal.reusableCopyID { try requireACERecovery(for: id) }
         try requireACELibraryRecoveryCleared()
         let entry = try catalogEntry(proposal.catalogID), source = try ModelDirectory(proposal.source.directory)
-        guard proposal.destination == nil, ModelACEPreparation.supports(entry), proposal.source.revision == entry.revision,
-              source.identity.sameNode(proposal.sourceRoot),
-              try source.requiredTree(paths: Set(entry.files.map(\.path))) == proposal.sourceTree else {
+        guard proposal.destination == nil, ModelACEPreparation.supports(entry),
+              try proposal.validates(entry, directory: source, recipe: conversions.identity(for: entry, residency: .low)) else {
             throw ModelLibraryError.integrity("The confirmed source changed.", presentationCode: "model.failure.selectedFolderChanged")
         }
         if let sourceID = proposal.sourceID {
@@ -6673,7 +6660,8 @@ public extension ModelLibrary {
             destination: root.url.appendingPathComponent("Installations"), retainedBytes: proposal.retainedBytes,
             additionalBytes: proposal.additionalBytes, requiredFreeBytes: proposal.requiredFreeBytes,
             availableBytes: availableBytesOverride ?? UInt64(status.f_bavail) * UInt64(status.f_frsize),
-            alreadyAuthorized: proposal.alreadyAuthorized, sourceRoot: proposal.sourceRoot, sourceTree: proposal.sourceTree)
+            alreadyAuthorized: proposal.alreadyAuthorized, conversionReceipt: proposal.conversionReceipt,
+            sourceRoot: proposal.sourceRoot, sourceTree: proposal.sourceTree)
     }
     /// The caller invokes this only after explicit confirmation or saved consent
     /// for this exact managed preparation. A global low-memory preference is not consent.
@@ -6691,8 +6679,7 @@ public extension ModelLibrary {
         if let id = proposal.sourceID { try requireACERecovery(for: id) }
         if let id = proposal.reusableCopyID { try requireACERecovery(for: id) }
         let entry = try catalogEntry(proposal.catalogID), source = try ModelDirectory(proposal.source.directory)
-        guard ModelACEPreparation.supports(entry), proposal.source.revision == entry.revision,
-              source.identity.sameNode(proposal.sourceRoot), try source.requiredTree(paths: Set(entry.files.map(\.path))) == proposal.sourceTree,
+        guard ModelACEPreparation.supports(entry), try proposal.validates(entry, directory: source, recipe: conversions.identity(for: entry, residency: .low)),
               libraryRoot?.url.appendingPathComponent("Installations") == proposal.destination else {
             throw ModelLibraryError.integrity("The confirmed model or destination changed.", presentationCode: "model.failure.selectedFolderChanged")
         }
@@ -6731,7 +6718,7 @@ public extension ModelLibrary {
         if try stored(sourceID).record.storage == .managed { copyID = sourceID }
         else { copyID = try await copyExistingToLibrary(sourceID, checkpoint: { _ in }, additionOwner: owner) }
         try Task.checkCancellation()
-        mutate(copyID) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
+        mutate(copyID) { $0.control?.weightPreparationConsent = proposal.conversionReceipt }
         try persist()
         try await attachACEFiles(copyID, additionOwner: owner)
         try Task.checkCancellation()
