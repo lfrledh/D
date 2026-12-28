@@ -200,7 +200,7 @@ public struct ProjectDraft: Codable, Sendable, Equatable {
 
 public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
     public static let currentSchemaVersion = 21
-    public static let readableSchemaVersions = Set(1...12).union(16...currentSchemaVersion)
+    public static let readableSchemaVersions: Set<Int> = Set(LegacyProjectLayout.byVersion.keys).union([currentSchemaVersion])
     // v9 and v10 were separate branches. The combined format starts at v11.
     var supportsImageReferences: Bool { schemaVersion == 9 || schemaVersion >= 11 }
     public var schemaVersion: Int
@@ -275,7 +275,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
         // A top-level field we cannot reproduce would vanish at the next save.
         let keys = try decoder.container(keyedBy: ManifestKey.self)
-        guard (schemaVersion == 1 || !values.contains(.draft)),
+        guard (LegacyProjectLayout.byVersion[schemaVersion] == .single || !values.contains(.draft)),
               keys.allKeys.allSatisfy({ CodingKeys(rawValue: $0.stringValue) != nil }) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Unsupported project manifest field"))
@@ -295,7 +295,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable, Identifiable {
         pendingAudioCaptures = try values.decodeIfPresent([AudioCaptureReservation].self,
                                                           forKey: .pendingAudioCaptures) ?? []
         workflowSnapshot = try values.decodeIfPresent(WorkflowSnapshotPointer.self, forKey: .workflowSnapshot)
-        if schemaVersion == 1 {
+        if LegacyProjectLayout.byVersion[schemaVersion] == .single {
             // Stable across a crash after the backup but before publication. Object
             // categories have separate identity spaces; no existing ID is rewritten.
             let legacyDraft = try values.decodeIfPresent(ProjectDraft.self, forKey: .draft) ?? .init()

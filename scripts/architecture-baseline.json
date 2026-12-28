@@ -1,7 +1,7 @@
 {
   "large": {
     "Packages/UI/Sources/DWorkbench/Chat/ChatController.swift": 3258,
-    "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6810,
+    "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6603,
     "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 1521,
     "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3886,
     "Packages/UI/Sources/DWorkbench/Workflow/WorkflowCheckpointValidation.swift": 1605,
