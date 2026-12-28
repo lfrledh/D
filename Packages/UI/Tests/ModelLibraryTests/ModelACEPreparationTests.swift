@@ -634,11 +634,44 @@ import Synchronization
         }
     }
 
+    // A cold launch has no owner left from the previous process. shutdown()
+    // releases the installation lock, but the index lock lives until deinit.
+    private func waitForStateUnlock(_ fixture: ACEFileFixture) async throws {
+        let descriptor = try ModelDirectory(fixture.state).openFile("model-library.lock", writing: true)
+        defer { Darwin.close(descriptor) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            try #require(code == EWOULDBLOCK && ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(flock(descriptor, LOCK_UN) == 0)
+    }
+
+    @Test func shutdownDoesNotTransferStateOwnershipWhileLibraryIsRetained() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        var first: ModelLibrary? = try await open(f, other)
+        try await first!.shutdown()
+        let descriptor = try ModelDirectory(f.state).openFile("model-library.lock", writing: true)
+        defer { Darwin.close(descriptor) }
+        withExtendedLifetime(first) {
+            let result = flock(descriptor, LOCK_EX | LOCK_NB)
+            let code = errno
+            #expect(result != 0 && code == EWOULDBLOCK)
+        }
+        first = nil
+        try await waitForStateUnlock(f)
+        let next = try await open(f, other)
+        try await next.shutdown()
+    }
+
     @Test(arguments: Fault.allCases.filter { geteuid() != 0 || !$0.rawValue.hasSuffix("Permission") })
     func coldRecoveryIsolatesFaultAndKeepsFiles(_ fault: Fault) async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(fault, fixture: f, other: other)
+        try await waitForStateUnlock(f)
         let repair = try damage(fault, fixture: f, setup: setup)
         var needsRepair = true
         defer { if needsRepair { try? repair() } }
@@ -701,6 +734,7 @@ import Synchronization
         try await library!.shutdown(); library = nil
         try repair()
         needsRepair = false
+        try await waitForStateUnlock(f)
         library = try await open(f, other)
         let recovered = await library!.snapshot()
         #expect(recovered.attachmentRecoveryIssue == nil && recovered.attachmentRecoveryModelIDs.isEmpty)
