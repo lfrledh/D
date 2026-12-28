@@ -21,7 +21,7 @@ struct CreativeVideoTests {
         output.close()
     }
 
-    nonisolated private static func readSound(_ url: URL) async throws -> [Float] {
+    nonisolated static func readSound(_ url: URL) async throws -> [Float] {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         let track = try #require(tracks.first)
@@ -48,7 +48,7 @@ struct CreativeVideoTests {
     }
 
     // Per-tone amplitude, using an integral number of cycles in each 50 ms slice.
-    nonisolated private static func level(_ x: [Float], _ t: Double, _ hz: Int) throws -> Double {
+    nonisolated static func level(_ x: [Float], _ t: Double, _ hz: Int) throws -> Double {
         let offset = Int(t * 48_000)
         try #require(x.count >= offset + 2400)
         var real = 0.0, imaginary = 0.0
