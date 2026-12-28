@@ -188,12 +188,12 @@ struct WorkflowBaseline02Tests {
         defer { window.close() }
         if mountCase == 3 { window.orderFront(nil) }
         if loadAfterMount {
-            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+            try await host.waitForTestLayout()
             #expect(controller.projectID == nil)
             await controller.load()
         }
         if mountCase == 3 {
-            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+            try await host.waitForTestLayout()
             host.rootView = RetainedContentHost(content: view, visible: true, identifier: "cold-retained-canvas", inheritsWindowSafeArea: false)
                 .ignoresSafeArea(.container, edges: .top)
         }
@@ -255,7 +255,7 @@ struct WorkflowBaseline02Tests {
             // Resize the owner. Resizing just its content view gets undone when
             // mount case 3 reattaches the host, invalidating the canvas AX tree.
             window.setContentSize(NSSize(width: 1240, height: 760))
-            for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+            try await host.waitForTestLayout()
             #expect(abs(try #require(observed).visibleRawCenter.x - 520) < 1)
             #expect(abs(try #require(observed).visibleRawCenter.y - 280) < 1)
         }
@@ -324,7 +324,7 @@ struct WorkflowBaseline02Tests {
             try await Task.sleep(for: .milliseconds(15))
         }
         // Keep the existing post-gesture settling interval; a later layout must not reset the camera.
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+        try await host.waitForTestLayout()
         let changed = try #require(memory.state(for: context))
         #expect(abs(clip.bounds.minX - destination.x) < 1 && abs(clip.bounds.minY - destination.y) < 1)
         #expect(hypot(changed.rawVisibleCenter.x - expected.x, changed.rawVisibleCenter.y - expected.y) < 1)
@@ -830,7 +830,7 @@ struct WorkflowBaseline02Tests {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
-        for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+        try await host.waitForTestLayout()
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         let scroll = try #require(probe.enclosingScrollView)
         let measured = WorkflowCanvasViewportMeasurement(clip: scroll.contentView.bounds.size, surfaceWidth: scroll.frame.width)

@@ -47,7 +47,7 @@ private actor AddendumNoEngine: InferenceEngine {
 struct WorkbenchAddendumTests {
     private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
     private func settle(_ view: NSView) async throws {
-        for _ in 0..<20 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await view.waitForTestLayout()
     }
     @Test func missingTranslationFallsBackAndRepairUpdatesTheSameEntry() throws {
         let language = UILanguageStore(preferredLanguages: ["en"]), key = "consistency.test.source"

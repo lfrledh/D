@@ -276,7 +276,7 @@ struct WorkflowCanvasViewportHostingTests {
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = false
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let clip = scroll.contentView
         let graph = try #require(controller.graph)
         let graphGeometry = WorkflowGraphGeometry(graph: graph, tools: controller.tools,
@@ -369,7 +369,7 @@ struct WorkflowCanvasViewportHostingTests {
         }
         func dispatch(_ event: NSEvent) async throws {
             try dispatchQueued(event)
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         var wheelSequence: Int64 = 0
         func wheel(at windowPoint: CGPoint, in target: NSWindow, delta: Int32,
@@ -407,7 +407,7 @@ struct WorkflowCanvasViewportHostingTests {
         let originalRaw = initialLayout.rawPoint(screenPoint: mouseInClip, offset: initialOffset)
         // An ordinary mouse burst arrives without a layout/scroll observation between ticks.
         for _ in 0..<4 { try dispatchQueued(wheel(at: mouseInWindow, in: window, delta: 1, units: .line)) }
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(scroll.documentView?.frame.width != initialDocumentSize.width,
                 "A real window wheel event must change the rendered canvas zoom")
         let zoomedSize = try #require(scroll.documentView).frame.size
@@ -490,7 +490,7 @@ struct WorkflowCanvasViewportHostingTests {
         let cardRaw = graphGeometry.rawPosition(cardNode.id)
         clip.scroll(to: zoomedLayout.centeredOffset(on: cardRaw))
         scroll.reflectScrolledClipView(clip)
-        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let cardDisplay = graphGeometry.displayPosition(cardNode.id)
         let cardCenter = CGPoint(
             x: (cardDisplay.x + zoomedLayout.unscaledPadding.width) * zoomed - clip.bounds.origin.x,
@@ -558,11 +558,11 @@ struct WorkflowCanvasViewportHostingTests {
         try await dispatch(wheel(at: mouseInWindow, in: window, delta: 24))
         #expect(scroll.documentView?.frame.size == nodeDragSize)
         controller.selectedGraphID = nil // cancel without committing a move or adding Undo
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         try await dispatch(left(.leftMouseUp, at: cardBackdrop))
         #expect(lockChanges.last == false && controller.graphs == graphBefore)
         controller.selectedGraphID = graph.id
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
 
         let output = try #require(portCenters.first { !$0.key.input })
         let portNode = try #require(graph.nodes.first { $0.id == output.key.nodeID })
@@ -571,7 +571,7 @@ struct WorkflowCanvasViewportHostingTests {
             viewportSize: clip.bounds.size, zoom: portZoom, translation: graphGeometry.translation)
         clip.scroll(to: portLayout.centeredOffset(on: graphGeometry.rawPosition(portNode.id)))
         scroll.reflectScrolledClipView(clip)
-        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let portInClip = CGPoint(
             x: (output.value.x + portLayout.unscaledPadding.width) * portZoom - clip.bounds.origin.x,
             y: (output.value.y + portLayout.unscaledPadding.height) * portZoom - clip.bounds.origin.y)
@@ -586,17 +586,17 @@ struct WorkflowCanvasViewportHostingTests {
         try await dispatch(wheel(at: mouseInWindow, in: window, delta: 24))
         #expect(scroll.documentView?.frame.size == portDragSize)
         controller.selectedGraphID = nil
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         try await dispatch(left(.leftMouseUp, at: portWindow))
         #expect(lockChanges.last == false && controller.graphs == graphBefore)
         controller.selectedGraphID = graph.id
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         // Middle click no longer recenters. Leave the port that was just dragged, so the
         // pointer is over blank canvas again whichever port the dictionary listed first.
         try await dispatchMiddleClick(middle)
         clip.scroll(to: portLayout.centeredOffset(on: portLayout.centerRawPoint))
         scroll.reflectScrolledClipView(clip)
-        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
 
         let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 180),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -626,7 +626,7 @@ struct WorkflowCanvasViewportHostingTests {
         // Both entries stay mounted. Quick's SwiftUI opacity and hit testing must prevent the
         // canvas's native local monitor from seeing events in the same window.
         visibility.quickVisible = true
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(descendants(host).contains { $0 is WorkflowCanvasViewportInput.ProbeView })
         let quickOffset = clip.bounds.origin
         let quickSize = try #require(scroll.documentView).frame.size
@@ -647,7 +647,7 @@ struct WorkflowCanvasViewportHostingTests {
         #expect(clip.bounds.origin == quickOffset)
         #expect(scroll.documentView?.frame.size == quickSize)
         visibility.quickVisible = false
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let beforeReverse = observations.last
         let reverseZoom = try #require(observations.last).zoom
         try #require(clip.bounds.size == viewport && reverseZoom >= 0.5)
@@ -655,7 +655,7 @@ struct WorkflowCanvasViewportHostingTests {
             viewportSize: clip.bounds.size, zoom: reverseZoom, translation: graphGeometry.translation)
         let reverseAnchor = reverseLayout.rawPoint(screenPoint: mouseInClip, offset: clip.bounds.origin)
         for _ in 0..<4 { try dispatchQueued(wheel(at: mouseInWindow, in: window, delta: -4)) }
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(scroll.documentView?.frame.size != quickSize,
                 "The visible canvas must resume wheel zoom in the same window")
         let afterReverse = WorkflowCanvasViewportGeometry(graphSize: graphGeometry.size,
@@ -673,11 +673,11 @@ struct WorkflowCanvasViewportHostingTests {
             at: CGPoint(x: mouseInWindow.x - 40, y: mouseInWindow.y + 30)))
         #expect(clip.bounds.origin != heldOffset)
         controller.selectedGraphID = nil
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(controller.graph == nil)
         try await dispatch(left(.leftMouseUp, at: mouseInWindow))
         controller.selectedGraphID = graph.id
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(controller.graph?.id == graph.id)
         try await selectTool(false)
         controller.selectedNodeID = graph.nodes.first?.id
@@ -696,7 +696,7 @@ struct WorkflowCanvasViewportHostingTests {
         #expect(abs(clip.bounds.origin.y - freshPanOffset.y) > 5)
 
         controller.selectedGraphID = nil
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(controller.graph == nil)
         let graphlessBeforePan = clip.bounds.origin
         try await dispatch(left(.leftMouseDown, at: mouseInWindow))
@@ -727,7 +727,7 @@ struct WorkflowCanvasViewportHostingTests {
         // The floating menu belongs to exactly one selected node. Opening it alone
         // preserves selection and configuration visibility; only Properties opens the inspector.
         controller.selectedGraphID = graph.id
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let restoredZoom = try #require(observations.last).zoom
         func nodeMenu(_ nodeID: UUID) throws -> HostingControlClick.Element {
             try #require(HostingControlClick.control("workflow-node-menu-" + nodeID.uuidString, in: host))
@@ -739,7 +739,7 @@ struct WorkflowCanvasViewportHostingTests {
                 viewportSize: clip.bounds.size, zoom: restoredZoom, translation: graphGeometry.translation)
             clip.scroll(to: layout.centeredOffset(on: graphGeometry.rawPosition(nodeID)))
             scroll.reflectScrolledClipView(clip)
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         let firstNode = try #require(graph.nodes.first)
         let secondNode = try #require(graph.nodes.last)
@@ -751,7 +751,7 @@ struct WorkflowCanvasViewportHostingTests {
             try #require(controller.selectedNodeID == nodeID && controller.selectedNodeIDs.isEmpty)
             let visibleBefore = configurationHost().map { !$0.isHiddenOrHasHiddenAncestor } ?? false
             try #require(HostingControlClick.send(to: nodeMenu(nodeID), in: host))
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             #expect(controller.selectedNodeID == nodeID && controller.selectedNodeIDs.isEmpty)
             #expect((configurationHost().map { !$0.isHiddenOrHasHiddenAncestor } ?? false) == visibleBefore,
                     "Opening the card menu alone does not change configuration")
@@ -763,7 +763,7 @@ struct WorkflowCanvasViewportHostingTests {
             let visibleConfiguration = try #require(configurationHost())
             #expect(!visibleConfiguration.isHiddenOrHasHiddenAncestor)
             // Choosing a menu row ends on later passes; a click sent in the same instant is lost.
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         try await selectAndRevealNode(firstNode.id)
         #expect(configurationHost().map { $0.isHiddenOrHasHiddenAncestor } ?? true,

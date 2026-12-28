@@ -63,7 +63,7 @@ import Testing
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
-        func settle() async throws { for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         try await settle()
         #expect(HostingControlClick.contains("quick-continue-status", in: host) && clicks.closed == 0)
         try #require(HostingControlClick.press("workflow-run", in: host))

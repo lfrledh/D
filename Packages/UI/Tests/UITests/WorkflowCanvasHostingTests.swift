@@ -262,11 +262,11 @@ struct WorkflowCanvasHostingTests {
                 .observingNodeSizes { sizes[$0] = $1 }.observingPortCenters { ports = $0 }
                 .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale])))
             host.frame = CGRect(x: 0, y: 0, width: 1080, height: 700)
-            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             let beforeSize = try #require(sizes[input.id]); let beforePorts = ports
             try #require(!beforePorts.isEmpty)
             controller.setDataConfiguration(nodeID: input.id, value: .init(value: .text("after")))
-            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             #expect(controller.presentationStatus(for: input.id)?.comparison == .changed)
             #expect(controller.presentationStatus(for: output.id)?.comparison == .missingUpstream)
             #expect(try #require(sizes[input.id]).height > beforeSize.height)
@@ -324,7 +324,7 @@ struct WorkflowCanvasHostingTests {
             .startingPanels(WorkflowWorkspacePanels(output: .node, runID: controller.runs.last?.id, nodeID: target))
             .environment(\.dLanguageStore, language))
         host.frame = .init(x: 0, y: 0, width: 1320, height: 850)
-        for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.isEditable })
         let draft = "尚未接受的修改 👩🏽‍🎨 e\u{301}"

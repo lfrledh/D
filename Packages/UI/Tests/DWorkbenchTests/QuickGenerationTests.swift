@@ -558,16 +558,16 @@ struct QuickGenerationTests {
         let port = try #require(quick.definition?.inputs.first(where: { $0.assetListKind == .image }))
         let image = try await store.publishWorkflowAsset(data: imageData(), mediaType: "image/png",
             metadata: .init(width: 2, height: 2), name: "retained image", operationID: "d.asset.import").record.reference
-        let invalid: [(WorkflowValue, String)] = [
-            (.data(.list(element: .asset(.image), items: [])), "列表为空"),
-            (.data(.text("wrong type")), "不是有序资产列表"),
+        let invalid: [(WorkflowValue, String, String)] = [
+            (.data(.list(element: .asset(.image), items: [])), "quick.failure.orderedAssetListEmpty", "列表为空"),
+            (.data(.text("wrong type")), "quick.failure.savedInputAssetStructureInvalid", "不是有序资产列表"),
             (.data(.list(element: .asset(.image), items: [
-                .init(id: "duplicate", value: .asset(image)), .init(id: "duplicate", value: .asset(image))])), "重复项目身份")
+                .init(id: "duplicate", value: .asset(image)), .init(id: "duplicate", value: .asset(image))])), "quick.failure.orderedAssetListDuplicateIdentity", "资产列表里有重复的项目")
         ]
-        for (value, reason) in invalid {
+        for (value, code, reason) in invalid {
             quick.setInput(port.id, value: value, draftID: draftID)
             let captured = try #require(quick.draft)
-            #expect(quick.inputIssue?.contains(reason) == true && !quick.canStart)
+            #expect(quick.inputIssueCode == code && quick.inputIssue?.contains(reason) == true && !quick.canStart)
             #expect(throws: DIssue.self) { try quick.inputAssetItems(port: port, draftID: draftID) }
             #expect(throws: DIssue.self) {
                 try quick.commitImportedAssets([image], port: port, draftID: draftID,

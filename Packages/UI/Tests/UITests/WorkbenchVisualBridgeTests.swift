@@ -305,7 +305,7 @@ extension WorkbenchVisualBridgeTests {
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         func name(_ v: NSView) -> String? { v.identifier.map(\.rawValue).flatMap { ["canvas", "refusal", "sidebar"].contains($0) ? $0 : nil } ?? v.subviews.lazy.compactMap(name).first }
         try #require(host.subviews.compactMap(name) == ["canvas", "refusal", "sidebar"])
         let layers = try #require(host.layer?.sublayers), views = host.subviews
@@ -322,7 +322,7 @@ extension WorkbenchVisualBridgeTests {
 
         // The page repairs itself; nothing has to ask for it.
         host.subviews = views.reversed(); host.layer?.sublayers = layers; host.needsLayout = true
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(host.subviews == views)
         host.matchSubviewsToDrawingOrder(); #expect(host.subviews == views)
     }

@@ -8,71 +8,6 @@ import Testing
 import XCTest
 @testable import UI
 
-private actor ChatPresentationNoInference: InferenceEngine {
-    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        throw DIssue("Presentation fixture must not run inference")
-    }
-}
-
-private actor ChatPresentationStreamEngine: InferenceEngine {
-    private var outcomeWaiter: CheckedContinuation<Void, Never>?
-    private var released = false
-    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        let text = String(repeating: "流式文字与 Unicode 👩🏽‍🎨\n", count: 100)
-        return .init(id: request.id, events: AsyncThrowingStream { continuation in
-            continuation.yield(.textDelta(text)); continuation.finish()
-        }, cancel: { await self.release() }, outcome: {
-            await self.waitForRelease()
-            return .cancelled
-        })
-    }
-    private func waitForRelease() async {
-        if released { return }
-        await withCheckedContinuation { outcomeWaiter = $0 }
-    }
-    func release() {
-        released = true
-        outcomeWaiter?.resume(); outcomeWaiter = nil
-    }
-}
-
-private actor ChatPresentationGatedStreamEngine: InferenceEngine {
-    private var continuation: AsyncThrowingStream<InferenceOutput, Error>.Continuation?
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var drained = false
-    private var completedResponse: TextResponse?
-    private(set) var cancellationSeen = false
-    private(set) var submissions = 0
-    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        submissions += 1
-        let pair = AsyncThrowingStream<InferenceOutput, Error>.makeStream()
-        continuation = pair.continuation
-        return .init(id: request.id, events: pair.stream,
-            cancel: { await self.cancel() }, outcome: {
-                await self.waitForDrain()
-                return await self.result()
-            })
-    }
-    func emit(_ text: String) { continuation?.yield(.textDelta(text)) }
-    func body(_ text: String) { continuation?.yield(.textPartial(raw: text, reasoning: "", text: text)) }
-    func think(_ text: String) { continuation?.yield(.textPartial(raw: text, reasoning: text, text: "")) }
-    private func cancel() { cancellationSeen = true; continuation?.finish() }
-    private func waitForDrain() async {
-        if drained { return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-    private func result() -> RunOutcome {
-        if let completedResponse { return .completed(.init(textResponse: completedResponse)) }
-        return .cancelled
-    }
-    func drain(response: TextResponse? = nil) {
-        completedResponse = response
-        drained = true; continuation?.finish()
-        let pending = waiters; waiters.removeAll()
-        for waiter in pending { waiter.resume() }
-    }
-}
-
 private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: Any] = [:]
@@ -341,7 +276,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
             onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {}, initialInspectorVisible: true))
         host.frame = .init(x: 0, y: 0, width: 1100, height: 800)
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         func allViews(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + allViews($0) } }
         #expect(session.messages.contains { materializedRows.contains($0.id) })
         // Materialize the retained history host for this offscreen dependency
@@ -377,7 +312,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
             onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {}).observingLayout { frames[$0] = $1 })
         host.frame = .init(x: 0, y: 0, width: 1100, height: 800)
-        func settle() async throws { for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         func views(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + views($0) } }
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
@@ -518,7 +453,12 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         for width: CGFloat in [1280, 1080] {
             for right in [false, true] {
                 sidebars.trailing = right; host.frame.size = .init(width: width, height: 820)
-                for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+                let layout = WorkbenchShellLayout(viewport: host.frame.size, navigationTop: 0,
+                    requested: sidebars.requestedWidths(at: width), leading: sidebars.leading, trailing: right)
+                try await host.waitForTestLayout {
+                    guard let center = sizes["quick-center"], let input = sizes["quick-input"] else { return false }
+                    return abs(center.width - layout.center.width) < 1 && abs(input.width - center.width + 24) < 1
+                }
                 let input = try #require(sizes["quick-input"]), center = try #require(sizes["quick-center"])
                 #expect(input.height < 130, "Pitch has no prompt editor; its plate must not reserve an empty 180pt field")
                 #expect(abs(input.width - (center.width - 24)) < 1, "The input plate has the specified 12pt inset at each side of the visible center")
@@ -584,7 +524,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         defer { window.close() }
         for width: CGFloat in [1440, 1080, 900, 1280, 1080] {
             host.frame.size = .init(width: width, height: 820)
-            for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+            try await host.waitForTestLayout()
             let shell = WorkbenchShellLayout(viewport:.init(width:width,height:820),navigationTop:48,
                 requested:sidebars.requestedWidths(at: width),leading:true,trailing:true)
             let expected = kind == "workflow" ? width - 32 : shell.center.width
@@ -830,7 +770,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }
         func settle() async throws {
-            for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+            try await host.waitForTestLayout()
         }
         try await settle()
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
@@ -2465,7 +2405,7 @@ extension ChatPresentationTests {
             let host=NSHostingView(rootView:ChatWorkbenchView(chat:chat,model:model,onChooseModel:{},onSavedAsset:{_ in},onAssetsChanged:{},initialInspectorVisible:true,initialInspectedAttemptID:oldAttemptID).observingLayout { id,rect in
                 if id.hasPrefix("attachment-"),rect.width>0,rect.height>0 {measured.insert(id)}
             });host.frame = .init(x:0,y:0,width:1300,height:800)
-            for _ in 0..<25 {host.layoutSubtreeIfNeeded();try await Task.sleep(for:.milliseconds(10))}
+            try await host.waitForTestLayout()
             return measured
         }
         let expected=Set([oldMaterialID,originalID].map{"attachment-"+$0.uuidString})
@@ -2526,7 +2466,7 @@ extension ChatPresentationTests {
             window.isReleasedWhenClosed = false; window.contentView = host
             defer { window.contentView = nil; window.close() }
             func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
-            func settle() async throws { for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) } }
+            func settle() async throws { try await host.waitForTestLayout() }
             func editor() throws -> NSTextView {
                 try #require(descendants(host).compactMap { $0 as? NSTextView }.first {
                     $0.accessibilityIdentifier().hasPrefix("chat-draft-") && !$0.isHiddenOrHasHiddenAncestor
@@ -2632,7 +2572,7 @@ extension ChatPresentationTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
         let result = try await sweepComposer(try #require(frames["composer-capsule"]), host: host, window: window, editor: editor)
         #expect(result.tried > 40)
@@ -2657,7 +2597,7 @@ extension ChatPresentationTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier().hasPrefix("quick-field-") })
         let box = try #require(HostingControlClick.control("quick-composer", in: host)).frame
         let result = try await sweepComposer(host.convert(window.convertFromScreen(box), from: nil), host: host, window: window, editor: editor)
@@ -2688,7 +2628,7 @@ extension ChatPresentationTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier().hasPrefix("quick-field-") })
         let words = window.convertToScreen(editor.convert(editor.bounds, to: nil))
         let notice = try #require(HostingControlClick.control("quick-input-issue", in: host)).frame

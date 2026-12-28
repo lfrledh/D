@@ -64,7 +64,7 @@ import Testing
 
     private func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
     private func settle(_ root: NSView) async throws {
-        for _ in 0..<20 { root.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await root.waitForTestLayout()
     }
     private func window(_ size: CGSize = .init(width: 800,height: 600)) -> NSWindow {
         let window = NSWindow(contentRect: .init(origin: .zero,size: size), styleMask: [.titled], backing: .buffered, defer: false)

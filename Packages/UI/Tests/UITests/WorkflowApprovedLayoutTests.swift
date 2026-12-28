@@ -75,7 +75,7 @@ private actor LayoutNoInference: InferenceEngine {
             }
             return result
         }
-        func settle() async throws { for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         try await settle()
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
             "Dock controls require a visible key test window before interpreting AX results")
@@ -126,7 +126,7 @@ private actor LayoutNoInference: InferenceEngine {
         defer { window.contentView = nil; window.close() }
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         func settle() async throws {
-            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+            try await host.waitForTestLayout()
         }
         for zoom: CGFloat in [1, 1.5] {
             let original = try #require(controller.graph), node = try #require(original.nodes.first)
@@ -270,7 +270,7 @@ private actor LayoutNoInference: InferenceEngine {
                 host.rootView = AnyView(WorkflowGraphSurface(controller: controller, graph: graph, zoom: .constant(zoom), tool: .constant(.pointer), navigationRequest: .constant(nil), viewportInteractionLocked: .constant(false), viewContext: .init(projectID: controller.projectID, rootGraphID: controller.rootGraph?.id, bodyPath: []), pendingConnection: .constant(nil), selectedConnectionID: .constant(nil), readOnly: false, onPlan: { _,_ in }, portCenterObserver: { anchors = $0 })
                     .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale]))
                     .id("\(locale)-\(zoom)"))
-                for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+                try await host.waitForTestLayout()
                 let ports = descendants(host).compactMap { $0 as? WorkflowPortDragView }
                 let plates = descendants(host).compactMap { $0 as? WorkflowNodePlateView }.sorted { $0.convert(.zero, to: host).x < $1.convert(.zero, to: host).x }
                 try #require(plates.count == graph.nodes.count && !ports.isEmpty)
@@ -336,7 +336,7 @@ private actor LayoutNoInference: InferenceEngine {
             if collapsed { for node in nodes { controller.toggleCollapsed(node.id) } }
             for zoom: CGFloat in [1, 1.5] {
                 host.rootView = AnyView(WorkflowGraphSurface(controller: controller, graph: controller.graph, zoom: .constant(zoom), tool: .constant(.pointer), navigationRequest: .constant(nil), viewportInteractionLocked: .constant(false), viewContext: .init(projectID: controller.projectID, rootGraphID: controller.rootGraph?.id, bodyPath: []), pendingConnection: .constant(nil), selectedConnectionID: .constant(nil), readOnly: false, onPlan: { _,_ in }, nodeSizeObserver: { measured[$0] = $1 }))
-                for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+                try await host.waitForTestLayout()
                 let ports = descendants(host).compactMap { $0 as? WorkflowPortDragView }
                 let plates = descendants(host).compactMap { $0 as? WorkflowNodePlateView }.sorted { $0.convert(CGPoint.zero, to: host).x < $1.convert(CGPoint.zero, to: host).x }
                 try #require(plates.count == nodes.count)

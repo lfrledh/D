@@ -16,19 +16,23 @@ import Testing
         let host = NSHostingView(rootView: ChatMarkdownView(messageID: id, text: prefix,
             rawText: prefix, isStreaming: true))
         host.frame = .init(x: 0, y: 0, width: 240, height: 500)
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50))
+        try await host.waitForTestLayout {
+            descendants(host).contains { ($0 as? NSTextView)?.string == prefix }
+        }
         let native = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == prefix })
         #expect(native.isSelectable && !native.isEditable)
         let extended = prefix + "```swift\nlet value = 42\n"
         host.rootView = ChatMarkdownView(messageID: id, text: extended, rawText: extended, isStreaming: true)
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50))
+        try await host.waitForTestLayout {
+            descendants(host).contains { ($0 as? NSTextView)?.string == extended }
+        }
         let updated = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == extended })
         #expect(updated === native)
         #expect(updated.string.utf8.elementsEqual(extended.utf8))
         let selection = (extended as NSString).range(of: "👩🏽‍🎨")
         updated.setSelectedRange(selection)
         host.frame.size.width = 420
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
+        try await host.waitForTestLayout()
         #expect(updated.selectedRange() == selection)
         #expect((updated.string as NSString).substring(with: updated.selectedRange()) == "👩🏽‍🎨")
         #expect(updated.bounds.height > 0)
@@ -43,14 +47,14 @@ import Testing
             let message = ChatMessage(parentID: nil, role: role, text: text)
             let host = NSHostingView(rootView: ChatMessageContent(message: message, attempt: nil, onPreview: { _ in }))
             host.frame = .init(x: 0, y: 0, width: 320, height: 300)
-            host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50))
+            try await host.waitForTestLayout()
             let native = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == text })
             #expect(native.isSelectable && !native.isEditable)
             let selection = (text as NSString).range(of: "👩🏽‍🎨")
             native.setSelectedRange(selection)
             for width: CGFloat in [180, 420, 320] {
                 host.frame.size.width = width
-                host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
+                try await host.waitForTestLayout()
                 let current = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == text })
                 #expect(current === native)
                 #expect(current.selectedRange() == selection)
@@ -68,7 +72,7 @@ import Testing
         let host = NSHostingView(rootView: ChatSelectableText(text: text, pointSize: 17, color: .systemRed))
         func settle(_ width: CGFloat) async throws -> NSTextView {
             host.frame = .init(x: 0, y: 0, width: width, height: 1400)
-            host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50))
+            try await host.waitForTestLayout()
             return try #require(descendants(host).compactMap { $0 as? NSTextView }.first)
         }
         let narrow = try await settle(180), narrowHeight = narrow.bounds.height

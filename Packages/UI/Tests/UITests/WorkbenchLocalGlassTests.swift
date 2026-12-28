@@ -74,7 +74,7 @@ import UniformTypeIdentifiers
         var images: [[UInt8]] = []
         for blend in [0.0, 0.83, 1.0] {
             value.appearance?.backgroundTransparency = blend; try #require(state.update(value)); host.rootView = content()
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             let canvas = try #require(children(host).compactMap { $0 as? WorkbenchBackgroundNSView }.first { $0.isCanvas })
             #expect(canvas.legacyTitlebarBlend == nil && canvas.drawsGlass && window.isOpaque)
             #expect(state.preferences.appearance == value.resolvedAppearance)
@@ -275,7 +275,7 @@ import UniformTypeIdentifiers
             for height:CGFloat in [32,46] {
                 for open in [true,false] {
                     host.rootView=content(height:height,open:open)
-                    for _ in 0..<35 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for:.milliseconds(10)) }
+                    try await host.waitForTestLayout()
                     let surfaces=children(host).compactMap { $0 as? WorkbenchBackgroundNSView }
                         .filter { $0.surfaceGroup?.hasPrefix("sidebar:")==true && !$0.isHiddenOrHasHiddenAncestor }
                     let surface=try #require(surfaces.max { $0.bounds.width*$0.bounds.height < $1.bounds.width*$1.bounds.height })
@@ -313,12 +313,12 @@ import UniformTypeIdentifiers
             window.makeKeyAndOrderFront(nil)
             defer { window.contentView = nil; window.close() }
             func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
-            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             // Exercise the measured Quick slot before changing pages. These
             // are real hosting/hit-test coordinates, not a desktop gesture claim.
             for size in [CGSize(width: 1080, height: 680), CGSize(width: 1440, height: 900)] {
                 window.setContentSize(size)
-                for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+                try await host.waitForTestLayout()
                 let category = try NativeTabFixture.categories(in: host)
                 let slot = category.convert(category.bounds, to: nil)
                 let controlHost = try #require(window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost)
@@ -346,7 +346,7 @@ import UniformTypeIdentifiers
             // The Xcode UI test exercises the actual mode-button transition.
             host = NSHostingView(rootView: workspace.testingInitialEntry(.workflow))
             window.contentView = host
-            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             let region = try #require(children(host).compactMap { $0 as? WorkbenchWindowDragRegion.View }.first)
             // HIT-01 reserves the full top strip, including its 8 pt top inset.
             #expect(region.bounds.width == host.bounds.width)
@@ -486,7 +486,7 @@ import UniformTypeIdentifiers
         defer { window.contentView = nil; window.close() }
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         func settle() async throws {
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         try await settle()
         let before = children(host)
@@ -530,7 +530,7 @@ import UniformTypeIdentifiers
         defer { window.contentView = nil; window.close() }
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         func settle() async throws {
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         try await settle()
         let native = try #require(children(host).compactMap { $0 as? NSTextView }.first)
@@ -642,7 +642,7 @@ import UniformTypeIdentifiers
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         let before = children(host), surfaces = before.compactMap { $0 as? WorkbenchBackgroundNSView }
         try #require(!surfaces.isEmpty)
@@ -652,7 +652,7 @@ import UniformTypeIdentifiers
         preferences.appearance?.local?.strength = 1
         preferences.appearance?.readability?.amount = 0.65
         host.rootView = content()
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let after = children(host)
         #expect(inputs.allSatisfy { input in after.contains { $0 === input } })
         let updatedPanels = after.compactMap { $0 as? WorkbenchBackgroundNSView }
@@ -670,7 +670,7 @@ import UniformTypeIdentifiers
         parent.frame = CGRect(x: 0, y: 0, width: 800, height: 500)
         let parentWindow = NSWindow(contentRect: parent.frame, styleMask: [.titled], backing: .buffered, defer: false)
         parentWindow.isReleasedWhenClosed = false; parentWindow.contentView = parent
-        for _ in 0..<40 { parent.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await parent.waitForTestLayout()
         let child = NSHostingView(rootView: RetainedContentHost(content:
             Text("Nested sheet").padding(20).workbenchPanel().workbenchPresentation(), visible: true, identifier: "nested")
                 .environment(\.workbenchAppearanceState, state))
@@ -1118,7 +1118,7 @@ import UniformTypeIdentifiers
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         func descendants(_ view:NSView)->[NSView] { view.subviews.flatMap { [$0]+descendants($0) } }
-        func settle() async throws { for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for:.milliseconds(10)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         try await settle()
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let canvas = try #require(surfaces.first { $0.isCanvas }), owner = try #require(canvas.owner)
@@ -1189,7 +1189,7 @@ import UniformTypeIdentifiers
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
-        for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         let scroll = try #require(probe.enclosingScrollView)
         let scope = try #require(probe.interactionScope)
@@ -1223,7 +1223,7 @@ import UniformTypeIdentifiers
         #expect(wheel.takeReadyOffset(scope: scope, declaredLayout: original,
             contentSize: original.contentSize, viewport: size) == nil)
         // Let the real parent @State publish and the native document/clip catch up.
-        for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let ready = try #require(probe.wheelLayout(size))
         #expect(abs(ready.zoom - zoom) < 1e-10)
         let nativeAnchor = ready.rawPoint(screenPoint: mouse, offset: scroll.contentView.bounds.origin)
@@ -1279,7 +1279,7 @@ import UniformTypeIdentifiers
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
-        for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let canvas = try #require(surfaces.first { $0.isCanvas }), owner = try #require(canvas.owner)
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
@@ -1733,7 +1733,7 @@ import UniformTypeIdentifiers
         let host = NSHostingView(rootView:Text("Readable").frame(width:200,height:100).workbenchPanel()
             .modifier(WorkbenchCanvasModifier(state:state)).environment(\.chatDisplayPreferences,state.preferences))
         host.frame = CGRect(x:0,y:0,width:400,height:300)
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for:.milliseconds(10)) }
+        try await host.waitForTestLayout()
         func descendants(_ view:NSView)->[NSView] { view.subviews.flatMap { [$0]+descendants($0) } }
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let owner = try #require(surfaces.first { $0.isCanvas }?.owner)
@@ -1762,7 +1762,7 @@ extension WorkbenchLocalGlassTests {
         let main = NSWindow(contentRect: .init(x: 0,y: 0,width: 700,height: 500),styleMask: [.titled],backing: .buffered,defer: false)
         main.isReleasedWhenClosed = false; main.contentView = parent
         func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
-        func settle(_ v: NSView) async throws { for _ in 0..<20 { v.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) } }
+        func settle(_ v: NSView) async throws { try await v.waitForTestLayout() }
         try await settle(parent)
         let parentCanvas = try #require(descendants(parent).compactMap { $0 as? WorkbenchBackgroundNSView }.first { $0.isCanvas })
         let parentOwner = try #require(parentCanvas.owner); try #require(parentOwner.image != nil)
@@ -1793,12 +1793,12 @@ extension WorkbenchLocalGlassTests {
             host.rootView = content()
             try await waitForTestState(.seconds(1)) {
                 host.layoutSubtreeIfNeeded()
-                let live = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
-                    .filter { !$0.isCanvas && !$0.isGeometryOnly }
-                return !live.isEmpty && live.allSatisfy { abs($0.strength - strength) < 0.001 }
+                // The guide mounts its own canvas even when it has no child plates.
+                let live = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }.filter { !$0.isGeometryOnly }
+                return live.contains { $0 === canvas } && live.allSatisfy { abs($0.strength - strength) < 0.001 }
             }
             let current = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
-            #expect(current.contains { $0 === canvas } && owner.image === image)
+            #expect(current.contains { $0 === canvas } && owner.image === image && abs(canvas.strength - strength) < 0.001)
             #expect(current.filter { !$0.isCanvas && !$0.isGeometryOnly }.allSatisfy { abs($0.strength - strength)<0.001 })
             #expect(descendants(host).contains { $0 === input } && input.stringValue == "用户说明 / Save")
         }

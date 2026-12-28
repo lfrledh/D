@@ -129,7 +129,7 @@ struct WorkflowCaptureRecoveryTests {
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        for _ in 0..<40 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(host.fittingSize.width <= 1100)
         let contextID = try #require(session.audio?.contextID)
         let documentID = model.activeDocumentID

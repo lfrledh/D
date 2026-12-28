@@ -97,7 +97,12 @@ PLIST
   foreground() {
     local log="$DEVELOPMENT_ROOT/Logs/$1" code=0; shift
     "$HOST" "$@" > "$log" 2>&1 & local host=$!
-    sleep 0.5; open "${HOST%/Contents/*}"
+    # The host requests activation itself and refuses to run without it. A
+    # LaunchServices error on the extra activation must not orphan that process.
+    sleep 0.5
+    if kill -0 "$host" 2>/dev/null && ! open "${HOST%/Contents/*}"; then
+      echo "Activation request failed. Checking the foreground host result ($host)." >&2
+    fi
     wait "$host" || code=$?
     LOGS+=("$log")
     [ "$code" -ne 3 ] || fail "前台宿主没有取得前台。请保持屏幕解锁、不要切换应用，然后重跑。"
