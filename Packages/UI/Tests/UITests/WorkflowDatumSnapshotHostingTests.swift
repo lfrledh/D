@@ -11,6 +11,7 @@ private final class SnapshotFixture {
     var number: WorkflowDatum? = .number(73, unit: nil)
     var text: WorkflowDatum? = .text("保留 é 👩🏽‍🎨 草稿")
     var progress = 0
+    @ObservationIgnored var appliedProgress = 0
     init(_ result: WorkflowDatum) { self.result = result }
 }
 
@@ -23,6 +24,7 @@ private struct SnapshotHarness: View {
             WorkflowDatumEditor(value: $fixture.number)
             WorkflowDatumEditor(value: $fixture.text)
             Text(String(fixture.progress))
+                .onChange(of: fixture.progress) { _, value in fixture.appliedProgress = value }
         }
     }
 }
@@ -33,13 +35,6 @@ private struct SnapshotHarness: View {
 struct WorkflowDatumSnapshotHostingTests {
     private func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
-    }
-
-    private func settle(_ host: NSView) async throws {
-        for _ in 0..<12 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(15))
-        }
     }
 
     private func numbers(_ host: NSView) -> [String] {
@@ -73,7 +68,7 @@ struct WorkflowDatumSnapshotHostingTests {
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("1.0") }
         #expect(numbers(host).contains("1.0"))
         let number = try #require(descendants(host).compactMap { $0 as? NSTextField }.first { $0.stringValue == "73.0" })
         number.stringValue = "-"
@@ -83,7 +78,7 @@ struct WorkflowDatumSnapshotHostingTests {
         let selection = NSRange(location: 0, length: 2)
         text.setSelectedRange(selection)
         fixture.result = .number(2, unit: nil); fixture.progress += 1
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("2.0") }
         #expect(numbers(host).contains("2.0") && !numbers(host).contains("1.0"))
         #expect(number.stringValue == "-")
         #expect(descendants(host).contains { $0 === number })
@@ -91,7 +86,7 @@ struct WorkflowDatumSnapshotHostingTests {
         #expect(descendants(host).contains { $0 === text })
         #expect(window.firstResponder === text && text.selectedRange() == selection)
         fixture.result = .text("新类型的结果")
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("新类型的结果") }
         #expect(descendants(host).compactMap { $0 as? NSTextView }.contains { $0.string == "新类型的结果" })
         #expect(number.stringValue == "-" && window.firstResponder === text && text.selectedRange() == selection)
     }
@@ -107,14 +102,14 @@ struct WorkflowDatumSnapshotHostingTests {
         let fixture = SnapshotFixture(value(11, ["Before-A", "Before-B"]))
         let host = NSHostingView(rootView: SnapshotHarness(fixture: fixture))
         host.frame = CGRect(x: 0, y: 0, width: 750, height: 1100)
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("11.0") }
         #expect(numbers(host).contains("11.0"))
         fixture.result = value(22, ["After-A", "After-B"])
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("22.0") }
         #expect(numbers(host).contains("22.0") && !numbers(host).contains("11.0"))
         // The same field can change schema while the native read-only reader stays mounted.
         fixture.result = .record(schema: [.init("choice", .number(unit: nil))], fields: ["choice": .number(33, unit: nil)])
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("33.0") }
         #expect(numbers(host).contains("33.0") && !numbers(host).contains("22.0"))
     }
 
@@ -123,13 +118,19 @@ struct WorkflowDatumSnapshotHostingTests {
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let host = NSHostingView(rootView: SnapshotHarness(fixture: fixture).environment(\.dLanguageStore, language))
         host.frame = CGRect(x: 0, y: 0, width: 750, height: 700)
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains("只读结果保持选择") }
         let text = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == "只读结果保持选择" })
         let selection = NSRange(location: 0, length: 2); text.setSelectedRange(selection)
+        let reader = try #require(text.enclosingScrollView)
+        let width = reader.contentSize.width
+        try #require(width > 0)
         fixture.result = .text("只读结果保持选择"); fixture.progress += 1
         host.frame.size.width = 580
         try language.select("en")
-        try await settle(host)
+        try await host.waitForTestLayout {
+            host.bounds.width == 580 && fixture.appliedProgress == 1 &&
+                reader.contentSize.width > 0 && reader.contentSize.width < width
+        }
         #expect(descendants(host).contains { $0 === text })
         #expect(text.selectedRange() == selection)
     }
@@ -137,7 +138,7 @@ struct WorkflowDatumSnapshotHostingTests {
         let value = WorkflowDatum.record(schema: [.init("title", .text)], fields: ["title": .text("原文 👩🏽‍🎨")])
         let host = NSHostingView(rootView: WorkflowDatumSnapshotView(value: value))
         host.frame = CGRect(x: 0, y: 0, width: 600, height: 400)
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains { $0.contains("原文 👩🏽‍🎨") } }
         let readers = descendants(host).compactMap { $0 as? NSTextView }
         #expect(readers.count == 1)
         #expect(readers.allSatisfy { !$0.isEditable && $0.isSelectable && !$0.drawsBackground })
@@ -174,11 +175,11 @@ struct WorkflowDatumSnapshotHostingTests {
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let host = NSHostingView(rootView: SnapshotHarness(fixture: fixture).environment(\.dLanguageStore, language))
         host.frame = CGRect(x: 0, y: 0, width: 750, height: 700)
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains { $0.contains("原文 preserved") } }
         let reader = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.string.contains("原文 preserved") })
         reader.setSelectedRange((reader.string as NSString).range(of: "原文 preserved"))
         try language.select("en");fixture.progress += 1
-        try await settle(host)
+        try await host.waitForTestLayout { reader.string.contains("Required") }
         #expect(descendants(host).contains { $0 === reader })
         #expect((reader.string as NSString).substring(with: reader.selectedRange()) == "原文 preserved")
         #expect(reader.string.contains("Text") && reader.string.contains("Required"))
@@ -190,11 +191,11 @@ struct WorkflowDatumSnapshotHostingTests {
         let language = UILanguageStore(preferredLanguages: ["en"])
         let host = NSHostingView(rootView: WorkflowDatumSnapshotView(value: value).environment(\.dLanguageStore, language))
         host.frame = CGRect(x: 0, y: 0, width: 600, height: 400)
-        try await settle(host)
+        try await host.waitForTestLayout { numbers(host).contains { $0.contains("SAME") } }
         let reader = try #require(descendants(host).compactMap { $0 as? NSTextView }.first)
         reader.setSelectedRange((reader.string as NSString).range(of: "SAME"))
         try language.select("zh-Hans")
-        try await settle(host)
+        try await host.waitForTestLayout { reader.string == WorkflowDatumSnapshotText.render(value, language: language) }
         #expect(reader.selectedRange() == (reader.string as NSString).range(of: "SAME"))
         let first: WorkflowDataSchema = .record([.init("a", .text)])
         let second: WorkflowDataSchema = .record([.init("b", .number(unit: nil), required: false)])

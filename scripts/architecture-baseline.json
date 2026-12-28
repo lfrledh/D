@@ -20,8 +20,8 @@
     "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5758,
     "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2694,
     "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1905,
-    "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2620,
-    "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2051,
+    "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2228,
+    "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2050,
     "Packages/UI/Tests/UITests/WorkbenchLocalGlassTests.swift": 1979,
     "Packages/UI/Tests/UITests/WorkflowWorkspacePresentationTests.swift": 2230
   },

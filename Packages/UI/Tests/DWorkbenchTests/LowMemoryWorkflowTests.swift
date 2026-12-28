@@ -101,12 +101,12 @@ struct LowMemoryWorkflowTests {
         let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 50), decideLowMemory: { try await owner.decide($0) })
         let request = InferenceRequest(model: .init(directory: URL(fileURLWithPath: "/fixture")), input: .text(.init(prompt: "fixture")), loadingSelection: .automatic)
         let first = try await runtime.submit(request, backendID: "memory.fixture")
-        try await waitForTestState(.milliseconds(500), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pending != nil }
+        try await waitForTestState(polls: 500, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pending != nil }
         let old = try #require(owner.pending)
         let second = try await runtime.submit(.init(model: request.model, input: request.input, loadingSelection: .automatic), backendID: "memory.fixture")
         await first.cancel()
         #expect(await first.outcome() == .cancelled)
-        try await waitForTestState(.milliseconds(500), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pending != nil && owner.pending?.id != old.id }
+        try await waitForTestState(polls: 500, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pending != nil && owner.pending?.id != old.id }
         let next = try #require(owner.pending)
         #expect(next.id != old.id && owner.preference == .ask)
         #expect(!owner.resolve(proposalID: old.id, entryToken: old.entryToken, allow: true, remember: true))
@@ -154,7 +154,7 @@ struct LowMemoryWorkflowTests {
         let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
         try service.beginPlan()
         let task = Task { try await service.executeCall(context) }
-        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
+        try await waitForTestState(polls: 1000, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
         let proposal = try #require(owner.pendingPressureRetry)
         #expect(await backend.calls == 1)
         #expect(await backend.releases == 1)
@@ -204,7 +204,7 @@ struct LowMemoryWorkflowTests {
         let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
         try service.beginPlan()
         let task = Task { try await service.executeCall(context) }
-        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
+        try await waitForTestState(polls: 1000, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
         let proposal = try #require(owner.pendingPressureRetry)
         let plans = await backend.planned
         let sealed = try #require(plans.first)
@@ -253,7 +253,7 @@ struct LowMemoryWorkflowTests {
         quick.setAttempts(3, draftID: draft.id)
         try #require(quick.draft?.attempts == 3 && quick.canStart)
         quick.start()
-        try await waitForTestState(.milliseconds(3000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
+        try await waitForTestState(polls: 3000, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
         let proposal = try #require(owner.pendingPressureRetry)
         #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: false))
         await quick.waitForCompletion()
@@ -306,7 +306,7 @@ struct LowMemoryWorkflowTests {
         let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
         try service.beginPlan()
         let task = Task { try await service.executeCall(context) }
-        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
+        try await waitForTestState(polls: 1000, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
         let proposal = try #require(owner.pendingPressureRetry)
         #expect(proposal.request.id == context.stepID && proposal.record.executionStarted == false)
         #expect(await backend.calls == 0)
@@ -334,7 +334,7 @@ struct LowMemoryWorkflowTests {
         try chat.updateConfiguration(node(), sessionID: sessionID)
         try chat.updateDraft("Keep exact question", sessionID: sessionID)
         try await chat.send(sessionID: sessionID)
-        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
+        try await waitForTestState(polls: 1000, poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.pendingPressureRetry != nil }
         let proposal = try #require(owner.pendingPressureRetry)
         let attemptID = try #require(chat.selectedSession?.attempts.last?.id)
         let partial = try #require(try await store.workflowAssets(forStepID: attemptID).first)

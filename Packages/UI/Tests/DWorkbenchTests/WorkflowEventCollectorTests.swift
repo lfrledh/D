@@ -224,14 +224,14 @@ private actor StopPrefixBackend: InferenceBackend {
                 Task { await backend.permitRelease(); await service.cancel() }
             }
         }
-        try await waitForTestState(.milliseconds(2000), onTimeout: { Issue.record($0) }) { await backend.sent }
+        try await waitForTestState(polls: 400, onTimeout: { Issue.record($0) }) { await backend.sent }
         #expect(await backend.sent)
         if thoughtOnly {
             #expect(sizes.count >= 2 && sizes == sizes.sorted())
             #expect(service.streamedTextCharacterCount == 0)
         } else { #expect(sizes.isEmpty) }
         let stopping = Task { await service.cancel() }
-        try await waitForTestState(.milliseconds(2000), onTimeout: { Issue.record($0) }) { await backend.releaseEntered }
+        try await waitForTestState(polls: 400, onTimeout: { Issue.record($0) }) { await backend.releaseEntered }
         #expect(await backend.releaseEntered)
         #expect(terminal == nil)
         #expect(await runtime.snapshot().activeRunID != nil)

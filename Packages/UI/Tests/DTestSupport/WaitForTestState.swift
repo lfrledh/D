@@ -27,6 +27,26 @@ public func waitForTestState(
     }
 }
 
+/// Tests for actor handoffs originally count opportunities to observe the
+/// state. A loaded executor may be unscheduled for the entire nominal delay.
+/// Do not use poll counts for deadlines, latency, or timeout contracts.
+public func waitForTestState(
+    polls: Int, poll: Duration = .milliseconds(5),
+    file: StaticString = #fileID, line: UInt = #line,
+    onTimeout: (TestStateTimeout) throws -> Void = { throw $0 },
+    isolation: isolated (any Actor)? = #isolation,
+    until observed: () async throws -> Bool
+) async throws {
+    precondition(polls > 0 && poll > .zero)
+    let clock = ContinuousClock()
+    for sample in 0...polls {
+        try Task.checkCancellation()
+        if try await observed() { return }
+        if sample < polls { try await clock.sleep(for: poll) }
+    }
+    try onTimeout(TestStateTimeout(description: "\(file):\(line) — condition unmet after the initial check and \(polls) retries at \(poll)"))
+}
+
 /// A slow test transport never answers by itself. Cancellation terminates the
 /// suspended iterator immediately. Its deadline is a fixture error, not a
 /// synthetic cancellation, a network response or a successful preparation.

@@ -385,8 +385,6 @@ struct ChatMessageClarityTests {
         let previousPolicy = app.activationPolicy()
         app.setActivationPolicy(.regular)
         defer { app.setActivationPolicy(previousPolicy) }
-        // Let LaunchServices acknowledge the policy before asking for focus.
-        try await Task.sleep(for: .milliseconds(120))
         let window = NSWindow(contentRect: .init(x: 40, y: 40, width: 320, height: 160),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let other = NSWindow(contentRect: .init(x: 400, y: 40, width: 320, height: 160),
@@ -406,6 +404,7 @@ struct ChatMessageClarityTests {
         focus.registerField(input)
         focus.registerButton(button)
         HostingControlClick.presentKeyWindow(window)
+        try await host.waitForTestLayout { app.isActive && window.isKeyWindow && input.window === window }
         try #require(window.isKeyWindow)
         try #require(window.makeFirstResponder(input))
         let editor = try #require(input.currentEditor() as? NSTextView)

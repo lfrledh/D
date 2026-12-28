@@ -560,7 +560,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         service.languageReasoningChanged = { _, active in #expect(!active) }
         try service.beginPlan()
         let task = Task { try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:])) }
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { await engine.ready }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { await engine.ready }
         guard await engine.ready else {
             task.cancel()
             _ = await task.result
@@ -585,7 +585,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         node.parameters["modelID"] = .text("text:fixture")
         try chat.updateConfiguration(node, sessionID: owner)
         try await chat.send(sessionID: owner)
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { await engine.ready }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { await engine.ready }
         try #require(await engine.ready)
         return (chat, owner, other)
     }
@@ -600,7 +600,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         let (chat, owner, _) = try await startPreviewChat(store: store, service: service, engine: engine)
         await engine.think()
         await engine.send("answer")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { chat.selectedSession?.attempts.last?.answerBody == "answer" }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { chat.selectedSession?.attempts.last?.answerBody == "answer" }
         let first = try #require(chat.selectedSession?.attempts.last)
         try #require(first.answerBody == "answer" && first.status == .running)
         let leaf = try #require(chat.selectedSession?.selectedLeafID)
@@ -643,11 +643,11 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         late(UUID(), "wrong request")
         #expect(first.text.isEmpty)
         await engine.think("first")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { !first.text.isEmpty }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { !first.text.isEmpty }
         #expect(first.text == "first")
         try chat.selectSession(other)
         await engine.think("第二")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { first.text != "first" }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { first.text == "first第二" }
         #expect(first.text == "first第二")
         #expect(chat.selectedSession?.attempts.isEmpty == true)
         try await chat.flush()
@@ -666,7 +666,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         #expect(chat.selectedSession?.attempts.last?.response?.finalText == nil)
 
         try await chat.regenerate(attempt.userMessageID, sessionID: owner)
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { await engine.ready }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { await engine.ready }
         try #require(await engine.ready)
         let second = chat.thoughtPreview
         let secondID = try #require(chat.activeAttemptID)
@@ -675,13 +675,13 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         late(secondID, "wrong owner")
         #expect(second.text.isEmpty)
         await engine.think("new")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { !second.text.isEmpty }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { !second.text.isEmpty }
         #expect(second.text == "new" && first.text.isEmpty)
         await engine.send("\n\n")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { chat.selectedSession?.attempts.last?.rawText == "\n\n" }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { chat.selectedSession?.attempts.last?.rawText == "\n\n" }
         #expect(chat.selectedSession?.attempts.last?.rawText == "\n\n" && chat.displayPhase == .reasoning)
         await engine.send("answer")
-        try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { chat.displayPhase != .reasoning }
+        try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { chat.displayPhase != .reasoning }
         #expect(chat.selectedSession?.attempts.last?.rawText == "\n\nanswer" && chat.displayPhase != .reasoning)
         service.languageThoughtPreviewChanged(secondID, "late after body")
         #expect(second.text == "new")
@@ -715,16 +715,16 @@ private actor PreviewCloseoutEngine: InferenceEngine {
             service.languagePreviewChanged = { received.append(($0, $1)) }
             try service.beginPlan()
             let task = Task { try await service.executeCall(.init(node: node, stepID: id, inputs: [:])) }
-            try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { await engine.ready }
+            try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { await engine.ready }
             guard await engine.ready else { task.cancel(); Issue.record("No submitted run"); continue }
             if end == "success" {
                 await engine.think()
-                try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { reasoning.last == true }
+                try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { reasoning.last == true }
                 #expect(reasoning == [true])
                 #expect(received.allSatisfy { $0.1.isEmpty })
             }
             if end != "empty" { await engine.send("你好🌍") }
-            if end != "empty" { try await waitForTestState(.milliseconds(2500), onTimeout: { Issue.record($0) }) { received.last?.1 == "你好🌍" } }
+            if end != "empty" { try await waitForTestState(polls: 500, onTimeout: { Issue.record($0) }) { received.last?.1 == "你好🌍" } }
             #expect(received.last?.0 == id && received.last?.1 == (end == "empty" ? "" : "你好🌍"))
             #expect((try await store.workflowState().archive?.assets ?? []).isEmpty)
             if end == "success" { #expect(reasoning == [true, false]) }

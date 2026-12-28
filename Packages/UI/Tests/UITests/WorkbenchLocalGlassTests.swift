@@ -1494,7 +1494,7 @@ import UniformTypeIdentifiers
             let raw = try #require(owner.image)
             owner.setSyntheticGlassSource(try #require(WorkbenchLocalRenderer.blur(raw)))
         }
-        for _ in 0..<5 { window.contentView?.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await root.waitForTestLayout { !owner.readability.effect(for: front).patches.isEmpty }
         let counts = [inside,outside,root].map(\.geometryInvalidationCount)
         let before = owner.drawCount
         #expect(!owner.readability.effect(for:front).patches.isEmpty)

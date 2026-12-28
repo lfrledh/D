@@ -1769,8 +1769,7 @@ extension ModelLibraryPresentationTests {
             #expect(completions == 0)
             #expect((await library.snapshot()).records == before.records)
             host.rootView = AnyView(EmptyView())
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
+            try await host.waitForTestLayout()
             window.contentView = nil
         }
         #expect(try Data(contentsOf: source.appendingPathComponent("weights.bin")) == bytes)
