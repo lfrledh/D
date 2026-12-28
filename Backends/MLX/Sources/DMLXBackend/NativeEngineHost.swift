@@ -18,10 +18,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     public let declarations: [EngineDeclaration]
 
     static func catalog(id: String, mode: EngineRegistration.Mode = .native) throws -> (EngineRegistration, [EngineDeclaration]) {
-        guard let url = Bundle.module.url(forResource: "engine-catalog", withExtension: "json") else {
-            throw InferenceFailure.unknownBackend(id)
-        }
-        let catalog = try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
+        let catalog = try SignedEngineIndex.catalog.get()
         guard let row = catalog.engines.first(where: { $0.id == id && $0.mode == mode }) else {
             throw InferenceFailure.unknownBackend(id)
         }

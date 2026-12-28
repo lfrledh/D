@@ -1,0 +1,53 @@
+import DInference
+@testable import DCompiledEngines
+import DMLXBackend
+import Foundation
+import Testing
+
+struct CompiledRegistrationTests {
+    @Test func signedIndexHasOneImplementationPerEntry() throws {
+        let catalog = try SignedEngineIndex.catalog.get()
+        let entries = try CompiledEngines.entries()
+        #expect(!entries.isEmpty)
+        #expect(entries.map(\.registration) == catalog.engines)
+        #expect(Set(entries.flatMap(\.models).map(\.id)) == Set(catalog.models.map(\.id)))
+        let deployments = entries.compactMap { $0.implementation.package?.directory }
+        #expect(Set(deployments).count == deployments.count)
+        let implementations = entries.map(\.implementation)
+        let first = try #require(implementations.first)
+        #expect(throws: InferenceFailure.self) {
+            try CompiledEngines.entries(for: catalog, factories: [first] + implementations)
+        }
+        #expect(throws: InferenceFailure.self) {
+            try CompiledEngines.entries(for: catalog, factories: Array(implementations.dropFirst()))
+        }
+    }
+
+    @Test func missingOrDuplicateFactoriesAreIsolatedWhenOpeningAProject() throws {
+        let catalog = try SignedEngineIndex.catalog.get()
+        let entries = try CompiledEngines.entries()
+        let implementations = entries.map(\.implementation)
+        for missing in implementations {
+            for supplied in [implementations.filter({ $0.engineID != missing.engineID }), implementations + [missing]] {
+                var failures = [String]()
+                let rest = try CompiledEngines.entries(for: catalog, factories: supplied) { failures.append($0) }
+                #expect(failures == [missing.engineID])
+                #expect(rest.map(\.registration) == catalog.engines.filter { $0.id != missing.engineID })
+            }
+        }
+    }
+
+    @Test func removingAnyImplementationWithItsModelsLeavesOtherBindingsUnchanged() throws {
+        let entries = try CompiledEngines.entries()
+        for removed in entries {
+            let others = entries.filter { $0.registration.id != removed.registration.id }
+            let models = others.flatMap(\.models)
+            let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey)
+                + models.flatMap { $0.tasks.flatMap { $0.parameters.map(\.helpKey) } })
+            let reduced = try EngineCatalog(engines: others.map(\.registration), models: models, languageKeys: keys)
+            let installed = try CompiledEngines.entries(for: reduced, factories: others.map(\.implementation))
+            #expect(installed.map(\.registration) == others.map(\.registration))
+            #expect(installed.flatMap(\.models) == models)
+        }
+    }
+}

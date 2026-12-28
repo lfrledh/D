@@ -2,6 +2,7 @@ import AppKit
 import DWorkbench
 import DInference
 import DMLXBackend
+import DCompiledEngines
 import Foundation
 import Observation
 import OSLog
@@ -256,82 +257,46 @@ final class WorkbenchBootstrap {
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("VideoProcessAccess", isDirectory: true)
             let resources = Bundle.main.resourceURL
-            // Each family has its own immutable tree. Only access-directory setup
-            // is shared. Join the six checks before exposing any backend.
-            let accessSetup = NSLock()
-            @MainActor func scan(_ family: BundledAudioEngine.Family, _ directory: URL,
-                      _ code: String = "app.engine.audioUnavailable") async throws
-                -> (engine: BundledAudioEngine?, issue: DIssue?) {
-                try Task.checkCancellation()
-                let job = Task.detached(priority: .userInitiated) {
-                    let resolution: Result<BundledAudioEngine?, Error>
-                    do {
-                        if let resources {
-                            resolution = .success(try await BundledAudioEngine.resolveForStartup(
-                                resourceDirectory: resources, family: family))
-                        } else {
-                            resolution = .success(nil)
-                        }
-                    } catch {
-                        resolution = .failure(error)
-                    }
-                    return Self.prepareAudioEngine(failureCode: code, resolve: { try resolution.get() }, prepareAccess: {
-                        try accessSetup.withLock {
-                            try Task.checkCancellation()
-                            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                attributes: [.posixPermissions: 0o700])
-                        }
-                    })
-                }
-                let value = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-                checkpoint("checked-" + String(describing: family))
-                try Task.checkCancellation()
-                guard !isTerminating else { throw CancellationError() }
-                return value
-            }
+            let quickURL = libraryDirectory.deletingLastPathComponent()
+                .appendingPathComponent(ProjectPackageFormat.quickFilename, isDirectory: true)
             checkpoint("checking")
             checkingEngines = true
             defer { checkingEngines = false }
-            async let audio = scan(.stableAudio, accessRoot)
-            async let music = scan(.mrt2Music, accessRoot)
-            async let ace = scan(.aceMusic, accessRoot)
-            async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
-            async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
-            async let pitch = scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
-            let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
-                = try await (audio, music, ace, video, external, pitch)
+            let resolved = try await Self.resolvePackages(directory: resources, audio: accessRoot, video: videoAccessRoot)
             let temporaryCleanupPending = await temporaryRecovery
             try Task.checkCancellation()
             guard !isTerminating else { throw CancellationError() }
             checkingEngines = false
             checkpoint("engines")
-            let engine = availability.engine
-            let musicEngine = musicAvailability.engine
-            let videoEngine = videoAvailability.engine
-            audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
-            videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
             var conversions = ModelConversionTable()
-            if let videoEngine, let script = videoEngine.preparationScript {
-                let preparer = try WanModelPreparation(configuration: .init(pythonExecutable: videoEngine.pythonExecutable,
-                    providerScript: script, accessBootstrapRoot: videoAccessRoot))
-                try conversions.register(engineID: WanModelPreparation.engineID) { selected, source, destination in
-                    try videoEngine.confirmUnchanged()
-                    try await preparer.prepare(modelID: selected.id, revision: selected.revision, source: source, destination: destination)
+            var pendingResources: [String: EngineResources] = [:]
+            audioEngineIssues = []
+            videoEngineIssues = []
+            for package in resolved {
+                let id = package.entry.registration.id
+                checkpoint("checked-" + id)
+                var issue = package.issue
+                if let resources = package.resources {
+                    pendingResources[resources.package.directory] = resources
+                    do {
+                        if let converter = try package.entry.implementation.conversion(resources: resources, workspace: quickURL) {
+                            try conversions.register(engineID: id) { selected, source, destination in
+                                try await converter(selected.id, selected.revision, source, destination)
+                            }
+                        } else if !package.entry.registration.converters.isEmpty {
+                            throw InferenceFailure.unknownBackend(id)
+                        }
+                    } catch is CancellationError { throw CancellationError() }
+                    catch {
+                        issue = .init(error.localizedDescription, code: package.failureCode, arguments: DIssue.causeArguments(for: error))
+                    }
+                }
+                if let issue {
+                    if package.isVideo { videoEngineIssues.append(issue) }
+                    else { audioEngineIssues.append(issue) }
                 }
             }
-            let quickURL = libraryDirectory.deletingLastPathComponent()
-                .appendingPathComponent(ProjectPackageFormat.quickFilename, isDirectory: true)
-            if let engine = aceAvailability.engine, let script = engine.preparationScript {
-                let preparer = try ACEModelPreparation(configuration: .init(pythonExecutable: engine.pythonExecutable,
-                    providerScript: script,
-                    modelManifest: engine.modelManifest, vendorDirectory: engine.vendorDirectory,
-                    reusablePreparationRoot: quickURL.appendingPathComponent("Tasks/PreparedACE-F32-v1"),
-                    accessBootstrapRoot: accessRoot))
-                try conversions.register(engineID: ACEModelPreparation.engineID) { selected, source, destination in
-                    try engine.confirmUnchanged()
-                    try await preparer.prepare(modelID: selected.id, revision: selected.revision, source: source, destination: destination)
-                }
-            }
+            let packages = pendingResources
             let library: ModelLibrary
             openingLibrary = true
             #if DEBUG
@@ -358,9 +323,7 @@ final class WorkbenchBootstrap {
                 let decisions = lowMemoryDecisions
                 self.model = WorkbenchModel(sessionFactory: { artifactDirectory in
                     let created = try await AppSessionFactory.makeSession(artifactDirectory: artifactDirectory,
-                        bundledAudioEngine: engine, bundledMusicEngine: musicEngine,
-                        audioAccessRoot: accessRoot, bundledVideoEngine: videoEngine,
-                        videoAccessRoot: videoAccessRoot, bundledPitchEngine: pitchAvailability.engine, bundledExternalVideoEngine: externalVideoAvailability.engine, bundledACEEngine: aceAvailability.engine, modelLibrary: library, lowMemoryDecisions: decisions)
+                        packages: packages, modelLibrary: library, lowMemoryDecisions: decisions)
                     let validator = Self.downloadPreparedValidator(created)
                     await library.configureDownloadPreparation(validate: validator)
                     await MainActor.run { observer.preparedValidator = validator }
@@ -382,10 +345,7 @@ final class WorkbenchBootstrap {
             }
             checkpoint("project")
             let shared = try await AppSessionFactory.makeSession(artifactDirectory: quickStore.artifactDirectory,
-                bundledAudioEngine: engine,
-                bundledMusicEngine: musicEngine, audioAccessRoot: accessRoot,
-                bundledVideoEngine: videoEngine, videoAccessRoot: videoAccessRoot,
-                bundledPitchEngine: pitchAvailability.engine, bundledExternalVideoEngine: externalVideoAvailability.engine, bundledACEEngine: aceAvailability.engine, modelLibrary: library, lowMemoryDecisions: lowMemoryDecisions)
+                packages: packages, modelLibrary: library, lowMemoryDecisions: lowMemoryDecisions)
             checkpoint("services")
             let borrowed = shared.borrowed(artifactStore: quickStore)
             let quickModel = WorkbenchModel(sessionFactory: { _ in borrowed }, settings: settings,
@@ -525,6 +485,57 @@ final class WorkbenchBootstrap {
     #endif
 
     /// Audio deployment failure must leave projects and other modalities available.
+    private struct PackageResolution: Sendable {
+        let entry: CompiledEngines.Entry
+        let resources: EngineResources?
+        let issue: DIssue?
+        let failureCode: String
+        let isVideo: Bool
+    }
+
+    // Resolve the immutable bundles concurrently, serializing permission-root
+    // setup only. The order of completion never selects a different engine.
+    nonisolated private static func resolvePackages(directory: URL?, audio: URL, video: URL) async throws -> [PackageResolution] {
+        let accessSetup = NSLock()
+        return try await withThrowingTaskGroup(of: PackageResolution.self) { group in
+            for entry in try CompiledEngines.entries(rejected: { NSLog("D rejected engine registration %@", $0) }) {
+                guard let family = entry.implementation.package else { continue }
+                group.addTask {
+                    try Task.checkCancellation()
+                    let tasks = entry.registration.tasks
+                    let isVideo = tasks.contains(.video)
+                    let root = isVideo ? video : audio
+                    let code = isVideo
+                        ? (entry.models.contains { $0.executionNamespace != nil } ? "app.engine.externalVideoUnavailable" : "app.engine.videoUnavailable")
+                        : (tasks.contains(.pitch) ? "app.engine.pitchUnavailable" : "app.engine.audioUnavailable")
+                    let resolution: Result<BundledAudioEngine?, Error>
+                    do {
+                        if let directory {
+                            resolution = .success(try await BundledAudioEngine.resolveForStartup(
+                                resourceDirectory: directory, family: family))
+                        } else { resolution = .success(nil) }
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { resolution = .failure(error) }
+                    let value = prepareAudioEngine(failureCode: code, resolve: { try resolution.get() }, prepareAccess: {
+                        try accessSetup.withLock {
+                            try Task.checkCancellation()
+                            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+                        }
+                    })
+                    try Task.checkCancellation()
+                    let absent = value.engine == nil && entry.models.contains(where: \.offered)
+                    let issue = value.issue ?? (absent ? DIssue(entry.registration.id, code: code) : nil)
+                    return .init(entry: entry, resources: value.engine?.resources(at: root), issue: issue,
+                                 failureCode: code, isVideo: isVideo)
+                }
+            }
+            var resolved: [PackageResolution] = []
+            for try await entry in group { resolved.append(entry) }
+            return resolved.sorted { $0.entry.registration.id < $1.entry.registration.id }
+        }
+    }
+
     nonisolated static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
                                    prepareAccess: () throws -> Void)
         -> (engine: BundledAudioEngine?, issue: DIssue?) {

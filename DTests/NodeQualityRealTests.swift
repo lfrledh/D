@@ -44,10 +44,7 @@ struct NodeQualityRealTests {
         var controller: WorkflowController?
         do {
             let session = try await AppSessionFactory.makeSession(artifactDirectory: store.artifactDirectory,
-                bundledMusicEngine: kind == .music ? engine : nil,
-                audioAccessRoot: kind == .music ? access : nil,
-                bundledVideoEngine: kind == .video ? engine : nil,
-                videoAccessRoot: kind == .video ? access : nil)
+                packages: testPackages([engine], at: access))
             runtime = session
             let reference: ModelReference
             let backend: String

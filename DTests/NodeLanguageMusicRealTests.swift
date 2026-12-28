@@ -125,7 +125,7 @@ struct NodeLanguageMusicRealTests {
 
         let store = try await ProjectStore.create(at: project, name: "Real E03 music")
         let runtime = try await AppSessionFactory.makeSession(artifactDirectory: store.artifactDirectory,
-            bundledMusicEngine: musicEngine, audioAccessRoot: access, bundledPitchEngine: pitchEngine)
+            packages: testPackages([musicEngine, pitchEngine], at: access))
         let started = Date()
         do {
             let validator = try #require(runtime.validateMusicModel)

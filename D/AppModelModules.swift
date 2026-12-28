@@ -1,5 +1,7 @@
 import DInference
 import DMLXBackend
+import DCompiledEngines
+import UI
 import DWorkbench
 import Foundation
 
@@ -69,55 +71,143 @@ struct AppModelModules: Sendable {
         }
         return result
     }
-    let primaryImage: MLXImageBackend
-    let primaryText: MLXTextBackend
-    let adapters: [WorkflowModelAdapter]
-    let backends: [any InferenceBackend]
-    let cleanup: @Sendable () async throws -> Void
+    typealias Validation = @Sendable (URL) async throws -> ModelReference
+    struct Endpoint<Capability: Sendable>: Sendable {
+        let id: String
+        let capability: Capability
+        let validate: Validation
+    }
+    private(set) var image: Endpoint<ImageExecutionCapability>?
+    private(set) var text: Endpoint<TextExecutionCapability>?
+    private(set) var video: Endpoint<VideoExecutionCapability>?
+    private(set) var audio: Endpoint<AudioExecutionCapability>?
+    private(set) var music: Endpoint<AudioExecutionCapability>?
+    private(set) var pitchID: String?
+    private(set) var adapters: [WorkflowModelAdapter] = []
+    private(set) var videoAdapters: [WorkflowVideoAdapter] = []
+    private(set) var backends: [any InferenceBackend] = []
+    private var cleanups: [@Sendable () async throws -> Void] = []
 
-    static func assemble(artifactDirectory: URL, stages: BackendStageMonitor) throws -> Self {
-        let backend = try MLXImageBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .scalableKlein4B),
-                                         observer: { await stages.record($0) })
-        let textBackend = try MLXTextBackend(configuration: .init(maximumPromptTokens: 32768, maximumOutputTokens: 8192), observer: { await stages.record($0) })
-        let vlmBackend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: artifactDirectory,
-            maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
-        let devBackend = try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev))
-        var modelAdapters: [WorkflowModelAdapter] = []
-        let profiles = try TextModelProfiles.registeredVLM()
-        for registration in vlmBackend.declarations where registration.offered {
-            guard let profile = profiles.first(where: {
-                $0.revision == registration.revision && $0.repository == registration.repository
-            }), WorkbenchModelAvailability.offers(descriptorID: profile.id) else { continue }
-            modelAdapters.append(.init(kind: .text, modelRevision: registration.revision, operationID: profile.operationID,
-                title: registration.display.name, backendID: vlmBackend.descriptor.id, textCapability: vlmBackend.executionCapability,
-                validateModel: { directory in
-                    let reference = try await TextModelProfiles.verifyVLM(at: directory, profileID: profile.id)
-                    try await vlmBackend.checkInstallation(reference, against: registration)
-                    return reference
-                }))
+    func cleanup() async throws {
+        var failure: (any Error)?
+        for cleanup in cleanups {
+            do { try await cleanup() } catch { failure = failure ?? error }
         }
-        for registration in backend.declarations where registration.offered && registration.id != ModelCatalog.flux2ID {
-            modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
-                operationID: "d.image.generate", title: registration.display.name, backendID: backend.descriptor.id,
-                imageRecipe: .klein(capability: backend.executionCapability),
-                validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
+        if let failure { throw failure }
+    }
+
+    static func assemble(artifactDirectory: URL, stages: BackendStageMonitor,
+                         packages: [String: EngineResources], budget: UInt64) throws -> Self {
+        let catalog = try ModelCatalog.entries()
+        var local: URL?
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if AudioWorkbenchIsolation.isEnabled(environment: environment),
+           let path = environment["D_AUDIO_BACKEND_CONFIGURATION"] {
+            local = URL(fileURLWithPath: path)
         }
-        var primary: [any InferenceBackend] = [backend, textBackend, vlmBackend]
-        if devBackend.declarations.contains(where: \.offered) {
-            primary.append(devBackend)
-            for registration in devBackend.declarations where registration.offered {
-                modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
-                    operationID: WorkflowModelRoutes.fluxDev, title: registration.display.name, backendID: devBackend.descriptor.id,
-                    imageRecipe: .fluxDev(capability: devBackend.executionCapability),
-                    validateModel: { try await devBackend.validateModel(at: $0) }))
+        #endif
+        var result = Self()
+        for entry in try CompiledEngines.entries(rejected: { NSLog("D rejected engine registration %@", $0) }) {
+            try Task.checkCancellation()
+            let factory = entry.implementation
+            do {
+                let resources = factory.package.flatMap { packages[$0.directory] }
+                if let resources, resources.package != factory.package {
+                    throw InferenceFailure.inputIntegrityChanged("Engine package layout changed")
+                }
+                let launch = EngineLaunch(models: entry.models, artifacts: artifactDirectory, budget: budget,
+                    resources: resources, localConfiguration: local, observer: { await stages.record($0) })
+                let installations = try factory.install(launch)
+                var next = result
+                for installation in installations {
+                    try next.publish(installation, entry: entry, catalog: catalog)
+                }
+                result = next
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                NSLog("D engine %@ unavailable (code %d)", entry.registration.id, (error as NSError).code)
             }
         }
-        return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters, backends: primary) {
-            var firstError: (any Error)?
-            do { try await backend.cleanupUnpublishedArtifacts() } catch { firstError = error }
-            do { try await devBackend.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
-            if let firstError { throw firstError }
+        return result
+    }
+
+    private mutating func publish(_ installation: EngineInstallation, entry: CompiledEngines.Entry,
+                                  catalog: [ModelCatalogEntry]) throws {
+        let backend = installation.backend, id = backend.descriptor.id
+        let invalid = InferenceFailure.inputIntegrityChanged("Engine registration or operation changed")
+        guard !backends.contains(where: { $0.descriptor.id == id }), !installation.models.isEmpty,
+              installation.models.allSatisfy({ entry.models.contains($0) }) else { throw invalid }
+        let models = installation.models
+        for spec in models {
+            guard let schema = spec.tasks.first, let row = catalog.first(where: { $0.id == spec.id }),
+                  row.revision == spec.revision, row.repository == spec.repository else { throw invalid }
+            let validate: Validation = { url in
+                let value = try await installation.validate(.init(directory: url, revision: spec.executionRevision), spec)
+                guard value.revision == spec.executionRevision else { throw invalid }
+                return value
+            }
+            // Unlisted installations may still require their historic read-only
+            // validator. This never grants a selectable operation or a run.
+            if !spec.offered, case .audio(let capability) = installation.capability, row.workflowProfileID == nil {
+                guard audio == nil else { throw invalid }
+                audio = .init(id: id, capability: capability, validate: validate)
+                continue
+            }
+            guard spec.offered, WorkbenchModelAvailability.offers(catalogID: row.id) else { continue }
+            guard let operation = row.workflowProfileID,
+                  backend.descriptor.capabilities.contains(schema.task.capability) else { throw invalid }
+            switch installation.capability {
+            case .image(let capability, let reference):
+                if row.imageProfile != nil {
+                    guard image == nil else { throw invalid }
+                    image = .init(id: id, capability: capability, validate: validate)
+                } else {
+                    let recipe = try WorkflowImageRecipe.configured(capability: capability, reference: reference, schema: schema)
+                    adapters.append(.init(kind: .image, modelRevision: spec.executionRevision, operationID: operation,
+                        title: spec.display.name, backendID: id, imageRecipe: recipe, validateModel: validate))
+                }
+            case .text(let capability):
+                if schema.inputs["messages"] != nil {
+                    guard let profile = try TextModelProfiles.registeredVLM().first(where: {
+                        $0.repository == spec.repository && $0.revision == spec.revision && $0.operationID == operation
+                    }), WorkbenchModelAvailability.offers(descriptorID: profile.id) else { continue }
+                    adapters.append(.init(kind: .text, modelRevision: spec.executionRevision, operationID: operation,
+                        title: spec.display.name, backendID: id, textCapability: capability, validateModel: { url in
+                            let reference = try await TextModelProfiles.verifyVLM(at: url, profileID: profile.id)
+                            guard reference.revision == spec.executionRevision else { throw invalid }
+                            return try await installation.validate(reference, spec)
+                        }))
+                } else if text == nil {
+                    text = .init(id: id, capability: capability, validate: { url in
+                        let reference = try await TextModelProfiles.verify(at: url)
+                        guard let candidate = models.first(where: { $0.executionRevision == reference.revision && $0.offered }),
+                              WorkbenchModelAvailability.offers(configurationIdentity: "text:" + candidate.executionRevision) else {
+                            throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+                        }
+                        return try await installation.validate(reference, candidate)
+                    })
+                }
+            case .audio(let capability):
+                guard music == nil else { throw invalid }
+                music = .init(id: id, capability: capability, validate: validate)
+            case .video(let capability):
+                guard video == nil else { throw invalid }
+                video = .init(id: id, capability: capability, validate: validate)
+            case .task:
+                if schema.task == .video {
+                    guard let namespace = spec.executionNamespace, let profile = ExternalVideoExecutionProfile(rawValue: namespace),
+                          profile.backendID == id, profile.modelIdentity == spec.executionRevision else { throw invalid }
+                    videoAdapters.append(.init(profile: profile, validateModel: validate))
+                } else {
+                    if schema.task == .pitch { pitchID = id }
+                    adapters.append(.init(kind: schema.task == .pitch ? .pitch : .music, modelRevision: spec.executionRevision,
+                        operationID: operation, title: spec.display.name, backendID: id, validateModel: validate))
+                }
+            }
         }
+        backends.append(backend)
+        cleanups.append(installation.cleanup)
     }
 
     // Optional implementations fail closed per engine. Opening a project and
@@ -174,5 +264,13 @@ struct AppModelModules: Sendable {
                   }) else { throw invalid }
             return module
         }
+    }
+}
+
+extension BundledAudioEngine {
+    func resources(at accessRoot: URL) -> EngineResources {
+        .init(package: family, pythonExecutable: pythonExecutable, providerScript: providerScript, vendorDirectory: vendorDirectory,
+              modelManifest: modelManifest, accessRoot: accessRoot, preparationScript: preparationScript,
+              tool: { bundledTool($0) }, confirmUnchanged: { try confirmUnchanged() })
     }
 }

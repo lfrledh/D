@@ -8,101 +8,15 @@ import UI
 /// The application is the only layer that chooses a concrete compute backend.
 enum AppSessionFactory {
     nonisolated static func makeSession(artifactDirectory: URL,
-        bundledAudioEngine: BundledAudioEngine? = nil,
-        bundledMusicEngine: BundledAudioEngine? = nil,
-        audioAccessRoot: URL? = nil,
-        bundledVideoEngine: BundledAudioEngine? = nil, videoAccessRoot: URL? = nil,
-        bundledPitchEngine: BundledAudioEngine? = nil,
-        bundledExternalVideoEngine: BundledAudioEngine? = nil, bundledACEEngine: BundledAudioEngine? = nil,
+        packages: [String: EngineResources] = [:],
         modelLibrary: ModelLibrary? = nil, lowMemoryDecisions: LowMemoryDecisionStore? = nil) async throws -> WorkbenchSession {
         let stages = BackendStageMonitor()
-        let modules = try AppModelModules.assemble(artifactDirectory: artifactDirectory, stages: stages)
-        let backend = modules.primaryImage
-        let textBackend = modules.primaryText
-        var modelAdapters = modules.adapters
-
-        let aceBackend: ExternalACEBackend?
-        if let engine = bundledACEEngine, let accessRoot = audioAccessRoot {
-            let implementation = try ExternalACEBackend(configuration: .init(
-                pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                vendorDirectory: engine.vendorDirectory, modelManifest: engine.modelManifest,
-                artifactDirectory: artifactDirectory, accessBootstrapRoot: accessRoot,
-                confirmDeployment: { try engine.confirmUnchanged() }))
-            aceBackend = implementation
-            modelAdapters.append(.init(kind: .music, modelRevision: "d06de46b4622f781cf07f4a013a67d591ca52819",
-                operationID: WorkflowModelRoutes.ace, title: "ACE-Step 1.5 XL SFT · MLX F32 / no-LM",
-                backendID: implementation.descriptor.id, validateModel: { try await implementation.validateModel(at: $0) }))
-        } else { aceBackend = nil }
-        let audioBackend: MLXAudioBackend?
-        if let engine = bundledAudioEngine, let accessRoot = audioAccessRoot {
-            audioBackend = try MLXAudioBackend(configuration: .init(
-                pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                vendorDirectory: engine.vendorDirectory, modelManifest: engine.modelManifest,
-                artifactDirectory: artifactDirectory, profile: .smMusic,
-                accessBootstrapRoot: accessRoot,
-                confirmDeployment: { try engine.confirmUnchanged() }))
-        } else { audioBackend = try makeAudioBackend(artifactDirectory: artifactDirectory) }
-        let musicBackend: MLXMRT2Backend?
-        if let engine = bundledMusicEngine, let accessRoot = audioAccessRoot {
-            musicBackend = try MLXMRT2Backend(configuration: .init(
-                pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                vendorDirectory: engine.vendorDirectory, modelManifest: engine.modelManifest,
-                artifactDirectory: artifactDirectory, accessBootstrapRoot: accessRoot,
-                confirmDeployment: { try engine.confirmUnchanged() }))
-        } else { musicBackend = nil }
         let memoryBudgetBytes = ResourceBudgetPolicy().inferenceBudgetBytes(
             physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
-        let videoBackend: MLXVideoBackend?
-        if let engine = bundledVideoEngine,
-           let accessRoot = videoAccessRoot {
-            videoBackend = try MLXVideoBackend(configuration: .init(
-                pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                artifactDirectory: artifactDirectory,
-                memoryLimitBytes: memoryBudgetBytes, accessBootstrapRoot: accessRoot,
-                confirmDeployment: { try engine.confirmUnchanged() }))
-        } else { videoBackend = nil }
-        var externalVideoBackends: [ExternalVideoBackend] = []
-        var videoAdapters: [WorkflowVideoAdapter] = []
-        if let engine = bundledExternalVideoEngine, let accessRoot = videoAccessRoot {
-            for profile in ExternalVideoExecutionProfile.allCases {
-                let implementation = try ExternalVideoBackend(configuration: .init(profile: profile,
-                    pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                    h3Executable: profile == .h3BF16Full ? engine.bundledTool("h3") : nil,
-                    h3Shader: profile == .h3BF16Full ? engine.bundledTool("h3_shaders.metal") : nil, artifactDirectory: artifactDirectory,
-                    accessBootstrapRoot: accessRoot, timeoutSeconds: 43_200,
-                    confirmDeployment: { try engine.confirmUnchanged() }))
-                externalVideoBackends.append(implementation)
-                videoAdapters.append(.init(profile: profile, validateModel: { try await implementation.validateModel(at: $0) }))
-            }
-        }
-        var pitchBackend: PitchAnalysisBackend?
-        let pitchReference: ModelReference? = nil
-        if let engine = bundledPitchEngine {
-            do {
-                try engine.confirmUnchanged()
-                pitchBackend = try PitchAnalysisBackend(configuration: .init(pythonExecutable: engine.pythonExecutable,
-                    providerScript: engine.providerScript, bundledCore: engine.vendorDirectory.appendingPathComponent("core.py"),
-                    artifactDirectory: artifactDirectory, accessBootstrapRoot: audioAccessRoot))
-                modelAdapters.append(.init(kind: .pitch, modelRevision: PitchAnalysisRequest.modelSHA256,
-                    operationID: "d.music.pitch", title: "SwiftF0 0.1.2 · CPU", backendID: "cpu.pitch.swift-f0",
-                    validateModel: { directory in
-                        try engine.confirmUnchanged()
-                        return try PitchAnalysisBackend.validateModel(at: directory)
-                    }))
-            } catch is CancellationError { throw CancellationError() }
-            catch {
-                // The user may have updated the bundle between bootstrap and opening
-                // another project. Never publish the adapter for a rejected engine.
-                NSLog("D pitch backend unavailable after validation (code %d)", (error as NSError).code)
-            }
-        }
+        let modules = try AppModelModules.assemble(artifactDirectory: artifactDirectory, stages: stages,
+            packages: packages, budget: memoryBudgetBytes)
+        var modelAdapters = modules.adapters
         var backends = modules.backends
-        if let pitchBackend { backends.append(pitchBackend) }
-        if let videoBackend { backends.append(videoBackend) }
-        backends.append(contentsOf: externalVideoBackends)
-        if let musicBackend { backends.append(musicBackend) }
-        if let aceBackend { backends.append(aceBackend) }
-        if let audioBackend { backends.append(audioBackend) }
         var optionalModules = try AppModelModules.available(CompiledImageRegistration.all, from: AppModelModules.factories,
             reserved: Set(backends.map { $0.descriptor.id }), artifactDirectory: artifactDirectory) { key, error in
                 NSLog("D image module %@ unavailable (code %d)", key, (error as NSError).code)
@@ -153,41 +67,9 @@ enum AppSessionFactory {
             configuration: try RuntimeConfiguration(memoryBudgetBytes: memoryBudgetBytes,
                                                     maximumQueuedRuns: 8, allowsRequestBudgetIncrease: true),
             decideLowMemory: decideLowMemory, prepareModelFiles: prepareModelFiles)
-        let validateAudioModel: (@Sendable (URL) async throws -> ModelReference)?
-        if let audioBackend {
-            validateAudioModel = { directory in
-                let reference = ModelReference(directory: directory,
-                    revision: AudioBackendConfiguration.registeredModelRevision)
-                let request = AudioRequest(operation: .generate, prompt: "Model registration",
-                                           durationSeconds: 6, seed: 42, steps: 8)
-                _ = try await audioBackend.estimate(InferenceRequest.freeze(model: reference, input: .audio(request)))
-                return reference
-            }
-        } else {
-            validateAudioModel = nil
-        }
-        let validateMusicModel: (@Sendable (URL) async throws -> ModelReference)?
-        if let musicBackend {
-            validateMusicModel = { directory in
-                let reference = ModelReference(directory: directory, revision: MRT2BackendConfiguration.registeredModelRevision)
-                let audio = AudioRequest(prompt: "Model registration", seed: 42,
-                                         noteSequence: .init(durationFrames: 100, notes: nil))
-                _ = try await musicBackend.inspectForRegistration(InferenceRequest.freeze(model: reference, input: .audio(audio)))
-                return reference
-            }
-        } else { validateMusicModel = nil }
-        let validateVideoModel: (@Sendable (URL) async throws -> ModelReference)?
-        if let videoBackend {
-            validateVideoModel = { directory in
-                let reference = ModelReference(directory: directory, revision: VideoBackendConfiguration.revision)
-                let video = try VideoCreationDraft(prompt: "Model registration").makeRequest()
-                _ = try await videoBackend.estimate(InferenceRequest.freeze(model: reference, input: .video(video)))
-                return reference
-            }
-        } else { validateVideoModel = nil }
         return WorkbenchSession(
             engine: modelLibrary.map { ModelLibraryInferenceEngine(base: runtime, library: $0) as any InferenceEngine } ?? runtime,
-            backendID: backend.descriptor.id,
+            backendID: modules.image?.id ?? "unavailable",
             status: {
                 let snapshot = await runtime.snapshot()
                 let stage = await stages.current(runID: snapshot.activeRunID)
@@ -208,61 +90,18 @@ enum AppSessionFactory {
                 if let failure { throw failure }
             },
             validateModel: { directory in
-                // Registration checks layout and configuration without loading weights.
-                // Actual execution still verifies the complete fixed model SHA-256 manifest.
-                let request = try InferenceRequest.freeze(model: ModelReference(directory: directory), input: .image(
-                    ImageModelProfile.flux2Klein.request(prompt: "Model registration", seed: 0)))
-                _ = try await backend.inspectForRegistration(request)
-            }, textBackendID: textBackend.descriptor.id, validateTextModel: { directory in
-                let reference = try await TextModelProfiles.verify(at: directory)
-                guard let revision = reference.revision, WorkbenchModelAvailability.offers(configurationIdentity: "text:" + revision) else {
-                    throw DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
-                }
-                _ = try await textBackend.inspectForRegistration(InferenceRequest.freeze(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
-                    execution: .init(profile: textBackend.executionCapability.profile, maximumPromptTokens: 2048)))))
-                return reference
-            }, previewTextTemplate: { model, request in
-                try await ChatTemplatePreviewProvider.preview(model: model, request: request)
-            }, audioBackendID: audioBackend?.descriptor.id,
-            validateAudioModel: validateAudioModel, musicBackendID: musicBackend?.descriptor.id,
-            validateMusicModel: validateMusicModel,
-            imageCapability: backend.executionCapability, textCapability: textBackend.executionCapability,
-            audioCapability: audioBackend?.executionCapability, musicCapability: musicBackend?.executionCapability,
-            videoBackendID: videoBackend?.descriptor.id, validateVideoModel: validateVideoModel,
-            videoCapability: videoBackend?.executionCapability, videoAdapters: videoAdapters, modelAdapters: modelAdapters, defaultMemoryBudgetBytes: memoryBudgetBytes,
-            pitchBackendID: pitchBackend?.descriptor.id, pitchModel: pitchReference, lowMemoryDecisions: lowMemoryDecisions)
-    }
-
-    /// Only an explicitly isolated development session can supply an existing local engine.
-    /// This is not a shipping installer or an implicit license acceptance path.
-    nonisolated private static func makeAudioBackend(artifactDirectory: URL) throws -> MLXAudioBackend? {
-        #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        guard AudioWorkbenchIsolation.isEnabled(environment: environment),
-              let path = environment["D_AUDIO_BACKEND_CONFIGURATION"] else { return nil }
-        struct HostAudioConfiguration: Decodable {
-            let pythonExecutable: URL
-            let providerScript: URL
-            let vendorDirectory: URL
-            let modelManifest: URL
-            let profile: AudioBackendProfile
-            let licenseAcknowledged: Bool? // Legacy config field; not a rights or execution gate.
-        }
-        let url = URL(fileURLWithPath: path)
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        let data = try handle.read(upToCount: 64 * 1024 + 1) ?? Data()
-        guard data.count <= 64 * 1024 else {
-            throw InferenceFailure.invalidRequest("Local audio engine configuration is too large.")
-        }
-        let host = try JSONDecoder().decode(HostAudioConfiguration.self, from: data)
-        return try MLXAudioBackend(configuration: .init(pythonExecutable: host.pythonExecutable,
-            providerScript: host.providerScript, vendorDirectory: host.vendorDirectory,
-            modelManifest: host.modelManifest, artifactDirectory: artifactDirectory,
-            profile: host.profile))
-        #else
-        return nil
-        #endif
+                guard let image = modules.image else { throw InferenceFailure.unknownBackend("image") }
+                _ = try await image.validate(directory)
+            }, textBackendID: modules.text?.id, validateTextModel: modules.text?.validate,
+            previewTextTemplate: { model, request in try await ChatTemplatePreviewProvider.preview(model: model, request: request) },
+            audioBackendID: modules.audio?.id, validateAudioModel: modules.audio?.validate,
+            musicBackendID: modules.music?.id, validateMusicModel: modules.music?.validate,
+            imageCapability: modules.image?.capability ?? .verified512, textCapability: modules.text?.capability,
+            audioCapability: modules.audio?.capability, musicCapability: modules.music?.capability,
+            videoBackendID: modules.video?.id, validateVideoModel: modules.video?.validate,
+            videoCapability: modules.video?.capability, videoAdapters: modules.videoAdapters,
+            modelAdapters: modelAdapters, defaultMemoryBudgetBytes: memoryBudgetBytes,
+            pitchBackendID: modules.pitchID, lowMemoryDecisions: lowMemoryDecisions)
     }
 
     nonisolated private static func jobState(_ phase: RuntimeSnapshot.Phase?,

@@ -49,6 +49,24 @@ class EngineCatalogTests(unittest.TestCase):
             "preparation": [], "offered": True
         }))
 
+    def test_factory_from_source_tree_only(self):
+        catalog = GATE["collect"](self.root)["catalog"]
+        generate = GATE["factory_source"]
+        with self.assertRaisesRegex(ValueError, "missing compiled factory"):
+            generate(self.root, catalog)
+        sources = self.root / "Engines" / catalog["engines"][0]["id"] / "Sources"
+        sources.mkdir()
+        entry = sources / "ProbeDeployment.swift"
+        entry.write_text("extension Probe: EngineFactory {\n}\n")
+        self.assertIn("Probe.self,", generate(self.root, catalog))
+        with self.assertRaisesRegex(ValueError, "ambiguous factory"):
+            generate(self.root, {"engines": catalog["engines"] * 2})
+        other = sources.with_name("Moved")
+        sources.rename(other)
+        sources.symlink_to(other)
+        with self.assertRaisesRegex(ValueError, "linked entry point"):
+            generate(self.root, catalog)
+
     def test_real_validator_not_just_json(self):
         payload = GATE["collect"](self.root)
         GATE["validate"](payload, self.compiler)

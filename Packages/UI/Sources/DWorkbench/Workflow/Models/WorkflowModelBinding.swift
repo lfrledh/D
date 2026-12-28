@@ -111,9 +111,23 @@ public struct WorkflowImageRecipe: Sendable {
         try check(node, !references.isEmpty)
         return try make(node, prompt, seed, references)
     }
-    public static func klein(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: false) }
-    public static func fluxDev(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: true) }
-    private static func flux(capability: ImageExecutionCapability, dev: Bool) -> Self {
+    public static func klein(capability: ImageExecutionCapability) -> Self {
+        configured(capability: capability, reference: ImageExecutionCapability.referenceKlein4B.profile, steps: 4, guidance: 1)
+    }
+    public static func fluxDev(capability: ImageExecutionCapability) -> Self {
+        configured(capability: capability, reference: nil, steps: 50, guidance: 4)
+    }
+    public static func configured(capability: ImageExecutionCapability, reference: ExecutionProfileReference?,
+                                  schema: EngineTaskSchema) throws -> Self {
+        guard schema.task == .image,
+              case let .number(value) = schema.parameters.first(where: { $0.id == "steps" })?.default,
+              let steps = Int(value.description),
+              case let .number(scale) = schema.parameters.first(where: { $0.id == "guidance" })?.default,
+              let guidance = Float(scale.description), guidance.isFinite else { throw modelRecipeMismatch() }
+        return configured(capability: capability, reference: reference, steps: steps, guidance: guidance)
+    }
+    private static func configured(capability: ImageExecutionCapability, reference: ExecutionProfileReference?,
+                                   steps: Int, guidance: Float) -> Self {
         var recipe = Self(ordered: { node, prompt, seed, references in
             let p = node.parameters
             let rawLoading = p["loadingStrategy"]?.string ?? "staged"
@@ -125,17 +139,16 @@ public struct WorkflowImageRecipe: Sendable {
                 guard let identifier = saved.string, let revision = p["projectImageProfileRevision"]?.integer,
                       revision > 0 else { throw modelRecipeMismatch() }
                 let base = ExecutionProfileReference(identifier: identifier, revision: revision)
-                guard !dev, [ImageExecutionCapability.verified512.profile, capability.profile,
-                             ImageExecutionCapability.referenceKlein4B.profile].contains(base) else {
+                guard let reference, [ImageExecutionCapability.verified512.profile, capability.profile, reference].contains(base) else {
                     throw modelRecipeMismatch()
                 }
-                profile = references.isEmpty ? base : ImageExecutionCapability.referenceKlein4B.profile
+                profile = references.isEmpty ? base : reference
             } else {
-                profile = dev || references.isEmpty ? capability.profile : ImageExecutionCapability.referenceKlein4B.profile
+                profile = references.isEmpty ? capability.profile : (reference ?? capability.profile)
             }
             let value = ImageRequest(prompt: prompt, width: p["width"]?.integer ?? 512,
-                height: p["height"]?.integer ?? 512, steps: p["steps"]?.integer ?? (dev ? 50 : 4),
-                guidanceScale: Float(p["guidance"]?.decimal ?? (dev ? 4 : 1)), seed: seed,
+                height: p["height"]?.integer ?? 512, steps: p["steps"]?.integer ?? steps,
+                guidanceScale: p["guidance"]?.decimal.map { Float($0) } ?? guidance, seed: seed,
                 executionProfile: profile,
                 referenceImages: references.isEmpty ? nil : references, loadingStrategy: loading)
             try capability.validate(value)

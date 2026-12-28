@@ -71,8 +71,7 @@ struct AudioDeploymentIsolationTests {
         defer { settings.removePersistentDomain(forName: suite) }
         let session = try await AppSessionFactory.makeSession(
             artifactDirectory: fixture.root.appendingPathComponent("tasks"),
-            bundledMusicEngine: fixture.engine,
-            audioAccessRoot: fixture.root.appendingPathComponent("access"))
+            packages: testPackages([fixture.engine], at: fixture.root.appendingPathComponent("access")))
         #expect(session.textBackendID != nil)
         #expect(session.audioBackendID == nil)
         #expect(session.musicBackendID == "mlx.audio.mrt2")
@@ -152,8 +151,7 @@ struct AudioDeploymentIsolationTests {
         let audio = try TinyBundledEngine(), music = try TinyBundledEngine(family: .mrt2Music)
         defer { audio.remove(); music.remove() }
         let session = try await AppSessionFactory.makeSession(artifactDirectory: audio.root.appendingPathComponent("tasks"),
-            bundledAudioEngine: audio.engine, bundledMusicEngine: music.engine,
-            audioAccessRoot: audio.root.appendingPathComponent("access"))
+            packages: testPackages([audio.engine, music.engine], at: audio.root.appendingPathComponent("access")))
         #expect(session.audioBackendID == "mlx.audio.sa3")
         #expect(session.musicBackendID == "mlx.audio.mrt2")
         #expect(session.validateAudioModel != nil && session.validateMusicModel != nil)
@@ -168,7 +166,7 @@ struct AudioDeploymentIsolationTests {
         #expect(availability.engine == nil)
         #expect(availability.issue?.code == "app.engine.audioUnavailable")
         let session = try await AppSessionFactory.makeSession(artifactDirectory: fixture.root.appendingPathComponent("tasks"),
-            bundledAudioEngine: availability.engine)
+            packages: testPackages([availability.engine], at: fixture.root.appendingPathComponent("access")))
         #expect(session.textBackendID != nil)
         #expect(session.audioBackendID == nil)
         await session.shutdown()
@@ -198,7 +196,7 @@ struct AudioDeploymentIsolationTests {
         try Data("changed".utf8).write(to: fixture.engine.providerScript)
         #expect(throws: (any Error).self) { try fixture.engine.confirmUnchanged() }
         let session = try await AppSessionFactory.makeSession(artifactDirectory: fixture.root.appendingPathComponent("tasks"),
-            audioAccessRoot: fixture.root.appendingPathComponent("access"), bundledPitchEngine: fixture.engine)
+            packages: testPackages([fixture.engine], at: fixture.root.appendingPathComponent("access")))
         #expect(session.textBackendID != nil)
         #expect(session.pitchBackendID == nil)
         await session.shutdown()
@@ -213,8 +211,7 @@ struct AudioDeploymentIsolationTests {
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }
         let session = try await AppSessionFactory.makeSession(artifactDirectory: fixture.root.appendingPathComponent("tasks"),
-            bundledAudioEngine: fixture.engine,
-            audioAccessRoot: fixture.root.appendingPathComponent("access"))
+            packages: testPackages([fixture.engine], at: fixture.root.appendingPathComponent("access")))
         #expect(session.textBackendID != nil)
         #expect(session.audioBackendID != nil)
         // The bundled engine remains rejected at audio admission, before model reads.
@@ -222,6 +219,10 @@ struct AudioDeploymentIsolationTests {
         await #expect(throws: (any Error).self) { _ = try await validate(fixture.root.appendingPathComponent("missing-model")) }
         await session.shutdown()
     }
+}
+
+func testPackages(_ engines: [BundledAudioEngine?], at root: URL) -> [String: EngineResources] {
+    Dictionary(uniqueKeysWithValues: engines.compactMap { $0 }.map { ($0.family.directory, $0.resources(at: root)) })
 }
 
 private struct TinyBundledEngine {

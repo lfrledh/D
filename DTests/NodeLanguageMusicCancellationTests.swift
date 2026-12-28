@@ -83,8 +83,7 @@ struct NodeLanguageMusicCancellationTests {
 
             let session = try await AppSessionFactory.makeSession(
                 artifactDirectory: store.artifactDirectory,
-                bundledMusicEngine: musicEngine,
-                audioAccessRoot: accessRoot
+                packages: testPackages([musicEngine], at: accessRoot)
             )
             runtime = session
             let validateMusic = try #require(session.validateMusicModel)

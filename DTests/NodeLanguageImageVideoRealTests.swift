@@ -402,8 +402,7 @@ struct NodeLanguageImageVideoRealTests {
         do {
             let session = try await AppSessionFactory.makeSession(
                 artifactDirectory: store.artifactDirectory,
-                bundledVideoEngine: videoEngine,
-                videoAccessRoot: accessRoot
+                packages: testPackages([videoEngine], at: accessRoot)
             )
             runtime = session
             let validateVideo = try #require(session.validateVideoModel)

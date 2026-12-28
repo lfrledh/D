@@ -36,8 +36,7 @@ struct QuickGenerationRealTests {
 
         }
         let session = try await AppSessionFactory.makeSession(artifactDirectory: store.artifactDirectory,
-            bundledMusicEngine: musicEngine,
-            audioAccessRoot: access, bundledVideoEngine: videoEngine, videoAccessRoot: access)
+            packages: testPackages([musicEngine, videoEngine], at: access))
         let start = Date()
         do {
             let reference: ModelReference

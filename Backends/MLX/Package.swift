@@ -6,7 +6,7 @@ let package = Package(
     name: "DMLXIntegration",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "DMLXBackend", targets: ["DMLXBackend"]),
+        .library(name: "DMLXBackend", targets: ["DMLXBackend", "DCompiledEngines"]),
         .executable(name: "d-infer", targets: ["DInferenceCLI"]),
         .executable(name: "mlx-allocation-probe", targets: ["MLXAllocationProbe"]),
     ],
@@ -34,6 +34,9 @@ let package = Package(
             .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Jinja", package: "swift-jinja"),
         ], resources: [.process("Resources")]),
+        .target(name: "DCompiledEngines", dependencies: [
+            "DMLXBackend", .product(name: "DInference", package: "DPlatform")
+        ], path: "Registry"),
         .executableTarget(name: "DInferenceCLI", dependencies: [
             "DMLXBackend",
             .product(name: "DInference", package: "DPlatform"),
@@ -47,7 +50,7 @@ let package = Package(
             .product(name: "Tokenizers", package: "swift-transformers"),
         ]),
         .testTarget(name: "DMLXBackendTests", dependencies: [
-            "DMLXBackend",
+            "DMLXBackend", "DCompiledEngines",
             .product(name: "DRuntime", package: "DPlatform"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "Flux2", package: "flux2-swift"),
