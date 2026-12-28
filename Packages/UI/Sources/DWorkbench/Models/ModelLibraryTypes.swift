@@ -89,6 +89,8 @@ public struct ModelCatalogEntry: Identifiable, Codable, Sendable, Equatable {
     public let memoryGuidance: String
     public let provenance: String?
     public let acquisitionDisclosure: ModelAcquisitionDisclosure?
+    // Derived from the application index, never accepted from persisted or imported entries.
+    private(set) var installationDeclaration: EngineDeclaration?
     public var totalBytes: UInt64 { files.reduce(0) { $0 + $1.size } }
     public init(id: String, title: String, repository: String, revision: String, files: [ModelFile],
                 imageProfile: ImageModelProfile? = nil, workflowProfileID: String? = nil,
@@ -99,6 +101,16 @@ public struct ModelCatalogEntry: Identifiable, Codable, Sendable, Equatable {
         self.files = files; self.imageProfile = imageProfile; self.workflowProfileID = workflowProfileID
         self.workflowIdentity = workflowIdentity; self.preparation = preparation; self.localPreparedOnly = localPreparedOnly
         self.modelSpec = modelSpec; self.memoryGuidance = memoryGuidance; self.provenance = provenance; self.acquisitionDisclosure = acquisitionDisclosure
+        bindInstallation(in: DeclaredModel.supplied)
+    }
+
+    mutating func bindInstallation(in declarations: [EngineDeclaration]) {
+        installationDeclaration = declarations.first {
+            $0.id == id && $0.repository == repository && $0.revision == revision
+                && $0.requiresAssembly == (preparation == .required)
+                && ($0.assembly == .localComponentSet) == localPreparedOnly
+                && matchesPinnedFiles($0.installationFiles.sorted { $0.path < $1.path })
+        }
     }
     private enum CodingKeys: String, CodingKey {
         case id, title, repository, revision, files, imageProfile, workflowProfileID, workflowIdentity
@@ -778,18 +790,17 @@ extension ModelCatalogEntry {
     }
 
     /// Additional managed output retained beside downloaded source files.
-    /// ACE: fixed F32 data plus bounded headers. H3/LTX: unchanged source files
-    /// plus the exact marker. Wan: fixed converted tensor/tokenizer closure.
+    /// Numeric conversions pin their budget to a signed file inventory.
+    /// Folder assembly retains the source bytes and its exact marker.
     /// Actual local preparation rechecks its source and write budget.
     public var additionalPreparationBytes: UInt64? {
-        if ModelACEPreparation.supports(self) { return 16_679_782_656 }
         if let profile = ModelVideoPreparation.profile(for: self),
            let marker = try? JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
                "profile": profile, "modelRevision": revision], options: [.sortedKeys]) {
             let (bytes, overflow) = totalBytes.addingReportingOverflow(UInt64(marker.count))
             return overflow ? nil : bytes
         }
-        return try? ModelLibrary.localWanPreparationBytes(for: self)
+        return pinnedOutputBytes
     }
 }
 

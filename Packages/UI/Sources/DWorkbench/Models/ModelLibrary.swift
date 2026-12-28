@@ -2370,6 +2370,17 @@ public actor ModelLibrary {
         return current
     }
 
+    // The verified tree owns *all* historical files. Only the current
+    // application catalog can authorize a new conversion, even on an old tree.
+    func conversionSource(for id: ModelID) throws -> ModelCatalogEntry {
+        let value = try stored(id), current = try catalogEntry(value.record.catalogID)
+        guard current.revision == value.record.revision,
+              try !Self.ownsLegacyACECode(value) || Self.legacyACEInventory(value, current: current) != nil else {
+            throw ModelLibraryError.integrity("Preparation source changed.", presentationCode: "model.failure.sourceReverificationRequired")
+        }
+        return current
+    }
+
     private static func ownsLegacyACECode(_ value: StoredRecord) -> Bool {
         value.record.catalogID == ModelACEPreparation.catalogID && ModelACEPreparation.legacyCode.contains {
             value.verifiedFiles[$0.path] != nil || value.files[$0.path] != nil
@@ -4434,10 +4445,11 @@ extension ModelLibrary {
         return overflow ? nil : size
     }
     private static func localVideoProfile(_ entry: ModelCatalogEntry) -> ExternalVideoExecutionProfile? {
-        guard entry.localPreparedOnly else { return nil }
-        return [ExternalVideoExecutionProfile.ltx23BF16Full, .ltx23Q8GemmaQ4].first {
-            entry.workflowIdentity == "video:" + $0.modelIdentity && entry.revision == $0.modelRevision
-        }
+        guard entry.localPreparedOnly, let declared = entry.installationDeclaration,
+              declared.assembly == .localComponentSet, let namespace = declared.executionNamespace,
+              let profile = ExternalVideoExecutionProfile(rawValue: namespace),
+              entry.workflowIdentity == "video:" + profile.modelIdentity, entry.revision == profile.modelRevision else { return nil }
+        return profile
     }
     private static func videoSourceFiles(_ entry: ModelCatalogEntry, prefix: String) -> [ModelFile] {
         entry.files.filter { $0.path.hasPrefix(prefix) }.map {
@@ -4598,7 +4610,7 @@ extension ModelLibrary {
             let data = try directory.read(ExternalVideoModelManifest.filename, maximum: 65_536)
             let manifest = try JSONDecoder().decode(ExternalVideoModelManifest.self, from: data)
             try manifest.validate()
-            guard entry.workflowIdentity == "video:" + manifest.profile.modelIdentity, entry.revision == manifest.modelRevision else {
+            guard localVideoProfile(entry) == manifest.profile, entry.revision == manifest.modelRevision else {
                 throw ModelLibraryError.integrity("Prepared pack differs from the exact local recipe.", presentationCode: "model.failure.preparedLocalRecipeMismatch")
             }
             return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: DChecksum.sha256(data))]
@@ -6004,7 +6016,7 @@ private extension ModelLibrary {
               value.record.catalogID == journal.record.record.catalogID, value.record.revision == journal.record.record.revision,
               value.deletion == nil, value.control?.fileState == .verified, ModelACEPreparation.supports(entry),
               let consent = value.control?.weightPreparationConsent, consent == journal.record.control?.weightPreparationConsent,
-              try consent == ModelACEPreparation.recipe || consent == conversions.identity(for: entry, residency: .low),
+              try consent == ModelACEPreparation.recipe || consent == conversions.identity(for: conversionSource(for: id), residency: .low),
               journal.record.control?.preparationRecipe == ModelACEPreparation.recipe,
               sourcePaths == Set(journal.sourceFiles.keys), Set(journal.derived.keys) == Self.aceDerivedPaths,
               combined == journal.record.verifiedFiles, journal.record.control?.requiredPaths == combined.keys.sorted(),
@@ -6220,15 +6232,16 @@ private extension ModelLibrary {
     func attachACEFiles(_ id: ModelID, additionOwner: UUID? = nil) async throws {
         try requireIdleWorker(additionOwner: additionOwner); try requireACERecovery(for: id); try Task.checkCancellation()
         let original = try stored(id), entry = try entry(for: id)
+        let active = try conversionSource(for: id)
         guard ModelACEPreparation.supports(entry), original.record.storage == .managed,
-              original.control?.weightPreparationConsent == (try conversions.identity(for: entry, residency: .low)) else {
+              original.control?.weightPreparationConsent == (try conversions.identity(for: active, residency: .low)) else {
             throw ModelLibraryError.unavailable("Explicit model-copy preparation is required.", presentationCode: "modelManagement.local.lowMemoryCopyRequired")
         }
         if original.control?.preparationRecipe == ModelACEPreparation.recipe {
             try validatePreparedACEPackage(original, entry: entry); return
         }
         try requireACELibraryRecoveryCleared()
-        guard let converter = conversions.converter(for: entry, residency: .low), let root = libraryRoot else {
+        guard let converter = conversions.converter(for: active, residency: .low), let root = libraryRoot else {
             throw ModelLibraryError.unavailable("Explicit model-copy preparation is required.", presentationCode: "modelManagement.local.lowMemoryCopyRequired")
         }
         let source = try resolved(original)
@@ -6276,7 +6289,7 @@ private extension ModelLibrary {
             if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() }
         }
         let job = Task {
-            if !resumeComplete { try await converter(entry, source.url, stageURL) }
+            if !resumeComplete { try await converter(active, source.url, stageURL) }
         }
         acePreparationJob = job
         do {
@@ -6589,7 +6602,7 @@ public extension ModelLibrary {
                         "modelRevision": entry.revision], options: [.sortedKeys])
                     output = try add(rawBytes, UInt64(marker.count))
                 } else if needsPreparation {
-                    guard let prepared = try Self.localWanPreparationBytes(for: entry) else { return nil }
+                    guard let prepared = entry.pinnedOutputBytes else { return nil }
                     output = prepared
                 } else { output = rawBytes }
                 retained = try add(retainedRaw, output); additional = output
@@ -6609,30 +6622,6 @@ public extension ModelLibrary {
         // second copy budget (or 64 MiB) before every retry.
         return .init(destination: libraryRoot?.url.appendingPathComponent("Installations"), retainedBytes: retained,
             additionalBytes: additional, requiredFreeBytes: try localRequiredFreeBytes(additional), availableBytes: available)
-    }
-    /// Fixed original-names-tensor-shards-v1 recipe, not the raw checkpoint size.
-    /// 242 BF16 T5 + 825 mixed BF16/F32 DiT + 194 F32 VAE tensor data bytes.
-    /// Sizes are tied to the catalog's exact source digests; another recipe must
-    /// supply its own accounting rather than inherit this estimate.
-    internal static func localWanPreparationBytes(for entry: ModelCatalogEntry) throws -> UInt64? {
-        let originals: [ModelFile] = [
-            .init(path: "models_t5_umt5-xxl-enc-bf16.pth", size: 11_361_920_418,
-                sha256: "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d"),
-            .init(path: "diffusion_pytorch_model.safetensors", size: 5_676_070_424,
-                sha256: "96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f"),
-            .init(path: "Wan2.1_VAE.pth", size: 507_609_880,
-                sha256: "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981")
-        ]
-        let required = originals + WanTokenizerResource.files.map { ModelFile(path: $0.sourcePath, size: $0.size, sha256: $0.sha256) }
-        guard ModelWanPreparation.supports(entry), entry.repository == "Wan-AI/Wan2.1-T2V-1.3B",
-              entry.preparation == .required, entry.files.count == required.count,
-              required.allSatisfy({ file in entry.files.contains { $0.path == file.path && $0.size == file.size &&
-                  $0.sha256 == file.sha256 && $0.digestAlgorithm == .sha256 } }) else { return nil }
-        let tensorData: UInt64 = 11_361_820_672 + 2_873_143_552 + 507_570_124
-        let tokenizer = WanTokenizerResource.files.reduce(UInt64(0)) { $0 + $1.size }
-        // Current fixed tensor headers are at most 120 B; allow 4 KiB each.
-        // The manifest reader accepts at most 2 MiB, including conversion stats.
-        return tensorData + 1_261 * 4_096 + tokenizer + 2 * 1_024 * 1_024
     }
     func configureFilePreparationLocation(_ url: URL, proposal: ModelFilePreparationProposal) throws -> ModelFilePreparationProposal {
         if let id = proposal.sourceID { try requireACERecovery(for: id) }

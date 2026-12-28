@@ -253,6 +253,7 @@
     "full",
     "low"
   ],
+  "assembly": "folderWithManifest",
   "preparation": [],
   "verification": [
     "PackMigrationProbe",

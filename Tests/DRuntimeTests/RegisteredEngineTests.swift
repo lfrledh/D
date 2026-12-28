@@ -107,6 +107,25 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    @Test func invalidPreparationBudgetsAndLayoutsFailBeforeAdmission() throws {
+        func validate(_ metadata: String) throws {
+            let model = try definition(.image, model: "example", engine: "engine") { raw in
+                raw.replacingOccurrences(of: #""preparation":[]"#, with: metadata)
+            }
+            try model.validate(engines: ["engine": 2], keys: keys)
+        }
+        let conversion = #""preparation":[{"engine":"engine","converter":"pack","version":1}]"#
+        let layout = #""assembly":"folderWithManifest","executionNamespace":"v1""#
+        try validate(conversion + #","preparedOutputBytes":10"#)
+        try validate(layout + #","preparation":[]"#)
+        for bad in [conversion + #","preparedOutputBytes":0"#,
+                    conversion + #","preparedOutputBytes":9223372036854775807"#,
+                    layout + "," + conversion, #""assembly":"localComponentSet","preparation":[]"#,
+                    #""preparedOutputBytes":1024,"preparation":[]"#] {
+            #expect(throws: InferenceFailure.self) { try validate(bad) }
+        }
+    }
+
     @Test func conversionRouteMustBeUnambiguous() throws {
         func validate(_ steps: String) throws {
             let model = try definition(.music, model: "example", engine: "engine") { original in

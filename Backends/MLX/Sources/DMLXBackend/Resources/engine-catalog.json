@@ -283,6 +283,7 @@
           "version": 1
         }
       ],
+      "preparedOutputBytes": 16679782656,
       "repository": "ACE-Step/acestep-v15-xl-sft",
       "residency": [
         "full",
@@ -1391,6 +1392,7 @@
       ]
     },
     {
+      "assembly": "localComponentSet",
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
@@ -1686,6 +1688,7 @@
       ]
     },
     {
+      "assembly": "localComponentSet",
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
@@ -1971,6 +1974,7 @@
       ]
     },
     {
+      "assembly": "folderWithManifest",
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
@@ -2238,6 +2242,7 @@
       ]
     },
     {
+      "assembly": "folderWithManifest",
       "display": {
         "distilled": true,
         "engineLabel": "modelNode.owned.c218",
@@ -5238,6 +5243,7 @@
           "version": 1
         }
       ],
+      "preparedOutputBytes": 14771250637,
       "repository": "Wan-AI/Wan2.1-T2V-1.3B",
       "residency": [
         "full",

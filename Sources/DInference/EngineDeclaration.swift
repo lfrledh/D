@@ -73,7 +73,13 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public let tasks: [EngineTaskSchema]
     public let residency: [EngineResidency]
     public let memory: [String: UInt64]
+    /// A byte-preserving layout operation belongs to the installation owner.
+    /// It never changes the inference revision or invokes a numeric converter.
+    public enum Assembly: String, Codable, Sendable { case folderWithManifest, localComponentSet }
+    public let assembly: Assembly?
+    public let preparedOutputBytes: UInt64?
     public let preparation: [Preparation]
+    public var requiresAssembly: Bool { assembly != nil || preparation.contains { $0.residency == nil } }
     public let offered: Bool
     public let verification: [String]
 
@@ -84,6 +90,18 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
         if let executionNamespace {
             try requireModel(Self.identifier(executionNamespace) && executionArtifact == nil, "execution namespace")
+        }
+        if assembly != nil {
+            try requireModel(executionNamespace != nil && preparation.isEmpty && preparedOutputBytes == nil,
+                             "ambiguous package layout")
+        }
+        if let bytes = preparedOutputBytes {
+            let total = files.reduce(UInt64(0)) { sum, file in
+                let next = sum.addingReportingOverflow(file.size)
+                return next.overflow ? .max : next.partialValue
+            }
+            try requireModel(bytes > 0 && bytes <= UInt64(Int64.max) && total <= UInt64(Int64.max) - bytes
+                             && !preparation.isEmpty, "preparation size")
         }
         if let executionArtifact {
             try requireModel(files.contains { $0.path == executionArtifact && $0.digestAlgorithm != .gitBlobSHA1 },

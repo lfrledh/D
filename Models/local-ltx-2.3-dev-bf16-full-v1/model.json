@@ -281,6 +281,7 @@
     "full",
     "low"
   ],
+  "assembly": "localComponentSet",
   "preparation": [],
   "verification": [
     "PackMigrationProbe",

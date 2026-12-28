@@ -17,16 +17,7 @@ public struct ModelConversionTable: Sendable {
         let files: [ModelFile]
         let action: Action
 
-        func matches(_ entry: ModelCatalogEntry) -> Bool {
-            // The resource index and the acquisition catalog can use different
-            // remote paths. The stage consumes only the pinned local files.
-            guard files.count == entry.files.count else { return false }
-            let sorted = entry.files.sorted { $0.path < $1.path }
-            return zip(files, sorted).allSatisfy { a, b in
-                a.path == b.path && a.size == b.size && a.sha256 == b.sha256 && a.digestAlgorithm == b.digestAlgorithm
-                    && a.sourceRepository == b.sourceRepository && a.sourceRevision == b.sourceRevision
-            }
-        }
+        func matches(_ entry: ModelCatalogEntry) -> Bool { entry.matchesPinnedFiles(files) }
 
         func identity(for entry: ModelCatalogEntry) throws -> String {
             // The installation digest also binds remote paths, profile, and
@@ -110,4 +101,19 @@ extension ModelLibrary {
                             workflowProfileID: entry.workflowProfileID, workflowIdentity: entry.workflowIdentity)
         return DChecksum.sha256(try encoder.encode(recipe))
     }
+}
+
+extension ModelCatalogEntry {
+    func matchesPinnedFiles(_ files: [ModelFile]) -> Bool {
+        // The resource index and the acquisition catalog can use different
+        // remote paths. The stage consumes only the pinned local files.
+        guard files.count == self.files.count else { return false }
+        let sorted = self.files.sorted { $0.path < $1.path }
+        return zip(files, sorted).allSatisfy { a, b in
+            a.path == b.path && a.size == b.size && a.sha256 == b.sha256 && a.digestAlgorithm == b.digestAlgorithm
+                && a.sourceRepository == b.sourceRepository && a.sourceRevision == b.sourceRevision
+        }
+    }
+
+    var pinnedOutputBytes: UInt64? { installationDeclaration?.preparedOutputBytes }
 }

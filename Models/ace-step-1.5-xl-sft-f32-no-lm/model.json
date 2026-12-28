@@ -433,6 +433,7 @@
     "full",
     "low"
   ],
+  "preparedOutputBytes": 16679782656,
   "preparation": [
     {
       "engine": "mlx.audio.ace15xl",

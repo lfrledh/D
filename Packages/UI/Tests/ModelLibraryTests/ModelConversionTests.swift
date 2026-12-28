@@ -14,7 +14,63 @@ extension ModelConversionTable {
     }
 }
 
+extension ModelCatalogEntry {
+    // The deliberately small acquisition fixtures need matching in-memory
+    // declarations. The product loader never takes these from the filesystem.
+    func testInventory() -> Self {
+        do {
+            let model = try #require(DeclaredModel.supplied.first { $0.id == id && $0.revision == revision })
+            var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(model)) as? [String: Any])
+            json["repository"] = repository
+            json["files"] = files.map { file -> [String: Any] in
+                var value: [String: Any] = ["path": file.path, "size": file.size, "sha256": file.sha256,
+                                            "digestAlgorithm": file.digestAlgorithm.rawValue]
+                value["repository"] = file.sourceRepository
+                value["revision"] = file.sourceRevision
+                return value
+            }
+            let declaration = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: json))
+            var entry = self
+            entry.bindInstallation(in: [declaration])
+            #expect(entry.installationDeclaration != nil)
+            return entry
+        } catch {
+            Issue.record(error)
+            return self
+        }
+    }
+}
+
 struct ModelConversionTests {
+    @Test func assemblyRequiresMatchingSourceAndInventoryEvenForSameRevision() throws {
+        let models = DeclaredModel.supplied.filter { $0.assembly != nil || $0.preparedOutputBytes != nil }
+        #expect(!models.isEmpty)
+        for declaration in models {
+            let entry = try #require(ModelCatalog.entries().first { $0.id == declaration.id })
+            #expect(entry.installationDeclaration == declaration)
+            let first = try #require(entry.files.first)
+            let changed = ModelFile(path: first.path, size: first.size, sha256: String(repeating: "f", count: first.sha256.count),
+                digestAlgorithm: first.digestAlgorithm, sourceRepository: first.sourceRepository, sourceRevision: first.sourceRevision)
+            for (repository, files) in [("wrong/repository", entry.files), (entry.repository, [changed] + entry.files.dropFirst())] {
+                let other = ModelCatalogEntry(id: entry.id, title: entry.title, repository: repository,
+                    revision: entry.revision, files: files, preparation: entry.preparation, localPreparedOnly: entry.localPreparedOnly)
+                #expect(other.installationDeclaration == nil)
+                #expect(ModelVideoPreparation.profile(for: other) == nil)
+                #expect(other.additionalPreparationBytes == nil)
+            }
+        }
+    }
+
+    @Test func fixedSpaceAppliesOnlyToExactSourceInventories() throws {
+        for entry in try ModelCatalog.entries() {
+            guard let expected = entry.installationDeclaration?.preparedOutputBytes else { continue }
+            #expect(entry.additionalPreparationBytes == expected)
+            let other = ModelCatalogEntry(id: entry.id, title: entry.title, repository: entry.repository,
+                revision: entry.revision, files: Array(entry.files.dropFirst()), preparation: entry.preparation)
+            #expect(other.additionalPreparationBytes == nil)
+        }
+    }
+
     @Test func missingConversionCannotGrantCopyPermission() throws {
         let table = ModelConversionTable()
         for entry in try ModelCatalog.entries() {

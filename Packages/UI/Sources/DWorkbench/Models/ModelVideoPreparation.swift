@@ -1,17 +1,12 @@
 import Darwin
 import Foundation
 
-/// Packages two fixed, conversion-free video recipes. It never loads a model or
-/// modifies the raw installation. Wan requires a different numeric conversion.
+/// Assemble only signed, byte-preserving folder layouts. Reading the source
+/// and publishing an independent verified package remain separate operations.
 enum ModelVideoPreparation {
     static func profile(for entry: ModelCatalogEntry) -> String? {
-        switch (entry.id, entry.revision) {
-        case ("minimax-h3-fl2va-bf16", "42ed227ee7df40d41602854ae760620d6eb651fe"):
-            return "minimax-h3-fl2va-bf16-full-v1"
-        case ("ltx-2.5-bf16", "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2"):
-            return "ltx-2.5-dev-bf16-full-v1"
-        default: return nil
-        }
+        guard let model = entry.installationDeclaration, model.assembly == .folderWithManifest else { return nil }
+        return model.executionNamespace
     }
 
     static func requiredFiles(in directory: ModelDirectory, entry: ModelCatalogEntry) throws -> [ModelFile] {

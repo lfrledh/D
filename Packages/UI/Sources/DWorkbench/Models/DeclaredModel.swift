@@ -58,13 +58,9 @@ struct DeclaredModel: Sendable {
 
     var entry: ModelCatalogEntry {
         .init(id: model.id, title: model.display.name, repository: model.repository, revision: model.revision,
-              files: model.files.map {
-                  .init(path: $0.path, size: $0.size, sha256: $0.sha256,
-                        digestAlgorithm: $0.digestAlgorithm == .gitBlobSHA1 ? .gitBlobSHA1 : .sha256,
-                        sourceRepository: $0.repository, sourceRevision: $0.revision)
-              }, workflowProfileID: id, workflowIdentity: identity,
-              preparation: model.preparation.contains(where: { $0.residency == nil }) ? .required : .none,
-              modelSpec: model.display.precision)
+              files: model.installationFiles, workflowProfileID: id, workflowIdentity: identity,
+              preparation: model.requiresAssembly ? .required : .none, modelSpec: model.display.precision,
+              localPreparedOnly: model.assembly == .localComponentSet)
     }
 
     static func entries() throws -> [ModelCatalogEntry] {
@@ -141,5 +137,16 @@ extension DeclaredModel {
             throw ModelLibraryError.unavailable("Missing installation recipe.", presentationCode: "model.failure.preparedValidationUnavailable")
         }
         return entry
+    }
+}
+
+
+extension EngineDeclaration {
+    var installationFiles: [ModelFile] {
+        files.map {
+            .init(path: $0.path, size: $0.size, sha256: $0.sha256,
+                  digestAlgorithm: $0.digestAlgorithm == .gitBlobSHA1 ? .gitBlobSHA1 : .sha256,
+                  sourceRepository: $0.repository, sourceRevision: $0.revision)
+        }
     }
 }

@@ -43,7 +43,7 @@ struct ModelVideoPreparationTests {
     private func entry(_ fixture: LibraryFixture) -> ModelCatalogEntry {
         .init(id: "minimax-h3-fl2va-bf16", title: "H3 controlled fixture", repository: "fixture/model",
             revision: "42ed227ee7df40d41602854ae760620d6eb651fe", files: fixture.entry.files,
-            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required)
+            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required).testInventory()
     }
     @Test func preparesIndependentExactBytesAndKeepsRawInstallationNonExecutable() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
@@ -259,7 +259,7 @@ extension ModelVideoPreparationTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let raw = entry(f)
         let catalog = ModelCatalogEntry(id: raw.id, title: raw.title, repository: raw.repository, revision: raw.revision,
-            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required)
+            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required).testInventory()
         let pack = try ModelVideoPreparation.prepare(source: ModelDirectory(f.source), entry: catalog,
             parent: ModelDirectory(f.destination), name: "standalone")
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [catalog])
@@ -278,7 +278,7 @@ extension ModelVideoPreparationTests {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let raw = entry(fixture)
         let entry = ModelCatalogEntry(id: raw.id, title: raw.title, repository: raw.repository, revision: raw.revision,
-            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required)
+            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required).testInventory()
         var library: ModelLibrary? = try await ModelLibrary(stateDirectory: fixture.state, catalog: [entry])
         try await library!.configureRoot(at: fixture.destination)
         let source = try ModelDirectory(fixture.source), before = try source.entries()
@@ -315,7 +315,7 @@ extension ModelVideoPreparationTests {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let raw = entry(fixture)
         let entry = ModelCatalogEntry(id: raw.id, title: raw.title, repository: raw.repository, revision: raw.revision,
-            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required)
+            files: raw.files, workflowProfileID: raw.workflowProfileID, workflowIdentity: "video:fixture-execution", preparation: .required).testInventory()
         let fake = fixture.root.appendingPathComponent("incomplete")
         try FileManager.default.createDirectory(at: fake.appendingPathComponent("model"), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "profile": "minimax-h3-fl2va-bf16-full-v1", "modelRevision": entry.revision]).write(to: fake.appendingPathComponent("D-VIDEO-PACK.json"))
@@ -347,7 +347,7 @@ extension ModelVideoPreparationTests {
         try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)).write(to: pack.appendingPathComponent(ExternalVideoModelManifest.filename))
         let entry = ModelCatalogEntry(id: "local-" + profile.rawValue, title: "Controlled LTX closure fixture", repository: "fixture/local",
             revision: profile.modelRevision, files: files, workflowProfileID: "d.video." + profile.rawValue,
-            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true)
+            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true).testInventory()
         let validate: @Sendable (URL) async throws -> ModelReference = { url in
             let marker = try JSONDecoder().decode(ExternalVideoModelManifest.self, from: Data(contentsOf: url.appendingPathComponent(ExternalVideoModelManifest.filename)))
             try marker.validate()
@@ -419,7 +419,7 @@ extension ModelVideoPreparationTests {
         try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)).write(to: pack.appendingPathComponent(ExternalVideoModelManifest.filename))
         let entry = ModelCatalogEntry(id: "local-" + profile.rawValue, title: "Controlled LTX closure fixture", repository: "fixture/local",
             revision: profile.modelRevision, files: files, workflowProfileID: "d.video." + profile.rawValue,
-            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true)
+            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true).testInventory()
         let validate: @Sendable (URL) async throws -> ModelReference = { url in
             let marker = try JSONDecoder().decode(ExternalVideoModelManifest.self, from: Data(contentsOf: url.appendingPathComponent(ExternalVideoModelManifest.filename)))
             try marker.validate()
@@ -853,7 +853,7 @@ extension ModelVideoPreparationTests {
         }
         let entry = ModelCatalogEntry(id: "local-" + profile.rawValue, title: "Raw LTX fixture", repository: "fixture/raw",
             revision: profile.modelRevision, files: files, workflowProfileID: "d.video." + profile.rawValue,
-            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true)
+            workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true).testInventory()
         let failSave = Mutex(false), failCopy = Mutex(false), failBoundary = Mutex(false), failJournal = Mutex(false)
         let exactThreshold = entry.totalBytes + UInt64(try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)).count) + 64 * 1024 * 1024
         var library: ModelLibrary! = try await ModelLibrary(stateDirectory: f.state, catalog: [entry], availableBytesOverride: exactThreshold, checkpoint: { point in
@@ -1013,10 +1013,10 @@ extension ModelVideoPreparationTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let raw = ltx ? ModelCatalogEntry(id: "ltx-2.5-bf16", title: "LTX controlled fixture", repository: "fixture/model",
             revision: "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2", files: f.entry.files,
-            workflowProfileID: "d.video.ltx-2.5-dev-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required) :
+            workflowProfileID: "d.video.ltx-2.5-dev-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required).testInventory() :
             ModelCatalogEntry(id: "minimax-h3-fl2va-bf16", title: "H3 controlled fixture", repository: "fixture/model",
             revision: "42ed227ee7df40d41602854ae760620d6eb651fe", files: f.entry.files,
-            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required)
+            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required).testInventory()
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw])
         try await library.configureRoot(at: f.destination)
         let original = try await library.registerExisting(at: f.source, catalogID: raw.id, storage: .managed)
@@ -1045,12 +1045,12 @@ extension ModelVideoPreparationTests {
 
     @Test func fixedWanSpaceCountsConvertedPrecisionAndTokenizerNotRawCheckpoint() throws {
         let entry = try #require(ModelCatalog.entries().first { $0.id == "wan21-t2v-1.3b-bf16" })
-        let measured = try ModelLibrary.localWanPreparationBytes(for: entry)
+        let measured = entry.additionalPreparationBytes
         let budget = try #require(measured)
         #expect(budget == 14_742_534_348 + 1_261 * 4_096 + 21_454_081 + 2 * 1_024 * 1_024)
         #expect(budget < entry.totalBytes)
         let changed = ModelCatalogEntry(id: entry.id, title: entry.title, repository: entry.repository,
             revision: entry.revision, files: Array(entry.files.dropLast()), preparation: .required)
-        #expect(try ModelLibrary.localWanPreparationBytes(for: changed) == nil)
+        #expect(changed.additionalPreparationBytes == nil)
     }
 }

@@ -1378,7 +1378,7 @@ extension DownloadManagementTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let raw = ModelCatalogEntry(id: "minimax-h3-fl2va-bf16", title: "H3 fixture", repository: "fixture/model",
             revision: "42ed227ee7df40d41602854ae760620d6eb651fe", files: f.entry.files,
-            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required)
+            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required).testInventory()
         var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [raw])
         let parent = try await owner!.registerExisting(at: f.source, catalogID: raw.id)
         let output = try await owner!.prepareVideo(parent, in: f.destination)
@@ -1523,7 +1523,7 @@ extension DownloadManagementTests {
         let raw = ModelCatalogEntry(id: "minimax-h3-fl2va-bf16", title: "H3 fixture",
             repository: "fixture/model", revision: "42ed227ee7df40d41602854ae760620d6eb651fe",
             files: f.entry.files, workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1",
-            preparation: .required)
+            preparation: .required).testInventory()
         let transfer = FixtureTransfer(f.contents)
         let library = try await self.library(f, transport: transfer,
             catalog: [raw, entry(f, id: "queued-after-rebind")])
@@ -1649,7 +1649,7 @@ extension DownloadManagementTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let raw = ModelCatalogEntry(id: "minimax-h3-fl2va-bf16", title: "H3 fixture",
             repository: "fixture/model", revision: "42ed227ee7df40d41602854ae760620d6eb651fe",
-            files: f.entry.files, workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required)
+            files: f.entry.files, workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", preparation: .required).testInventory()
         let transfer = FixtureTransfer(f.contents), fault = FixtureFault()
         var owner: ModelLibrary? = try await self.library(f, transport: transfer,
             catalog: [raw, entry(f, id: "waiting")], fault: fault)
@@ -2318,7 +2318,6 @@ extension DownloadManagementTests {
         }
         #expect(await transport.requests == 0)
     }
-
     @Test func aceInstalledTreeKeepsOriginalAndManagedFilesAcrossColdOpens() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == ModelACEPreparation.catalogID })
@@ -2354,6 +2353,7 @@ extension DownloadManagementTests {
                 let lease = try await library.acquire(id)
                 let installed = try await library.catalogEntry(for: id)
                 #expect(installed.files == old.files)
+                #expect(try await library.conversionSource(for: id) == current)
                 await library.release(lease)
             }
             let snapshot = await library.snapshot()
@@ -2386,7 +2386,7 @@ extension DownloadManagementTests {
     func aceSourceCorrectionFailureKeepsRecoverableIndex(point: String, dataInventory: Bool) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
-        let old = dataInventory ? ModelACEPreparation.legacyInstallation(current) : ModelLibrary.legacyACESourceEntry(current)
+        let old = dataInventory ? ModelACEPreparation.legacyInstallation(current).testInventory() : ModelLibrary.legacyACESourceEntry(current)
         let backup = dataInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
         let backupPoint = dataInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup"
         let transport = FixtureTransfer([:])
@@ -2422,7 +2422,7 @@ extension DownloadManagementTests {
         .init(id: ltx ? "ltx-2.5-bf16" : "minimax-h3-fl2va-bf16", title: "Prepared fixture",
             repository: "fixture/prepared", revision: ltx ? "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2" : "42ed227ee7df40d41602854ae760620d6eb651fe",
             files: f.entry.files, workflowProfileID: ltx ? "d.video.ltx-2.5-dev-bf16-full-v1" : "d.video.minimax-h3-fl2va-bf16-full-v1",
-            preparation: .required)
+            preparation: .required).testInventory()
     }
     private func preparedRevision(_ entry: ModelCatalogEntry) throws -> String {
         try #require(ModelVideoPreparation.profile(for: entry)) + "@" + entry.revision

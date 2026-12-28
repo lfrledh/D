@@ -36,7 +36,7 @@ struct ReleaseModelCatalogTests {
 
     @Test func declarationsSeparateAcquisitionFromOptionalResidency() throws {
         let declarations = try DeclaredModel.catalog.get().models
-        let required = declarations.filter { $0.preparation.contains { $0.residency == nil } }
+        let released = try ModelCatalog.entries()
         let seed = try #require(declarations.first)
         var fixture = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(seed)) as? [String: Any])
         for conditional in [false, true] {
@@ -51,7 +51,9 @@ struct ReleaseModelCatalogTests {
         for declaration in declarations {
             for task in declaration.tasks {
                 let projection = DeclaredModel(model: declaration, schema: task).entry
-                #expect(projection.preparation == (required.contains(declaration) ? .required : .none))
+                let installed = try #require(released.first { $0.id == declaration.id })
+                #expect(projection.preparation == installed.preparation)
+                #expect(projection.localPreparedOnly == installed.localPreparedOnly)
                 #expect(projection.revision == declaration.revision)
                 #expect(projection.workflowIdentity?.hasSuffix(":" + declaration.executionRevision) == true)
             }
