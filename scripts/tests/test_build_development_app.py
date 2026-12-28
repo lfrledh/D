@@ -471,6 +471,34 @@ class Fixture:
 
 
 class ReleaseResourceTests(unittest.TestCase):
+    def test_trim_pinned_sources_preserves_runtime_hashes_weights_and_patches(self):
+        mod = _load_coordinator(TARGET, "nested_source_inventory")
+        core = _load_coordinator(TARGET.parent / "prepare-development-resources.py", "source_inventory_core")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "Engines" / "fixture"
+            rel = "model-manifests/fixture.json"
+            manifest = root / rel
+            manifest.parent.mkdir(parents=True)
+            keep = {"path": "core.py", "sha256": "a" * 64, "size": 28}
+            test = {"path": "core_test.py", "sha256": "b" * 64, "size": 15}
+            original = dict(sourceFiles=[keep, test], files=[{"path": "weights.test"}],
+                            sourcePatches=[{"path": keep["path"]}], sourceRevision="abc")
+            def stage(data):
+                manifest.write_text(json.dumps(data))
+                rows = {"vendor/" + p["path"]: dict(sha256=p["sha256"], sizeBytes=p["size"])
+                        for p in [keep, test]}
+                rows[rel] = dict(sha256=mod._sha256(manifest), sizeBytes=manifest.stat().st_size)
+                mod._trim_source_inventories(core, root, rows, {"vendor/core_test.py"})
+                return rows[rel]
+            row = stage(original)
+            self.assertEqual(json.loads(manifest.read_bytes()), dict(original, sourceFiles=[keep]))
+            self.assertEqual(row, dict(sha256=mod._sha256(manifest), sizeBytes=manifest.stat().st_size))
+            for sources in ([keep], [keep, keep], [test, dict(keep, size=29)], [keep, dict(test, sha256="c"*64)]):
+                with self.assertRaises(mod.BuildError):
+                    stage(dict(original, sourceFiles=sources))
+            with self.assertRaises(mod.BuildError):
+                stage(dict(original, sourcePatches=[{"path": test["path"]}]))
+
     def test_migrated_provider_is_complete_and_belongs_to_one_engine(self):
         mod = _load_coordinator(TARGET, "migrated_engines")
         with tempfile.TemporaryDirectory() as tmp:

@@ -1622,6 +1622,51 @@ def _release_exclusions(manifest):
     return excluded
 
 
+def _trim_source_inventories(core, root: Path, rows: dict, drop: set[str]) -> None:
+    """Keep nested runtime source pins in sync with the reviewed Release subset.
+
+    Never infer the allowed set from whatever survived staging. The input must
+    describe the *entire* verified vendor tree before any removal.
+    """
+    if not any(p.startswith("vendor/") for p in drop):
+        return
+    vendor = {p for p in rows if p.startswith("vendor/")}
+    for rel, row in rows.items():
+        if not rel.startswith("model-manifests/") or not rel.endswith(".json"):
+            continue
+        path = root / rel
+        if path.resolve() != path or not path.is_relative_to(root) or _sha256(path) != row["sha256"]:
+            raise BuildError("Release model manifest drift: " + rel)
+        data = core._read_json(path, rel, 16 * 1024 * 1024)
+        if not isinstance(data, dict) or "sourceFiles" not in data:
+            continue
+        sources = data["sourceFiles"]
+        if not isinstance(sources, list):
+            raise BuildError("Invalid source inventory: " + rel)
+        seen, retained = set(), []
+        for source in sources:
+            if not isinstance(source, dict) or not isinstance(source.get("path"), str):
+                raise BuildError("Invalid source row: " + rel)
+            key = "vendor/" + source["path"]
+            if (key not in vendor or key in seen or source.get("size") != rows[key]["sizeBytes"]
+                    or source.get("sha256") != rows[key]["sha256"]):
+                raise BuildError("Release source pin mismatch: " + key)
+            seen.add(key)
+            if key not in drop:
+                retained.append(source)
+        runtime_paths = {item["path"] for item in retained}
+        patches = data.get("sourcePatches", [])
+        if (seen != vendor or not retained or not isinstance(patches, list)
+                or any(not isinstance(p, dict) or p.get("path") not in runtime_paths for p in patches)):
+            raise BuildError("Incomplete Release source or patch inventory: " + rel)
+        data["sourceFiles"] = retained
+        updated = root.parent.parent / "runtime-source-inventory.json"
+        core._write_json_new(updated, data)
+        updated.chmod(stat.S_IMODE(path.stat().st_mode))
+        os.replace(updated, path)
+        row.update(sizeBytes=path.stat().st_size, sha256=_sha256(path))
+
+
 def _thin_release_engines(core, stage: Path, original: dict, universal: list[Path]) -> dict:
     """Work only on a private copy. Keep the original arm64 signature and verify it."""
     expected = copy.deepcopy(original)
@@ -1649,6 +1694,7 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
             os.replace(thin, path)
             rows[relative].update(sizeBytes=path.stat().st_size, sha256=_sha256(path))
         drop = exclusions.get(name, set())
+        _trim_source_inventories(core, root, rows, drop)
         if drop and name in _REVIEWED_DROPS:
             _edit_test_imports(root, name, rows, drop)
         for relative in sorted(drop):
