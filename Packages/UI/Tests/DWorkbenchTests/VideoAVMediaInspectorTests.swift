@@ -1,5 +1,6 @@
 import AVFoundation
 import DInference
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -224,7 +225,7 @@ struct VideoAVMediaInspectorTests {
                     try await VideoMediaInspector.inspect(at: file, expected: request)
                 }
             }
-            guard gate.waitUntilBlocked() else {
+            guard await gate.waitUntilBlocked() else {
                 task.cancel(); gate.release(); _ = try? await task.value
                 Issue.record("AAC PCM 解码边界未到达")
                 return
@@ -257,7 +258,7 @@ struct VideoAVMediaInspectorTests {
                     try await VideoMediaInspector.inspect(at: selected, expected: request)
                 }
             }
-            guard gate.waitUntilBlocked() else {
+            guard await gate.waitUntilBlocked() else {
                 task.cancel(); gate.release(); _ = try? await task.value
                 Issue.record("路径替换前未到达 AAC 解码边界")
                 return
@@ -651,12 +652,15 @@ private final class AVInspectionGate: @unchecked Sendable {
         condition.unlock()
     }
 
-    func waitUntilBlocked() -> Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        let end = Date().addingTimeInterval(5)
-        while !blocked, condition.wait(until: end) {}
-        return blocked
+    // Only the synchronous inspection checkpoint may block a thread.
+    // Suspend the caller so the inspection task can actually reach the gate.
+    func waitUntilBlocked() async -> Bool {
+        do {
+            try await waitForTestState(.seconds(5)) { self.condition.withLock { self.blocked } }
+            return true
+        } catch {
+            return false // The caller cancels, releases, drains and reports the failed checkpoint.
+        }
     }
 
     func release() {

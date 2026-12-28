@@ -4,6 +4,7 @@ import CoreMedia
 import CoreVideo
 import CryptoKit
 import DInference
+import DTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -536,7 +537,7 @@ private func expectCancelledInspection(at checkpoint: VideoInspectionTestCheckpo
             throw error
         }
     }
-    let blocked = gate.waitUntilBlocked()
+    let blocked = await gate.waitUntilBlocked()
     if !blocked {
         task.cancel()
         gate.release()
@@ -577,12 +578,12 @@ private func expectTimedOutInspection(at checkpoint: VideoInspectionTestCheckpoi
             throw error
         }
     }
-    let blocked = gate.waitUntilBlocked()
+    let blocked = await gate.waitUntilBlocked()
     if !blocked {
         task.cancel()
         gate.release()
-        _ = try? await task.value
-        Issue.record("检查未到达预期期限边界 \(checkpoint)")
+        let outcome = await task.result
+        Issue.record("检查未到达预期期限边界 \(checkpoint)，读取回调 \(gate.reachCount)，结果 \(outcome)")
         return
     }
     try? await Task.sleep(for: .milliseconds(2_100))
@@ -633,12 +634,15 @@ private final class InspectionGate: @unchecked Sendable {
         condition.unlock()
     }
 
-    func waitUntilBlocked() -> Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        let end = Date().addingTimeInterval(5)
-        while !blocked, condition.wait(until: end) {}
-        return blocked
+    // Only the synchronous inspection checkpoint may block a thread.
+    // Suspend the caller so the inspection task can actually reach the gate.
+    func waitUntilBlocked() async -> Bool {
+        do {
+            try await waitForTestState(.seconds(5)) { self.condition.withLock { self.blocked } }
+            return true
+        } catch {
+            return false // The caller cancels, releases, drains and reports the failed checkpoint.
+        }
     }
 
     func release() {
