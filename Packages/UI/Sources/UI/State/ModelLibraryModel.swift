@@ -1624,22 +1624,22 @@ extension ModelLibraryModel {
         guard let url = resource.record.directory else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
-    func revealACERecoveryRecord(_ record: ModelACERecoveryRecord) async {
+    func revealAttachmentRecoveryRecord(_ record: ModelAttachmentRecoveryRecord) async {
         do {
             let url = try await library.recoveryRecordRevealURL(record)
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch { report(error, context: managementText("operationFailed")) }
     }
-    func confirmableACESetAside(_ record: ModelACERecoveryRecord) async -> ModelACESetAsideConfirmation? {
+    func confirmableAttachmentSetAside(_ record: ModelAttachmentRecoveryRecord) async -> ModelAttachmentSetAsideConfirmation? {
         clearError()
-        do { return try await library.confirmableACESetAside(record) }
+        do { return try await library.confirmableAttachmentSetAside(record) }
         catch {
             report(error, context: managementText("operationFailed"))
             return nil
         }
     }
-    func setAsideACERecoveryRecord(_ confirmation: ModelACESetAsideConfirmation) async {
-        await command { try await self.library.setAsideACERecoveryRecord(confirmation) }
+    func setAsideAttachmentRecoveryRecord(_ confirmation: ModelAttachmentSetAsideConfirmation) async {
+        await command { try await self.library.setAsideAttachmentRecoveryRecord(confirmation) }
     }
     @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, credentialVersion: UUID? = nil) async -> Bool {
         guard pendingCatalogIDs.isEmpty, let root = snapshot?.connectedRootID else { return false }
@@ -1835,7 +1835,7 @@ extension ModelLibraryModel {
     public func continueResource(_ resource: ModelResource) async {
         if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution {
             await perform(.resuming, id: resource.record.id) {
-                self.selectedTask = try await self.library.continueWanTokenizerUpgrade(resource.id, expected: resource).id
+                self.selectedTask = try await self.library.continueTokenizerUpgrade(resource.id, expected: resource).id
             }
             return
         }

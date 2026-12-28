@@ -58,7 +58,7 @@ public struct ModelLibraryView: View {
     @State private var rate = ModelDownloadRate()
     @State private var preparableResource: ModelID?
     @State private var confirmation: Confirmation?
-    @State private var setAsideConfirmation: ModelACESetAsideConfirmation?
+    @State private var setAsideConfirmation: ModelAttachmentSetAsideConfirmation?
     @State private var setAsideInFlight = false
     private enum Confirmation: Identifiable {
         case unregister(ModelResource), delete(ModelResource), clearPrepared(ModelResource), clear(ModelDownloadTask), discard(ModelDownloadTask)
@@ -97,7 +97,7 @@ public struct ModelLibraryView: View {
             case "registered": include = record.registrationState == .registered
             case "unregistered": include = record.registrationState != .registered
             case "attention": include = resource.control.fileState != .verified || record.state == .preparationRequired || record.error != nil ||
-                model.snapshot?.aceFinalizationIssues[record.id] != nil
+                model.snapshot?.attachmentFinalizationIssues[record.id] != nil
             case "unavailable": include = record.availability != .available || !WorkbenchModelAvailability.offers(catalogID: record.catalogID)
             default: include = true
             }
@@ -134,19 +134,19 @@ public struct ModelLibraryView: View {
     }
     private var management: some View {
         VStack(spacing: 0) {
-            if let issue = model.snapshot?.aceRecoveryIssue {
+            if let issue = model.snapshot?.attachmentRecoveryIssue {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     Label(workflowText(language, "model.library.recoveryPending"), systemImage: "exclamationmark.triangle")
-                    if let record = model.snapshot?.aceRecoveryRecord {
+                    if let record = model.snapshot?.attachmentRecoveryRecord {
                         WorkbenchActionRow(CommonText.showInFinder.text(language), icon: "folder", opens: false) {
-                            Task { await model.revealACERecoveryRecord(record) }
+                            Task { await model.revealAttachmentRecoveryRecord(record) }
                         }
                         .accessibilityIdentifier("model-manager-ace-recovery-reveal")
                         WorkbenchActionRow(workflowText(language, "model.library.setAside"), icon: "tray") {
                             setAsideInFlight = true
                             Task {
                                 defer { setAsideInFlight = false }
-                                setAsideConfirmation = await model.confirmableACESetAside(record)
+                                setAsideConfirmation = await model.confirmableAttachmentSetAside(record)
                             }
                         }
                         .disabled(!record.canSetAside || setAsideInFlight)
@@ -254,7 +254,7 @@ public struct ModelLibraryView: View {
                 setAsideInFlight = true
                 Task {
                     defer { setAsideInFlight = false }
-                    await model.setAsideACERecoveryRecord(action)
+                    await model.setAsideAttachmentRecoveryRecord(action)
                 }
             }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
         } message: { _ in Text(workflowText(language, "model.library.setAsideMessage")) }
@@ -458,7 +458,7 @@ public struct ModelLibraryView: View {
                                         fallbackPurpose: entry.map { catalogText($0, field: "spec") } ?? "",
                                         bytes: resource.record.totalBytes, status: resourceStatus(resource),
                                         selected: model.selectedResource == resource.id)
-                        if model.snapshot?.aceRecoveryModelIDs.contains(resource.record.id) == true {
+                        if model.snapshot?.attachmentRecoveryModelIDs.contains(resource.record.id) == true {
                             Text(workflowText(language, "model.failure.recoveryPendingForModel"))
                                 .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
                         }
@@ -594,18 +594,18 @@ public struct ModelLibraryView: View {
                     .font(.callout).foregroundStyle(.workbenchDetail)
             }
             if let reason = record.locationIssue { Text(text(reason.rawValue)).foregroundStyle(.orange) }
-            let recoveryPending = model.snapshot?.aceRecoveryModelIDs.contains(record.id) == true
+            let recoveryPending = model.snapshot?.attachmentRecoveryModelIDs.contains(record.id) == true
             if recoveryPending {
                 Text(workflowText(language, "model.failure.recoveryPendingForModel"))
                     .font(.callout).foregroundStyle(.orange)
                     .accessibilityIdentifier("model-manager-ace-recovery-model")
             }
             if record.error != nil { ModelLibraryFailureText(space: record.spaceFailure, code: record.errorCode, arguments: record.errorArguments ?? [:]) }
-            if let issue = model.snapshot?.aceFinalizationIssues[record.id] {
+            if let issue = model.snapshot?.attachmentFinalizationIssues[record.id] {
                 ModelLibraryFailureText(space: nil, code: issue.code, arguments: issue.arguments ?? [:])
             }
             WorkbenchSheetRows {
-                if recoveryPending || model.snapshot?.aceFinalizationIssues[record.id] != nil {
+                if recoveryPending || model.snapshot?.attachmentFinalizationIssues[record.id] != nil {
                     WorkbenchActionRow(CommonText.showInFinder.text(language), icon: "folder", opens: false) { model.reveal(resource) }
                         .disabled(record.directory == nil)
                         .accessibilityIdentifier("model-manager-ace-recovery-model-reveal")

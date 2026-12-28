@@ -2144,16 +2144,16 @@ extension DownloadManagementTests {
         #expect(try Data(contentsOf: f.state.appendingPathComponent("index.wan-tokenizer-v1.backup.json")) == before)
         if state == "deleted" {
             #expect(resource.control.fileState == .deleted)
-            await #expect(throws: (any Error).self) { _ = try await owner!.continueWanTokenizerUpgrade(resource.id) }
+            await #expect(throws: (any Error).self) { _ = try await owner!.continueTokenizerUpgrade(resource.id) }
         } else if state == "execution" {
             #expect(resource.record.totalBytes == 42 && resource.control.role == .execution)
             #expect(resource.control.requiredPaths == ["D-VIDEO-PREPARED.json"])
-            await #expect(throws: (any Error).self) { _ = try await owner!.continueWanTokenizerUpgrade(resource.id) }
+            await #expect(throws: (any Error).self) { _ = try await owner!.continueTokenizerUpgrade(resource.id) }
             await #expect(throws: (any Error).self) { _ = try await owner!.acquire(resource.record.id) }
         } else {
             #expect(resource.control.requiresTokenizerUpgrade == true && resource.control.fileState == .partial)
             #expect(resource.record.directory?.path.contains("/Staging/" + resource.record.id.description + "/Content") == true)
-            let resumed = try await owner!.continueWanTokenizerUpgrade(resource.id)
+            let resumed = try await owner!.continueTokenizerUpgrade(resource.id)
             #expect(resumed.resourceID == task.resourceID && resumed.state == .queued)
             #expect(resumed.postAction == (state == "noHistory" ? .filesOnly : .register))
             #expect(await owner!.snapshot().queueState != .running)
@@ -2287,7 +2287,7 @@ extension DownloadManagementTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == LegacyDecoderInventory.catalogID })
         let legacy = LegacyDecoderInventory.legacyInstallation(current)
-        let old = olderURLs ? ModelLibrary.legacyACESourceEntry(legacy) : legacy
+        let old = olderURLs ? ModelLibrary.legacySourceEntry(legacy) : legacy
         let transport = FixtureTransfer([:])
         var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [old],
             transport: transport, availableBytesOverride: UInt64.max / 2)
@@ -2367,7 +2367,7 @@ extension DownloadManagementTests {
     @Test func aceSourceCorrectionKeepsExactFilesTaskAndSnapshot() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
-        let old = ModelLibrary.legacyACESourceEntry(current), transport = FixtureTransfer([:])
+        let old = ModelLibrary.legacySourceEntry(current), transport = FixtureTransfer([:])
         #expect(zip(old.files, current.files).allSatisfy { $0.path == $1.path && $0.size == $1.size && $0.sha256 == $1.sha256 })
         var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [old], transport: transport, availableBytesOverride: UInt64.max / 2)
         try await owner!.configureRoot(at: f.destination); try await owner!.pauseQueue()
@@ -2386,7 +2386,7 @@ extension DownloadManagementTests {
     func aceSourceCorrectionFailureKeepsRecoverableIndex(point: String, dataInventory: Bool) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
-        let old = dataInventory ? LegacyDecoderInventory.legacyInstallation(current).testInventory() : ModelLibrary.legacyACESourceEntry(current)
+        let old = dataInventory ? LegacyDecoderInventory.legacyInstallation(current).testInventory() : ModelLibrary.legacySourceEntry(current)
         let backup = dataInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
         let backupPoint = dataInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup"
         let transport = FixtureTransfer([:])

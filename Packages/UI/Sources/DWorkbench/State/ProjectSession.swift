@@ -1812,7 +1812,7 @@ public final class ProjectSession {
         let identity: String
         var displayName = url.lastPathComponent
         if kind == .image, let library = modelLibrary {
-            let id = try await library.registerExisting(at: url)
+            let id = try await library.registerImage(at: url)
             let lease = try await library.acquire(id)
             identity = "image:" + (lease.reference.revision ?? id.description)
             await library.release(lease)
@@ -2560,7 +2560,7 @@ public final class ProjectSession {
                     modelStatus = "正在将已有模型登记到模型库，并校验完整权重。"; modelStatusCode = "state.status.addingAndChecking"
                     let previous = try await access.restore(bookmark)
                     do {
-                        let id = try await modelLibrary.registerExisting(at: previous.url)
+                        let id = try await modelLibrary.registerLegacyBookmark(at: previous.url)
                         await access.release(previous)
                         try await applyModelSelection(id, library: modelLibrary)
                         settings.removeObject(forKey: Self.modelBookmarkKey)
@@ -2650,7 +2650,7 @@ public final class ProjectSession {
         defer { isChangingProject = false }
         do {
             if let modelLibrary {
-                let id = try await modelLibrary.registerExisting(at: url)
+                let id = try await modelLibrary.registerImage(at: url)
                 try await applyModelSelection(id, library: modelLibrary)
                 return
             }

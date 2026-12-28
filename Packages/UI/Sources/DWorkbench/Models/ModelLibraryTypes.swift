@@ -347,7 +347,7 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
         let snapshot = self
         return snapshot.downloads.contains { task in
             if task.state.isActive || task.preparationRunning == true { return true }
-            guard !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
+            guard !snapshot.attachmentRecoveryModelIDs.contains(task.resourceID.modelID),
                   let resource = snapshot.resources.first(where: { $0.id == task.resourceID }),
                   resource.ownsDownload(task) else { return false }
             switch task.state {
@@ -375,14 +375,14 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var queueError: String? = nil
     public var queueErrorCode: String? = nil
     public var queueErrorArguments: [String: String]? = nil
-    public var aceRecoveryIssue: DIssue? = nil
-    public var aceRecoveryRecord: ModelACERecoveryRecord? = nil
-    public var aceRecoveryModelIDs: Set<ModelID> = []
-    public var aceFinalizationIssues: [ModelID: DIssue] = [:]
+    public var attachmentRecoveryIssue: DIssue? = nil
+    public var attachmentRecoveryRecord: ModelAttachmentRecoveryRecord? = nil
+    public var attachmentRecoveryModelIDs: Set<ModelID> = []
+    public var attachmentFinalizationIssues: [ModelID: DIssue] = [:]
 }
 
 /// The exact library-wide journal shown by the recovery banner.
-public struct ModelACERecoveryRecord: Sendable, Equatable {
+public struct ModelAttachmentRecoveryRecord: Sendable, Equatable {
     let name: String
     let stateDirectory: URL
     let identity: ModelFileIdentity?
@@ -391,7 +391,7 @@ public struct ModelACERecoveryRecord: Sendable, Equatable {
 }
 
 /// Freezes the journal and any eligible staging directory before confirmation.
-public struct ModelACESetAsideConfirmation: Sendable {
+public struct ModelAttachmentSetAsideConfirmation: Sendable {
     struct Stage: Codable, Sendable, Equatable {
         let path: String
         let identity: ModelFileIdentity
@@ -404,7 +404,7 @@ public struct ModelACESetAsideConfirmation: Sendable {
         }
     }
 
-    let record: ModelACERecoveryRecord
+    let record: ModelAttachmentRecoveryRecord
     let stage: Stage?
     let skippedStage: String?
     var pendingIntent: ModelFileIdentity? = nil
