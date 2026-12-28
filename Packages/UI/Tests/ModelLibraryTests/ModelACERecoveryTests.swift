@@ -34,20 +34,6 @@ import Synchronization
         }
     }
 
-    // A cold launch has no owner left from the previous process. shutdown()
-    // releases the installation lock, but the index lock lives until deinit.
-    private func waitForStateUnlock(_ fixture: ACEFileFixture) async throws {
-        let descriptor = try ModelDirectory(fixture.state).openFile("model-library.lock", writing: true)
-        defer { Darwin.close(descriptor) }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            let code = errno
-            try #require(code == EWOULDBLOCK && ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try #require(flock(descriptor, LOCK_UN) == 0)
-    }
-
     @Test func shutdownDoesNotTransferStateOwnershipWhileLibraryIsRetained() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
@@ -61,7 +47,7 @@ import Synchronization
             #expect(result != 0 && code == EWOULDBLOCK)
         }
         first = nil
-        try await waitForStateUnlock(f)
+        try await waitForTestIndexUnlock(in: f.state)
         let next = try await open(f, other)
         try await next.shutdown()
     }
@@ -71,7 +57,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(fault, fixture: f, other: other)
-        try await waitForStateUnlock(f)
+        try await waitForTestIndexUnlock(in: f.state)
         let repair = try damage(fault, fixture: f, setup: setup)
         var needsRepair = true
         defer { if needsRepair { try? repair() } }
@@ -134,7 +120,7 @@ import Synchronization
         try await library!.shutdown(); library = nil
         try repair()
         needsRepair = false
-        try await waitForStateUnlock(f)
+        try await waitForTestIndexUnlock(in: f.state)
         library = try await open(f, other)
         let recovered = await library!.snapshot()
         #expect(recovered.attachmentRecoveryIssue == nil && recovered.attachmentRecoveryModelIDs.isEmpty)

@@ -110,7 +110,9 @@ struct DocumentTextExtractorTests {
         #expect(DocumentTextExtractor.ocrReadingOrder(for: [a, a]) == [0, 1])
     }
 
-    @Test(arguments: [0, 90, 270])
+    // All three exercise the same system Vision service. Compare orientation
+    // one request at a time, without competing for its first model load.
+    @Test(.serialized, arguments: [0, 90, 270])
     func rotatedRasterPDFKeepsHorizontalWord(rotation: Int) async throws {
         let word = "HORIZONTAL"
         let data = makeRotatedRasterPDF(rotation: rotation, word: word)

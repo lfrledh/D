@@ -19,7 +19,7 @@
     "Packages/UI/Tests/DWorkbenchTests/QuickGenerationTests.swift": 2610,
     "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5758,
     "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2694,
-    "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1905,
+    "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1767,
     "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2209,
     "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2050,
     "Packages/UI/Tests/UITests/WorkbenchLocalGlassTests.swift": 1979,
