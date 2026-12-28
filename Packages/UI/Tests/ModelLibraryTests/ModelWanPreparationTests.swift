@@ -102,7 +102,7 @@ struct ModelWanPreparationTests {
         let path = try #require(ProcessInfo.processInfo.environment["D_TEST_WAN_PREPARED_OUTPUT"])
         let directory = try ModelDirectory(URL(fileURLWithPath: path))
         let model = try #require(ModelCatalog.entries().first { $0.id == "wan21-t2v-1.3b-bf16" })
-        let files = try ModelWanPreparation.verifiedFiles(in: directory, entry: model)
+        let files = try ModelConvertedPackage.verifiedFiles(in: directory, entry: model)
         #expect(files.count == 1_266)
         #expect(try directory.entries(expectedPaths: Set(files.keys)) == files)
     }
@@ -162,9 +162,9 @@ struct ModelWanPreparationTests {
         try await library.shutdown()
     }
     private func entry(_ fixture: LibraryFixture) -> ModelCatalogEntry {
-        .init(id: "wan21-t2v-1.3b-bf16", title: "Wan controlled fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
-              revision: ModelWanPreparation.revision, files: fixture.entry.files,
-              workflowProfileID: "d.video.generate", preparation: .required)
+        ModelCatalogEntry(id: "wan21-t2v-1.3b-bf16", title: "Wan controlled fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
+              revision: "37ec512624d61f7aa208f7ea8140a131f93afc9a", files: fixture.entry.files,
+              workflowProfileID: "d.video.generate", preparation: .required).testInventory()
     }
     private func nestedEntry(_ fixture: LibraryFixture) throws -> ModelCatalogEntry {
         let old = fixture.source.appendingPathComponent("weights/payload.bin")
@@ -175,9 +175,9 @@ struct ModelWanPreparationTests {
             ModelFile(path: file.path == "weights/payload.bin" ? "a/b/payload.bin" : file.path,
                       size: file.size, sha256: file.sha256)
         }
-        return .init(id: "wan21-t2v-1.3b-bf16", title: "Wan nested fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
-                     revision: ModelWanPreparation.revision, files: files,
-                     workflowProfileID: "d.video.generate", preparation: .required)
+        return ModelCatalogEntry(id: "wan21-t2v-1.3b-bf16", title: "Wan nested fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
+                     revision: "37ec512624d61f7aa208f7ea8140a131f93afc9a", files: files,
+                     workflowProfileID: "d.video.generate", preparation: .required).testInventory()
     }
     private func threeRootFileEntry(_ fixture: LibraryFixture) throws -> ModelCatalogEntry {
         try FileManager.default.moveItem(at: fixture.source.appendingPathComponent("weights/payload.bin"),
@@ -190,9 +190,9 @@ struct ModelWanPreparationTests {
                       size: file.size, sha256: file.sha256)
         } + [ModelFile(path: "third.bin", size: UInt64(third.count),
                        sha256: SHA256.hash(data: third).map { String(format: "%02x", $0) }.joined())]
-        return .init(id: "wan21-t2v-1.3b-bf16", title: "Wan legacy root fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
-                     revision: ModelWanPreparation.revision, files: files,
-                     workflowProfileID: "d.video.generate", preparation: .required)
+        return ModelCatalogEntry(id: "wan21-t2v-1.3b-bf16", title: "Wan legacy root fixture", repository: "Wan-AI/Wan2.1-T2V-1.3B",
+                     revision: "37ec512624d61f7aa208f7ea8140a131f93afc9a", files: files,
+                     workflowProfileID: "d.video.generate", preparation: .required).testInventory()
     }
     private static func replaceRequiredParent(_ fixture: LibraryFixture, source: ModelDirectory) throws {
         let leaf = "a/b/payload.bin"
@@ -235,9 +235,9 @@ struct ModelWanPreparationTests {
         #expect(actual.standardizedFileURL.path == candidate.standardizedFileURL.path)
         #expect(try ModelDirectory(actual).identity.sameNode(ModelDirectory(candidate).identity))
         let output = try await library.prepareVideo(id, in: fixture.destination)
-        #expect(try ModelWanPreparation.verifiedFiles(in: ModelDirectory(output), entry: expected).count == 1266)
+        #expect(try ModelConvertedPackage.verifiedFiles(in: ModelDirectory(output), entry: expected).count == 1266)
         try FileManager.default.createDirectory(at: output.appendingPathComponent("google"), withIntermediateDirectories: false)
-        #expect(throws: (any Error).self) { _ = try ModelWanPreparation.verifiedFiles(in: ModelDirectory(output), entry: expected) }
+        #expect(throws: (any Error).self) { _ = try ModelConvertedPackage.verifiedFiles(in: ModelDirectory(output), entry: expected) }
         #expect(try String(contentsOf: outside.appendingPathComponent("marker"), encoding: .utf8) == "untouched")
         #expect(FileManager.default.fileExists(atPath: candidate.appendingPathComponent("ignored-link").path))
         #expect(await library.snapshot().records.first?.activeLeaseCount == 0)
@@ -388,11 +388,12 @@ struct ModelWanPreparationTests {
         }
         let tokenizerSource = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_WAN_TOKENIZER"]))
         try FileManager.default.createDirectory(at: destination.appendingPathComponent("tokenizer"), withIntermediateDirectories: false)
-        for file in WanTokenizerResource.files {
-            try FileManager.default.copyItem(at: tokenizerSource.appendingPathComponent(file.name), to: destination.appendingPathComponent(file.preparedPath))
+        for name in ["special_tokens_map.json", "spiece.model", "tokenizer.json", "tokenizer_config.json"] {
+            try FileManager.default.copyItem(at: tokenizerSource.appendingPathComponent(name),
+                                             to: destination.appendingPathComponent("tokenizer/" + name))
         }
         let value: [String: Any] = ["schemaVersion":1, "complete":true,
-            "repository": "Wan-AI/Wan2.1-T2V-1.3B", "revision": ModelWanPreparation.revision,
+            "repository": "Wan-AI/Wan2.1-T2V-1.3B", "revision": "37ec512624d61f7aa208f7ea8140a131f93afc9a",
             "preparation":"original-names-tensor-shards-v1", "precision":["text":"BF16", "diffusion":"BF16 with original FP32 time/head/modulation/norm tensors", "vae":"F32"],
             "originals":original.files.map { ["path":$0.path,"size":$0.size,"sha256":$0.sha256] as [String:Any] },
             "tensors":rows]
@@ -410,7 +411,7 @@ struct ModelWanPreparationTests {
         let source = try ModelDirectory(fixture.source), before = try source.entries()
         let output = try await library.prepareVideo(id, in: fixture.destination)
         #expect(!output.lastPathComponent.hasPrefix("."))
-        #expect(try ModelWanPreparation.verifiedFiles(in: ModelDirectory(output), entry: expected).count == 1266)
+        #expect(try ModelConvertedPackage.verifiedFiles(in: ModelDirectory(output), entry: expected).count == 1266)
         #expect(try source.entries() == before)
         #expect(await library.snapshot().records.first?.state == .preparationRequired)
         #expect(await library.snapshot().records.first?.activeLeaseCount == 0)
@@ -430,13 +431,13 @@ struct ModelWanPreparationTests {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = entry(fixture), source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "corrupt") { _, _, target in
+            try await ModelConvertedPackage.prepare(source: source, entry: expected, parent: parent, name: "corrupt") { _, _, target in
                 try Self.writePack(at: target, original: expected, corrupt: true)
             }
         }
         #expect(!FileManager.default.fileExists(atPath: fixture.destination.appendingPathComponent("corrupt").path))
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent, name: "changed") { _, original, target in
+            try await ModelConvertedPackage.prepare(source: source, entry: expected, parent: parent, name: "changed") { _, original, target in
                 try Self.writePack(at: target, original: expected)
                 try Data("changed".utf8).write(to: original.appendingPathComponent("config.json"))
             }
@@ -448,7 +449,7 @@ struct ModelWanPreparationTests {
         let expected = entry(fixture), source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
         let paths = Set(expected.files.map(\.path))
         let old = try source.requiredTree(paths: paths)
-        let output = try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
+        let output = try await ModelConvertedPackage.prepare(source: source, entry: expected, parent: parent,
             name: "irrelevant", externalRawProjection: true) { _, _, target in
             try Self.writePack(at: target, original: expected)
             try FileManager.default.createDirectory(at: fixture.source.appendingPathComponent("google"), withIntermediateDirectories: false)
@@ -458,7 +459,7 @@ struct ModelWanPreparationTests {
         #expect(try source.requiredTree(paths: paths) == old)
         let file = fixture.source.appendingPathComponent("weights/payload.bin")
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
+            try await ModelConvertedPackage.prepare(source: source, entry: expected, parent: parent,
                 name: "replaced-file", externalRawProjection: true) { _, _, target in
                 try Self.writePack(at: target, original: expected)
                 let moved = fixture.root.appendingPathComponent("moved-payload")
@@ -473,7 +474,7 @@ struct ModelWanPreparationTests {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         let expected = try nestedEntry(fixture), source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
         await #expect(throws: (any Error).self) {
-            try await ModelWanPreparation.prepare(source: source, entry: expected, parent: parent,
+            try await ModelConvertedPackage.prepare(source: source, entry: expected, parent: parent,
                 name: "replaced-directory", externalRawProjection: true) { _, _, target in
                 try Self.writePack(at: target, original: expected)
                 try Self.replaceRequiredParent(fixture, source: source)
@@ -509,6 +510,6 @@ struct ModelWanPreparationTests {
         let fake = fixture.destination.appendingPathComponent("fake")
         try FileManager.default.createDirectory(at: fake, withIntermediateDirectories: false)
         try Data("{\"complete\":true,\"revision\":\"\(expected.revision)\",\"tensors\":[{\"name\":\"synthetic\"}]}".utf8).write(to: fake.appendingPathComponent("D-VIDEO-PREPARED.json"))
-        #expect(throws: (any Error).self) { try ModelWanPreparation.verifiedFiles(in: ModelDirectory(fake), entry: expected) }
+        #expect(throws: (any Error).self) { try ModelConvertedPackage.verifiedFiles(in: ModelDirectory(fake), entry: expected) }
     }
 }

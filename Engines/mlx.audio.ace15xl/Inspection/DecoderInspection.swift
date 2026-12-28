@@ -12,6 +12,22 @@ public enum DecoderInspection: AttachmentInspection {
     public static let completionLeaf = "manifest.json"
     public static let leaves = Set(["manifest.json", "resident.safetensors"] +
         (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
+    public static func permitsRoot(_ stage: String?) -> Bool { stage == nil }
+
+    public static func branch(_ component: String, below path: [String]) -> ConversionBranch {
+        switch path.count {
+        case 0: return component.hasPrefix(".ace-convert-") || component == "Content" ? .exclusive : .reject
+        case 1:
+            let digest = component.count == 64 && component.allSatisfy(\.isHexDigit)
+            return component.hasPrefix(".ace-prepare-") || component == "reused" || digest ? .exclusive : .reject
+        default: return .reject
+        }
+    }
+
+    public static func accountsFor(_ leaf: String, below path: [String]) -> Bool {
+        !path.isEmpty && leaf != completionLeaf && leaves.contains(leaf)
+    }
+
     private static let checkpoint = "checkpoints/acestep-v15-xl-sft/"
 
     struct Source: Decodable { let converter: String; let files: [SourceFile] }

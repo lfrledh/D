@@ -1,3 +1,5 @@
+import Synchronization
+import DCore
 import CryptoKit
 import Darwin
 import Darwin.sys.acl
@@ -215,12 +217,13 @@ final class ModelDirectory: Sendable {
 
     /// Inspect only this conversion's private staging tree, never the source or
     /// a library-wide prefix. Races and unexpected trees earn no space credit.
-    func allocatedConversionBytes(wanLeaf: String?, on device: Int64) -> UInt64 {
+    func allocatedConversionBytes(using policy: any ConversionInspection.Type, stage: String?, on device: Int64) -> UInt64 {
         guard identity.device == device, (try? validateLocation()) != nil else { return 0 }
-        let aceNames = Set(["resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
+        guard policy.permitsRoot(stage) else { return 0 }
         var count = 0, total: UInt64 = 0
         var seen = Set<UInt64>()
-        func walk(_ fd: Int32, depth: Int, credit: Bool = true) -> Bool {
+        func walk(_ fd: Int32, path: [String]) -> Bool {
+            guard path.count <= 32 else { return false }
             let cursor = Darwin.openat(fd, ".", Self.readFlags)
             guard cursor >= 0, let stream = fdopendir(cursor) else {
                 if cursor >= 0 { Darwin.close(cursor) }
@@ -240,31 +243,23 @@ final class ModelDirectory: Sendable {
                 guard count < 2048, fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
                       Int64(info.st_dev) == device else { return false }
                 if info.st_mode & S_IFMT == S_IFDIR {
-                    if wanLeaf != nil {
-                        guard depth == 0 && ["text","vae","diffusion","tokenizer"].contains(name) else { return false }
-                    } else {
+                    switch policy.branch(name, below: path) {
+                    case .reject: return false
+                    case .exclusive:
                         guard !activeDirectory else { return false }
                         activeDirectory = true
-                        switch depth {
-                        case 0: guard name.hasPrefix(".ace-convert-") || name == "Content" else { return false }
-                        case 1: guard name.hasPrefix(".ace-prepare-") || name == "reused"
-                            || (name.count == 64 && name.allSatisfy(\.isHexDigit)) else { return false }
-                        default: return false
-                        }
+                    case .shared: break
                     }
                     let sub = Darwin.openat(fd, name, Self.readFlags)
                     guard sub >= 0 else { return false }
                     defer { Darwin.close(sub) }
                     var opened = stat()
                     guard fstat(sub, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino,
-                          walk(sub, depth: depth + 1, credit: name != "tokenizer") else { return false }
+                          walk(sub, path: path + [name]) else { return false }
                 } else {
                     guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size >= 0,
                           info.st_blocks >= 0, seen.insert(info.st_ino).inserted else { return false }
-                    if wanLeaf != nil {
-                        guard credit, depth == 1, name.hasSuffix(".safetensors"), name.count == 16,
-                              name.prefix(4).allSatisfy(\.isNumber) else { continue }
-                    } else if depth < 1 || !aceNames.contains(name) { continue }
+                    guard policy.accountsFor(name, below: path) else { continue }
                     let (blocks, overflow) = UInt64(info.st_blocks).multipliedReportingOverflow(by: 512)
                     let (next, wrapped) = total.addingReportingOverflow(min(UInt64(info.st_size), blocks))
                     guard !overflow, !wrapped else { return false }
@@ -272,11 +267,11 @@ final class ModelDirectory: Sendable {
                 }
             }
         }
-        if let wanLeaf {
-            guard wanLeaf.hasPrefix(".d-wan-preparing-"), !wanLeaf.contains("/"),
-                  let stage = try? child(wanLeaf), stage.identity.device == device,
-                  walk(stage.descriptor, depth: 0), (try? stage.validateLocation()) != nil else { return 0 }
-        } else if !walk(descriptor, depth: 0) { return 0 }
+        if let leaf = stage {
+            guard (try? Self.parts(leaf).count) == 1,
+                  let stage = try? child(leaf), stage.identity.device == device,
+                  walk(stage.descriptor, path: []), (try? stage.validateLocation()) != nil else { return 0 }
+        } else if !walk(descriptor, path: []) { return 0 }
         return (try? validateLocation()) != nil ? total : 0
     }
 
@@ -600,5 +595,38 @@ final class ModelDirectory: Sendable {
     private static func accessFailure(_ action: String, code: Int32 = errno, presentationCode: String? = nil, arguments: [String: String] = [:]) -> ModelLibraryError {
         var values = arguments; values["systemCode"] = String(code)
         return .fileAccess(reason: "\(action)：\(String(cString: strerror(code)))", code: code, presentationCode: presentationCode, arguments: values)
+    }
+}
+
+/// Budget and stage are sampled together. The directory walk runs without
+/// holding the mutex. Stale samples cannot credit another converter.
+final class ConversionReservation: Sendable {
+    private struct Stage: Sendable {
+        let identity = UUID()
+        let owner: ModelDirectory
+        let leaf: String?
+        let accounting: any ConversionInspection.Type
+    }
+    private let state = Mutex<(remaining: UInt64, stage: Stage?)>((0, nil))
+    var remaining: UInt64 {
+        get { state.withLock { $0.remaining } }
+        set { state.withLock { $0.remaining = newValue } }
+    }
+
+    func track(_ owner: ModelDirectory, leaf: String?, using accounting: any ConversionInspection.Type) {
+        state.withLock { $0.stage = Stage(owner: owner, leaf: leaf, accounting: accounting) }
+    }
+
+    func stopTracking() { state.withLock { $0.stage = nil } }
+    func didWrite(_ bytes: UInt64) { state.withLock { $0.remaining -= min($0.remaining, bytes) } }
+
+    func pending(on device: Int64?) -> UInt64 {
+        let snapshot = state.withLock { $0 }
+        guard snapshot.remaining > 0, let device, let stage = snapshot.stage else { return snapshot.remaining }
+        let allocated = stage.owner.allocatedConversionBytes(using: stage.accounting, stage: stage.leaf, on: device)
+        return state.withLock { current in
+            guard let active = current.stage, active.identity == stage.identity else { return current.remaining }
+            return current.remaining - min(current.remaining, allocated)
+        }
     }
 }

@@ -1,3 +1,4 @@
+import DCore
 import CryptoKit
 import Darwin
 import Darwin.sys.acl
@@ -113,13 +114,7 @@ public actor ModelLibrary {
     // the library volume until the owning job confirms cleanup.
     // Detached conversion reports only completed files. One job owns the
     // reservation until drain, even after the last byte has reached the volume.
-    private nonisolated let wanStaging = Mutex<(ModelDirectory, String)?>(nil)
-    private var aceStaging: ModelDirectory?
-    private nonisolated let remainingConversion = Mutex<UInt64>(0)
-    private var conversionBytes: UInt64 {
-        get { remainingConversion.withLock { $0 } }
-        set { remainingConversion.withLock { $0 = newValue } }
-    }
+    private nonisolated let conversionReservation = ConversionReservation()
     private var additionBytes: UInt64 = 0
     private var downloadPreparedValidator: (@Sendable (URL) async throws -> ModelReference)?
     private var currentCopy: ModelCopyProgress? { didSet { stateDidChange() } }
@@ -1439,7 +1434,7 @@ public actor ModelLibrary {
         }
     }
     public func canPrepareVideo(_ id: ModelID) throws -> Bool {
-        try stored(id).record.state == .preparationRequired && (ModelVideoPreparation.profile(for: entry(for: id)) != nil || (conversions.converter(for: entry(for: id)) != nil && ModelWanPreparation.supports(entry(for: id))))
+        try stored(id).record.state == .preparationRequired && (ModelVideoPreparation.profile(for: entry(for: id)) != nil || (conversions.converter(for: entry(for: id)) != nil && ModelConvertedPackage.applies(entry(for: id))))
     }
     /// A separate prepared copy is returned for the existing explicit-model
     /// registration path. Raw download records deliberately remain raw resources.
@@ -1486,19 +1481,23 @@ public actor ModelLibrary {
             }
         }
         additionBytes = 0
-        conversionBytes = space
+        conversionReservation.remaining = space
         let conversion = Task.detached {
-            if ModelWanPreparation.supports(entry), let converter {
-                return try await ModelWanPreparation.prepare(source: source, entry: entry, parent: parent, name: name,
-                    externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: { selected, source, destination in
-                        self.wanStaging.withLock { $0 = (parent, destination.lastPathComponent) }
-                        defer { self.wanStaging.withLock { $0 = nil } }
+            if ModelConvertedPackage.applies(entry) {
+                let implementation = try ModelConvertedPackage.inspector(for: entry)
+                guard let converter else {
+                    throw ModelLibraryError.unavailable("Missing converter.", presentationCode: "model.failure.preparationUnavailable")
+                }
+                return try await ModelConvertedPackage.prepare(source: source, entry: entry, parent: parent, name: name,
+                    externalRawProjection: original.record.storage == .external && implementation.permitsExternalSubset(repository: entry.repository, revision: entry.revision), converter: { selected, source, destination in
+                        self.conversionReservation.track(parent, leaf: destination.lastPathComponent, using: implementation)
+                        defer { self.conversionReservation.stopTracking() }
                         try await converter(selected, source, destination)
-                        self.remainingConversion.withLock { $0 = 0 }
+                        self.conversionReservation.remaining = 0
                     }, beforePublish: writeIntent)
             }
             return try ModelVideoPreparation.prepare(source: source, entry: entry, parent: parent, name: name, checkpoint: checkpoint,
-                written: { bytes in self.remainingConversion.withLock { $0 -= min($0, bytes) } },
+                written: { bytes in self.conversionReservation.didWrite(bytes) },
                 beforePublish: writeIntent)
         }
         let job = Task { [weak self] in
@@ -1525,7 +1524,7 @@ public actor ModelLibrary {
         return try result.get()
     }
     private func conversionPublished(_ id: ModelID, owner: UUID) {
-        if preparationJobs[id]?.lease.id == owner { conversionBytes = 0 }
+        if preparationJobs[id]?.lease.id == owner { conversionReservation.remaining = 0 }
     }
     private func finishPreparation(_ id: ModelID, lease: ModelUsageLease, result: Result<URL, any Error>) {
         if case .failure(let error) = result,
@@ -1535,7 +1534,7 @@ public actor ModelLibrary {
             mutate(id) { $0.record.retainFailure(error) }
             return
         }
-        if preparationJobs[id]?.lease.id == lease.id { preparationJobs.removeValue(forKey: id); conversionBytes = 0 }
+        if preparationJobs[id]?.lease.id == lease.id { preparationJobs.removeValue(forKey: id); conversionReservation.remaining = 0 }
         release(lease)
         scheduleDownloads()
     }
@@ -1801,7 +1800,7 @@ public actor ModelLibrary {
             }
             if try stored(id).needsWanTokenizerUpgrade == true {
                 let stored = try stored(id)
-                guard ModelWanPreparation.supports(entry), stored.record.storage == .managed,
+                guard ModelConvertedPackage.applies(entry), stored.record.storage == .managed,
                       stored.control?.role != .execution, !leases.values.contains(where: { $0.modelID == id }),
                       let previous = stored.precedingRecipeIdentity,
                       try Self.isWanTokenizerUpgrade(from: previous, to: entry) else {
@@ -2250,7 +2249,9 @@ public actor ModelLibrary {
             let value = try stored(id), entry = try entry(for: id)
             // The worker rechecks its inspector before writing. An obsolete
             // queued task must not reserve space against other installations.
-            if ModelAttachment.requiresInspection(entry), (try? ModelAttachment(entry)) == nil { continue }
+            if (ModelConvertedPackage.applies(entry) || ModelAttachment.requiresInspection(entry)) {
+                do { _ = try ModelAttachment.ifDeclared(entry) } catch { continue }
+            }
             if transfer { total = try addingBytes(total, remainingDownload(value, entry: entry)) }
             guard value.control?.automaticRegistrationRevoked != true, task.postAction == .register,
                   task.hasPreparationConsent || ModelAttachment.requiresInspection(entry) else { continue }
@@ -2266,16 +2267,8 @@ public actor ModelLibrary {
     private func requireQueueSpace() throws {
         // The active conversion is already represented by its download when
         // it belongs to this queue. Local writes share the same free space.
-        let remaining = conversionBytes
-        var onDisk: UInt64 = 0
-        if remaining > 0, let device = libraryRoot?.identity.device {
-            if let aceStaging {
-                onDisk = aceStaging.allocatedConversionBytes(wanLeaf: nil, on: device)
-            } else if let (parent, leaf) = wanStaging.withLock({ $0 }) {
-                onDisk = parent.allocatedConversionBytes(wanLeaf: leaf, on: device)
-            }
-        }
-        let admitted = max(additionBytes, remaining - min(remaining, onDisk), currentCopy?.totalBytes ?? 0)
+        let pendingConversion = conversionReservation.pending(on: libraryRoot?.identity.device)
+        let admitted = max(additionBytes, pendingConversion, currentCopy?.totalBytes ?? 0)
         let pending = admitted - min(admitted, currentCopy?.copiedBytes ?? 0)
         let queued = try reservedDownloadBytes(excluding: admitted > 0 || !preparationJobs.isEmpty || acePreparationJob != nil ? downloadPreparationID : nil)
         let total = try addingBytes(pending, queued)
@@ -4583,7 +4576,7 @@ extension ModelLibrary {
             }
             return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: DChecksum.sha256(data))]
         }
-        if ModelWanPreparation.supports(entry) { return try ModelWanPreparation.requiredFiles(in: directory, entry: entry) }
+        if ModelConvertedPackage.applies(entry) { return try ModelConvertedPackage.requiredFiles(in: directory, entry: entry) }
         return try ModelVideoPreparation.requiredFiles(in: directory, entry: entry)
     }
     private func recordExternalPrepared(_ id: ModelID, entry: ModelCatalogEntry, source: ModelDirectory,
@@ -6264,11 +6257,11 @@ private extension ModelLibrary {
         leases[lease.id] = lease
         var drained = true, complete = resumeComplete
         additionBytes = 0
-        conversionBytes = space
-        aceStaging = resumeComplete ? nil : container
+        conversionReservation.remaining = space
+        if !resumeComplete { conversionReservation.track(container, leaf: nil, using: attachment.accounting) }
         defer {
-            aceStaging = nil
-            if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() }
+            conversionReservation.stopTracking()
+            if drained { release(lease); acePreparationJob = nil; conversionReservation.remaining = 0; scheduleDownloads() }
         }
         let job = Task {
             if !resumeComplete { try await converter(active, source.url, stageURL) }
@@ -6276,7 +6269,7 @@ private extension ModelLibrary {
         acePreparationJob = job
         do {
             try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
-            conversionBytes = 0
+            conversionReservation.remaining = 0
             let stage = try ModelDirectory(stageURL)
             let files = try attachment.derivedFiles(in: stage, source: source)
             let verify = Task.detached { try stage.verify(files) }

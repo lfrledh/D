@@ -35,7 +35,7 @@ let package = Package(
         .library(name: "DCore", targets: ["DCore"]),
         .library(name: "DInference", targets: ["DInference"]),
         .library(name: "DRuntime", targets: ["DRuntime"]),
-    ],
+    ] + inspectors.map { .library(name: $0.name, targets: [$0.name]) },
     targets: [
         .target(name: "DCore"),
         .target(name: "DInstallation", dependencies: ["DCore"] + inspectors.map { .target(name: $0.name) },

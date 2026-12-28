@@ -481,7 +481,11 @@ def copy_findings(zh, en, references, commands, legacy_keys):
 
 def copy_inputs():
     roots=(ROOT/"D", SOURCES, ROOT/"Sources")
-    files=[(p,p.read_text(encoding="utf-8")) for p in swift_files(*roots)]
+    # Compiled inventory inspectors and adapters emit production error codes.
+    engine_roots = [d for kind in ("Inspection", "Sources")
+                    for d in sorted((ROOT/"Engines").glob("*/" + kind))
+                    if d.is_dir() and not d.is_symlink()]
+    files=[(p,p.read_text(encoding="utf-8")) for p in swift_files(*roots, *engine_roots)]
     resources=[(p,p.read_text(encoding="utf-8")) for root in roots for p in sorted(root.rglob("*.json")) if p.parent!=PACKS or p.name=="WorkbenchFeatureHelp.json"]
     return files,resources
 

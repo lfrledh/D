@@ -35,8 +35,15 @@ let libraries: [Target.Dependency] = [
     .product(name: "Hub", package: "swift-transformers"),
     .product(name: "Jinja", package: "swift-jinja"),
 ]
-let engineTargets: [Target] = engines.map {
-    .target(name: $0.name, dependencies: ["DMLXBackend"] + libraries, path: $0.path)
+let engineTargets: [Target] = try engines.map {
+    let inspection = root.appendingPathComponent($0.path).deletingLastPathComponent().appendingPathComponent("Inspection")
+    var dependencies: [Target.Dependency] = ["DMLXBackend"] + libraries
+    if FileManager.default.fileExists(atPath: inspection.path) {
+        let files = try FileManager.default.contentsOfDirectory(atPath: inspection.path).filter { $0.hasSuffix("Inspection.swift") }
+        guard let file = files.first, files.count == 1 else { fatalError("Missing or ambiguous inspector") }
+        dependencies.append(.product(name: "DFile" + String(file.dropLast(6)), package: "DPlatform"))
+    }
+    return .target(name: $0.name, dependencies: dependencies, path: $0.path)
 }
 
 // Keep the Metal toolchain and remote dependencies out of the portable runtime package.

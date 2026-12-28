@@ -1,3 +1,4 @@
+import DFileTensorPackInspection
 @testable import DAdapterWanEngine
 import CryptoKit
 import DInference
@@ -188,7 +189,7 @@ struct VideoBackendTests {
             try Self.fixture.replacingOccurrences(of: "MODE_VALUE", with: mode)
                 .write(to: script, atomically: false, encoding: .utf8)
             let backend = try MLXVideoBackend(configuration: .init(
-                pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
+                pythonExecutable: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"])),
                 providerScript: script, artifactDirectory: outputs,
                 memoryLimitBytes: 14 * 1024 * 1024 * 1024, timeoutSeconds: 10, cancellationGraceSeconds: 0.2))
             let request = InferenceRequest(model: .init(directory: model, revision: VideoBackendConfiguration.revision), input: .video(video()))
@@ -235,7 +236,7 @@ struct VideoBackendTests {
                 let source = fail ? fixture.replacingOccurrences(of: "o=pathlib.Path(a.output);", with: "raise RuntimeError('controlled child failure')\n    o=pathlib.Path(a.output);") : fixture
                 try source.write(to: script, atomically: false, encoding: .utf8)
                 let backend = try MLXVideoBackend(configuration: .init(
-                    pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
+                    pythonExecutable: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"])),
                     providerScript: script, artifactDirectory: output,
                     memoryLimitBytes: 14 * 1024 * 1024 * 1024, timeoutSeconds: 10,
                     cancellationGraceSeconds: 0.2, accessBootstrapRoot: access))
@@ -273,7 +274,7 @@ struct VideoBackendTests {
         try "from pathlib import Path\nPath(__file__).with_name('launched').write_text('bad')\n".write(to: script, atomically: false, encoding: .utf8)
         let confirm = VideoDeploymentConfirmationFixture()
         let backend = try MLXVideoBackend(configuration: .init(
-            pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
+            pythonExecutable: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"])),
             providerScript: script, artifactDirectory: output,
             memoryLimitBytes: 14 * 1024 * 1024 * 1024, timeoutSeconds: 10,
             accessBootstrapRoot: access, confirmDeployment: { try confirm.check(access) }))
@@ -299,7 +300,7 @@ struct VideoBackendTests {
         try Self.fixture.replacingOccurrences(of: "MODE_VALUE", with: "normal")
             .write(to: script, atomically: false, encoding: .utf8)
         let backend = try MLXVideoBackend(configuration: .init(
-            pythonExecutable: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"]!),
+            pythonExecutable: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_VIDEO_TEST_PYTHON"])),
             providerScript: script, artifactDirectory: outputs,
             memoryLimitBytes: 14 * 1024 * 1024 * 1024, timeoutSeconds: 10, cancellationGraceSeconds: 0.2, accessBootstrapRoot: access))
         let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 14 * 1024 * 1024 * 1024))

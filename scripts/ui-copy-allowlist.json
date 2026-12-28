@@ -2706,6 +2706,18 @@
     },
     {
       "rule": "unused_key",
+      "reason": "旧安装索引和下载记录的 errorCode 按值本地化，已停止写出的六项仍需读回。两种语言与参数由 archivedPackageFailuresRemainReadable 验证。",
+      "entries": [
+        ["model.failure.wanPreparationFilesChanged", ""],
+        ["model.failure.wanPreparationIncomplete", ""],
+        ["model.failure.wanPreparedSyncFailed", ""],
+        ["model.failure.wanProjectionUnsupported", ""],
+        ["model.failure.wanRecipeMismatch", ""],
+        ["model.fileFailure.publishWanPackage", ""]
+      ]
+    },
+    {
+      "rule": "unused_key",
       "reason": "停点 A 单列要求：只有 Quick 输入按钮使用“导入文件…”，保留其它表单共用的“导入…”文字。消费者未证。",
       "entries": [
         ["baseline02.ui.label.importAction", ""]

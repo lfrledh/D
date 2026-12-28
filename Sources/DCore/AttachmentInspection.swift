@@ -23,12 +23,47 @@ public struct AttachmentMismatch: Error {
     public init() {}
 }
 
-/// The converter implementation owns the format. Its inventory, never a
-/// journal, limits which leaves the application can publish or reclaim.
-public protocol AttachmentInspection: Sendable {
+public enum ConversionBranch: Sendable {
+    case reject, exclusive, shared
+}
+
+/// A staging policy is descriptive only. The owner's open descriptor and
+/// filesystem identities, never an engine path, determine what can be read.
+public protocol ConversionInspection: Sendable {
     static var engine: String { get }
     static var converter: String { get }
     static var version: Int { get }
+    static func permitsRoot(_ stage: String?) -> Bool
+    static func branch(_ component: String, below path: [String]) -> ConversionBranch
+    static func accountsFor(_ leaf: String, below path: [String]) -> Bool
+}
+
+/// A converter without an accounting rule can never obtain space credit.
+public extension ConversionInspection {
+    static func permitsRoot(_ stage: String?) -> Bool { false }
+    static func branch(_ component: String, below path: [String]) -> ConversionBranch { .reject }
+    static func accountsFor(_ leaf: String, below path: [String]) -> Bool { false }
+}
+
+public struct InventoryFailure: Error {
+    public let diagnostic, code: String
+    public init(_ diagnostic: String, presentationCode: String) {
+        self.diagnostic = diagnostic
+        self.code = presentationCode
+    }
+}
+
+public protocol ExecutionPackInspection: ConversionInspection {
+    static var marker: String { get }
+    static var stagePrefix: String { get }
+    static func permitsExternalSubset(repository: String, revision: String) -> Bool
+    static func inspect(manifest: Data, files: [AttachmentFile], repository: String,
+                        revision: String) throws -> [AttachmentFile]
+}
+
+/// The converter implementation owns the format. Its inventory, never a
+/// journal, limits which leaves the application can publish or reclaim.
+public protocol AttachmentInspection: ConversionInspection {
     static var directory: String { get }
     static var recipe: String { get }
     static var completionLeaf: String { get }

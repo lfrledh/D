@@ -37,6 +37,7 @@ private struct InstallationView: InstallationReader {
 struct ModelAttachment: Sendable {
     private let inspector: any AttachmentInspection.Type
     private let entry: ModelCatalogEntry
+    var accounting: any ConversionInspection.Type { inspector }
     var recipe: String { inspector.recipe }
     func matches(_ value: String?) -> Bool { value == recipe }
     var directory: String { inspector.directory }
@@ -50,6 +51,7 @@ struct ModelAttachment: Sendable {
 
     /// Absence of a step is ordinary. A declared but unavailable step is an error.
     static func ifDeclared(_ entry: ModelCatalogEntry) throws -> Self? {
+        if ModelConvertedPackage.applies(entry) { _ = try ModelConvertedPackage.inspector(for: entry) }
         guard requiresInspection(entry) else { return nil }
         return try Self(entry)
     }
@@ -61,7 +63,7 @@ struct ModelAttachment: Sendable {
         let candidates = SignedInspections.all.filter { id, type in
             id == step.engine && type.engine == id && type.converter == step.converter && type.version == step.version
         }
-        guard candidates.count == 1, let type = candidates.first?.1 else {
+        guard candidates.count == 1, let type = candidates.first?.1 as? any AttachmentInspection.Type else {
             throw ModelLibraryError.unavailable("Installation inspector unavailable.", presentationCode: "model.failure.preparedValidationUnavailable")
         }
         try self.init(entry, inspector: type)
