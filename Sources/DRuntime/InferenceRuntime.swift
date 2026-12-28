@@ -308,15 +308,22 @@ public actor InferenceRuntime: InferenceEngine {
                     if let originalPlan = chosenPlan, let planner = entry.backend as? any InferenceExecutionPlanning {
                         // Never replace the approved source seal with a new baseline.
                         try await planner.validate(originalPlan, for: entry.request)
-                        let replacements = try await planner.lowMemoryPlans(for: executionRequest)
-                        guard replacements.count <= 4,
-                              let replacement = replacements.first(where: {
-                                  $0.method == originalPlan.method && $0.strategyVersion == originalPlan.strategyVersion
-                              }) else { throw InferenceFailure.invalidRequest("Prepared files changed the selected execution strategy.") }
-                        try replacement.validateSemantics(original: executionRequest)
-                        try await planner.validate(replacement, for: executionRequest)
-                        chosenPlan = replacement
-                        assessment.executionModelIdentityToken = replacement.modelIdentityToken
+                        if preparedModel.reference == entry.request.model {
+                            // Attaching a component did not change the installation. Keep
+                            // the already validated low-residency plan and re-estimate it
+                            // below. A new full-residency plan would lose this approval.
+                            assessment.executionModelIdentityToken = originalPlan.modelIdentityToken
+                        } else {
+                            let replacements = try await planner.lowMemoryPlans(for: executionRequest)
+                            guard replacements.count <= 4,
+                                  let replacement = replacements.first(where: {
+                                      $0.method == originalPlan.method && $0.strategyVersion == originalPlan.strategyVersion
+                                  }) else { throw InferenceFailure.invalidRequest("Prepared files changed the selected execution strategy.") }
+                            try replacement.validateSemantics(original: executionRequest)
+                            try await planner.validate(replacement, for: executionRequest)
+                            chosenPlan = replacement
+                            assessment.executionModelIdentityToken = replacement.modelIdentityToken
+                        }
                     }
                     let preparedEstimate = try await entry.backend.estimate(chosenPlan?.request ?? executionRequest)
                     guard preparedEstimate == selectedEstimate,

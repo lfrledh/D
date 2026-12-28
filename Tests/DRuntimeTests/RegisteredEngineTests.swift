@@ -36,14 +36,22 @@ private func definition(_ task: EngineTask, model: String, engine: String,
 
 private actor Probe: ModelEngine {
     private var seal = "v1"
+    private var attachment: String?
+    func attach(_ id: String) { attachment = id }
     private var executed = [EngineJob]()
     private var releases = 0
     let block: Bool
-    init(block: Bool = false) { self.block = block }
+    let requiresAttachment: Bool
+    init(block: Bool = false, requiresAttachment: Bool = false) {
+        self.block = block
+        self.requiresAttachment = requiresAttachment
+    }
     func change() { seal += "x" }
     func counts() -> [Int] { [executed.count, releases] }
     func inspect(_ model: ModelReference, residency: EngineResidency, declaration: EngineDeclaration) -> EngineInspection {
-        .init(seal: seal, retainedBytes: 6, requiredFreeBytes: 0, needsCopy: false)
+        .init(seal: seal, retainedBytes: 6, requiredFreeBytes: 0,
+              needsCopy: requiresAttachment && residency == .low && attachment == nil,
+              componentSeal: attachment)
     }
     func estimate(_ job: EngineJob, declaration: EngineDeclaration) -> [EngineEstimate] {
         [.init(method: nil, version: 1, resources: .init(peakBytes: 128)),
@@ -99,6 +107,58 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    @Test(arguments: [false, true])
+    func prepareOnSameInstallationPreservesSelection(explicit: Bool) async throws {
+        let value = try Fixture(.music)
+        let probe = Probe(requiresAttachment: true)
+        let adapter = try RegisteredEngine(id: value.spec.engine.id, versions: [value.spec.engine.id: 2],
+            engine: probe, models: [value.spec], languageKeys: keys,
+            authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
+        let runtime = try InferenceRuntime(backends: [adapter], configuration: .init(memoryBudgetBytes: 192),
+            decideLowMemory: { _ in
+                #expect(!explicit)
+                return .allowOnce
+            }, prepareModelFiles: { proposed, _ in
+                #expect(proposed.explicitLowMemoryMethod == .layered)
+                await probe.attach("ready")
+                return .init(reference: proposed.model, preparationIdentity: "prepared", release: {})
+            })
+        let original = try value.request()
+        let request = try explicit ? original.lowMemoryRequest(method: .layered) : original
+        let run = try await runtime.submit(request, backendID: value.spec.engine.id)
+        for try await _ in run.events {}
+        guard case .completed = await run.outcome() else { Issue.record("Not executed after preparation"); return }
+        #expect(await probe.last()?.invocation.method == .layered)
+        #expect(await probe.last()?.componentSeal == "ready")
+        #expect(await probe.counts() == [1, 1])
+    }
+
+    @Test func swappedComponentRejectsBothRevalidationAndReload() async throws {
+        let value = try Fixture(.music)
+        let probe = Probe(requiresAttachment: true)
+        await probe.attach("first")
+        let adapter = try RegisteredEngine(id: value.spec.engine.id, versions: [value.spec.engine.id: 2],
+            engine: probe, models: [value.spec], languageKeys: keys,
+            authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
+        let request = try value.request()
+        _ = try await adapter.estimate(request)
+        let plan = try #require(try await adapter.lowMemoryPlans(for: request).first)
+        _ = try await adapter.estimate(plan.request)
+        await probe.attach("other")
+        await #expect(throws: InferenceFailure.self) { try await adapter.validate(plan, for: request) }
+        await #expect(throws: InferenceFailure.self) { _ = try await adapter.estimate(plan.request) }
+        await #expect(throws: InferenceFailure.self) { _ = try await adapter.execute(plan.request, emit: { _ in }) }
+        #expect(await probe.last() == nil)
+        await adapter.release()
+        _ = try await adapter.estimate(request)
+        await #expect(throws: InferenceFailure.self) { try await adapter.validate(plan, for: request) }
+        await adapter.release()
+        await probe.attach("first")
+        _ = try await adapter.estimate(request)
+        try await adapter.validate(plan, for: request)
+        await adapter.release()
+    }
+
     @Test(arguments: EngineTask.allCases)
     func coldRequestAndDecision(_ task: EngineTask) async throws {
         let value = try Fixture(task)

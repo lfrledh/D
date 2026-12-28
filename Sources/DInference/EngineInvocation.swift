@@ -131,8 +131,13 @@ public struct EngineInspection: Codable, Sendable, Equatable {
     public let seal: String
     public let retainedBytes, requiredFreeBytes: UInt64
     public let needsCopy: Bool
-    public init(seal: String, retainedBytes: UInt64, requiredFreeBytes: UInt64, needsCopy: Bool) {
+    /// Identity of a replaceable component, separate from the immutable source seal.
+    /// An absent component may be prepared on the same leased installation.
+    public let componentSeal: String?
+    public init(seal: String, retainedBytes: UInt64, requiredFreeBytes: UInt64, needsCopy: Bool,
+                componentSeal: String? = nil) {
         self.seal = seal
+        self.componentSeal = componentSeal
         self.retainedBytes = retainedBytes
         self.requiredFreeBytes = requiredFreeBytes
         self.needsCopy = needsCopy
@@ -190,7 +195,12 @@ public struct EngineJob: Codable, Sendable, Equatable {
     public let memoryBudgetBytes: UInt64
     public let seal: String
 
-    public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String, access: EngineAccess = .installation) throws {
+    public let componentSeal: String?
+
+    public init(request: InferenceRequest, declaration: EngineDeclaration, seal: String,
+                access: EngineAccess = .installation, componentSeal: String? = nil) throws {
+        try requireModel(componentSeal?.isEmpty != true, "component identity")
+        self.componentSeal = componentSeal
         guard case .declared(let frozen) = request.input,
               let budget = request.memoryBudgetBytes, budget > 0, !seal.isEmpty,
               request.model.revision == declaration.executionRevision, access.permits(request.model) else {

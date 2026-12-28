@@ -33,6 +33,7 @@ public actor RegisteredEngine: DeclaredEngineBackend {
         let spec: EngineDeclaration
         let choices: [EngineEstimate]
         let inspection: EngineInspection
+        var approval: String
     }
     private var admission: Admission?
 
@@ -69,14 +70,31 @@ public actor RegisteredEngine: DeclaredEngineBackend {
         try Task.checkCancellation()
         let inspection = try await engine.inspect(request.model, residency: call.residency, declaration: spec)
         try Task.checkCancellation()
-        let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal, access: access)
+        let job = try EngineJob(request: request, declaration: spec, seal: inspection.seal, access: access,
+                                componentSeal: inspection.componentSeal)
         return (spec, inspection, job)
     }
 
+    private static func matchesInstallation(_ approved: Admission, _ next: EngineJob) -> Bool {
+        guard approved.job.seal == next.seal else { return false }
+        if approved.job.componentSeal == next.componentSeal { return true }
+        // Only a missing component can be attached. Replacing or removing one
+        // that was already bound must invalidate approval, even at equal size.
+        return approved.inspection.needsCopy && approved.job.componentSeal == nil && next.componentSeal != nil
+    }
+
     public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        let (next, resources) = try await assessment(request)
-        if let prior = admission, prior.job.model == next.job.model, prior.job.seal != next.job.seal {
+        let (assessed, resources) = try await assessment(request)
+        var next = assessed
+        if let prior = admission, prior.job.model == next.job.model,
+           !Self.matchesInstallation(prior, next.job) {
             throw InferenceFailure.inputIntegrityChanged("The installation changed during admission.")
+        }
+        // Keep the original decision only for this admission. The newly
+        // generated component is pinned independently in next.job. A retry
+        // after release must compare every formerly present component.
+        if let prior = admission, prior.job.model == next.job.model, prior.job.id == next.job.id {
+            next.approval = prior.approval
         }
         admission = next
         return resources
@@ -97,7 +115,9 @@ public actor RegisteredEngine: DeclaredEngineBackend {
             throw InferenceFailure.invalidResourceEstimate
         }
         try Task.checkCancellation()
-        return (Admission(job: job, spec: spec, choices: choices, inspection: inspection), preferred.resources)
+        let identity = job.componentSeal.map { "bound:\(job.seal.utf8.count):\(job.seal)\($0)" } ?? job.seal
+        return (Admission(job: job, spec: spec, choices: choices, inspection: inspection,
+                          approval: identity), preferred.resources)
     }
 
     public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
@@ -108,7 +128,7 @@ public actor RegisteredEngine: DeclaredEngineBackend {
             guard let method = choice.method else { return nil }
             return InferenceExecutionPlan(request: try request.lowMemoryRequest(method: method),
                                           method: method, strategyVersion: choice.version,
-                                          modelIdentityToken: prior.job.seal)
+                                          modelIdentityToken: prior.approval)
         }
     }
 
@@ -116,7 +136,7 @@ public actor RegisteredEngine: DeclaredEngineBackend {
         try plan.validateSemantics(original: original)
         let (_, _, job) = try await inspect(plan.request)
         guard let prior = admission, prior.job.id == job.id, prior.job.model == job.model,
-              prior.job.seal == job.seal, job.seal == plan.modelIdentityToken,
+              Self.matchesInstallation(prior, job), prior.approval == plan.modelIdentityToken,
               prior.choices.contains(where: { $0.method == plan.method && $0.version == plan.strategyVersion })
         else { throw InferenceFailure.inputIntegrityChanged("The approved model or plan changed.") }
     }
