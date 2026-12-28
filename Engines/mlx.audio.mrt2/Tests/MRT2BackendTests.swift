@@ -165,7 +165,7 @@ struct MRT2BackendTests {
         defer { fixture.remove() }
         let actualJob = fixture.root.appendingPathComponent("promotion-job")
         try FileManager.default.createDirectory(at: actualJob, withIntermediateDirectories: false)
-        let pending = actualJob.appendingPathComponent(MRT2ReportCommit.pendingName)
+        let pending = actualJob.appendingPathComponent(EngineReportCommit.pendingName)
         let expected = Data("validated-terminal".utf8)
         try expected.write(to: pending)
         var replacementJob: URL?
@@ -175,12 +175,12 @@ struct MRT2BackendTests {
                 at: replacement, withIntermediateDirectories: false)
             try FileManager.default.linkItem(
                 at: pending,
-                to: replacement.appendingPathComponent(MRT2ReportCommit.pendingName))
+                to: replacement.appendingPathComponent(EngineReportCommit.pendingName))
             replacementJob = replacement
         }
         let (_, identity) = try AudioFileSystem.readRegularFile(
             pending, label: "test pending result", maximumBytes: 1_024)
-        let jobIdentity = try MRT2ReportCommit.captureJobIdentity(actualJob)
+        let jobIdentity = try EngineReportCommit.captureJobIdentity(actualJob)
         var suppliedJob = actualJob
         var displacedJob: URL?
 
@@ -192,7 +192,7 @@ struct MRT2BackendTests {
             try expected.write(to: pending)
         case "existing":
             try Data("existing-result".utf8).write(
-                to: actualJob.appendingPathComponent(MRT2ReportCommit.finalName))
+                to: actualJob.appendingPathComponent(EngineReportCommit.finalName))
         case "source-symlink":
             let outside = fixture.root.appendingPathComponent("outside-pending")
             try expected.write(to: outside)
@@ -211,26 +211,26 @@ struct MRT2BackendTests {
         }
 
         if mode == "valid" {
-            let result = try MRT2ReportCommit.promotePending(
+            let result = try EngineReportCommit.promotePending(
                 in: suppliedJob, expectedJobIdentity: jobIdentity,
                 expectedData: expected, expectedIdentity: identity)
-            #expect(result == actualJob.appendingPathComponent(MRT2ReportCommit.finalName))
+            #expect(result == actualJob.appendingPathComponent(EngineReportCommit.finalName))
             #expect(!FileManager.default.fileExists(atPath: pending.path))
             #expect(try Data(contentsOf: result) == expected)
         } else {
             expectMRT2ReportFailure {
-                _ = try MRT2ReportCommit.promotePending(
+                _ = try EngineReportCommit.promotePending(
                     in: suppliedJob, expectedJobIdentity: jobIdentity,
                     expectedData: expected, expectedIdentity: identity)
             }
-            let final = actualJob.appendingPathComponent(MRT2ReportCommit.finalName)
+            let final = actualJob.appendingPathComponent(EngineReportCommit.finalName)
             if mode == "existing" {
                 #expect(try Data(contentsOf: final) == Data("existing-result".utf8))
                 #expect(try Data(contentsOf: pending) == expected)
             } else if mode == "replaced-hardlink-directory" {
                 #expect(!FileManager.default.fileExists(atPath: final.path))
                 let originalPending = try #require(displacedJob).appendingPathComponent(
-                    MRT2ReportCommit.pendingName)
+                    EngineReportCommit.pendingName)
                 #expect(try Data(contentsOf: originalPending) == expected)
             } else {
                 #expect(!FileManager.default.fileExists(atPath: final.path))
@@ -244,12 +244,12 @@ struct MRT2BackendTests {
         defer { fixture.remove() }
         let job = fixture.root.appendingPathComponent("failed-access-job")
         try FileManager.default.createDirectory(at: job, withIntermediateDirectories: false)
-        let pending = MRT2ReportCommit.observedURL(job: job, accessConfigured: true)
-        let standalone = MRT2ReportCommit.observedURL(job: job, accessConfigured: false)
+        let pending = EngineReportCommit.observedURL(job: job, accessConfigured: true)
+        let standalone = EngineReportCommit.observedURL(job: job, accessConfigured: false)
         #expect(pending.lastPathComponent == "pending-result.json")
         #expect(standalone.lastPathComponent == "result.json")
         try Data("pending".utf8).write(to: pending)
-        let jobIdentity = try MRT2ReportCommit.captureJobIdentity(job)
+        let jobIdentity = try EngineReportCommit.captureJobIdentity(job)
 
         let postExitCheck: () throws -> Void = { throw MRT2FixtureError.accessFinish }
         do {
@@ -257,7 +257,7 @@ struct MRT2BackendTests {
             // Production reaches promotion only after the same post-exit barrier succeeds.
             let (_, identity) = try AudioFileSystem.readRegularFile(
                 pending, label: "pending", maximumBytes: 1_024)
-            _ = try MRT2ReportCommit.promotePending(
+            _ = try EngineReportCommit.promotePending(
                 in: job, expectedJobIdentity: jobIdentity,
                 expectedData: Data("pending".utf8),
                 expectedIdentity: identity)

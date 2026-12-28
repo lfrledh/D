@@ -190,7 +190,7 @@ struct ExternalVideoBackendTests {
         catch { Issue.record("Wrong error: \(error)") }
         await backend.release()
         let directories = try FileManager.default.contentsOfDirectory(at: fixture.access, includingPropertiesForKeys: nil)
-        #expect(directories.count == 1)
+        try #require(directories.count == 1)
         #expect(FileManager.default.fileExists(atPath: directories[0].appendingPathComponent("unknown-marker").path))
         let next = try fixture.backend(mode: "success")
         _ = try await next.execute(fixture.request()) { _ in }

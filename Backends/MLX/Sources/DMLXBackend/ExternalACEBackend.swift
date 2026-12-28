@@ -109,7 +109,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         }
         let run = try Self.makeRunDirectory(root: configuration.artifactDirectory, requestID: request.id)
         let job = run.appendingPathComponent("job", isDirectory: true)
-        let jobIdentity = try MRT2ReportCommit.captureJobIdentity(job)
+        let jobIdentity = try EngineReportCommit.captureJobIdentity(job)
         let source = audio.source
         let reference = ace.referenceAudio
         let originals = [source, reference].compactMap { $0 }
@@ -198,7 +198,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
             }
             try Self.finishStopped(access: access, confirmation: configuration.confirmDeployment)
             try await Self.verifyStopped(originals, inventory: inventory)
-            let recordURL = MRT2ReportCommit.observedURL(job: job, accessConfigured: access != nil)
+            let recordURL = EngineReportCommit.observedURL(job: job, accessConfigured: access != nil)
             let (recordData, recordIdentity) = try AudioFileSystem.readRegularFile(
                 recordURL, label: "ACE pending result", maximumBytes: 2 * 1024 * 1024)
             let record = try AudioProviderProtocol.parseResultSnapshot(recordData, runID: request.id)
@@ -217,7 +217,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
             try Task.checkCancellation()
             let publishedRecord: URL
             if access != nil {
-                publishedRecord = try MRT2ReportCommit.promotePending(in: job,
+                publishedRecord = try EngineReportCommit.promotePending(in: job,
                     expectedJobIdentity: jobIdentity, expectedData: recordData,
                     expectedIdentity: recordIdentity)
             } else { publishedRecord = recordURL }

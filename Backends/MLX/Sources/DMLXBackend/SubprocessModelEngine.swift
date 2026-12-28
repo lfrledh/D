@@ -39,7 +39,29 @@ public struct SubprocessModelEngine: ModelEngine {
         let sequence: Int
         let event: InferenceOutput?
         let result: Value?
-        let error: String?
+        let error: WorkerError?
+    }
+    private struct ReleaseFailure: Error {}
+    private struct WorkerError: Decodable {
+        let failure: InferenceFailure
+
+        private enum Keys: CodingKey { case category, detail }
+        init(from decoder: Decoder) throws {
+            if let name = try? decoder.singleValueContainer().decode(String.self) {
+                failure = .backendFailed(name)
+                return
+            }
+            let values = try decoder.container(keyedBy: Keys.self)
+            let detail = try values.decode(String.self, forKey: .detail)
+            guard !detail.isEmpty, detail.utf8.count <= 16_384 else {
+                throw InferenceFailure.backendFailed("Invalid engine diagnostic")
+            }
+            switch try values.decode(String.self, forKey: .category) {
+            case "inputIntegrityChanged": failure = .inputIntegrityChanged(detail)
+            case "execution": failure = .backendFailed(detail)
+            default: throw InferenceFailure.backendFailed("Unknown engine diagnostic")
+            }
+        }
     }
 
     public func inspect(_ model: ModelReference, residency: EngineResidency,
@@ -122,14 +144,31 @@ public struct SubprocessModelEngine: ModelEngine {
             defer { continuation.finish() }
             return try await process.run()
         }
-        return try await withTaskCancellationHandler {
+        // Cancellation ends delivery and asks the process to stop. Keep reading its
+        // sequenced stream until EOF, including any final input-integrity fault.
+        // A cancelled AsyncThrowingStream iterator itself would silently drop it.
+        // Never make protocol reads await the UI. On backpressure stop the
+        // producer, drain its remaining diagnostics, then join both tasks.
+        let (events, sink) = AsyncStream<InferenceOutput>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        let delivery = Task<Void, Error> {
+            do {
+                for await event in events {
+                    try Task.checkCancellation()
+                    guard let emit else { throw InferenceFailure.backendFailed("Unexpected engine output") }
+                    try await emit(event)
+                }
+            } catch {
+                transport.cancel()
+                throw error
+            }
+        }
+        let reader = Task<Result, Error> {
             var received: Result?
             var failure: (any Error)?
             var sequence = 0
             var pending = Data(), remaining = maximumStreamBytes
             do {
                 for try await block in bytes {
-                    try Task.checkCancellation()
                     guard block.count <= remaining else { throw InferenceFailure.backendFailed("Engine stream exceeds limit") }
                     remaining -= block.count
                     var remainder = block[...]
@@ -148,10 +187,15 @@ public struct SubprocessModelEngine: ModelEngine {
                         sequence += 1
                         switch (item.event, item.result, item.error) {
                         case (.some(let event), nil, nil):
-                            guard let emit else { throw InferenceFailure.backendFailed("Unexpected engine output") }
-                            try await emit(event)
+                            if !transport.isCancelled, case .dropped = sink.yield(event) {
+                                failure = InferenceFailure.consumerTooSlow
+                                transport.cancel()
+                                delivery.cancel()
+                            }
                         case (nil, .some(let terminal), nil): received = terminal
-                        case (nil, nil, .some(let reason)): throw InferenceFailure.backendFailed(reason)
+                        case (nil, nil, .some(let reason)):
+                            if case .inputIntegrityChanged = reason.failure { throw reason.failure }
+                            throw failure ?? reason.failure
                         default: throw InferenceFailure.backendFailed("Ambiguous d-engine/1 event")
                         }
                     }
@@ -160,16 +204,27 @@ public struct SubprocessModelEngine: ModelEngine {
                 failure = error
                 transport.cancel()
             }
-            let status = try await transport.value
+            sink.finish()
+            let drained = await transport.result
+            let delivered = await delivery.result
+            let status = try drained.get()
             guard status.fullyDrained else {
                 throw InferenceFailure.resourceCleanupUnconfirmed("Engine process group did not drain")
             }
-            // Exit 75 denotes hook failure after draining. The transport is gone, but
-            // engine cleanup failed and must not be presented as a successful stop.
-            if status.exitCode == 75 { throw InferenceFailure.backendFailed("Engine release failed") }
-            try Task.checkCancellation()
+            if let issue = failure as? InferenceFailure, case .inputIntegrityChanged(let detail) = issue {
+                if status.exitCode == 75 {
+                    throw InferenceFailure.inputIntegrityChanged(detail + "; engine release also failed")
+                }
+                throw issue
+            }
+            if status.exitCode == 75 { throw ReleaseFailure() }
             if status.reason == .timedOut { throw InferenceFailure.backendFailed("Engine timed out") }
+            // A rejected event initiates the stop. Its cause outranks the child's
+            // ordinary interruption reply, but not an integrity or release fault.
+            if let issue = failure as? InferenceFailure, issue == .consumerTooSlow { throw issue }
+            try delivered.get()
             if let failure { throw failure }
+            if status.reason == .cancelled { throw CancellationError() }
             guard status.reason == .exited, status.exitCode == 0, pending.isEmpty, let received else {
                 throw InferenceFailure.backendFailed("Incomplete d-engine/1 reply (\(status.reason.rawValue))")
             }
@@ -179,6 +234,22 @@ public struct SubprocessModelEngine: ModelEngine {
                 guard current == data else { throw InferenceFailure.inputIntegrityChanged("Changed engine request") }
             }
             return received
-        } onCancel: { transport.cancel() }
+        }
+        return try await withTaskCancellationHandler {
+            do {
+                let value = try await reader.value
+                try Task.checkCancellation()
+                return value
+            } catch {
+                if case InferenceFailure.inputIntegrityChanged = error { throw error }
+                if case InferenceFailure.resourceCleanupUnconfirmed = error { throw error }
+                if error is ReleaseFailure { throw InferenceFailure.backendFailed("Engine release failed") }
+                try Task.checkCancellation()
+                throw error
+            }
+        } onCancel: {
+            transport.cancel()
+            delivery.cancel()
+        }
     }
 }

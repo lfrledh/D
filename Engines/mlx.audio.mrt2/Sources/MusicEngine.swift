@@ -8,7 +8,21 @@ import Foundation
 public actor MusicEngine: ModelEngine {
     static let descriptor = BackendDescriptor(
         id: "mlx.audio.mrt2", version: "1", capabilities: [.audioGeneration])
-    public nonisolated let executionCapability = AudioExecutionCapabilities.mrt2
+    public nonisolated let executionCapability = AudioExecutionCapability(
+        profile: .init(identifier: MRT2ModelInventory.profile),
+        contract: .init(
+            operationID: "audio.mrt2.note-conditioned",
+            inputRoles: [.prompt, .noteSequence],
+            outputRole: .audio,
+            controlFidelity: .approximate),
+        maximumDurationSeconds: 16,
+        sampleRate: 48_000,
+        channelCount: 2,
+        operations: [.generate],
+        noteControlFidelity: .approximate,
+        maximumConditionFrames: 400,
+        maximumNoteCount: 512,
+        maximumSeed: UInt64(UInt32.max))
 
     let configuration: MRT2BackendConfiguration
     private var lease: UUID?
@@ -67,7 +81,7 @@ public actor MusicEngine: ModelEngine {
 
         do {
             let job = runDirectory.appendingPathComponent("job", isDirectory: true)
-            let jobIdentity = try MRT2ReportCommit.captureJobIdentity(job)
+            let jobIdentity = try EngineReportCommit.captureJobIdentity(job)
             let temporary = runDirectory.appendingPathComponent("tmp", isDirectory: true)
             let cache = runDirectory.appendingPathComponent("cache", isDirectory: true)
             let requestURL = runDirectory.appendingPathComponent("request.json")
@@ -138,7 +152,7 @@ public actor MusicEngine: ModelEngine {
             try inventory.confirmUnchanged()
             let output = job.appendingPathComponent("output.wav")
             let accessConfigured = access != nil
-            let observedRecordURL = MRT2ReportCommit.observedURL(
+            let observedRecordURL = EngineReportCommit.observedURL(
                 job: job, accessConfigured: accessConfigured)
             let (expectedFrames, frameOverflow) = Int64(sequence.durationFrames)
                 .multipliedReportingOverflow(by: 1_920)
@@ -164,7 +178,7 @@ public actor MusicEngine: ModelEngine {
             try Task.checkCancellation()
             let recordURL: URL
             if accessConfigured {
-                recordURL = try MRT2ReportCommit.promotePending(
+                recordURL = try EngineReportCommit.promotePending(
                     in: job, expectedJobIdentity: jobIdentity,
                     expectedData: recordData, expectedIdentity: recordIdentity)
             } else {

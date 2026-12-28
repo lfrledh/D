@@ -7,7 +7,17 @@ import sys
 from pathlib import Path
 
 
+class EngineFault(Exception):
+    """A reviewed diagnostic, never a raw exception from an imported package."""
+    def __init__(self, category, detail):
+        if category not in ("inputIntegrityChanged", "execution") or not isinstance(detail, str) or not detail:
+            raise ValueError("bad engine diagnostic")
+        self.category = category
+        self.detail = detail[:4096]
+
+
 def main():
+    sys.modules["d_engine"] = sys.modules[__name__]
     # Keep native library output and plugin prints off the protocol stream.
     sys.stdout.flush()
     stream = os.fdopen(os.dup(sys.stdout.fileno()), "wb", buffering=0)
@@ -52,15 +62,21 @@ def main():
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             # Initialization can fail after installing the release hook. Exit status
             # remains observable even if the consumer has already closed its pipe.
+            primary = sys.exc_info()[1]
             release = getattr(module, "release", None)
             if release is not None:
                 try:
                     release()
                 except BaseException:
+                    if isinstance(primary, EngineFault) and primary.category == "inputIntegrityChanged":
+                        send("error", {"category": primary.category, "detail": primary.detail})
                     raise SystemExit(75)
             elif sys.exc_info()[0] is None:
                 raise SystemExit(75)
         send("result", result)
+    except EngineFault as error:
+        send("error", {"category": error.category, "detail": error.detail})
+        return 1
     except Exception as error:
         # Do not place prompts, model paths or tracebacks on the control channel.
         send("error", type(error).__name__)

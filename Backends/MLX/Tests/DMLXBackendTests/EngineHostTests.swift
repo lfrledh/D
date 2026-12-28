@@ -32,6 +32,30 @@ import Testing
                 emit({"progress":{"completed":2,"total":1}})
             if budget == 14:
                 emit({"preview":{"_0":{"url":"file:///outside.png","mediaType":"image/png"}}})
+            if budget == 18:
+                from d_engine import EngineFault
+                stopped = []
+                signal.signal(signal.SIGTERM, lambda *_: stopped.append(True))
+                for index in range(1024):
+                    emit({"progress":{"completed":index,"total":1024}})
+                    if stopped:
+                        raise EngineFault("inputIntegrityChanged", "changed on backpressure")
+                # The OS may buffer the last events before delivering TERM.
+                deadline = time.monotonic() + 2
+                while not stopped and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                if stopped:
+                    raise EngineFault("inputIntegrityChanged", "changed on backpressure")
+                raise ValueError("overflow did not stop producer")
+            if budget in (16, 17):
+                if budget == 17:
+                    open("release_error", "w").close()
+                from d_engine import EngineFault
+                def changed(*_):
+                    raise EngineFault("inputIntegrityChanged", "frozen input changed")
+                signal.signal(signal.SIGTERM, changed)
+                emit({"stage":{"_0":"ready"}})
+                time.sleep(30)
             if budget == 15:
                 open("release_error", "w").close()
                 emit({"stage":{"_0":"releasing"}})
@@ -131,6 +155,29 @@ import Testing
                 Issue.record("Invalid event/result accepted: \(budget)")
             } catch let e as InferenceFailure {
                 guard case .backendFailed = e else { throw e }
+            }
+        }
+        do {
+            _ = try await engine.run(job(18), declaration: spec) { _ in try await Task.sleep(for: .seconds(3)) }
+            Issue.record("Slow delivery hid an input change")
+        } catch let e as InferenceFailure {
+            #expect(e == .inputIntegrityChanged("changed on backpressure"))
+        }
+        for budget: UInt64 in [16, 17] {
+            let changed = try job(budget)
+            let (eventsBeforeCancel, report) = AsyncStream<InferenceOutput>.makeStream()
+            let audit = Task {
+                defer { report.finish() }
+                return try await engine.run(changed, declaration: spec) { event in report.yield(event) }
+            }
+            var beforeCancel = eventsBeforeCancel.makeAsyncIterator()
+            #expect(await beforeCancel.next() == .stage("ready"))
+            audit.cancel()
+            do {
+                _ = try await audit.value
+                Issue.record("Cancellation hid an input change")
+            } catch let e as InferenceFailure {
+                #expect(e == .inputIntegrityChanged("frozen input changed" + (budget == 17 ? "; engine release also failed" : "")))
             }
         }
         let badRelease = try job(15)
