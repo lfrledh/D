@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Observation
 import StoreKit
@@ -67,6 +68,7 @@ public enum TipProducts {
     private let journalURL: URL
     private var journal: [String: TipReceipt] = [:]
     private var journalIssue: String?
+    @ObservationIgnored private var activation: AnyCancellable?
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
@@ -148,8 +150,20 @@ public enum TipProducts {
         return ["domain": value.domain, "systemCode": String(value.code)]
     }
     deinit { listener?.cancel(); recovery?.cancel(); historyTask?.cancel() }
+    func observeActivation() {
+        guard activation == nil, !allowedIDs.isEmpty else { return }
+        // Refunds and late approvals can occur with no panel on screen. Only
+        // re-read verified StoreKit history here. Never dispatch a purchase.
+        activation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.recoverHistory(recheckAccount: true)
+                }
+            }
+    }
     public func start() {
         guard listener == nil, !allowedIDs.isEmpty else { return }
+        observeActivation()
         listener = Task { [weak self] in
             for await result in Transaction.updates {
                 guard !Task.isCancelled else { return }; await self?.receive(result)
@@ -163,7 +177,12 @@ public enum TipProducts {
         }
     }
     public func loadProducts() async {
-        guard !loading, !purchasing else { return }
+        guard !loading, !purchasing else {
+            // Reopening a busy panel must still check history. Do not change
+            // product selection or start another catalog or payment request.
+            await recoverHistory()
+            return
+        }
         guard journalIssue == nil else { status = .uncertain; return }
         guard !allowedIDs.isEmpty else { products = []; catalogStatus = .notConfigured; return }
         loading = true; defer { loading = false }

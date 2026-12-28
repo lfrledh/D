@@ -74,11 +74,17 @@ private final class TipStoreKitBundle: NSObject { }
     }
 
     @Test func explicitAdditionalPurchaseKeepsPendingAndDisplaysNewVerifiedResult() async throws {
-        let session = try testSession(); defer { session.clearTransactions() }
+        let session = try await liveTestSession(); defer { session.clearTransactions() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-additional-" + UUID().uuidString)
         defer { removeTestRecords(root) }
         let url = root.appendingPathComponent("tips.json")
-        let store = TipStore(productIDs: Set((1...5).map { "d.localtest.tip.tier\($0)" }), bundleID: Bundle.main.bundleIdentifier ?? "",
+        // The local ID control must not satisfy the two-receipts assertion.
+        // Keep it out of the test account's supported products, cold and warm.
+        var tiers = Set((1...5).map { "d.localtest.tip.tier\($0)" })
+        if ProcessInfo.processInfo.environment["D_STOREKIT_COMPARE_ID"] == "nonzero" {
+            tiers.remove("d.localtest.tip.tier5")
+        }
+        let store = TipStore(productIDs: tiers, bundleID: Bundle.main.bundleIdentifier ?? "",
                              journalURL: url, localTest: true)
         store.start(); await store.loadProducts()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -86,7 +92,8 @@ private final class TipStoreKitBundle: NSObject { }
         store.selectedID = "d.localtest.tip.tier1"
         session.askToBuyEnabled = true
         await store.purchase(confirmIn: window)
-        let old = try #require(session.allTransactions().first)
+        let old = try #require(session.allTransactions().first { $0.pendingAskToBuyConfirmation })
+        try endIDControl(session, target: UInt64(old.identifier))
         try #require(store.status == .pending && store.attempts.count == 1)
         store.selectedID = "d.localtest.tip.tier2"
         let cancelled = try #require(store.additionalPurchaseConfirmation())
@@ -114,14 +121,19 @@ private final class TipStoreKitBundle: NSObject { }
         defer { monitor.cancel() }
         await Task.yield()
         try session.approveAskToBuyTransaction(identifier: old.identifier)
-        try await wait("old pending verified update", store: store) { (try? receiptRecords(url))?.count == 2 }
+        try await wait("old pending verified update", store: store) {
+            guard let live = try? receiptRecords(url), live.count == 2 else { return false }
+            return live.values.contains { $0["transactionID"] as? String == String(old.identifier) }
+        }
         let liveCount = try receiptRecords(url).count
         print("TIP_PENDING_UPDATES old=\(old.identifier) verified=\(received) unverified=\(rejected) receiptsBeforeHistory=\(liveCount)")
         await store.recoverHistory(recheckAccount: true)
         #expect(store.hasConfirmedLatestPurchase && store.attempts.values.filter { $0.phase == .pending }.count == 1)
         #expect(store.attempts.values.filter { $0.phase == .completed }.count == 1)
         let records = try receiptRecords(url)
-        let cold = TipStore(productIDs: Set((1...5).map { "d.localtest.tip.tier\($0)" }), bundleID: Bundle.main.bundleIdentifier ?? "", journalURL: url, localTest: true)
+        #expect(records.count == 2)
+        #expect(records.values.contains { $0["transactionID"] as? String == String(old.identifier) })
+        let cold = TipStore(productIDs: tiers, bundleID: Bundle.main.bundleIdentifier ?? "", journalURL: url, localTest: true)
         await cold.loadProducts()
         #expect(cold.attempts.count == 2 && cold.hasConfirmedLatestPurchase && cold.needsAdditionalConfirmation)
         #expect(try receiptRecords(url).keys.sorted() == records.keys.sorted())
@@ -806,6 +818,28 @@ private final class TipStoreKitBundle: NSObject { }
         #expect(!reader.showsThanks)
     }
 
+    /// Local StoreKit can number its first purchase zero. Reproduce that separately,
+    /// then compare a nonzero target with the same assertions and observation window.
+    private func liveTestSession() async throws -> SKTestSession {
+        let session = try testSession()
+        if ProcessInfo.processInfo.environment["D_STOREKIT_COMPARE_ID"] == "nonzero" {
+            let tx = try await session.buyProduct(identifier: "d.localtest.tip.tier5")
+            try #require(tx.environment == .xcode && tx.appBundleID == Bundle.main.bundleIdentifier)
+            await tx.finish()
+            // Keep this unrelated transaction until the target exists. Deleting the
+            // last local transaction immediately makes StoreKit reuse id zero.
+            try #require(session.allTransactions().count == 1)
+        }
+        return session
+    }
+    private func endIDControl(_ session: SKTestSession, target: UInt64) throws {
+        guard ProcessInfo.processInfo.environment["D_STOREKIT_COMPARE_ID"] == "nonzero" else { return }
+        let prior = try #require(session.allTransactions().first { $0.productIdentifier == "d.localtest.tip.tier5" })
+        try #require(target > 0 && target != UInt64(prior.identifier))
+        try session.deleteTransaction(identifier: prior.identifier)
+        try #require(session.allTransactions().count == 1 && session.allTransactions().first.map { UInt64($0.identifier) } == target)
+        print("TIP_ID_CONTROL target=\(target)")
+    }
     private func testSession() throws -> SKTestSession {
         let file = try #require(Bundle(for: TipStoreKitBundle.self).url(forResource: "Tips", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: file)
@@ -1091,7 +1125,7 @@ private final class TipStoreKitBundle: NSObject { }
     }
 
     @Test func isolatedRefundRecorded() async throws {
-        let session = try testSession(); defer { session.clearTransactions() }
+        let session = try await liveTestSession(); defer { session.clearTransactions() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-refund-" + UUID().uuidString)
         defer { removeTestRecords(root) }
         let store = owner(root); store.start(); await store.loadProducts()
@@ -1118,6 +1152,7 @@ private final class TipStoreKitBundle: NSObject { }
         let initial = try receiptRecords(file)
         let id = try #require(initial.values.compactMap { ($0 as? [String: Any])?["transactionID"] as? String }.first.flatMap(UInt64.init))
         let transaction = try #require(session.allTransactions().first { UInt64($0.identifier) == id })
+        try endIDControl(session, target: id)
         try session.refundTransaction(identifier: transaction.identifier)
         for _ in 0..<100 {
             if revokedIDs.contains(id), store.status == .idle { break }
@@ -1150,7 +1185,7 @@ private final class TipStoreKitBundle: NSObject { }
     /// A single platform observer, without a TipStore owner, bounds the local
     /// refund-delivery failure independently of D's merge and persistence path.
     @Test func isolatedRawRefundWithoutOwner() async throws {
-        let session = try testSession(); defer { session.clearTransactions() }
+        let session = try await liveTestSession(); defer { session.clearTransactions() }
         guard case .verified(let app) = try await AppTransaction.shared else {
             Issue.record("A verified local StoreKit app is required before purchasing"); return
         }
@@ -1178,6 +1213,7 @@ private final class TipStoreKitBundle: NSObject { }
         try #require(purchase.environment == .xcode && purchase.productID == product.id && purchase.appBundleID == app.bundleID)
         await purchase.finish()
         let transaction = try #require(session.allTransactions().first { UInt64($0.identifier) == purchase.id })
+        try endIDControl(session, target: purchase.id)
         let beforeRefundTotal = updateTotal, beforeRefundUnverified = updateUnverified
         try session.refundTransaction(identifier: transaction.identifier)
         for _ in 0..<100 {
@@ -1258,10 +1294,21 @@ private final class TipStoreKitBundle: NSObject { }
     }
 
     @Test func verifiedRefundIsRecoveredByExplicitHistoryReload() async throws {
+        try await checkRefundRecovery(onActivation: false)
+    }
+
+    @Test func verifiedRefundIsRecoveredWhenActiveWithoutPanel() async throws {
+        try await checkRefundRecovery(onActivation: true)
+    }
+
+    private func checkRefundRecovery(onActivation: Bool) async throws {
         let session = try testSession(); defer { session.clearTransactions() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-Tip-refund-history-" + UUID().uuidString)
         defer { removeTestRecords(root) }
-        let store = owner(root); store.start(); await store.loadProducts()
+        let store = owner(root)
+        // Isolate the foreground re-read from updates and startup recovery.
+        if !onActivation { store.start() }
+        await store.loadProducts()
         #expect(store.localTest)
         store.selectedID = try #require(store.products.first?.id)
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -1281,9 +1328,28 @@ private final class TipStoreKitBundle: NSObject { }
             if index < 4 { try await Task.sleep(for: .milliseconds(200)) }
         }
         try #require(platformHasRevocation, "The verified platform history must expose revocation before testing D's explicit reload")
-        await store.loadProducts()
+        if onActivation {
+            try #require(!store.presented)
+            let prior = try receiptRecords(root.appendingPathComponent("tips.json"))
+            try #require(prior.count == 1)
+            try #require(prior.values.first?["transactionID"] as? String == String(transaction.identifier))
+            try #require(prior.values.first?["revoked"] as? Bool == false)
+            store.observeActivation()
+            store.observeActivation()
+            let before = store.recoveryGeneration
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApplication.shared)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while (store.recoveryGeneration == before || store.recoveryStatus == .loading), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(store.recoveryGeneration == before + 1)
+            #expect(!store.presented)
+        } else {
+            await store.loadProducts()
+        }
         #expect(store.recoveryStatus == .ready)
         let records = try receiptRecords(root.appendingPathComponent("tips.json"))
+        #expect(records.values.first?["transactionID"] as? String == String(transaction.identifier))
         #expect(records.count == 1 && records.values.first?["revoked"] as? Bool == true)
         #expect(records.values.first?["revocationDate"] != nil)
         #expect(session.allTransactions().count == 1, "Refund recovery never purchases again")

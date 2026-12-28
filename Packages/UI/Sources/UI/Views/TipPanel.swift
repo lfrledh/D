@@ -112,9 +112,6 @@ struct TipPanel: View {
         }), title: text("additional.title"), size: .ask) {
             if let value = additionalConfirmation { confirmation(value) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await owner.recoverHistory(recheckAccount: true) }
-        }
     }
 
     private var needsReloadRow: Bool {
