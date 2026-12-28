@@ -33,7 +33,6 @@ public extension ModelNodeDescriptor {
         case "sm-music", "sm-sfx", "medium": return "FP16 · codec FP32"
         case "wan21-t2v-1.3b-bf16-v1": return "model.spec.weight.wanMixed"
         case "ace-step-1.5-xl-sft-f32-no-lm": return "FP32"
-        case "audio.singing.qixuan": return "model.spec.weight.acoustic"
         case "mrt2-small-export-v1": return "model.spec.weight.graphUnknown"
         case "swift-f0-0.1.2-cpu-v1": return "model.spec.weight.inputOnly"
         case "video.model.minimax-h3-fl2va-bf16-full-v1", "video.model.ltx-2.3-dev-bf16-full-v1", "video.model.ltx-2.5-dev-bf16-full-v1": return "BF16"
@@ -75,8 +74,6 @@ public extension ModelNodeCatalog {
             return .init(publishedBillions: "1.3", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B/blob/37ec512624d61f7aa208f7ea8140a131f93afc9a/README.md"], checkedAt: "2026-10-21", noteKey: "model.spec.note.wan")
         case ("MiniMaxAI/MiniMax-H3 · FL2VA", "42ed227ee7df40d41602854ae760620d6eb651fe"):
             return .init(publishedBillions: "33", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/42ed227ee7df40d41602854ae760620d6eb651fe/README.md"], checkedAt: "2026-10-21", noteKey: "model.spec.note.minimax")
-        case ("Qixuan 绮萱 2.7.0 DiffSinger/OpenUtau ONNX + nvidia/bigvgan_v2_44khz_128band_512x", "BigVGAN 95a9d1dcb12906c03edd938d77b9333d6ded7dfb · Qixuan 2.7.0 fixture-bound"):
-            return .init(publishedBillions: "0.122", activeBillions: nil, scope: .vocoder, sourceURLs: ["https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x/raw/95a9d1dcb12906c03edd938d77b9333d6ded7dfb/README.md"], checkedAt: "2026-10-21", noteKey: "model.spec.note.qixuan")
         case ("stabilityai/stable-audio-3-optimized / medium", "da6edc54ddba10bfd79a077102ded687f80e882b"):
             return .init(publishedBillions: "1.4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://arxiv.org/html/2605.17991v1"], checkedAt: "2026-10-21", noteKey: "model.spec.note.stableAudio")
         case ("Lightricks/LTX · dev", "cfc837526e56abf8657823a0ae192eec3a40177d"):

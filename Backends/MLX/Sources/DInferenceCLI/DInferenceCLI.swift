@@ -17,7 +17,6 @@ struct DInferenceCLI {
         var reportPath = CLIOptions.reportDestination(in: arguments)
         var runtime: InferenceRuntime?
         var cleanup: EngineCommand.Cleanup?
-        var singingBackend: SingingBackend?
         let control = ExecutionControl()
         var signalMonitor: SignalMonitor?
 
@@ -84,20 +83,6 @@ struct DInferenceCLI {
                 backend = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
                                      URL(fileURLWithPath: vendor, isDirectory: true), URL(fileURLWithPath: manifest),
                                      directory, profile, options.audioLicenseAcknowledged, options.timeoutSeconds)
-            case .singing:
-                guard let artifacts = options.artifacts, let python = options.singingPython,
-                      let script = options.singingScript, let vendor = options.singingVendor,
-                      let profile = options.singingProfile else {
-                    throw CLIArgumentError("Incomplete singing launch configuration.")
-                }
-                let singing = try SingingBackend(configuration: SingingBackendConfiguration(
-                    pythonExecutable: URL(fileURLWithPath: python), providerScript: URL(fileURLWithPath: script),
-                    vendorDirectory: URL(fileURLWithPath: vendor, isDirectory: true),
-                    profileManifest: URL(fileURLWithPath: profile),
-                    artifactDirectory: URL(fileURLWithPath: artifacts, isDirectory: true),
-                    timeoutSeconds: options.timeoutSeconds))
-                if !options.inspect { singingBackend = singing }
-                backend = singing
             }
             report.backend = backend.descriptor
             if options.inspect {
@@ -137,7 +122,6 @@ struct DInferenceCLI {
 
         // Outcome awaits per-run cleanup; shutdown also closes admission and drains any residual work.
         await runtime?.shutdown()
-        await singingBackend?.release()
         do { try await cleanup?() }
         catch {
             report.artifactCleanupError = error.localizedDescription
@@ -168,7 +152,7 @@ struct DInferenceCLI {
                                 recorder: LifecycleRecorder,
                                 control: ExecutionControl,
                                 backendID: String, cleanup: EngineCommand.Cleanup?) async -> CLIRunReport {
-        let runID = options.singingDecodedRequest?.id ?? UUID()
+        let runID = UUID()
         let started = ProcessInfo.processInfo.systemUptime
         var report = CLIRunReport(iteration: iteration, runID: runID, startedAt: Date())
         CLIOutput.diagnostic("Run \(iteration)/\(options.repeatCount): \(runID)")
@@ -320,9 +304,6 @@ struct DInferenceCLI {
                 durationSeconds: options.durationSeconds, seed: options.seed,
                 steps: options.steps, guidanceScale: options.guidance,
                 strength: options.audioStrength, source: source, editRegion: region))
-        case .singing:
-            // The strict wire decoder created this immutable value before backend setup.
-            return options.singingDecodedRequest!
         }
         return try InferenceRequest.freeze(id: id,
             model: ModelReference(directory: URL(fileURLWithPath: options.model), revision: options.revision),

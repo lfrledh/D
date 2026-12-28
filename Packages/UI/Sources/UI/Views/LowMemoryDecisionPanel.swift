@@ -129,7 +129,6 @@ struct LowMemoryDecisionPanel: View {
         case .audioGeneration: kind = .music
         case .videoGeneration: kind = .video
         case .audioPitchAnalysis: kind = .pitch
-        case .audioSingingGeneration: return nil
         }
         return SharedLibraryProjection.descriptor(for: .init(id: kind.rawValue + ":" + revision,
             kind: kind, displayName: ""))

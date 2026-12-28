@@ -19,7 +19,7 @@ public enum ModelNodeCatalog {
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
                     maximumDuration: 380, availability: .backend,
                     validation: "modelNode.owned.c009"),
-    ] + declaredDetails + [singing] + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries
+    ] + declaredDetails + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
@@ -396,71 +396,6 @@ public enum ModelNodeCatalog {
             ]
         )
     }
-
-    private static let singing = ModelNodeDescriptor(
-        id: "audio.singing.qixuan",
-        modality: .audio,
-        title: "modelNode.owned.c159",
-        summary: "modelNode.owned.c160",
-        modelIdentity: "Qixuan 绮萱 2.7.0 DiffSinger/OpenUtau ONNX + nvidia/bigvgan_v2_44khz_128band_512x",
-        revision: "BigVGAN 95a9d1dcb12906c03edd938d77b9333d6ded7dfb · Qixuan 2.7.0 fixture-bound",
-        engine: "audio.singing.qixuan · Qixuan ONNX acoustic + BigVGAN vocoder",
-        device: "modelNode.owned.c162",
-        precision: "modelNode.owned.c163",
-        availability: .backend,
-        deploymentNote: "modelNode.owned.c164",
-        operations: [
-            ModelNodeOperation(
-                id: "audio.singing.qixuan",
-                title: "modelNode.owned.c165",
-                summary: "modelNode.owned.c166",
-                inputs: [
-                    ModelNodePort(id: "phrase", title: "modelNode.owned.c167", dataType: "SingingPhrase",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c168"),
-                    ModelNodePort(id: "pronunciations", title: "modelNode.owned.c169", dataType: "SingingPronunciations",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c170"),
-                    ModelNodePort(id: "vowelIndices", title: "modelNode.owned.c171", dataType: "[Int?]",
-                                  requirement: .required,
-                                  detail: "modelNode.owned.c172")
-                ],
-                outputs: [
-                    ModelNodePort(id: "audio", title: "modelNode.owned.c173", dataType: "44.1 kHz mono Float32 WAV",
-                                  requirement: .required, detail: "modelNode.owned.c174")
-                ],
-                parameters: [
-                    ModelNodeParameter(id: "executionProfile", title: "modelNode.owned.c175",
-                                       defaultValue: "modelNode.owned.c176",
-                                       acceptedValues: "qixuan-2.7.0-bigvgan-44k-approx-v1 / qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1",
-                                       detail: "modelNode.owned.c177", isAdjustable: true),
-                    ModelNodeParameter(id: "timebase", title: "modelNode.owned.c178", defaultValue: "1,000,000 ticks/s",
-                                       acceptedValues: "modelNode.owned.c179",
-                                       detail: "modelNode.owned.c180", isAdjustable: false),
-                    ModelNodeParameter(id: "recipe", title: "modelNode.owned.c181",
-                                       defaultValue: "hop 512 / head-tail 8 frames / depth 0.6",
-                                       acceptedValues: "pitch 10 / variance 20 / acoustic 20 steps；context 500,000 ticks",
-                                       detail: "modelNode.owned.c182", isAdjustable: false)
-                ]
-            )
-        ],
-        notes: [
-            "modelNode.owned.c183",
-            "modelNode.owned.c184",
-            "modelNode.owned.c185",
-            "modelNode.owned.c186",
-            "modelNode.owned.c187",
-            "modelNode.owned.c188"
-        ],
-        evidencePaths: [
-            "Sources/DInference/SingingRequest.swift",
-            "Backends/MLX/Sources/DMLXBackend/SingingBackendConfiguration.swift",
-            "Backends/MLX/Sources/DMLXBackend/SingingProviderProtocol.swift",
-            "Backends/MLX/Sources/DMLXBackend/SingingBackend.swift",
-            "Backends/Audio/Fixtures/Singing/qixuan-bigvgan-profile-v1.json",
-            "Backends/Audio/Fixtures/Singing/qixuan-bigvgan-mps-fp32-profile-v1.json"
-        ]
-    )
 
     private static let declaredVideoDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
         guard let frozen = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id }),

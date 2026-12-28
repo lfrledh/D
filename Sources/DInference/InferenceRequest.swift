@@ -6,7 +6,6 @@ public enum InferenceCapability: String, Sendable, Codable, Hashable {
     case audioGeneration
     case videoGeneration
     case audioPitchAnalysis
-    case audioSingingGeneration
 }
 
 /// A resolved local model. Downloading and obtaining sandbox access belong to the host.
@@ -40,7 +39,6 @@ public enum InferenceInput: Sendable, Codable, Equatable {
     case audio(AudioRequest)
     case video(VideoRequest)
     case pitch(PitchAnalysisRequest)
-    case singing(SingingRequest)
     case declared(EngineInvocation)
 
     public var capability: InferenceCapability {
@@ -50,7 +48,6 @@ public enum InferenceInput: Sendable, Codable, Equatable {
         case .audio: .audioGeneration
         case .video: .videoGeneration
         case .pitch: .audioPitchAnalysis
-        case .singing: .audioSingingGeneration
         case .declared(let invocation): invocation.task.capability
         }
     }
@@ -139,8 +136,6 @@ public struct InferenceRequest: Sendable, Codable, Equatable, Identifiable {
         switch input {
         case .declared(let invocation):
             try invocation.validate()
-        case .singing(let singing):
-            try singing.validate()
         case .pitch(let pitch):
             try pitch.validate()
         case .video(let video):

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 import uuid
 
 
@@ -181,6 +182,32 @@ def validate_case(name, process, stdout, stderr, report, revision):
     return measurements
 
 
+def check_report_safety(binary, destination):
+    """Argument errors must never overwrite an input or an unidentifiable path."""
+    with tempfile.TemporaryDirectory(dir=destination) as tmp:
+        source = Path(tmp) / "source"
+        expected = b"protected input"
+        source.write_bytes(expected)
+        base = [str(binary), "--model", tmp + "/missing", "--max-tokens", "0"]
+        for rejected in [
+            ["--capability", "singing", "--singing-request", str(source)],
+            ["--capability=unregistered"],
+            ["--capability=text", "--capability", "image"],
+            ["--prompt-file", str(source)],
+            ["--capability", "audio", "--audio-python", str(source)],
+            ["--unrecognized", str(source)],
+            ["--prompt", "test", "--report", str(source)],
+        ]:
+            result = subprocess.run(base + rejected + ["--report=" + str(source)],
+                                    capture_output=True, timeout=15)
+            require(result.returncode == 2 and source.read_bytes() == expected, str(rejected))
+        report = Path(tmp) / "report.json"
+        result = subprocess.run(base + ["--prompt", "test", "--report", str(report)],
+                                capture_output=True, timeout=15)
+        require(result.returncode == 2 and json.loads(report.read_bytes())["exitCode"] == 2,
+                "A safe invalid-parameter report was not produced")
+
+
 def main():
     fixture = json.loads((ROOT / "fixtures/text-model.json").read_text(encoding="utf-8"))
     parser = argparse.ArgumentParser(description=__doc__)
@@ -200,6 +227,7 @@ def main():
         parser.error("--timeout must be a finite positive value")
     binary, model, destination = args.binary.resolve(), args.model.resolve(), args.reports.resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    check_report_safety(binary, destination)
     revision = fixture["revision"]
     base = ["--model", str(model), "--prompt", LONG_PROMPT, "--revision", revision]
     missing = destination / ("missing-model-" + uuid.uuid4().hex)

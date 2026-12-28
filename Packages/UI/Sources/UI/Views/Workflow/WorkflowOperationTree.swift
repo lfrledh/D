@@ -65,7 +65,7 @@ struct WorkflowOperationTree: Identifiable {
                     "verified512/1": "FLUX.2 Klein", "d.image.generate": "FLUX.2 Klein",
                     WorkflowModelRoutes.fluxDev: "FLUX.2 Dev",
                     "audio.sa3.diffusion.generate": "Stable Audio 3",
-                    "audio.pitch.analyze": "SwiftF0", "audio.singing.qixuan": "Qixuan",
+                    "audio.pitch.analyze": "SwiftF0",
                     "video.generate/1": "Wan 2.1", WorkflowModelRoutes.ace: "ACE-Step 1.5"]
                 let family = descriptor.operations.first.flatMap { families[$0.id] }
                     ?? ModelNodeCatalog.declaredFamily(for: descriptor.id, operationID: descriptor.operations.first?.id) ?? descriptor.id

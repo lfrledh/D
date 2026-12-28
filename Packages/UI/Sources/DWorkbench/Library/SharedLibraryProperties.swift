@@ -176,7 +176,7 @@ public struct ProjectAssetMetadataSnapshot: Sendable, Equatable {
         case .audio(let input): return String(input.seed)
         case .video(let input): return String(input.seed)
         case .declared(let call): return call.seed.map(String.init)
-        case .pitch, .singing: return nil
+        case .pitch: return nil
         }
     }
     public var facts: SharedLibraryAssetFacts {

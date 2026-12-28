@@ -734,7 +734,9 @@ struct SharedLibraryBrowserTests {
         #expect(try WorkflowCanvasTransfer.decode(payload.encoded()) == .tool(reference))
         #expect(throws: (any Error).self) { try WorkflowCanvasTransfer.tool(.init(id: reference.id, version: 2, digest: "wrong")).encoded() }
         let projected = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: nil)
-        for id in ["sm-music", "sm-sfx", "medium", "audio.singing.qixuan"] {
+        #expect(!ModelNodeCatalog.entries.contains { $0.id == "audio.singing.qixuan" })
+        #expect(!projected.contains { $0.id == "audio.singing.qixuan" })
+        for id in ["sm-music", "sm-sfx", "medium"] {
             #expect(ModelNodeCatalog.entries.contains { $0.id == id })
             #expect(!projected.contains { $0.id == id })
         }

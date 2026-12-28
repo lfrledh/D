@@ -14,10 +14,12 @@ struct ModelNodeCatalogTests {
 
     @Test func catalogHasFrozenIdentityCoverageAndUniqueNestedIDs() {
         let all = ModelNodeCatalog.entries
+        #expect(!all.contains { $0.id == "audio.singing.qixuan" })
+        #expect(!WorkbenchModelAvailability.offers(descriptorID: "audio.singing.qixuan"))
         #expect(Set(all.map(\.id)).count == all.count)
         let added = Set(ReleaseModelDescriptors.entries.map(\.id))
         let entries = all.filter { !$0.id.hasPrefix("video.model.") && !added.contains($0.id) }
-        #expect(entries.count == 12)
+        #expect(entries.count == 11)
         #expect(Set(entries.map(\.id)).count == entries.count)
         #expect(entries.map(\.id) == [
             "flux2-klein-4b-q8",
@@ -27,11 +29,11 @@ struct ModelNodeCatalogTests {
             "mlx-community/Qwen2.5-32B-Instruct-4bit",
             "sm-music", "sm-sfx", "medium",
             "mrt2-small-export-v1", "swift-f0-0.1.2-cpu-v1",
-            "audio.singing.qixuan", "wan21-t2v-1.3b-bf16-v1"
+            "wan21-t2v-1.3b-bf16-v1"
         ])
 
         let grouped = Dictionary(grouping: entries, by: \.modality).mapValues(\.count)
-        #expect(grouped == [.image: 1, .text: 4, .audio: 6, .video: 1])
+        #expect(grouped == [.image: 1, .text: 4, .audio: 5, .video: 1])
         #expect(entries.allSatisfy { !$0.operations.isEmpty && !$0.evidencePaths.isEmpty })
         #expect(entries.allSatisfy { node in Set(node.operations.map(\.id)).count == node.operations.count })
         #expect(entries.allSatisfy { node in
@@ -144,21 +146,6 @@ struct ModelNodeCatalogTests {
         #expect(analysis.operations[0].outputs.first { $0.id == "interpretation" }?.requirement == .optional)
         #expect(analysis.operations[0].outputs.first { $0.id == "interpretation" }?.detail.modelNodeSourceText.contains("宿主程序派生") == true)
 
-        let singing = try node("audio.singing.qixuan")
-        #expect(singing.availability == .backend)
-        #expect(singing.device.modelNodeSourceText.contains("Qixuan original ONNX 固定 CPU"))
-        #expect(singing.device.modelNodeSourceText.contains("MPS"))
-        #expect(singing.device.modelNodeSourceText.contains("不自动回退"))
-        #expect(!singing.device.modelNodeSourceText.contains("优先"))
-        #expect(!singing.operations[0].parameters.contains { $0.id == "seed" })
-        #expect(singing.operations[0].inputs.map(\.id) == ["phrase", "pronunciations", "vowelIndices"])
-        #expect(singing.operations[0].inputs.first { $0.id == "pronunciations" }?.detail.modelNodeSourceText.contains("[\"SP\"]") == true)
-        #expect(singing.operations[0].inputs.first { $0.id == "vowelIndices" }?.requirement == .required)
-        #expect(singing.operations[0].outputs.map(\.id) == ["audio"])
-        let profile = try #require(singing.operations[0].parameters.first { $0.id == "executionProfile" })
-        #expect(profile.defaultValue.modelNodeSourceText.contains("须显式选择"))
-        #expect(!profile.defaultValue.modelNodeSourceText.contains("优先"))
-        #expect(profile.detail.modelNodeSourceText.contains("不做自动回退"))
     }
 
     @Test func videoEntryIsWan21TextToVideoOnlyWithJointGeometryLimit() throws {

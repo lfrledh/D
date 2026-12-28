@@ -20,7 +20,7 @@ class RegisteredBackends(unittest.TestCase):
         # Compare against actual backend declarations, not a second list of IDs.
         root = compiler["ROOT"]
         sources = root / "Backends/MLX/Sources/DMLXBackend"
-        fixed = {name for file in sources.glob("*.swift") if file.name != "SingingBackend.swift"
+        fixed = {name for file in sources.glob("*.swift")
                  for name in re.findall(r'BackendDescriptor\(\s*id:\s*"([^"]+)"', file.read_text())}
         for package in sorted((root / "Engines").glob("*/engine.json")):
             identity = json.loads(package.read_text())["id"]

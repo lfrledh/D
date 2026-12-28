@@ -73,7 +73,7 @@ import Testing
         let packed = try #require(ModelNodeCatalog.entries.first { $0.id == "flux2-klein-4b-q8" })
         #expect(packed.parameterScale == nil) // no inference from packed count or display name
         #expect(packed.weightSummary == "model.spec.weight.q8Compute")
-        let expected = ["mrt2-small-export-v1":"0.23", "ace-step-1.5-xl-sft-f32-no-lm":"4", "wan21-t2v-1.3b-bf16-v1":"1.3", "audio.singing.qixuan":"0.122", "medium":"1.4", "video.model.minimax-h3-fl2va-bf16-full-v1":"33"]
+        let expected = ["mrt2-small-export-v1":"0.23", "ace-step-1.5-xl-sft-f32-no-lm":"4", "wan21-t2v-1.3b-bf16-v1":"1.3", "medium":"1.4", "video.model.minimax-h3-fl2va-bf16-full-v1":"33"]
         for (id, count) in expected {
             let item = try #require(ModelNodeCatalog.entries.first { $0.id == id })
             #expect(item.parameterScale?.publishedBillions == count)
@@ -220,8 +220,6 @@ extension WorkflowClosurePresentationTests {
             #expect(original.precisionValue == "BF16")
             let mixed = try #require(ModelNodeCatalog.entries.first { $0.id == "video.model.ltx-2.3-dev-q8-gemma3-q4-test-v1" })
             #expect(ModelSpecificationPresentation(descriptor: mixed, language: language).precisionValue == workflowText(language, "model.spec.weight.ltxMixed"))
-            let vocoder = try #require(ModelNodeCatalog.entries.first { $0.id == "audio.singing.qixuan" })
-            #expect(ModelSpecificationPresentation(descriptor: vocoder, language: language).parameterValue == "0.122B · " + workspaceText(language, "vocoderParameters"))
             let inputOnly = try #require(ModelNodeCatalog.entries.first { $0.id == "swift-f0-0.1.2-cpu-v1" })
             #expect(ModelSpecificationPresentation(descriptor: inputOnly, language: language).precisionValue == workflowText(language, "model.spec.weight.inputOnly"))
         }
