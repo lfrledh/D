@@ -16,7 +16,7 @@ struct TextSourcesLayoutTests {
             host.frame = NSRect(x: 0, y: 0, width: width, height: 480)
             host.layoutSubtreeIfNeeded()
             // Yield the main actor so other hosted views can finish their scheduled layout tasks.
-            try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { abs(host.frame.width - width) < 1 }
         }
         try await settle(900)
         let first = try #require(descendants(host).compactMap { $0 as? NSTextView }.filter { $0.isEditable }.first)

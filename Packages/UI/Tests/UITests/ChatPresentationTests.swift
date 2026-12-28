@@ -8,26 +8,6 @@ import Testing
 import XCTest
 @testable import UI
 
-private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: Any] = [:]
-    override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
-    override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
-    override func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
-    override func string(forKey key: String) -> String? { object(forKey: key) as? String }
-    override func removeObject(forKey key: String) { lock.withLock { _ = values.removeValue(forKey: key) } }
-}
-
-private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")!
-
-@MainActor private final class HeightReadProbe: NSTextView {
-    private(set) var stringReads = 0
-    override var string: String {
-        get { stringReads += 1; return super.string }
-        set { super.string = newValue }
-    }
-}
-
 // Native focus and update probes are process-wide, so these host tests cannot overlap.
 @Suite("Chat presentation boundaries", .serialized)
 @MainActor struct ChatPresentationTests {
@@ -283,7 +263,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         // measurement. This is not an assertion of native tab/AX interaction.
         let browser = try #require(allViews(host).first { $0.accessibilityIdentifier() == "chat-right-conversations" })
         browser.isHidden = false; browser.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(100))
+        try await browser.waitForTestLayout { browserUpdates > 0 }
         try #require(browserUpdates > 0)
         var updates: [UUID: Int] = [:]
         ChatRowUpdateProbe.body = { updates[$0, default: 0] += 1 }
@@ -365,17 +345,16 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }
         func settle() async throws {
-            for _ in 0..<90 {
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await host.waitForTestLayout { descendants(host).contains { $0 is NSTextView } }
         }
         try await settle()
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first)
         builds = 0; updates = 0
-        host.rootView = pane(open: false); try await settle()
+        host.rootView = pane(open: false)
+        try await host.waitForTestLayout { editor.isHiddenOrHasHiddenAncestor }
         #expect(editor.isHiddenOrHasHiddenAncestor)
-        host.rootView = pane(open: true); try await settle()
+        host.rootView = pane(open: true)
+        try await host.waitForTestLayout { !editor.isHiddenOrHasHiddenAncestor && editor.string == "保留输入" }
         #expect(descendants(host).contains { $0 === editor })
         #expect(!editor.isHiddenOrHasHiddenAncestor && editor.string == "保留输入")
         print("SIDEBAR_MORPH builds=\(builds) retainedUpdates=\(updates) transitions=2 visibleFrames=NOT_MEASURED")
@@ -486,7 +465,11 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         var previousLeft: NSView?, previousRight: NSView?
         for category: QuickCategory in [.image, .video, .audio, .text] {
             quick.selectCategory(category)
-            host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout {
+                quick.category == category && ["quick-settings-host", "quick-assets-host"].allSatisfy { id in
+                    descendants(host).contains { $0.accessibilityIdentifier() == id && !$0.isHiddenOrHasHiddenAncestor }
+                }
+            }
             let left = try #require(descendants(host).first { $0.accessibilityIdentifier() == "quick-settings-host" })
             let right = try #require(descendants(host).first { $0.accessibilityIdentifier() == "quick-assets-host" })
             #expect(!left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
@@ -524,10 +507,13 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         defer { window.close() }
         for width: CGFloat in [1440, 1080, 900, 1280, 1080] {
             host.frame.size = .init(width: width, height: 820)
-            try await host.waitForTestLayout()
             let shell = WorkbenchShellLayout(viewport:.init(width:width,height:820),navigationTop:48,
                 requested:sidebars.requestedWidths(at: width),leading:true,trailing:true)
             let expected = kind == "workflow" ? width - 32 : shell.center.width
+            try await host.waitForTestLayout {
+                guard let current = sizes[kind + "-center"] else { return false }
+                return abs(current.width - expected) < 1
+            }
             let measured = try #require(sizes[kind + "-center"])
             #expect(abs(measured.width - expected) < 1, "\(kind) width \(width): \(measured.width) vs \(expected)")
             print("D_HOST_LAYOUT", kind, width, measured.width, expected)
@@ -584,7 +570,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await awaitHidden(right)
         #expect(right.isHiddenOrHasHiddenAncestor && !left.isHiddenOrHasHiddenAncestor)
         sidebars.trailing = true
-        try await Task.sleep(for: .milliseconds(800)); try await settle()
+        try await host.waitForTestLayout { !right.isHiddenOrHasHiddenAncestor && right.alphaValue == 1 }
         #expect(editor.hasMarkedText() && window.firstResponder === editor)
         sidebars.leading = false; try await settle()
         #expect(left.hitTest(.init(x: left.bounds.midX, y: left.bounds.midY)) == nil)
@@ -592,7 +578,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await awaitHidden(left)
         #expect(left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
         sidebars.leading = true
-        try await Task.sleep(for: .milliseconds(800)); try await settle()
+        try await host.waitForTestLayout { !left.isHiddenOrHasHiddenAncestor && left.alphaValue == 1 }
         #expect(descendants(host).contains { $0 === editor })
         #expect(descendants(host).contains { $0 === composer })
         #expect(!left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
@@ -600,7 +586,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
     }
 
     @Test func completeComposerGrowsFromShortDraftWithoutReplacingInput() async throws {
-        var session = ChatSession(title: "Composer size")
+        let session = ChatSession(title: "Composer size")
         var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
         let (chat, model, store, root) = try await fixture(state)
         var rectangles: [String: CGRect] = [:]
@@ -609,24 +595,27 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-        defer { window.close() }
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
         for size in [CGSize(width: 1280, height: 820), CGSize(width: 1080, height: 580)] {
-            host.frame.size = size; host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(120))
+            window.setContentSize(size); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout {
+                guard let frame = rectangles["composer-capsule"] else { return false }
+                return host.frame.size == size && abs(frame.height - 48) < 1 && descendants(host).contains { $0 is FileDropTextView }
+            }
             let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
             let scroll = try #require(editor.enclosingScrollView)
             #expect(scroll.frame.height >= 25 && scroll.frame.height <= 36)
             #expect(abs(try #require(rectangles["composer-capsule"]).height - 48) < 1)
             window.makeFirstResponder(editor)
             editor.insertText("Short draft", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-            try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { editor.string == "Short draft" && scroll.frame.height <= 36 }
             #expect(scroll.frame.height <= 36)
             let shortPlate = try #require(rectangles["composer-capsule"])
             #expect(ChatComposerShape(multiline: false).path(in: shortPlate) == Capsule().path(in: shortPlate))
             let longDraft = String(repeating: "Long draft line\n", count: 40)
             editor.insertText(longDraft,
                 replacementRange: .init(location: 0, length: editor.string.utf16.count))
-            try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { editor.string == longDraft && scroll.frame.height > 100 }
             #expect(descendants(host).compactMap { $0 as? FileDropTextView }.first === editor)
             let font = try #require(editor.font)
             let tenLines = NativeTextEditor.fittedHeight(text: String(repeating: "M\n", count: 9) + "M",
@@ -655,7 +644,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             undo.beginUndoGrouping()
             editor.insertText("", replacementRange: .init(location: 0, length: editor.string.utf16.count))
             while undo.groupingLevel > 0 { undo.endUndoGrouping() }
-            try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { editor.string.isEmpty && scroll.frame.height <= 36 }
             #expect(scroll.frame.height <= 36)
             #expect(editor.frame.height <= scroll.contentView.bounds.height + 1,
                     "A shortened draft must release the old document height and overlay gutter")
@@ -664,10 +653,10 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             let right = clip.convert(NSPoint(x: clip.bounds.maxX - 2, y: clip.bounds.minY + 12), to: host.superview)
             #expect(host.hitTest(right) === editor, "Right-edge typing must recover after shrinking")
             undo.undo()
-            try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { editor.string == longDraft && editor.frame.height > scroll.contentView.bounds.height + 1 }
             #expect(editor.string == longDraft && editor.frame.height > scroll.contentView.bounds.height + 1)
             undo.redo()
-            try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout { editor.string.isEmpty && editor.frame.height <= scroll.contentView.bounds.height + 1 }
             #expect(editor.string.isEmpty && editor.frame.height <= scroll.contentView.bounds.height + 1)
         }
         try await chat.flush(); try await close(store, root: root)
@@ -734,7 +723,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
             defer { window.close() }
             host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(150))
+            try await host.waitForTestLayout { descendants(host).contains { $0 is FileDropTextView } }
             let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
             let clip = try #require(editor.enclosingScrollView?.contentView)
             if hiddenWorkflow {
@@ -893,7 +882,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
 
     private func renderFixture(_ chat: ChatController, model: WorkbenchModel, width: CGFloat,
                                inspector: Bool = false, scrolledUp: Bool = false, preparation: String = "settings",
-                               inspect: (NSView) -> Void = { _ in }) -> [String: CGRect] {
+                               inspect: (NSView) -> Void = { _ in }) async throws -> [String: CGRect] {
         var rectangles: [String: CGRect] = [:]
         let view = ChatWorkbenchView(chat: chat, model: model, onChooseModel: {},
             onSavedAsset: { _ in }, onAssetsChanged: {}, initialPreparationTab: preparation, initialInspectorVisible: inspector,
@@ -902,7 +891,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(x: 0, y: 0, width: width, height: 640)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try await host.waitForTestLayout { !rectangles.isEmpty }
         host.layoutSubtreeIfNeeded()
         inspect(host)
         if let directory = ProcessInfo.processInfo.environment["D_CHAT_PRESENTATION_EVIDENCE"],
@@ -1029,7 +1018,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         defer { WorkbenchCategoryUpdateProbe.phaseObserver = nil }
         try #require(receiver.selectedSegment == 1)
         try receiver.sendCurrentTabAction()
-        try await Task.sleep(for: .milliseconds(250))
+        try await host.waitForTestLayout { quick.category == QuickCategory.allCases[1] && rootUpdates > 0 }
         #expect(quick.category == QuickCategory.allCases[1])
         #expect(rootUpdates > 0)
         #expect(phases.filter { $0 == "category-changed" }.count == 1)
@@ -1160,7 +1149,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let stop = rectangles["composer-stop"]
         #expect(stop != nil, "Stop must be a stable primary action beside the input, not transcript chrome")
         if let stop, let composer { #expect(composer.contains(stop)) }
-        let withInspector = renderFixture(chat, model: model, width: 1_057, inspector: true)
+        let withInspector = try await renderFixture(chat, model: model, width: 1_057, inspector: true)
         let pane = try #require(withInspector["inspector-pane"])
         let visibleStop = try #require(withInspector["composer-stop"])
         #expect(!visibleStop.intersects(pane))
@@ -1217,7 +1206,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
     @Test func emptyConversationRealViewFixture() async throws {
         let (chat, model, store, root) = try await fixture(ChatState())
         #expect(chat.selectedSession == nil)
-        let layout = renderFixture(chat, model: model, width: 1080, inspector: true) { host in
+        let layout = try await renderFixture(chat, model: model, width: 1080, inspector: true) { host in
             let browser = descendants(host).first { $0.accessibilityIdentifier() == "chat-right-conversations" }
             #expect(browser?.isHiddenOrHasHiddenAncestor == false)
         }
@@ -1240,7 +1229,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
         let (chat, model, store, root) = try await fixture(state)
         #expect(chat.selectedPath.count == 2)
-        let layout = renderFixture(chat, model: model, width: 900)
+        let layout = try await renderFixture(chat, model: model, width: 900)
         #expect(horizontallyInside(layout["topbar"], width: 900))
         #expect(horizontallyInside(layout["transcript"], width: 900))
         #expect(horizontallyInside(layout["composer"], width: 900))
@@ -1533,7 +1522,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await waitForTestState(.milliseconds(300), poll: .milliseconds(10)) { chat.selectedSession?.attempts.first?.rawText.isEmpty == false }
         #expect(chat.selectedSession?.attempts.first?.status == .running)
         #expect(chat.selectedSession?.attempts.first?.rawText.isEmpty == false)
-        let layout = renderFixture(chat, model: model, width: 620, scrolledUp: true)
+        let layout = try await renderFixture(chat, model: model, width: 620, scrolledUp: true)
         #expect(horizontallyInside(layout["transcript"], width: 620))
         #expect(horizontallyInside(layout["bottom-button"], width: 620))
         if let attemptID = chat.selectedSession?.attempts.first?.id {
@@ -1560,7 +1549,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             return state
         })
         #expect(chat.selectedSession?.attachments.count == 1)
-        let layout = renderFixture(chat, model: model, width: 1_300, inspector: true, preparation: "assets")
+        let layout = try await renderFixture(chat, model: model, width: 1_300, inspector: true, preparation: "assets")
         #expect(horizontallyInside(layout["inspector-pane"], width: 1_300))
         #expect(layout["inspector-pane"]?.width == 288)
         #expect(horizontallyInside(layout["composer"], width: 1_300))
@@ -1579,7 +1568,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let (chat, model, store, root) = try await fixture(state)
         #expect(chat.selectedSession?.attempts.first?.issue == "保存失败；回答仍保留")
         #expect(chat.selectedSession?.messages.count == 3)
-        let layout = renderFixture(chat, model: model, width: 1080) { host in
+        let layout = try await renderFixture(chat, model: model, width: 1080) { host in
             let pane = descendants(host).first { $0.accessibilityIdentifier() == "chat-sessions-host" }
             #expect(pane != nil && pane?.isHiddenOrHasHiddenAncestor == false)
         }
@@ -1603,7 +1592,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         session.draft = "Unsent 中文 👩🏽‍🎨"
         var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
         let (chat, model, store, root) = try await fixture(state)
-        let layout = renderFixture(chat, model: model, width: 1_057, inspector: true)
+        let layout = try await renderFixture(chat, model: model, width: 1_057, inspector: true)
         let inspector = try #require(layout["inspector-pane"])
         for key in ["composer-send", "change-model", "paths"] {
             let control = try #require(layout[key])
@@ -1832,12 +1821,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        func settle() {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            host.layoutSubtreeIfNeeded()
-        }
-        settle()
+        try await host.waitForTestLayout { rectangles["composer-send"] != nil }
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first {
             $0.accessibilityIdentifier() == "chat-system-\(session.id.uuidString)"
         })
@@ -1846,7 +1830,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
                              replacementRange: .init(location: NSNotFound, length: 0))
         for width: CGFloat in [1290, 1273, 1057, 1000, 993, 1300] {
             window.setContentSize(.init(width: width, height: 700))
-            settle()
+            try await host.waitForTestLayout { abs(host.frame.width - width) < 1 }
             #expect(descendants(host).contains { $0 === editor })
             #expect(!editor.isHiddenOrHasHiddenAncestor)
             #expect(editor.hasMarkedText() && window.firstResponder === editor)
@@ -1861,7 +1845,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await close(store, root: root)
     }
 
-    @Test func offscreenNativeWindowResizeFocusControl() {
+    @Test func offscreenNativeWindowResizeFocusControl() async throws {
         let editor = NSTextView(frame: .init(x: 0, y: 0, width: 1300, height: 700))
         editor.autoresizingMask = [.width, .height]
         let window = NSWindow(contentRect: editor.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -1873,7 +1857,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         for width: CGFloat in [1273, 1000, 1300] {
             window.setContentSize(.init(width: width, height: 700))
             window.contentView?.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            try await editor.waitForTestLayout { abs(editor.frame.width - width) < 1 }
             #expect(editor.hasMarkedText() && window.firstResponder === editor)
         }
     }
@@ -1891,11 +1875,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         window.contentView = host
         defer { window.close() }
         func settle() async throws {
-            host.layoutSubtreeIfNeeded()
-            // Visibility is committed after the current SwiftUI update stack.
-            // Yield the main actor instead of nesting a run loop inside its job.
-            try await Task.sleep(for: .milliseconds(50))
-            host.layoutSubtreeIfNeeded()
+            try await host.waitForTestLayout()
         }
         try await settle()
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first)

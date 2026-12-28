@@ -236,7 +236,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         #expect(state.starts == 1 && state.gateHits > 0)
         let gates = state.gateHits
         host.rootView = view(false); host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        try await host.waitForTestLayout()
         host.rootView = view(true); host.frame.size.width = 340
         try await host.waitForTestLayout()
         #expect(state.starts == 1 && state.gateHits >= gates && state.updates > 0)
@@ -418,7 +418,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         window.isReleasedWhenClosed = false; window.contentView = host
         HostingControlClick.presentKeyWindow(window)
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(300)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { window.isKeyWindow }
         try #require(window.isKeyWindow)
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         func port(_ id: UUID, _ input: Bool, _ name: String) throws -> WorkflowPortDragView {
@@ -495,7 +495,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let actions = try #require(HostingControlClick.control("workflow-node-actions-" + top.id.uuidString, in: host))
         let button = try #require(HostingControlClick.button(label: CommonText.deleteNode.text(nil), inside: actions))
         try #require(HostingControlClick.send(to: button, in: host, unitPoint: CGPoint(x: 0.3, y: 0.5)))
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout { controller.graph?.nodes.contains { $0.id == top.id } == false }
         #expect(controller.graph?.nodes.contains { $0.id == top.id } == false)
         controller.undo()
         #expect(controller.graph?.nodes.contains { $0.id == top.id } == true)
@@ -1312,7 +1312,7 @@ extension WorkflowWorkspacePresentationTests {
         // Keep this strict probe for an explicitly enabled visible-host run.
         window.makeKeyAndOrderFront(nil)
         defer { window.contentView = nil; window.close() }
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(80)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { descendants(host).contains { $0 is WorkflowCanvasViewportInput.ProbeView } }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         let scroll = try #require(probe.enclosingScrollView)
@@ -1333,7 +1333,7 @@ extension WorkflowWorkspacePresentationTests {
         try #require(target.prepareForDragOperation(drag))
         try #require(target.performDragOperation(drag))
         target.concludeDragOperation(drag)
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { !delivered.isEmpty }
         #expect(delivered.count == 1)
         #expect(delivered.first?.0 == (try WorkflowCanvasTransfer.decode(bytes)))
         #expect(c.graph?.nodes.count == original.nodes.count + 1)
@@ -1782,7 +1782,7 @@ extension WorkflowWorkspacePresentationTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.contentView = nil; window.close() }
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { measuredCenters.keys.contains { $0.nodeID == model.id && $0.input && $0.port == "input" } }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
         let receiver = try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }
             .first { $0.port?.nodeID == model.id && $0.port?.input == true && $0.port?.port == "input" })
@@ -1920,7 +1920,7 @@ extension WorkflowWorkspacePresentationTests {
         operation.registerDataRepresentation(forTypeIdentifier: UTType.workflowCanvasItem.identifier, visibility: .ownProcess) { completion in completion(operationBytes, nil); return nil }
         preview.begin(operation, scope: scope, hit: { _ in .port(port) }, assess: { _, _ in .checking })
         preview.move(to: .zero)
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForTestState(.seconds(1)) { preview.value != nil }
         #expect(preview.value != nil && preview.feedback == nil, "An operation drag must not advertise an asset connection")
     }
 }

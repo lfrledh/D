@@ -177,9 +177,13 @@ struct WorkflowBaseline02Tests {
         }
         let memory = WorkflowCanvasViewStateStore(settings: settings)
         var observed: WorkflowCanvasScrollObservation?
+        var observedRoot: UUID?
         let view = WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
             onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in })
-            .rememberingCanvas(in: memory).observingScroll { _, observation in observed = observation }
+            .rememberingCanvas(in: memory).observingScroll { context, observation in
+                observedRoot = context.rootGraphID
+                observed = observation
+            }
         let host = NSHostingView(rootView: RetainedContentHost(content: view, visible: mountCase != 3, identifier: "cold-retained-canvas", inheritsWindowSafeArea: mountCase != 3)
             .ignoresSafeArea(.container, edges: mountCase == 3 ? .top : []))
         host.frame = .init(x: 0, y: 0, width: 1080, height: 612)
@@ -225,16 +229,20 @@ struct WorkflowBaseline02Tests {
         // Coming back to a graph within the same session restores its saved view.
         let elsewhere = try #require(controller.graphs.first { $0.id != graph.id })
         controller.selectedGraphID = elsewhere.id
-        for _ in 0..<20 { if mountCase != 3 { host.layoutSubtreeIfNeeded() }; try await Task.sleep(for: .milliseconds(15)) }
+        try await waitForTestState(.seconds(2), poll: .milliseconds(15)) {
+            if mountCase != 3 { host.layoutSubtreeIfNeeded() }
+            return observedRoot == elsewhere.id
+        }
         memory.save(saved, for: context, makeCurrent: false)
         controller.selectedGraphID = graph.id
         for location in bodyPath { controller.openBody(nodeID: location.nodeID, slot: location.slot) }
         for _ in 0..<80 {
             if mountCase != 3 { host.layoutSubtreeIfNeeded() }
-            if let observed, abs(observed.zoom - saved.zoom) < 0.001,
+            if observedRoot == graph.id, let observed, abs(observed.zoom - saved.zoom) < 0.001,
                observed.hasReachedRestoredCenter(target) { break }
             try await Task.sleep(for: .milliseconds(15))
         }
+        try #require(observedRoot == graph.id)
         let actual = try #require(observed)
         #expect(controller.rootGraph?.id == graph.id && controller.graph?.id == displayGraph.id)
         #expect(controller.bodyPath == bodyPath && controller.errorMessage == nil)
@@ -279,13 +287,19 @@ struct WorkflowBaseline02Tests {
         HostingControlClick.presentKeyWindow(window)
         try #require(window.isKeyWindow && window.isVisible && probe.window === window)
         if mountCase == 3 {
-            // This page was revealed in a window ordered in before the test process became a
-            // regular app, and SwiftUI never publishes such a window's accessibility tree.
-            // Put the same live host back so its hand button can be found and clicked.
-            window.contentView = NSView()
-            HostingControlClick.pumpRunLoop(for: 0.1)
-            window.contentView = host
-            HostingControlClick.pumpRunLoop(for: 0.3)
+            // The hidden test window may have been ordered in before this host
+            // became the active application. Keep a published control intact.
+            // If missing, let AppKit publish the detached state before remounting
+            // this same host. Never substitute a different canvas or a direct action.
+            if !HostingControlClick.contains("workflow-canvas-hand", in: host) {
+                let placeholder = NSView(frame: host.frame)
+                window.contentView = placeholder
+                try await placeholder.waitForTestLayout { host.window == nil && probe.window == nil }
+                window.contentView = host
+            }
+            try await host.waitForTestLayout {
+                probe.window === window && HostingControlClick.contains("workflow-canvas-hand", in: host)
+            }
             try #require(probe.window === window)
             #expect(host.bounds.size == (outsideExtent ? NSSize(width: 1080, height: 612) : NSSize(width: 1240, height: 760)))
         }
@@ -405,7 +419,10 @@ struct WorkflowBaseline02Tests {
         }
         let canvas = try #require(scroll)
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
-        try await Task.sleep(for: .milliseconds(150))
+        try await host.waitForTestLayout {
+            probe.wheelLayout(canvas.contentView.bounds.size) != nil &&
+            portCenters.keys.contains { $0.nodeID == originalGraph.nodes.first?.id }
+        }
         let dragZoom = try #require(probe.wheelLayout(canvas.contentView.bounds.size)).zoom
         let node = try #require(originalGraph.nodes.first)
         let port = try #require(portCenters.keys.first { $0.nodeID == node.id })
@@ -421,7 +438,9 @@ struct WorkflowBaseline02Tests {
                 viewport: canvas.contentView.bounds.size, translation: delta, extendingSelection: false))
         }
         update(.began, CGSize(width: 6, height: 0))
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout {
+            nativePort.window === window && portCenters[port] != nil
+        }
         var surfaceUpdates = 0, nodeUpdates: [UUID: Int] = [:], wireBuilds = 0, hitSeconds = 0.0
         WorkflowCanvasUpdateProbe.surfaceBody = { surfaceUpdates += 1 }
         WorkflowCanvasUpdateProbe.nodeBody = { nodeUpdates[$0, default: 0] += 1 }
@@ -450,13 +469,16 @@ struct WorkflowBaseline02Tests {
         // Port centers and saved positions use graph units; the pointer moved screen points.
         #expect(abs((positions.last!.x - originalPort.x) * dragZoom - 144) < 1)
         update(.ended, CGSize(width: 144, height: 72))
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout { controller.graph != originalGraph }
         let moved = try #require(controller.graph)
         let movedPosition = WorkflowGraphGeometry(graph: moved).rawPosition(node.id)
         #expect(abs(movedPosition.x - originalPosition.x - 144 / dragZoom) < 0.001 && abs(movedPosition.y - originalPosition.y - 72 / dragZoom) < 0.001)
         controller.undo()
         #expect(controller.graph == originalGraph, "One Undo must restore the graph")
-        try await Task.sleep(for: .milliseconds(100))
+        func relativeX() -> CGFloat {
+            nativePort.convert(CGPoint(x: nativePort.bounds.midX, y: nativePort.bounds.midY), to: host).x
+        }
+        try await host.waitForTestLayout { abs(relativeX() - nativeStart.x) < 1 }
         // A cancelled preview may leave the saved graph bounds, but must restore
         // the real card/port and not create a layout edit.
         let cancelledPointer = probe.onPointer
@@ -469,20 +491,18 @@ struct WorkflowBaseline02Tests {
         let beforeCancel = nativePort.convert(CGPoint(x: nativePort.bounds.midX, y: nativePort.bounds.midY), to: host)
         cancelUpdate(.began, CGSize(width: 6, height: 0))
         cancelUpdate(.changed, CGSize(width: -800, height: -500))
-        try await Task.sleep(for: .milliseconds(50))
-        host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { abs(relativeX() - beforeCancel.x + 800) < 1 }
         let outside = nativePort.convert(CGPoint(x: nativePort.bounds.midX, y: nativePort.bounds.midY), to: host)
         #expect(abs(outside.x - beforeCancel.x + 800) < 1)
         #expect(controller.graph == originalGraph)
         cancelUpdate(.cancelled, CGSize(width: -800, height: -500))
-        try await Task.sleep(for: .milliseconds(50))
-        host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { abs(relativeX() - beforeCancel.x) < 1 }
         let restored = nativePort.convert(CGPoint(x: nativePort.bounds.midX, y: nativePort.bounds.midY), to: host)
         #expect(abs(restored.x - beforeCancel.x) < 1)
         #expect(controller.graph == originalGraph)
         let receivers = descendants(host).compactMap { $0 as? WorkflowConnectionHitView }
         nativePort.onChange(CGSize(width: 12, height: 10))
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { nativePort.window === window }
         surfaceUpdates = 0; nodeUpdates = [:]; wireBuilds = 0
         for tick in 1...36 {
             nativePort.onChange(CGSize(width: tick * 3, height: tick * 2))
@@ -492,7 +512,7 @@ struct WorkflowBaseline02Tests {
         #expect(surfaceUpdates == 0 && nodeUpdates.isEmpty && wireBuilds == 0)
         #expect(!receivers.isEmpty && receivers.allSatisfy { receiver in descendants(host).contains { $0 === receiver } })
         nativePort.onEnd(nil)
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { nativePort.window === window }
         #expect(controller.graph == originalGraph)
         #expect(await engine.calls == 0)
     }
@@ -538,9 +558,8 @@ struct WorkflowBaseline02Tests {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-        for _ in 0..<30 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
+        try await host.waitForTestLayout {
+            libraryBuilds > 0 && !observations.isEmpty && insertionPoint?() != nil
         }
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         let scroll = try #require(probe.enclosingScrollView)
@@ -577,9 +596,8 @@ struct WorkflowBaseline02Tests {
         // not acquire the replacement graph's insertion point.
         controller.addBlankGraph()
         #expect(capturedInsertion() == nil)
-        for _ in 0..<30 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
+        try await host.waitForTestLayout {
+            libraryBuilds > 0 && libraryGraph == controller.graph?.id && insertionPoint?() != nil
         }
         #expect(libraryBuilds > 0 && libraryGraph == controller.graph?.id)
         let replacementInsertion = try #require(insertionPoint)
@@ -596,11 +614,15 @@ struct WorkflowBaseline02Tests {
         await replacement.load()
         replacement.selectedGraphID = controller.selectedGraphID
         try #require(replacement.graph?.id == controller.graph?.id)
+        let priorObservations = observations.count
         host.rootView = makeView(replacement)
-        for tick in 0..<30 {
+        try await waitForTestState(.seconds(2)) {
             host.layoutSubtreeIfNeeded()
-            if tick == 1 { oldTakeover() } // A late old host must not cancel the new owner's restoration.
-            try await Task.sleep(for: .milliseconds(10))
+            return replacementInsertion() == nil && insertionPoint?() != nil
+        }
+        oldTakeover() // A late old host must not cancel the new owner's restoration.
+        try await host.waitForTestLayout {
+            replacementInsertion() == nil && insertionPoint?() != nil && observations.count > priorObservations
         }
         #expect(replacementInsertion() == nil)
         let currentInsertion = try #require(insertionPoint)
@@ -615,16 +637,12 @@ struct WorkflowBaseline02Tests {
         // An old owner can finish after the new owner has moved to another
         // graph. It must not overwrite the replacement owner's saved camera.
         replacement.selectedGraphID = graphBefore.id
-        for _ in 0..<30 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await host.waitForTestLayout { observedContexts.last?.rootGraphID == graphBefore.id }
         oldPan(false, .init(x: 123, y: 456), scroll.contentView.bounds.size)
         let observationsBeforeReturn = observations.count
         replacement.selectedGraphID = replacementGraphID
-        for _ in 0..<30 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
+        try await host.waitForTestLayout {
+            observations.count > observationsBeforeReturn && observedContexts.last?.rootGraphID == replacementGraphID
         }
         try #require(observations.count > observationsBeforeReturn)
         #expect(observedContexts.last?.rootGraphID == replacementGraphID)
@@ -683,9 +701,9 @@ struct WorkflowBaseline02Tests {
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         // Hosting measurement: production pan callback + actual native clip updates.
         // This does not simulate desktop mouse routing or measure desktop FPS.
-        try await Task.sleep(for: .milliseconds(150))
+        try await host.waitForTestLayout { observations[originalContext]?.isEmpty == false }
         probe.onPan(true, canvas.contentView.bounds.origin, canvas.contentView.bounds.size)
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout { probe.enclosingScrollView === canvas }
         var canvasUpdates = 0, surfaceUpdates = 0, retainedUpdates = 0
         WorkflowCanvasUpdateProbe.canvasBody = { canvasUpdates += 1 }
         WorkflowCanvasUpdateProbe.surfaceBody = { surfaceUpdates += 1 }
@@ -756,7 +774,7 @@ struct WorkflowBaseline02Tests {
         let blankProbe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         blankProbe.onWheel(30, CGPoint(x: 100, y: 100), blankScroll.contentView.bounds.origin,
                            blankScroll.contentView.bounds.size)
-        try await Task.sleep(for: .milliseconds(150))
+        try await host.waitForTestLayout { graphScrollView() === blankScroll }
         controller.selectedGraphID = originalGraph.id
         var restored = CGPoint.zero
         for _ in 0..<40 {
@@ -774,10 +792,13 @@ struct WorkflowBaseline02Tests {
         resumedScroll.reflectScrolledClipView(resumedScroll.contentView)
         let interrupted = resumedScroll.contentView.bounds.origin
         let interruptedSize = resumedScroll.contentView.bounds.size
-        try await Task.sleep(for: .milliseconds(60))
+        try await host.waitForTestLayout { resumedScroll.contentView.bounds.origin == interrupted }
         controller.selectedGraphID = blankGraph.id
-        try await Task.sleep(for: .milliseconds(150))
-        host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout {
+            guard let active = graphScrollView() else { return false }
+            let point = active.contentView.bounds.origin
+            return controller.graph?.id == blankGraph.id && hypot(point.x - interrupted.x, point.y - interrupted.y) > 2
+        }
         finishOldPan(false, interrupted, interruptedSize)
         controller.selectedGraphID = originalGraph.id
         for _ in 0..<40 {
@@ -849,7 +870,7 @@ struct WorkflowBaseline02Tests {
             host.layoutSubtreeIfNeeded()
         }
         probe.onViewportSize(measured)
-        try await Task.sleep(for: .milliseconds(30)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { fitStates.contains(false) && fitStates.last == true }
         #expect(canvas == 0 && retained == 0)
         #expect(fitStates.contains(false) && fitStates.last == true,
             "Mismatched surface widths disable Fit; the final current measurement enables it again")

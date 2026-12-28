@@ -65,7 +65,7 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
 
     private func render(_ chat: ChatController, model: WorkbenchModel,
                         inspector: Bool = false, preview: Bool = false,
-                        attemptID: UUID? = nil, height: CGFloat = 700) -> [String: CGRect] {
+                        attemptID: UUID? = nil, height: CGFloat = 700) async throws -> [String: CGRect] {
         var positions: [String: CGRect] = [:]
         let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
             onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {},
@@ -74,7 +74,7 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
             .observingLayout { positions[$0] = $1 })
         host.frame = .init(x: 0, y: 0, width: 1_300, height: height)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try await host.waitForTestLayout { !positions.isEmpty }
         host.layoutSubtreeIfNeeded()
         return positions
     }
@@ -94,13 +94,13 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
         other.messages = [otherMessage]; other.selectedLeafID = otherMessage.id
         var state = ChatState(); state.sessions = [first, other]; state.selectedSessionID = other.id
         let (chat, model, engine, store, root) = try await fixture(state)
-        #expect(render(chat, model: model)["message-\(otherMessage.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model))["message-\(otherMessage.id.uuidString)"] != nil)
         let hit = try #require(ChatHistorySearch.matches(in: chat.state.sessions, query: "needle").first)
         let opened = try ChatContextCommands.open(hit, in: chat)
         let jump = try #require(opened)
         #expect(jump.sessionID == first.id && jump.messageID == target.id)
         #expect(chat.selectedSession?.selectedLeafID == target.id)
-        #expect(render(chat, model: model)["message-\(target.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model))["message-\(target.id.uuidString)"] != nil)
         #expect(await engine.submissions == 0)
         try ChatContextCommands.choices(try #require(chat.selectedSession), mutate: {
             $0.pinned = true; $0.tags = ["research", "👩🏽‍🎨"]
@@ -167,7 +167,7 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
             #expect(chat.selectedPath.map(\.id) == [user1.id, answer1.id, user2.id, answer2.id])
             // This checks retained transcript layout, not a scroll gesture. Lazy rows
             // outside a 700pt viewport need not emit geometry; lay out this small path.
-            #expect(render(chat, model: model, height: 2_000)["message-\(answer2.id.uuidString)"] != nil)
+            #expect((try await render(chat, model: model, height: 2_000))["message-\(answer2.id.uuidString)"] != nil)
         }
         #expect(await engine.submissions == 0)
         try await close(store, root: root)
@@ -188,7 +188,7 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
         #expect(status == .currentQuestion && !status.canExclude)
         #expect(workflowText(UILanguageStore(preferredLanguages: ["en"]), "chat.contextRow." + status.rawValue) == "Current question")
         #expect(workflowText(UILanguageStore(preferredLanguages: ["zh-Hans"]), "chat.contextRow." + status.rawValue) == "本次问题")
-        #expect(render(chat, model: model, inspector: true, preview: true)["context-row-\(user.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model, inspector: true, preview: true))["context-row-\(user.id.uuidString)"] != nil)
         #expect(await engine.submissions == 0)
         try await close(store, root: root)
     }
@@ -215,7 +215,7 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
         current.parameters["temperature"] = .decimal(0.1)
         try chat.updateConfiguration(current, sessionID: session.id)
         try chat.setSystemPrompt("current system", sessionID: session.id)
-        #expect(render(chat, model: model)["message-\(assistant.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model))["message-\(assistant.id.uuidString)"] != nil)
         #expect(ChatContextCommands.canAdopt(chat.selectedSession?.attempts.first, in: chat))
         let before = try #require(chat.selectedSession?.attempts.first)
         let draft = try #require(chat.selectedSession?.draft)
@@ -225,15 +225,15 @@ private final class ContextPresentationSettings: UserDefaults, @unchecked Sendab
         #expect(chat.selectedSession?.draft == draft)
         #expect(chat.selectedSession?.contextChoices?.adopted[assistant.id] == edited)
         #expect(try chat.contextPreview(sessionID: session.id).messagesJSON.contains(edited))
-        #expect(render(chat, model: model)["adopted-version-\(assistant.id.uuidString)"] != nil)
-        #expect(render(chat, model: model, preview: true)["context-preview-\(session.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model))["adopted-version-\(assistant.id.uuidString)"] != nil)
+        #expect((try await render(chat, model: model, preview: true))["context-preview-\(session.id.uuidString)"] != nil)
         var inspected: [String: CGRect] = [:]
         let detail = ChatWorkbenchView(chat: chat, model: model, onChooseModel: {},
             onSavedAsset: { _ in }, onAssetsChanged: {}).observingLayout { inspected[$0] = $1 }
         let detailHost = NSHostingView(rootView: detail.requestInspectionPanel(before))
         detailHost.frame = .init(x: 0, y: 0, width: 760, height: 1000)
         detailHost.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        try await detailHost.waitForTestLayout { inspected["request-inspection-\(attemptID.uuidString)"] != nil }
         detailHost.layoutSubtreeIfNeeded()
         #expect(inspected["request-inspection-\(attemptID.uuidString)"] != nil)
         for field in ["input-system", "input-format"] {

@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DWorkbench
 import SwiftUI
@@ -234,7 +235,7 @@ struct WorkflowCanvasViewportTests {
         try #require(popup.superview === scroll.superview && row.bounds.width > 0)
         if native {
             NSApp.activate(); window.makeKeyAndOrderFront(nil)
-            try await Task.sleep(for: .milliseconds(100))
+            try await scroll.waitForTestLayout { NSApp.isActive && window.isVisible && window.isKeyWindow }
             try #require(NSApp.isActive && window.isVisible && window.isKeyWindow)
         }
         #expect(window.contentView?.superview?.hitTest(point) === row)
@@ -248,7 +249,7 @@ struct WorkflowCanvasViewportTests {
         // not OS input or a claim about foreground/native performance.
         if native {
             try #require(HostingControlClick.send(to: row, in: popup))
-            await Task.yield(); try await Task.sleep(for: .milliseconds(10))
+            try await waitForTestState(.seconds(1)) { calls > 0 && popup.superview == nil }
             #expect(calls == 1 && popup.superview == nil && canvasEvents == 0)
         } else {
             #expect(calls == 0)

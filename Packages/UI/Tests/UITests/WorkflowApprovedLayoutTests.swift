@@ -410,13 +410,14 @@ private actor LayoutNoInference: InferenceEngine {
         let popup = try open(chat)
         let button = try #require(descendants(popup).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "chat-temporary-toggle" })
         button.performClick(nil); button.performClick(nil)
-        await Task.yield(); try await Task.sleep(for: .milliseconds(20))
+        try await waitForTestState(.seconds(1)) { temporaryCalls > 0 && popup.superview == nil }
         #expect(temporaryCalls == 1 && switches == 0)
         for mode: QuickTextPresentation in [.chat, .single] {
+            let switchesBefore = switches
             let forward = try open(rows(mode))
             let action = try #require(descendants(forward).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "text-presentation-switch" })
             action.performClick(nil); action.performClick(nil)
-            await Task.yield(); try await Task.sleep(for: .milliseconds(20))
+            try await waitForTestState(.seconds(1)) { switches > switchesBefore && forward.superview == nil }
         }
         #expect(switches == 2)
         let second = try open(rows(.single))

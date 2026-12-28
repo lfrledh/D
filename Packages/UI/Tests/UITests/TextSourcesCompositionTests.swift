@@ -128,16 +128,17 @@ struct TextSourcesCompositionTests {
             notebook: TextSourcesNotebook(question: "中文 e\u{301} 👩‍💻 "),
             document: TextDraftDocument(text: "原文"))
         let host = NSHostingView(rootView: CompositionHost(controller: controller))
+        // The enclosing test window sets the size under test.
+        host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 540),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.contentView = host
         defer { window.contentView = nil }
         func settle(_ width: CGFloat) async throws {
             window.setContentSize(NSSize(width: width, height: 540))
-            for _ in 0..<8 {
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await host.waitForTestLayout { host.window === window }
+            print("IME layout", width, host.frame.size, window.contentLayoutRect.size)
+            try #require(abs(host.frame.width - width) < 1)
         }
         func editor() throws -> NSTextView {
             func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }

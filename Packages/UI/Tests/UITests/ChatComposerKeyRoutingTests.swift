@@ -22,7 +22,7 @@ import Testing
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(50))
+        try await host.waitForTestLayout { find(host) != nil }
         host.layoutSubtreeIfNeeded()
         func find(_ view: NSView) -> FileDropTextView? {
             if let editor = view as? FileDropTextView { return editor }

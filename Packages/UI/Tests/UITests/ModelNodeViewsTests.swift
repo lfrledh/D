@@ -7,7 +7,7 @@ import Testing
 @Suite @MainActor
 struct ModelNodeViewsTests {
     @Test
-    func listRendersSelectedRowsAndReadableStatusAtRealSidebarWidths() {
+    func listRendersSelectedRowsAndReadableStatusAtRealSidebarWidths() async throws {
         let first = descriptor(id: "image.long-id", title: "长模型名称 👩‍💻")
         let second = descriptor(id: "image.other", title: "另一个模型")
         var selected: [String] = []
@@ -16,7 +16,7 @@ struct ModelNodeViewsTests {
             .observingLayout { rectangles[$0] = $1 }
         let host = NSHostingView(rootView: view)
         for width: CGFloat in [210, 260] {
-            settle(host, width: width, height: 420)
+            try await settle(host, width: width, height: 420)
             for id in ["model-node-list", "model-node-list-\(first.id)", "model-node-list-\(second.id)"] {
                 #expect(isInsideViewport(rectangles[id], of: host), "\(id) is clipped at sidebar width \(width)")
             }
@@ -138,33 +138,33 @@ struct ModelNodeViewsTests {
     }
 
     @Test
-    func detailSameNodeIncomingCorruptionReplacesEmptyStateWithReadOnlyWarning() {
+    func detailSameNodeIncomingCorruptionReplacesEmptyStateWithReadOnlyWarning() async throws {
         let node = descriptor(id: "text.same-node", title: "同一模型")
         var rectangles: [String: CGRect] = [:]
         let initialView = ModelNodeDetail(node: node, tagState: .missing, onTagsChange: { _ in nil })
             .observingLayout { rectangles[$0] = $1 }
         let host = NSHostingView(rootView: initialView)
-        settle(host, width: 480, height: 560)
+        try await settle(host, width: 480, height: 560)
         #expect(isHorizontallyReachable(rectangles["model-node-tags-empty-\(node.id)"], of: host))
 
         rectangles.removeAll()
         host.rootView = ModelNodeDetail(node: node, tagState: .corrupt, onTagsChange: { _ in nil })
             .observingLayout { rectangles[$0] = $1 }
-        settle(host, width: 480, height: 560)
+        try await settle(host, width: 480, height: 560)
 
         #expect(isHorizontallyReachable(rectangles["model-node-tags-corrupt-\(node.id)"], of: host))
         #expect(rectangles["model-node-tags-empty-\(node.id)"] == nil)
     }
 
     @Test
-    func detailRendersTagControlsAndPortAndConstraintDescriptionsAcrossResize() {
+    func detailRendersTagControlsAndPortAndConstraintDescriptionsAcrossResize() async throws {
         let node = descriptor(id: "text.long-model-id", title: "说明模型")
         var rectangles: [String: CGRect] = [:]
         let view = ModelNodeDetail(node: node, tagState: .valid(["中文", "👩‍💻"]), onTagsChange: { _ in nil })
             .observingLayout { rectangles[$0] = $1 }
         let host = NSHostingView(rootView: view)
         for width: CGFloat in [480, 640, 480] {
-            settle(host, width: width, height: 560)
+            try await settle(host, width: width, height: 560)
             for id in [
                 "model-node-detail-\(node.id)", "model-node-tag-draft-\(node.id)",
                 "model-node-tag-add-\(node.id)", "model-node-tag-remove-\(node.id)-中文",
@@ -210,11 +210,10 @@ struct ModelNodeViewsTests {
         )
     }
 
-    private func settle<Content: View>(_ host: NSHostingView<Content>, width: CGFloat, height: CGFloat) {
+    private func settle<Content: View>(_ host: NSHostingView<Content>, width: CGFloat, height: CGFloat) async throws {
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { abs(host.frame.width - width) < 1 }
     }
 
     private func isInsideViewport<Content: View>(_ rectangle: CGRect?, of host: NSHostingView<Content>) -> Bool {

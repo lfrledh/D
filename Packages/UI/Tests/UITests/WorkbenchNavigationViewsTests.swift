@@ -7,7 +7,7 @@ import Testing
 @Suite @MainActor
 struct WorkbenchNavigationViewsTests {
     @Test
-    func chooserRendersSuppliedUnicodeSummariesAndEmptyStateWithoutOpeningAnything() {
+    func chooserRendersSuppliedUnicodeSummariesAndEmptyStateWithoutOpeningAnything() async throws {
         let recent = RecentProjectSummary(
             id: "saved-project",
             name: "很长的中文项目 👩‍💻 e\u{301}",
@@ -19,7 +19,7 @@ struct WorkbenchNavigationViewsTests {
             onNew: {}, onOpen: {}, onRecent: { _ in }, onModels: {}
         ).observingLayout { rectangles[$0] = $1 }
         let populatedHost = NSHostingView(rootView: populated)
-        settle(populatedHost, width: 860, height: 580)
+        try await settle(populatedHost, width: 860, height: 580)
 
         for identifier in ["new-project", "open-project", "open-model-library", "recent-project-saved-project"] {
             let rectangle = rectangles[identifier]
@@ -34,16 +34,15 @@ struct WorkbenchNavigationViewsTests {
             onNew: {}, onOpen: {}, onRecent: { _ in }, onModels: {}
         ).observingLayout { rectangles[$0] = $1 }
         let emptyHost = NSHostingView(rootView: empty)
-        settle(emptyHost, width: 860, height: 580)
+        try await settle(emptyHost, width: 860, height: 580)
         #expect(rectangles["recent-projects-empty"] != nil)
         #expect(rectangles["recent-project-saved-project"] == nil)
     }
 
-    private func settle<Content: View>(_ host: NSHostingView<Content>, width: CGFloat, height: CGFloat) {
+    private func settle<Content: View>(_ host: NSHostingView<Content>, width: CGFloat, height: CGFloat) async throws {
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { abs(host.frame.width - width) < 1 }
     }
 
     private func isInsideViewport<Content: View>(_ rectangle: CGRect?, of host: NSHostingView<Content>) -> Bool {
