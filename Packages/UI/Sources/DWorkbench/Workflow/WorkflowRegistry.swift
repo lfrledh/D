@@ -11,7 +11,11 @@ public struct WorkflowRegistry: Sendable {
     private let compiledText: @Sendable (WorkflowNode) -> CompiledTextRegistration?
 
     public init(operations: [WorkflowOperation]) throws {
-        try self.init(operations: operations) { node in
+        try self.init(operations: operations, internalOperations: [])
+    }
+
+    private init(operations: [WorkflowOperation], internalOperations: [WorkflowOperation]) throws {
+        try self.init(operations: operations, internalOperations: internalOperations) { node in
             if node.operationID == "d.text.rewrite" {
                 guard let identity = node.parameters["modelID"]?.string else { return nil }
                 return CompiledTextRegistration.identity(identity)
@@ -20,11 +24,11 @@ public struct WorkflowRegistry: Sendable {
         }
     }
 
-    init(operations: [WorkflowOperation],
+    init(operations: [WorkflowOperation], internalOperations: [WorkflowOperation] = [],
          compiledText: @escaping @Sendable (WorkflowNode) -> CompiledTextRegistration?) throws {
         self.compiledText = compiledText
         var table: [String: WorkflowOperation] = [:]
-        for operation in operations {
+        for operation in operations + internalOperations {
             let definition = operation.definition
             guard !definition.id.isEmpty else { throw DIssue("操作 ID 不能为空。", code: "workflow.issue.emptyOperationID") }
             guard table[definition.id] == nil else {
@@ -40,12 +44,24 @@ public struct WorkflowRegistry: Sendable {
     public static let standard: WorkflowRegistry = {
         do {
             let declared = try DeclaredModel.routes.map { try $0.operation() }
+            // Exercise execution and archived graphs in the backend target only.
+            // No additional catalogue entries or release registrations.
+            #if DEBUG
+            return try WorkflowRegistry(operations: WorkflowBuiltins.operations + declared,
+                                        internalOperations: CreativeOperations.all)
+            #else
             return try WorkflowRegistry(operations: WorkflowBuiltins.operations + declared)
+            #endif
         }
         catch { preconditionFailure("内置工作流注册无效：\(error.localizedDescription)") }
     }()
 
     public var definitions: [WorkflowOperationDefinition] { orderedOperations.map(\.definition) }
+
+    /// Unlisted operations may resolve for saved execution without being insertable.
+    func isInternalOnly(_ id: String) -> Bool {
+        operationsByID[id] != nil && !orderedOperations.contains { $0.definition.id == id }
+    }
 
     public func operation(_ id: String) -> WorkflowOperation? { operationsByID[id] }
 

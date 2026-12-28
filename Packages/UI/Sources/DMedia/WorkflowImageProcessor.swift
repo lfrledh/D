@@ -155,6 +155,10 @@ public enum WorkflowImageProcessor {
         codecs: ImageCodecRegistry = .standard
     ) throws -> WorkflowImageProduct {
         switch operationID {
+        #if DEBUG
+        case CreativeImage.caption, CreativeImage.cutout:
+            return try CreativeImage.process(data, operationID, parameters, codecs)
+        #endif
         case "d.image.resize":
             return try resize(data, parameters: parameters, codecs: codecs)
         case "d.image.convert":

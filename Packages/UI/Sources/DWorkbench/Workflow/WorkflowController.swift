@@ -918,7 +918,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func addNode(operationID: String, modelID: String? = nil, x: Double? = nil, y: Double? = nil) {
         guard canEditCanvas else { return }
-        guard let op = registry.operation(operationID) else { reportIssue(.init("未知操作。", code: "workflow.validation.unknownOperation")); return }
+        guard !registry.isInternalOnly(operationID), let op = registry.operation(operationID) else { reportIssue(.init("未知操作。", code: "workflow.validation.unknownOperation")); return }
         guard WorkflowModelRoutes.offersOperation(operationID),
               WorkbenchModelAvailability.offers(configurationIdentity: modelID ?? "") else {
             reportIssue(.init("This model is unavailable.", code: "model.availability.notInThisVersion")); return
@@ -1219,7 +1219,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return true
     }
     public func copySelected() {
-        guard canEditCanvas, var node = selectedNode else { return }
+        guard canEditCanvas, var node = selectedNode, !registry.isInternalOnly(node.operationID) else { return }
         guard WorkflowModelRoutes.offersOperation(node.operationID),
               WorkbenchModelAvailability.offers(configurationIdentity: node.parameters["modelID"]?.string ?? "") else {
             reportIssue(.init("This model is unavailable.", code: "model.availability.notInThisVersion")); return

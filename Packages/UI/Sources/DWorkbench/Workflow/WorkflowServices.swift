@@ -547,20 +547,19 @@ import ImageIO
         return try await publish(context)
     }
 
-    public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let (url, asset) = try await store.workflowMedia(reference)
-        guard let audio = asset.metadata.audio else { throw DIssue("缺少原声音频规格。", code: "workflow.issue.missingSourceAudioFormat") }
-        let p = context.node.parameters
-        let range = p["whole"]?.flag == false ? AudioFrameRange(startFrame: Int64(p["startFrame"]?.integer ?? -1), endFrame: Int64(p["endFrame"]?.integer ?? -1)) : nil
-        let rate = p["sampleRate"]?.integer ?? 0, channels = p["channels"]?.integer ?? 0
-        let data = try await WorkflowCPU.run {
-            try WorkflowAudioPrograms.transform(at: url, registered: audio, range: range,
-                sampleRate: rate == 0 ? nil : rate, channels: channels == 0 ? nil : channels)
+    /// The first successful transform is the byte source for every save retry.
+    func publishTransform(_ context: WorkflowExecutionContext, parents: [WorkflowAssetReference],
+                          perform: () async throws -> TransformedMedia) async throws -> WorkflowAssetReference {
+        if pending[context.stepID] == nil {
+            try checkCancellation()
+            let media = try await perform()
+            try checkCancellation()
+            pending[context.stepID] = Publication(id: UUID(), data: media.data, mediaType: media.mediaType,
+                metadata: media.metadata, parents: parents, request: nil, details: media.details)
         }
-        try checkCancellation()
-        return try await publishMedia(data, mediaType: "audio/wav", parents: [reference], context: context)
+        return try await publish(context)
     }
+
     public func readData(_ reference: WorkflowAssetReference) async throws -> Data { try await store.workflowData(reference) }
     public func publishMedia(_ data: Data, mediaType: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] == nil {
@@ -1499,16 +1498,6 @@ import ImageIO
 
     public func retainedCandidates(stepID: UUID) -> [WorkflowCandidate]? { candidateProgress[stepID] }
 
-    public func transformImage(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] == nil {
-            let data = try await store.workflowData(reference)
-            let operation = context.node.operationID, parameters = context.node.parameters
-            let product = try await Task.detached { try WorkflowImageProcessor.process(data, operationID: operation, parameters: parameters) }.value
-            pending[context.stepID] = Publication(id: UUID(), data: product.data, mediaType: product.mediaType,
-                metadata: product.metadata, parents: [reference], request: nil, details: product.details)
-        }
-        return try await publish(context)
-    }
     // Creating a child needs both write and search permission on the directory.
     // This is a preflight only. The store still checks the opened directory identity.
     nonisolated static func canPublishExport(to directory: URL) -> Bool {
