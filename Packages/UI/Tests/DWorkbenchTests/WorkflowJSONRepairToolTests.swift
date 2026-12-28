@@ -32,6 +32,20 @@ struct WorkflowJSONRepairToolTests {
         })
     }
 
+    @Test func imageThemePlanKeepsTheNodeAllowanceForBothCalls() throws {
+        let bundle = try WorkflowLanguageExamples.make(.images)
+        let calls = bundle.tools.flatMap { nestedNodes(in: $0.graph) }
+            .filter { $0.operationID == "d.model.language" }
+        #expect(calls.count == 2)
+        for call in calls {
+            try WorkflowRegistry.standard.validate(call)
+            #expect(call.parameters["maximumPromptTokens"] == .integer(4_096))
+            #expect(call.parameters["maximumOutputTokens"] == .integer(4_096))
+            #expect(call.parameters["modelID"] == .text(""))
+            #expect(call.parameters["thinking"] == nil)
+        }
+    }
+
     @Test func wrongListCountUsesVisibleRepairRatherThanPaddingOrTruncating() async throws {
         let tool = try WorkflowJSONRepairTool.make(schema: .list(.text), task: "Return two themes",
             exampleJSON: #"["example1","example2"]"#, expectedItemCount: 2)

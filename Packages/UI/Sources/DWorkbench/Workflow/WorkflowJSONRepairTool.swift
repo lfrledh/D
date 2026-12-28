@@ -8,7 +8,8 @@ public enum WorkflowJSONRepairTool {
         text: (String, String) -> String = { _, fallback in fallback },
         exampleJSON: String,
         maximumRepairs: Int = 2,
-        expectedItemCount: Int? = nil
+        expectedItemCount: Int? = nil,
+        maximumOutputTokens: Int = 768
     ) throws -> WorkflowToolDefinition {
         try WorkflowStructuredText.validateSchema(schema)
         let example = try WorkflowStructuredText.parse(exampleJSON, as: schema)
@@ -46,7 +47,8 @@ public enum WorkflowJSONRepairTool {
         var initialPrompt = try node("d.value.template", title: text("workflow.example.json.describeTheCompleteJSONTarget", "Describe the complete JSON target"))
         initialPrompt.parameters["template"] = .text(initialPromptTemplate)
 
-        let initialLanguage = try languageNode(title: text("workflow.example.json.generateCandidateJSON", "Generate candidate JSON"), creationText: text)
+        let initialLanguage = try languageNode(title: text("workflow.example.json.generateCandidateJSON", "Generate candidate JSON"),
+            maximumOutputTokens: maximumOutputTokens, creationText: text)
         let initialCheck = try validationNode(
             title: text("workflow.example.json.checkCandidateJSON", "Check candidate JSON"), schema: schema, strict: false, expectedItemCount: expectedItemCount
         )
@@ -65,7 +67,8 @@ public enum WorkflowJSONRepairTool {
 
         var loop = try node("d.control.loop", title: text("workflow.example.json.repairInvalidJSONABoundedNumberOfTimes", "Repair invalid JSON a bounded number of times"))
         loop.control = .loop(
-            body: try repairBody(text: text, stateSchema: stateSchema, reportSchema: reportSchema, targetSchema: schema, expectedItemCount: expectedItemCount),
+            body: try repairBody(text: text, stateSchema: stateSchema, reportSchema: reportSchema, targetSchema: schema,
+                expectedItemCount: expectedItemCount, maximumOutputTokens: maximumOutputTokens),
             stateSchema: stateSchema,
             maximumIterations: maximumRepairs,
             until: .init(path: ["check", "valid"], comparison: .equals, value: .boolean(true))
@@ -123,7 +126,8 @@ public enum WorkflowJSONRepairTool {
         stateSchema: WorkflowDataSchema,
         reportSchema: WorkflowDataSchema,
         targetSchema: WorkflowDataSchema,
-        expectedItemCount: Int?
+        expectedItemCount: Int?,
+        maximumOutputTokens: Int
     ) throws -> WorkflowGraph {
         let state = try requiredPublicInput("state", schema: stateSchema, title: text("workflow.example.json.currentRepairState", "Current repair state"))
         let iteration = try requiredPublicInput(
@@ -158,7 +162,8 @@ public enum WorkflowJSONRepairTool {
         var repairPrompt = try node("d.value.template", title: text("workflow.example.json.describeOneBoundedRepair", "Describe one bounded repair"))
         repairPrompt.parameters["template"] = .text(repairPromptTemplate)
 
-        let repairLanguage = try languageNode(title: text("workflow.example.json.repairCandidateJSON", "Repair candidate JSON"), creationText: text)
+        let repairLanguage = try languageNode(title: text("workflow.example.json.repairCandidateJSON", "Repair candidate JSON"),
+            maximumOutputTokens: maximumOutputTokens, creationText: text)
         let repairedCheck = try validationNode(
             title: text("workflow.example.json.checkRepairedJSON", "Check repaired JSON"), schema: targetSchema, strict: false, expectedItemCount: expectedItemCount
         )
@@ -247,14 +252,15 @@ public enum WorkflowJSONRepairTool {
         return String(decoding: try encoder.encode(schema), as: UTF8.self)
     }
 
-    private static func languageNode(title: String, creationText: (String, String) -> String) throws -> WorkflowNode {
+    private static func languageNode(title: String, maximumOutputTokens: Int, creationText: (String, String) -> String) throws -> WorkflowNode {
         var result = try node("d.model.language", title: title, creationText: creationText)
         result.parameters["modelID"] = .text("")
         result.parameters["outputMode"] = .text("text")
         // A short editable recipe should not reserve the entire supported context by default.
         result.parameters["maximumPromptTokens"] = .integer(4_096)
-        result.parameters["maximumOutputTokens"] = .integer(768)
+        result.parameters["maximumOutputTokens"] = .integer(maximumOutputTokens)
         result.parameters["temperature"] = .decimal(0)
+        try WorkflowRegistry.standard.validate(result)
         return result
     }
 
