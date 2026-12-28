@@ -17,10 +17,11 @@ extension ModelConversionTable {
 extension ModelCatalogEntry {
     // The deliberately small acquisition fixtures need matching in-memory
     // declarations. The product loader never takes these from the filesystem.
-    func testInventory() -> Self {
+    func testInventory(using identifier: String? = nil) -> Self {
         do {
-            let model = try #require(DeclaredModel.supplied.first { $0.id == id && $0.revision == revision })
+            let model = try #require(DeclaredModel.supplied.first { $0.id == (identifier ?? id) && $0.revision == revision })
             var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(model)) as? [String: Any])
+            json["id"] = id
             json["repository"] = repository
             json["files"] = files.map { file -> [String: Any] in
                 var value: [String: Any] = ["path": file.path, "size": file.size, "sha256": file.sha256,
@@ -116,7 +117,7 @@ struct ModelConversionTests {
 
 extension ModelACEPreparationTests {
     @Test func declaredPreparationUsesTheSameFileConsentAndInstallation() async throws {
-        let f = try ACEFileFixture(id: ModelACEPreparation.catalogID)
+        let f = try ACEFileFixture(id: LegacyDecoderInventory.catalogID)
         defer { f.clean() }
         let library = try await f.library()
         try await library.configureRoot(at: f.destination)
@@ -144,7 +145,7 @@ extension ModelACEPreparationTests {
         #expect(try proposal.validates(f.entry, directory: source, recipe: proposal.conversionReceipt))
         #expect(try !proposal.validates(f.entry, directory: source, recipe: "different-preparation-version"))
         #expect(proposal.retainedBytes == old.retainedBytes && proposal.catalogID == f.entry.id)
-        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent("D-ACE-F32-v1").path))
         let lease = try await library.prepareModelFiles(proposal)
         let new = try request(lease.reference, method: .layered)
         #expect(try await library.modelFilePreparation(for: new, entryToken: UUID()) == nil)

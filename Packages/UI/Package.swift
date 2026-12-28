@@ -18,7 +18,8 @@ let package = Package(
                 .product(name: "DInference", package: "DPlatform")]),
         .target(name: "DMedia", dependencies: [.product(name: "DCore", package: "DPlatform"), "DDocuments",
                 .product(name: "DInference", package: "DPlatform")]),
-        .target(name: "DWorkbench", dependencies: [.product(name: "DCore", package: "DPlatform"), "DDocuments", "DMedia", .product(name: "DInference", package: "DPlatform"),
+        .target(name: "DWorkbench", dependencies: [.product(name: "DInstallation", package: "DPlatform"),
+                .product(name: "DCore", package: "DPlatform"), "DDocuments", "DMedia", .product(name: "DInference", package: "DPlatform"),
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
                 .product(name: "MCP", package: "DMCPSDK")],
                 resources: [.process("Models/Resources")]),
@@ -35,7 +36,7 @@ let package = Package(
         .testTarget(name: "DWorkbenchTests", dependencies: ["DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),
                 .product(name: "DMLXBackend", package: "DMLXIntegration")]),
         .testTarget(name: "UITests", dependencies: ["UI", "DWorkbench", "DDesign"]),
-        .testTarget(name: "ModelLibraryTests", dependencies: ["DWorkbench", .product(name: "DInference", package: "DPlatform")]),
+        .testTarget(name: "ModelLibraryTests", dependencies: ["DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform")]),
     ],
     swiftLanguageModes: [.v6]
 )

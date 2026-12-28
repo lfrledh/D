@@ -2285,8 +2285,8 @@ extension DownloadManagementTests {
     @Test(arguments: [false, true])
     func aceDataInventoryMigratesBothQueuedRecipesWithoutNetwork(olderURLs: Bool) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
-        let current = try #require(ModelCatalog.entries().first { $0.id == ModelACEPreparation.catalogID })
-        let legacy = ModelACEPreparation.legacyInstallation(current)
+        let current = try #require(ModelCatalog.entries().first { $0.id == LegacyDecoderInventory.catalogID })
+        let legacy = LegacyDecoderInventory.legacyInstallation(current)
         let old = olderURLs ? ModelLibrary.legacyACESourceEntry(legacy) : legacy
         let transport = FixtureTransfer([:])
         var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [old],
@@ -2320,8 +2320,8 @@ extension DownloadManagementTests {
     }
     @Test func aceInstalledTreeKeepsOriginalAndManagedFilesAcrossColdOpens() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
-        let current = try #require(ModelCatalog.entries().first { $0.id == ModelACEPreparation.catalogID })
-        let old = ModelACEPreparation.legacyInstallation(current)
+        let current = try #require(ModelCatalog.entries().first { $0.id == LegacyDecoderInventory.catalogID })
+        let old = LegacyDecoderInventory.legacyInstallation(current)
         // Use real filesystem identities for all 22 paths, with tiny stand-ins.
         // Only the recorded recipe seal is substituted to simulate the old index.
         let files = try old.files.map { file in
@@ -2386,7 +2386,7 @@ extension DownloadManagementTests {
     func aceSourceCorrectionFailureKeepsRecoverableIndex(point: String, dataInventory: Bool) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let current = try #require(ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
-        let old = dataInventory ? ModelACEPreparation.legacyInstallation(current).testInventory() : ModelLibrary.legacyACESourceEntry(current)
+        let old = dataInventory ? LegacyDecoderInventory.legacyInstallation(current).testInventory() : ModelLibrary.legacyACESourceEntry(current)
         let backup = dataInventory ? "index.ace-data-v1.backup.json" : "index.ace-source-v1.backup.json"
         let backupPoint = dataInventory ? "aceDataInventory.backup" : "aceSourceCorrection.backup"
         let transport = FixtureTransfer([:])

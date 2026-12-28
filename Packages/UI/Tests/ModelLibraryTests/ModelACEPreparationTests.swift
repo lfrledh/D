@@ -9,17 +9,17 @@ import Synchronization
 @Suite(.serialized) struct ModelACEPreparationTests {
     @Test func aceDecoderProvenanceAcceptsOnlyCompletePinnedHistoricalCode() throws {
         let f = try ACEFileFixture(); defer { f.clean() }
-        let entry = ModelCatalogEntry(id: ModelACEPreparation.catalogID, title: f.entry.title,
+        let entry = ModelCatalogEntry(id: LegacyDecoderInventory.catalogID, title: f.entry.title,
             repository: "ACE-Step/acestep-v15-xl-sft", revision: f.entry.revision, files: f.entry.files,
-            workflowProfileID: f.entry.workflowProfileID, workflowIdentity: f.entry.workflowIdentity)
-        let derived = f.source.appendingPathComponent(ModelACEPreparation.directory)
+            workflowProfileID: f.entry.workflowProfileID, workflowIdentity: f.entry.workflowIdentity).testInventory()
+        let derived = f.source.appendingPathComponent("D-ACE-F32-v1")
         try f.prepare(f.source, derived)
         let root = try ModelDirectory(f.source)
         let path = derived.appendingPathComponent("manifest.json")
         var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
         var source = try #require(manifest["source"] as? [String: Any])
         let data = try #require(source["files"] as? [[String: Any]])
-        let code: [[String: Any]] = ModelACEPreparation.legacyCode.map {
+        let code: [[String: Any]] = LegacyDecoderInventory.legacyCode.map {
             ["path": $0.path, "size": $0.size, "sha256": $0.sha256, "role": "xl"]
         }
         func write(_ rows: [[String: Any]]) throws {
@@ -30,7 +30,7 @@ import Synchronization
         for rows in [data, data + code] {
             try write(rows)
             let before = try Data(contentsOf: path)
-            let required = try ModelACEPreparation.requiredFiles(in: root, entry: entry)
+            let required = try ModelAttachment(entry).requiredFiles(in: root)
             #expect(required.count == entry.files.count + 34)
             #expect(required.allSatisfy { !$0.path.hasSuffix(".py") })
             #expect(try Data(contentsOf: path) == before)
@@ -40,7 +40,7 @@ import Synchronization
         for rows in [data + changed, data + Array(code.dropLast()), Array(data.dropLast()) + code] {
             try write(rows)
             #expect(throws: ModelLibraryError.self) {
-                try ModelACEPreparation.requiredFiles(in: root, entry: entry)
+                try ModelAttachment(entry).requiredFiles(in: root)
             }
         }
     }
@@ -50,7 +50,7 @@ import Synchronization
     @Test func r5PreparationQuoteIncludesQueueBesideOriginalAndDerivedWrites() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let download = try LibraryFixture(); defer { download.clean() }
-        let derived = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let derived = try ModelAttachment(f.entry).estimatedDerivedBytes(in: ModelDirectory(f.source))
         let available = f.entry.totalBytes + derived + 64 * 1024 * 1024
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
             availableBytesOverride: available, conversions: .fixture(f.entry, residency: .low, action: { _, source, target in try f.prepare(source, target) }))
@@ -78,7 +78,7 @@ import Synchronization
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(!proposal.alreadyAuthorized && proposal.additionalBytes > f.entry.totalBytes)
         #expect(try ModelDirectory(f.source).requiredTree(paths: Set(f.entry.files.map(\.path))) == before)
-        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: f.source.appendingPathComponent("D-ACE-F32-v1").path))
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Installations").path).isEmpty)
         try await library.shutdown()
     }
@@ -90,7 +90,7 @@ import Synchronization
         let copy = lease.reference, copyID = lease.modelID
         #expect(copy.directory != f.source)
         let root = try ModelDirectory(copy.directory)
-        let files = try ModelACEPreparation.requiredFiles(in: root, entry: f.entry)
+        let files = try ModelAttachment(f.entry).requiredFiles(in: root)
         #expect(files.count == f.entry.files.count + 34)
         _ = try root.verifyRequired(files)
         await #expect(throws: ModelLibraryError.self) { try await library!.deleteOwnedCopy(.init(rawValue: copyID.rawValue)) }
@@ -111,7 +111,7 @@ import Synchronization
         let library = try await f.library(available: 1); try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         await #expect(throws: ModelLibraryError.self) { _ = try await library.prepareModelFiles(proposal) }
-        try f.prepare(f.source, f.source.appendingPathComponent(ModelACEPreparation.directory))
+        try f.prepare(f.source, f.source.appendingPathComponent("D-ACE-F32-v1"))
         #expect(try await library.modelFilePreparation(for: f.request, entryToken: UUID()) == nil)
         let selection = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
         #expect(selection.supportsOriginal)
@@ -128,7 +128,7 @@ import Synchronization
         await #expect(throws: ModelLibraryError.self) { try await library.clearRebuildableModelFiles(.init(rawValue: lease.modelID.rawValue)) }
         await library.release(lease)
         try await library.clearRebuildableModelFiles(.init(rawValue: lease.modelID.rawValue))
-        #expect(!FileManager.default.fileExists(atPath: lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: lease.reference.directory.appendingPathComponent("D-ACE-F32-v1").path))
         _ = try ModelDirectory(lease.reference.directory).verifyRequired(f.entry.files)
         let request = InferenceRequest(model: lease.reference, input: f.request.input)
         let rebuild = try #require(await library.modelFilePreparation(for: request, entryToken: UUID()))
@@ -176,12 +176,12 @@ import Synchronization
         let root = try ModelDirectory(try #require(first.record.directory))
         let stage = try f.pendingContent()
         let before = try stage.entries()
-        #expect(!FileManager.default.fileExists(atPath: root.url.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: root.url.appendingPathComponent("D-ACE-F32-v1").path))
         let next = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(next.additionalBytes == 0 && next.alreadyAuthorized)
         let lease = try await library.prepareModelFiles(next)
         #expect(lease.modelID == first.record.id)
-        let published = try root.child(ModelACEPreparation.directory)
+        let published = try root.child("D-ACE-F32-v1")
         #expect(published.identity.sameNode(stage.identity))
         #expect(try published.entries() == before)
         await library.release(lease); try await library.shutdown()
@@ -226,7 +226,7 @@ import Synchronization
         #expect(next.modelID != first.modelID)
         #expect((next.reference.directory.path == f.source.path) == (storage == .external))
         if storage == .managed {
-            #expect(try await library.preparationIdentity(for: next) == ModelACEPreparation.recipe)
+            #expect(try await library.preparationIdentity(for: next) == "ace-xl-f32-ssd-v1")
         }
         await library.release(next); try await library.shutdown()
     }
@@ -252,7 +252,7 @@ import Synchronization
         #expect(try await library!.localFileSpace(selection)?.additionalBytes == 0)
         let next = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
         #expect(next == before.record.id)
-        let published = try root.child(ModelACEPreparation.directory)
+        let published = try root.child("D-ACE-F32-v1")
         #expect(published.identity.sameNode(stage.identity))
         #expect(try published.entries() == tree)
         try await library!.shutdown()
@@ -289,7 +289,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let download = try LibraryFixture(payloadBytes: 1_048_576); defer { download.clean() }
         let gate = ACEPreparationGate()
-        let derived = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let derived = try ModelAttachment(f.entry).estimatedDerivedBytes(in: ModelDirectory(f.source))
         let available = derived + f.entry.totalBytes + 64 * 1024 * 1024
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
             availableBytesOverride: available,
@@ -327,7 +327,7 @@ import Synchronization
         let written = try layers.reduce(UInt64(0)) { sum, file in
             sum + UInt64(try Data(contentsOf: output.appendingPathComponent(file)).count)
         }
-        let estimate = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let estimate = try ModelAttachment(f.entry).estimatedDerivedBytes(in: ModelDirectory(f.source))
         let reserved = estimate + next.entry.totalBytes + 64 * 1024 * 1024
         let available = reserved - written
         let phase = Mutex(0)
@@ -426,7 +426,7 @@ import Synchronization
         #expect(await base.model == actual)
         let record = try #require(await run.executionRecord())
         #expect(record.model == f.request.model && record.executionModel == actual)
-        #expect(record.preparationIdentity == ModelACEPreparation.recipe)
+        #expect(record.preparationIdentity == "ace-xl-f32-ssd-v1")
         #expect(record.modelIdentityToken == nil && record.executionModelIdentityToken == "checked-copy")
         #expect(try JSONDecoder().decode(InferenceExecutionRecord.self, from: JSONEncoder().encode(record)) == record)
         _ = await run.outcome()
@@ -451,7 +451,7 @@ import Synchronization
         let stage = try ModelDirectory(f.destination.appendingPathComponent(".d-model-library/Staging/" + leaf + "/Content"))
         let managed = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
         let source = try ModelDirectory(try #require(managed.record.directory))
-        let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: f.entry)
+        let files = try ModelAttachment(f.entry).derivedFiles(in: stage, source: source)
         let identities = try stage.verify(files)
         await #expect(throws: ModelLibraryError.self) { try await library!.deleteOwnedCopy(managed.id) }
         try await library!.shutdown(); library = nil
@@ -460,7 +460,7 @@ import Synchronization
         let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
         let lease = try await library!.prepareModelFiles(retry)
-        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory))
+        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent("D-ACE-F32-v1"))
         #expect(try published.entries(expectedPaths: Set(identities.keys)) == identities)
         #expect(conversions.withLock { $0 } == 1)
         #expect(!FileManager.default.fileExists(atPath: f.state.appendingPathComponent("ace-preparation.json").path))
@@ -496,10 +496,10 @@ import Synchronization
         let managed = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
         let sourceURL = try #require(managed.record.directory)
         let source = try ModelDirectory(sourceURL)
-        let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: f.entry)
+        let files = try ModelAttachment(f.entry).derivedFiles(in: stage, source: source)
         let identities = try stage.verify(files)
         #expect(identities.count == 34)
-        #expect(!FileManager.default.fileExists(atPath: sourceURL.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: sourceURL.appendingPathComponent("D-ACE-F32-v1").path))
         #expect(!FileManager.default.fileExists(atPath: f.state.appendingPathComponent("ace-attachment.json").path))
         #expect(await library!.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
         try await library!.shutdown(); library = nil
@@ -512,7 +512,7 @@ import Synchronization
         let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
         let lease = try await library!.prepareModelFiles(retry)
-        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory))
+        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent("D-ACE-F32-v1"))
         #expect(published.identity.sameNode(stage.identity))
         #expect(try published.entries(expectedPaths: Set(identities.keys)) == identities)
         #expect(conversions.withLock { $0 } == 1)
@@ -600,7 +600,7 @@ import Synchronization
         await #expect(throws: (any Error).self) { _ = try await library!.prepareModelFiles(proposal) }
         let record = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
         let copy = try ModelDirectory(try #require(record.record.directory))
-        let before = try copy.verifyRequired(ModelACEPreparation.requiredFiles(in: copy, entry: f.entry))
+        let before = try copy.verifyRequired(ModelAttachment(f.entry).requiredFiles(in: copy))
         try await library!.shutdown(); library = nil
         library = try await f.library()
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Staging").path).isEmpty)
@@ -698,7 +698,7 @@ import Synchronization
                 #expect(reuse.reusableCopyID == setup.id && reuse.additionalBytes == 0 && reuse.alreadyAuthorized)
                 let reused = try await library!.prepareModelFiles(reuse)
                 #expect(reused.modelID == setup.id)
-                #expect(try await library!.preparationIdentity(for: reused) == ModelACEPreparation.recipe)
+                #expect(try await library!.preparationIdentity(for: reused) == "ace-xl-f32-ssd-v1")
                 await library!.release(reused)
                 let local = try await library!.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
                 #expect(try await library!.registerLocalFiles(local, storage: .managed, validatePrepared: nil) == setup.id)
@@ -733,7 +733,7 @@ import Synchronization
         #expect(recovered.aceRecoveryIssue == nil && recovered.aceRecoveryModelIDs.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
         let result = try await library!.resolve(setup.id)
-        #expect(FileManager.default.fileExists(atPath: result.directory.appendingPathComponent(ModelACEPreparation.directory).path) == !fault.cleanup)
+        #expect(FileManager.default.fileExists(atPath: result.directory.appendingPathComponent("D-ACE-F32-v1").path) == !fault.cleanup)
         _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
         try await library!.shutdown()
     }
@@ -769,7 +769,7 @@ import Synchronization
         }
         let before = try fingerprint(f)
         let installed = try await library!.acquire(setup.id)
-        #expect(try await library!.preparationIdentity(for: installed) == ModelACEPreparation.recipe)
+        #expect(try await library!.preparationIdentity(for: installed) == "ace-xl-f32-ssd-v1")
         await library!.release(installed)
         let snapshot = await library!.snapshot()
         #expect(snapshot.aceRecoveryModelIDs.isEmpty && snapshot.aceFinalizationIssues.isEmpty)
@@ -912,7 +912,7 @@ import Synchronization
 
         let newID = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
         let newLease = try await library!.acquire(newID)
-        #expect(try await library!.preparationIdentity(for: newLease) == ModelACEPreparation.recipe)
+        #expect(try await library!.preparationIdentity(for: newLease) == "ace-xl-f32-ssd-v1")
         await library!.release(newLease)
         if fault == "coexistingRecords" {
             #expect(FileManager.default.fileExists(atPath: pending.journal.path))
@@ -1439,7 +1439,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(.cleanupSave, fixture: f, other: other)
-        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let prepared = setup.installed.appendingPathComponent("D-ACE-F32-v1")
         let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
         let preparedBytes = try leafDigests(prepared)
         let preparedRoot = try ModelDirectory(prepared).identity
@@ -1565,7 +1565,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(.cleanupSave, fixture: f, other: other)
-        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let prepared = setup.installed.appendingPathComponent("D-ACE-F32-v1")
         let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
         if movedToHolding {
             // Simulate a stop after the same-volume move with the old index intact.
@@ -1596,7 +1596,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(.cleanupSave, fixture: f, other: other)
-        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let prepared = setup.installed.appendingPathComponent("D-ACE-F32-v1")
         let leaf = prepared.appendingPathComponent("resident.safetensors")
         #expect(chflags(leaf.path, UInt32(UF_IMMUTABLE)) == 0)
         defer { _ = chflags(leaf.path, 0) }
@@ -1624,7 +1624,7 @@ import Synchronization
         let f = try ACEFileFixture(); defer { f.clean() }
         let other = try LibraryFixture(); defer { other.clean() }
         let setup = try await makePending(.cleanupSave, fixture: f, other: other)
-        let published = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let published = setup.installed.appendingPathComponent("D-ACE-F32-v1")
         let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
         let owned = try leafDigests(published)
         let unknown = published.appendingPathComponent("external-entry")
@@ -1668,12 +1668,12 @@ import Synchronization
         let state = await library!.snapshot()
         #expect(state.aceRecoveryModelIDs.isEmpty)
         #expect(state.aceFinalizationIssues[setup.id]?.code == "model.failure.publishedStateSyncIncomplete")
-        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let prepared = setup.installed.appendingPathComponent("D-ACE-F32-v1")
         #expect(try ModelDirectory(prepared).identity.sameNode(oldStage.identity))
         #expect(try leafDigests(prepared) == staged)
         #expect(try Data(contentsOf: setup.journal) == journal)
         let lease = try await library!.acquire(setup.id)
-        #expect(try await library!.preparationIdentity(for: lease) == ModelACEPreparation.recipe)
+        #expect(try await library!.preparationIdentity(for: lease) == "ace-xl-f32-ssd-v1")
         await library!.release(lease)
         #expect(try leafDigests(prepared) == staged)
         try await library!.shutdown(); library = nil
@@ -1759,7 +1759,7 @@ import Synchronization
         case .attachmentUnknownStage:
             return try addUnknown(f.pendingContent().url.deletingLastPathComponent())
         case .cleanupClosure:
-            return try addUnknown(setup.installed.appendingPathComponent(ModelACEPreparation.directory))
+            return try addUnknown(setup.installed.appendingPathComponent("D-ACE-F32-v1"))
         case .cleanupOccupiedSlot:
             let occupied = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
             try FileManager.default.createDirectory(at: occupied, withIntermediateDirectories: false)
@@ -1814,7 +1814,7 @@ import Synchronization
             return decoded.id == setup.id
         })
         var files = try #require(records[recordIndex]["verifiedFiles"] as? [String: Any])
-        files[ModelACEPreparation.directory + "/" + leaf] = encoded
+        files["D-ACE-F32-v1" + "/" + leaf] = encoded
         records[recordIndex]["verifiedFiles"] = files; index["records"] = records
         try JSONSerialization.data(withJSONObject: index, options: [.sortedKeys]).write(to: indexURL)
     }

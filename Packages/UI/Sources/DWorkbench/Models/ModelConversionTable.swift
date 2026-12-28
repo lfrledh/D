@@ -43,6 +43,10 @@ public struct ModelConversionTable: Sendable {
                 }
                 guard let task = model.tasks.first else { throw InferenceFailure.invalidRequest("Missing task") }
                 let entry = DeclaredModel(model: model, schema: task).entry
+                if step.residency != nil {
+                    guard step.residency == .low else { throw InferenceFailure.invalidRequest("Unsupported attachment route") }
+                    _ = try ModelAttachment(entry)
+                }
                 try next.bind(entry, engine: engineID, converter: step.converter, version: step.version,
                               residency: step.residency, action: action)
             }

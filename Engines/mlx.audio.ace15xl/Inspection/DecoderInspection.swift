@@ -1,36 +1,19 @@
-import Darwin
+import DCore
 import Foundation
 
-/// The fixed ACE decoder layout is an attachment to a complete model installation.
-/// It never replaces the source components required by the official runtime.
-enum ModelACEPreparation {
-    static let directory = "D-ACE-F32-v1"
-    static let recipe = "ace-xl-f32-ssd-v1"
-    static let revision = "d06de46b4622f781cf07f4a013a67d591ca52819"
-    static let checkpoint = "checkpoints/acestep-v15-xl-sft/"
-    static let catalogID = "ace-step-1.5-xl-sft-f32-no-lm"
-    // Historical installation ownership and decoder provenance only.
-    static let legacyCode: [ModelFile] = [
-        ("apg_guidance.py", UInt64(8340), "89ecdc4686e174225d6e6d304939d75892297dc3c19fbb11e04345dc3d4685db"),
-        ("configuration_acestep_v15.py", UInt64(13225), "0d66f38eba6a3d1665c9449a1a52724d68354477bc88dcf02389640e3602a0c7"),
-        ("modeling_acestep_v15_xl_base.py", UInt64(105981), "e367811c6d8cd9162e630da86622dd6edc9d5c2b7f605eadd68e69a227c35e88")
-    ].map { name, size, digest in
-        ModelFile(path: checkpoint + name, size: size, sha256: digest,
-                  sourceRepository: "ACE-Step/acestep-v15-xl-sft", sourceRevision: revision, remotePath: name)
-    }
+/// A complete decoder is required alongside the original encoder, codec and
+/// configuration files. Inspect tensor maps without allocating any weights.
+public enum DecoderInspection: AttachmentInspection {
+    public static let engine = "mlx.audio.ace15xl"
+    public static let converter = "decoder-layers-f32"
+    public static let version = 1
+    public static let directory = "D-ACE-F32-v1"
+    public static let recipe = "ace-xl-f32-ssd-v1"
+    public static let completionLeaf = "manifest.json"
+    public static let leaves = Set(["manifest.json", "resident.safetensors"] +
+        (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
+    private static let checkpoint = "checkpoints/acestep-v15-xl-sft/"
 
-    static func legacyInstallation(_ entry: ModelCatalogEntry) -> ModelCatalogEntry {
-        let xl = entry.files.filter { $0.path.hasPrefix(checkpoint) }
-        let companions = entry.files.filter { !$0.path.hasPrefix(checkpoint) }
-        let files = (xl + legacyCode).sorted { $0.path < $1.path } + companions
-        return .init(id: entry.id, title: entry.title, repository: entry.repository, revision: entry.revision,
-                     files: files, workflowProfileID: entry.workflowProfileID, workflowIdentity: entry.workflowIdentity,
-                     preparation: entry.preparation, modelSpec: entry.modelSpec, memoryGuidance: entry.memoryGuidance,
-                     provenance: entry.provenance, acquisitionDisclosure: entry.acquisitionDisclosure)
-    }
-    static func supports(_ entry: ModelCatalogEntry) -> Bool {
-        entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" && entry.revision == revision
-    }
     struct Source: Decodable { let converter: String; let files: [SourceFile] }
     struct SourceFile: Decodable { let path: String; let size: UInt64; let sha256: String }
     struct Manifest: Decodable { let schemaVersion: Int; let source: Source; let layerCount: Int; let files: [File] }
@@ -41,11 +24,14 @@ enum ModelACEPreparation {
     }
     private struct Tensor: Decodable { let dtype: String; let shape: [UInt64]; let data_offsets: [UInt64] }
     private struct Index: Decodable { let weight_map: [String: String] }
-    private static func invalid() -> ModelLibraryError {
-        .integrity("ACE prepared files do not match the complete exact F32 model recipe.", presentationCode: "model.failure.preparedExactModelMismatch")
-    }
+    private static func invalid() -> AttachmentMismatch { .init() }
     private static func add(_ a: UInt64, _ b: UInt64) throws -> UInt64 {
         let (value, overflow) = a.addingReportingOverflow(b); guard !overflow else { throw invalid() }; return value
+    }
+    private static func multiply(_ a: UInt64, _ b: UInt64) throws -> UInt64 {
+        let (value, overflow) = a.multipliedReportingOverflow(by: b)
+        guard !overflow else { throw invalid() }
+        return value
     }
     private static func count(_ shape: [UInt64]) throws -> UInt64 {
         guard shape.count <= 32 else { throw invalid() }
@@ -55,20 +41,15 @@ enum ModelACEPreparation {
         }
     }
     /// Header/index reads are bounded; no tensor allocation or model loading.
-    private static func decoderTensors(in source: ModelDirectory) throws -> [String: (Tensor, String)] {
-        let index = try JSONDecoder().decode(Index.self, from: source.read(checkpoint + "model.safetensors.index.json"))
+    private static func decoderTensors(in source: any InstallationReader) throws -> [String: (Tensor, String)] {
+        let index = try JSONDecoder().decode(Index.self, from: source.read(checkpoint + "model.safetensors.index.json", maximum: 16 * 1024 * 1024))
         let shards = Set(index.weight_map.values)
         guard shards == Set((1...4).map { String(format: "model-%05d-of-00004.safetensors", $0) }) else { throw invalid() }
         var result: [String: (Tensor, String)] = [:]
         for shard in shards.sorted() {
             try Task.checkCancellation()
-            let path = checkpoint + shard, before = try source.fileIdentity(path)
-            let fd = try source.openFile(path), handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            defer { try? handle.close() }
-            guard let prefix = try handle.read(upToCount: 8), prefix.count == 8 else { throw invalid() }
-            let length = prefix.enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * $1.offset) }
-            guard length > 0, length <= 16 * 1024 * 1024, before.size >= 8,
-                  length <= UInt64(before.size - 8), let data = try handle.read(upToCount: Int(length)), data.count == Int(length),
+            let (sizeOnDisk, data) = try source.tensorHeader(checkpoint + shard)
+            guard sizeOnDisk >= 8, UInt64(data.count) <= sizeOnDisk - 8,
                   let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw invalid() }
             var ranges: [(UInt64, UInt64)] = []
             for (key, value) in object where key != "__metadata__" {
@@ -76,7 +57,7 @@ enum ModelACEPreparation {
                 guard tensor.data_offsets.count == 2, let width = ["F32": UInt64(4), "BF16": 2, "F16": 2, "I64": 8, "I32": 4, "BOOL": 1][tensor.dtype] else { throw invalid() }
                 let (size, overflow) = try count(tensor.shape).multipliedReportingOverflow(by: width)
                 let start = tensor.data_offsets[0], end = tensor.data_offsets[1]
-                guard !overflow, end >= start, end - start == size, end <= UInt64(before.size - 8) - length,
+                guard !overflow, end >= start, end - start == size, end <= sizeOnDisk - 8 - UInt64(data.count),
                       index.weight_map[key] == shard else { throw invalid() }
                 ranges.append((start, end))
                 if key.hasPrefix("decoder.") {
@@ -85,42 +66,33 @@ enum ModelACEPreparation {
                 }
             }
             let sorted = ranges.sorted { $0.0 < $1.0 }
-            guard zip(sorted, sorted.dropFirst()).allSatisfy({ $0.1 <= $1.0 }),
-                  try source.fileIdentity(path) == before else { throw invalid() }
+            guard zip(sorted, sorted.dropFirst()).allSatisfy({ $0.1 <= $1.0 }) else { throw invalid() }
         }
         guard Set(result.keys) == Set(index.weight_map.keys.filter { $0.hasPrefix("decoder.") }), !result.isEmpty else { throw invalid() }
         return result
     }
-    static func estimatedDerivedBytes(in source: ModelDirectory) throws -> UInt64 {
+    public static func estimate(in source: any InstallationReader) throws -> UInt64 {
         let tensors = try decoderTensors(in: source)
-        let bytes = try tensors.values.reduce(UInt64(0)) { try add($0, count($1.0.shape) * 4) }
+        let bytes = try tensors.values.reduce(UInt64(0)) { try add($0, multiply(count($1.0.shape), 4)) }
         // Bounded headers/mapping manifest and publication metadata; data bytes come from headers.
         return try add(bytes, 4 * 1024 * 1024)
     }
-    static func requiredFiles(in root: ModelDirectory, entry: ModelCatalogEntry) throws -> [ModelFile] {
-        guard supports(entry) else { throw invalid() }
-        let derived = try root.child(directory)
-        return try entry.files + derivedFiles(in: derived, source: root, entry: entry).map {
-            .init(path: directory + "/" + $0.path, size: $0.size, sha256: $0.sha256)
-        }
-    }
-    static func derivedFiles(in derived: ModelDirectory, source: ModelDirectory, entry: ModelCatalogEntry) throws -> [ModelFile] {
+    public static func inspect(_ derived: any InstallationReader, source: any InstallationReader,
+                               files: [AttachmentFile], previous: [AttachmentFile]) throws -> [AttachmentFile] {
         let data = try derived.read("manifest.json", maximum: 1024 * 1024)
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
-        var expected = entry.files.filter { $0.path.hasPrefix(checkpoint) }
-        if entry.id == catalogID {
-            // The same F32 conversion can be attached before or after the
-            // inventory change. Accept exactly zero or all three pinned rows.
-            expected.removeAll { legacyCode.contains($0) }
-            if manifest.source.files.count == expected.count + legacyCode.count {
-                expected += legacyCode
+        var expected = files.filter { $0.path.hasPrefix(checkpoint) }
+        if !previous.isEmpty {
+            expected.removeAll { previous.contains($0) }
+            if manifest.source.files.count == expected.count + previous.count {
+                expected += previous
             }
         }
-        guard supports(entry), manifest.schemaVersion == 1, manifest.layerCount == 32,
+        guard manifest.schemaVersion == 1, manifest.layerCount == 32,
               manifest.source.converter == recipe, manifest.source.files.count == expected.count,
               Set(manifest.source.files.map(\.path)).count == expected.count,
               manifest.source.files.allSatisfy({ file in expected.contains { $0.path == file.path && $0.size == file.size && $0.sha256 == file.sha256 } }),
-              manifest.files.count == 33, Set(manifest.files.map(\.name)) == Set(["resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) }) else { throw invalid() }
+              manifest.files.count == 33, Set(manifest.files.map(\.name)) == leaves.subtracting(["manifest.json"]) else { throw invalid() }
         let tensors = try decoderTensors(in: source)
         var keys = Set<String>()
         for file in manifest.files {
