@@ -8106,6 +8106,18 @@
     "model.stable-audio-small-music.field.strength": "强度",
     "model.stable-audio-small-music.field.seed": "种子",
     "model.stable-audio-small-music.field.startFrame": "重绘起始采样帧",
-    "model.stable-audio-small-music.field.endFrame": "重绘结束采样帧（不含）"
+    "model.stable-audio-small-music.field.endFrame": "重绘结束采样帧（不含）",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.modelID": "模型",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker": "音色",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.seed": "种子",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.input.text": "文字",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.text": "文字",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.output.output": "音频",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.title": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.detail": "将文字转换为语音。",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source": "此版本的模型卡标注 Apache-2.0。",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose": "将文字转换为语音。",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.memory": "完整模型的内存需求尚未实测。",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU"
   }
 }

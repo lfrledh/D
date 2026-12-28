@@ -8106,6 +8106,18 @@
     "model.stable-audio-small-music.field.strength": "Strength",
     "model.stable-audio-small-music.field.seed": "Seed",
     "model.stable-audio-small-music.field.startFrame": "Repaint start sample frame",
-    "model.stable-audio-small-music.field.endFrame": "Repaint end sample frame (exclusive)"
+    "model.stable-audio-small-music.field.endFrame": "Repaint end sample frame (exclusive)",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.modelID": "Model",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker": "Voice",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.seed": "Seed",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.input.text": "Text",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.text": "Text",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.output.output": "Audio",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.title": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.detail": "Convert text to speech.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source": "The model card for this revision lists Apache-2.0.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose": "Convert text to speech.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.memory": "Memory use has not been measured with the full model.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU"
   }
 }

@@ -1,0 +1,12 @@
+[
+  {
+    "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5",
+    "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+    "evidence": "Model card license: apache-2.0. Blobs and file sizes from pinned Hub metadata. No weights redistributed."
+  },
+  {
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "evidence": "Apache License, Version 2.0"
+  }
+]

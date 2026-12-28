@@ -105,6 +105,15 @@
         "text.generate"
       ],
       "version": 1
+    },
+    {
+      "converters": {},
+      "id": "torch.speech.qwen3",
+      "mode": "subprocess",
+      "tasks": [
+        "speech.generate"
+      ],
+      "version": 1
     }
   ],
   "models": [
@@ -3516,6 +3525,177 @@
       "verification": [
         "RELEASE_MODEL_MATRIX.zh-CN.md",
         "ModelNodes/Text/qwen25-7b-q4/node.json@df2c4b7f636c6528779d4fdc2831f7d143a0c47605ec399ff17922b17619eb05"
+      ]
+    },
+    {
+      "acquisitionDisclosure": {
+        "access": "publicRepository",
+        "checkedAt": "2026-12-28",
+        "commercialUse": "unverified",
+        "components": [
+          {
+            "id": "repository",
+            "license": "Apache-2.0",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedPublisherModelCard",
+                "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+                "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5"
+              },
+              {
+                "evidence": "fixedLicenseText",
+                "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+                "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+              }
+            ],
+            "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source"
+          }
+        ],
+        "licenseFee": "notStated",
+        "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
+        "version": 1
+      },
+      "display": {
+        "deviceKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device",
+        "engineLabel": "torch.speech.qwen3",
+        "family": "Qwen3-TTS",
+        "name": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+        "precision": "BF16 / F32",
+        "purposeKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose"
+      },
+      "engine": {
+        "config": {
+          "maxFrames": 8192,
+          "maxTokens": 1024
+        },
+        "id": "torch.speech.qwen3",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "config.json",
+          "sha256": "5e8d5fc100536984e3a89bd87ef08e59e322b29b",
+          "size": 4908
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "generation_config.json",
+          "sha256": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+          "size": 245
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "merges.txt",
+          "sha256": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+          "size": 1671839
+        },
+        {
+          "path": "model.safetensors",
+          "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+          "size": 1811626576
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "preprocessor_config.json",
+          "sha256": "0525dd953bb9241912f7147666f0d535165d5d4f",
+          "size": 127
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/config.json",
+          "sha256": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+          "size": 2336
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/configuration.json",
+          "sha256": "ab58e2eaf53cd14a1a2a7527d9261ceea93a24cd",
+          "size": 76
+        },
+        {
+          "path": "speech_tokenizer/model.safetensors",
+          "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+          "size": 682293092
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/preprocessor_config.json",
+          "sha256": "ba40914f4f49ab98a8ca545d4892ef7291a39592",
+          "size": 234
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer_config.json",
+          "sha256": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+          "size": 7344
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "vocab.json",
+          "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+          "size": 2776833
+        }
+      ],
+      "id": "qwen3-tts-12hz-0.6b-customvoice",
+      "memory": {
+        "baseBytes": 2498383610,
+        "workspaceBytes": 4294967296
+      },
+      "offered": false,
+      "preparation": [],
+      "repository": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+      "residency": [
+        "full"
+      ],
+      "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "tasks": [
+        {
+          "inputs": {
+            "text": {
+              "required": true
+            }
+          },
+          "output": {
+            "channels": 1,
+            "format": "audio/wav",
+            "sampleRate": 24000
+          },
+          "parameters": [
+            {
+              "default": "vivian",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker",
+              "id": "speaker",
+              "oneOf": [
+                "aiden",
+                "dylan",
+                "eric",
+                "ono_anna",
+                "ryan",
+                "serena",
+                "sohee",
+                "uncle_fu",
+                "vivian"
+              ],
+              "type": "text"
+            },
+            {
+              "default": 42,
+              "group": "basic",
+              "helpKey": "chat.requestSection.seed",
+              "id": "seed",
+              "type": "seed"
+            }
+          ],
+          "task": "speech.generate"
+        }
+      ],
+      "verification": [
+        "D-EXT-01. Component fixtures only. No full-weight validation."
       ]
     },
     {
