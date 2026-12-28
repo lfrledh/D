@@ -14,6 +14,8 @@ import types
 import unittest
 from unittest import mock
 
+ENGINE = Path(__file__).resolve().parents[3] / "Engines" / "mlx.audio.ace15xl" / "Python"
+sys.path.insert(0, str(ENGINE))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Python"))
 import d_audio_ace_backend as backend
 import d_audio_ace_contract as contract
@@ -103,7 +105,14 @@ class ACEBackendTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(self.manifest))
 
     def save_request(self):
-        self.request_path.write_text(json.dumps(self.request))
+        self.packet = dict(request=str(self.request_path), job_directory=str(self.job), model_directory=str(self.model),
+                           manifest=str(self.manifest_path), vendor_directory=str(self.vendor),
+                           runID=self.request["runID"], requestJSON=json.dumps(self.request))
+        self.request_path.write_text(json.dumps({"protocol": "d-engine/1", "action": "run", "payload": self.packet}))
+
+    def run_provider(self, *args, **kwargs):
+        return backend.run_provider(*args, request_json=self.packet["requestJSON"], **kwargs)
+
 
     def source(self, frames=480001):
         path = self.run / "source.wav"
@@ -239,7 +248,7 @@ class ACEBackendTests(unittest.TestCase):
             def emit(self, value, **kwargs): self.events.append(value)
         writer = Writer()
         with mock.patch.dict(os.environ, {"ACESTEP_CHECKPOINTS_DIR": str(self.root)}):
-            code = backend.run_provider(self.request_path, self.job, self.model,
+            code = self.run_provider(self.request_path, self.job, self.model,
                                         self.manifest_path, self.vendor, writer,
                                         lambda: False, lambda *args: None)
         self.assertEqual(code, 2)
@@ -363,7 +372,7 @@ class ACEBackendTests(unittest.TestCase):
         prepared = self.model / "D-ACE-F32-v1"
         with mock.patch("d_ace_ssd.prepare_decoder", side_effect=AssertionError("inference must not create weights")), \
              mock.patch("d_ace_ssd.PreparedDecoder") as reader:
-            result = backend.run_provider(self.request_path, self.job, self.model, self.manifest_path,
+            result = self.run_provider(self.request_path, self.job, self.model, self.manifest_path,
                 self.vendor, writer, lambda: False, factory, prepared_directory=prepared)
         self.assertEqual(result, 2)
         reader.assert_called_once()
@@ -379,7 +388,7 @@ class ACEBackendTests(unittest.TestCase):
             emit=lambda value, **kwargs: events.append(value))
         initialized = mock.Mock()
         with mock.patch("d_ace_ssd.prepare_decoder", side_effect=AssertionError("inference must not prepare")):
-            result = backend.run_provider(self.request_path, self.job, self.model, self.manifest_path,
+            result = self.run_provider(self.request_path, self.job, self.model, self.manifest_path,
                 self.vendor, writer, lambda: False, lambda *args: types.SimpleNamespace(initialize_service=initialized),
                 prepared_directory=self.root / "old-partial-decoder")
         self.assertEqual(result, 2)
@@ -401,15 +410,16 @@ class ACEBackendTests(unittest.TestCase):
         def noisy_factory(*args):
             print("upstream diagnostic is not JSON")
             raise contract.ACEContractError("controlled initialization failure", "engine")
-        args = ["--request", str(self.request_path), "--job-directory", str(self.job),
-                "--model-directory", str(self.model), "--manifest", str(self.manifest_path),
-                "--vendor-directory", str(self.vendor)]
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = backend.main(args, handler_factory=noisy_factory)
+            writer = backend.EventWriter(self.packet["runID"], lambda frame: print(json.dumps(frame), file=stdout))
+            code = backend._execute(self.packet, writer, noisy_factory)
+            print(json.dumps(writer.terminal))
         self.assertEqual(code, 2)
         events = [json.loads(line) for line in stdout.getvalue().splitlines()]
         self.assertEqual(events[-1]["type"], "error")
-        self.assertEqual(sum(e["type"] == "error" for e in events), 1)
+        self.assertTrue(events[:-1])
+        self.assertTrue(all(set(e) == {"progress"} for e in events[:-1]))
+        self.assertEqual(sum(e.get("type") == "error" for e in events), 1)
         self.assertIn("upstream diagnostic", stderr.getvalue())
         self.assertNotIn("upstream diagnostic", stdout.getvalue())
         self.assertFalse((self.job / "output.wav").exists())
@@ -423,7 +433,7 @@ class ACEBackendTests(unittest.TestCase):
             writer = Writer()
             def failed(*args):
                 raise contract.ACEContractError("fake child startup failed", "engine")
-            code = backend.run_provider(self.request_path, self.job, self.model,
+            code = self.run_provider(self.request_path, self.job, self.model,
                                         self.manifest_path, self.vendor, writer,
                                         cancelled, failed)
             self.assertEqual(code, expected)
@@ -441,7 +451,7 @@ class ACEBackendTests(unittest.TestCase):
                 cancelled[0] = True
                 return "official wrapper caught InterruptedError", False
         writer = Writer()
-        code = backend.run_provider(self.request_path, self.job, self.model,
+        code = self.run_provider(self.request_path, self.job, self.model,
             self.manifest_path, self.vendor, writer, lambda: cancelled[0], lambda *args: Handler())
         self.assertEqual(code, 130)
         self.assertEqual(writer.events[-1]["kind"], "cancelled")
@@ -465,7 +475,7 @@ class ACEBackendTests(unittest.TestCase):
                     stream.write(b"\1")
                 return "forced failure", False
         writer = Writer()
-        code = backend.run_provider(self.request_path, self.job, self.model,
+        code = self.run_provider(self.request_path, self.job, self.model,
                                     self.manifest_path, self.vendor, writer,
                                     lambda: False, lambda *args: Handler())
         self.assertEqual(code, 2)
@@ -477,22 +487,26 @@ class ACEBackendTests(unittest.TestCase):
         script.write_text("""
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+import json
+sys.path[:0] = [sys.argv[1], sys.argv[7]]
 import d_audio_ace_backend as b
 class Handler:
     def initialize_service(self, **kwargs):
         sys.stderr.write('E' * 131072)
         sys.stderr.flush()
         return 'forced failure', False
-code=b.run_provider(*(Path(p) for p in sys.argv[2:7]), b.EventWriter(),
-                    lambda: False, lambda *args: Handler())
+packet=json.loads(Path(sys.argv[2]).read_text())["payload"]
+writer=b.EventWriter(packet["runID"], lambda event: print(json.dumps(event)))
+code=b.run_provider(*(Path(p) for p in sys.argv[2:7]), writer,
+                    lambda: False, lambda *args: Handler(), request_json=packet["requestJSON"])
+print(json.dumps(writer.terminal))
 sys.exit(code)
 """)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", TMPDIR=str(self.root))
         result = subprocess.run(
             [sys.executable, "-B", str(script), str(Path(backend.__file__).parent),
              str(self.request_path), str(self.job), str(self.model),
-             str(self.manifest_path), str(self.vendor)],
+             str(self.manifest_path), str(self.vendor), str(Path(__file__).resolve().parents[1] / "Python")],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=False)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(len(result.stderr), 131072)
@@ -526,7 +540,7 @@ sys.exit(code)
               mock.patch.object(backend, "forbid_torch_fallback"),
               mock.patch.object(backend, "precheck_tokens", return_value={"caption": 2, "lyrics": 2}),
               mock.patch.object(backend, "float32_samples", return_value=([0.0, 0.0] * 48000, 48000))):
-            code = backend.run_provider(self.request_path, self.job, self.model,
+            code = self.run_provider(self.request_path, self.job, self.model,
                                         self.manifest_path, self.vendor, writer,
                                         lambda: False, lambda *args: Handler())
         self.assertEqual(code, 0)
@@ -559,7 +573,7 @@ sys.exit(code)
             def emit(self, value, **kwargs): self.events.append(value)
         writer = Writer()
         with mock.patch.object(backend, "verify_source_files", side_effect=mutate_after_complete_hash):
-            code = backend.run_provider(self.request_path, self.job, self.model,
+            code = self.run_provider(self.request_path, self.job, self.model,
                                         self.manifest_path, self.vendor, writer,
                                         lambda: False, lambda *args: reached.append("handler"))
         self.assertEqual(code, 2)
@@ -687,7 +701,7 @@ sys.exit(code)
                 state["cancelled"] = True
                 return "cancelled", False
         writer = Writer()
-        code = backend.run_provider(self.request_path, self.job, self.model,
+        code = self.run_provider(self.request_path, self.job, self.model,
                                     self.manifest_path, self.vendor, writer,
                                     lambda: state["cancelled"], lambda *args: Handler())
         self.assertEqual(code, 2)

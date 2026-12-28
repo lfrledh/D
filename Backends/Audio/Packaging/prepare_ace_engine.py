@@ -11,6 +11,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import prepare_engine as core
 import package_audio_app as signing
+ENGINE = Path(__file__).resolve().parents[3] / "Engines" / "mlx.audio.ace15xl" / "Python"
+sys.path.insert(0, str(ENGINE))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Video/Packaging'))
 from prepare_external_video_engine import copy_file, relocate_tools, verify_relocated_dependencies, command
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Python'))
@@ -101,7 +103,7 @@ def prepare(args):
         raise core.PackagingError('Manifest must be absolute')
     core._reject_symlink_ancestors(manifest_path.parent, 'manifest parent')
     output = core._absolute_output(args.output)
-    core._reject_overlap(output, [python, site, vendor, provider, manifest_path])
+    core._reject_overlap(output, [python, site, vendor, provider, ENGINE, manifest_path])
     manifest = checked_manifest(manifest_path, vendor)
     core._validate_tree(site, 'ACE site-packages', skip=True)
     core._validate_tree(python / 'lib/python3.12', 'Python stdlib', skip=True)
@@ -131,7 +133,7 @@ def prepare(args):
             copy_file(vendor / item['path'], staging / 'vendor' / item['path'])
         deployed_manifest = patch_source_copy(staging / 'vendor', manifest)
         for name in PROVIDERS:
-            copy_file(provider / name, staging / 'provider' / name)
+            copy_file((ENGINE if name.startswith(("d_ace_", "d_audio_ace_")) else provider) / name, staging / 'provider' / name)
         deployed_path = staging / 'model-manifests/ace-xl-sft.json'
         deployed_path.parent.mkdir(parents=True)
         deployed_path.write_text(json.dumps(deployed_manifest, indent=2) + '\n')

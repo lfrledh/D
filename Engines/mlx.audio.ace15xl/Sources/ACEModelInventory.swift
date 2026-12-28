@@ -79,6 +79,7 @@ struct ACEModelInventory: Sendable {
     let manifest: Manifest
     let files: [AdmittedFile]
     let sourceFiles: [AdmittedSource]
+    let fullPeakBytes: UInt64
     let estimatedPeakBytes: UInt64
     let configuration: ACEBackendConfiguration
     let providerIdentity: AudioFileSystem.Identity
@@ -280,7 +281,7 @@ struct ACEModelInventory: Sendable {
             ? try ACEResourceEstimate.layered(root: root, files: admitted,
                 duration: audio.durationSeconds, guidance: ace.guidanceScale) : estimate
         return Self(root: root, manifest: decoded, files: admitted, sourceFiles: admittedSources,
-                    estimatedPeakBytes: selectedEstimate, configuration: configuration,
+                    fullPeakBytes: estimate, estimatedPeakBytes: selectedEstimate, configuration: configuration,
                     providerIdentity: providerIdentity, providerDigest: providerDigest,
                     manifestIdentity: manifestIdentity, manifestDigest: manifestDigest,
                     vendorIdentity: vendorIdentity, rootIdentity: rootIdentity)

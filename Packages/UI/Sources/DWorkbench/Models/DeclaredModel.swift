@@ -106,3 +106,38 @@ extension EngineParameter {
         throw InferenceFailure.invalidRequest(id)
     }
 }
+
+extension DeclaredModel {
+    static func preparationEntry(for request: InferenceRequest, in entries: [ModelCatalogEntry],
+                                 supports: (ModelCatalogEntry) -> Bool) throws -> ModelCatalogEntry? {
+        let requiredID: String?
+        switch request.input {
+        case .declared(let invocation):
+            let declarations = try DeclaredModel.catalog.get()
+            guard let model = declarations.models.first(where: { $0.id == invocation.modelID }),
+                  model.executionRevision == request.model.revision, model.offered,
+                  model.tasks.contains(where: { $0.task == invocation.task }),
+                  model.residency.contains(invocation.residency) else {
+                throw ModelLibraryError.integrity("Changed preparation identity.", presentationCode: "model.failure.knownResourceRevisionMismatch")
+            }
+            // Unconditional conversions take place on acquisition. Only a step for the
+            // selected residency can require an extra copy decision at execution time.
+            let steps = model.preparation.filter { $0.residency == invocation.residency }
+            guard !steps.isEmpty else { return nil }
+            guard steps.count == 1, let step = steps.first, step.engine == model.engine.id,
+                  declarations.engines.contains(where: { $0.id == step.engine && $0.converters[step.converter] == step.version })
+            else { throw ModelLibraryError.unavailable("No matching converter.", presentationCode: "model.failure.preparedValidationUnavailable") }
+            requiredID = model.id
+        case .audio where request.explicitLowMemoryMethod != nil:
+            requiredID = nil
+        default: return nil
+        }
+        guard let entry = entries.first(where: {
+            (requiredID == nil || requiredID == $0.id) && $0.revision == request.model.revision && supports($0)
+        }) else {
+            if requiredID == nil { return nil }
+            throw ModelLibraryError.unavailable("Missing installation recipe.", presentationCode: "model.failure.preparedValidationUnavailable")
+        }
+        return entry
+    }
+}

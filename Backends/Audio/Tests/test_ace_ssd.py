@@ -12,6 +12,8 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
+ENGINE = Path(__file__).resolve().parents[3] / "Engines" / "mlx.audio.ace15xl" / "Python"
+sys.path.insert(0, str(ENGINE))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Python"))
 from d_ace_ssd import (CONVERTER, PreparedDecoder, decoder_groups, make_decoder,
                        mapped_tensor, prepare_decoder)

@@ -27,7 +27,35 @@ public struct ACEModelPreparationConfiguration: Sendable {
     }
 }
 
-public actor ACEModelPreparation {
+/// The app owns the grant and publication. Resolve a recipe from the signed
+/// catalog and enter the same engine action as an already declared request.
+public struct ACEModelPreparation: Sendable {
+    private let configuration: ACEModelPreparationConfiguration
+    private let converter: ACEConversion
+    public init(configuration: ACEModelPreparationConfiguration) throws {
+        self.configuration = configuration
+        converter = try ACEConversion(configuration: configuration)
+    }
+
+    public func prepare(source: URL, destination: URL) async throws {
+        let catalog = try ExternalACEBackend.catalog(id: ACEEngine.descriptor.id, mode: .subprocess)
+        guard let declaration = catalog.1.first(where: { $0.revision == ACEModelInventory.modelRevision }),
+              let step = declaration.preparation.first(where: { $0.residency == .low }) else {
+            throw InferenceFailure.invalidRequest("No matching converter")
+        }
+        let engine = try ACEEngine(configuration: .init(pythonExecutable: configuration.pythonExecutable,
+            providerScript: configuration.providerScript.deletingLastPathComponent().appendingPathComponent("d_audio_ace_backend.py"),
+            vendorDirectory: configuration.vendorDirectory, modelManifest: configuration.modelManifest,
+            artifactDirectory: destination.deletingLastPathComponent()), converter: converter)
+        let ref = ModelReference(directory: source, revision: declaration.executionRevision)
+        let probe = try await engine.inspect(ref, residency: .low, declaration: declaration)
+        guard probe.needsCopy else { throw InferenceFailure.invalidRequest("Already prepared") }
+        let request = EnginePreparation(source: ref, seal: probe.seal, step: step, staging: destination, resume: nil)
+        _ = try await engine.prepare(request, declaration: declaration) { _ in }
+    }
+}
+
+actor ACEConversion {
     private let configuration: ACEModelPreparationConfiguration
     private var executing = false
     private var drained = true
@@ -36,7 +64,7 @@ public actor ACEModelPreparation {
     private var scopedURLs: [URL] = []
     private var privateRun: (url: URL, device: dev_t, inode: ino_t)?
 
-    public init(configuration: ACEModelPreparationConfiguration) throws {
+    init(configuration: ACEModelPreparationConfiguration) throws {
         guard configuration.timeoutSeconds.isFinite, configuration.timeoutSeconds > 0,
               configuration.cancellationGraceSeconds.isFinite, configuration.cancellationGraceSeconds > 0 else {
             throw InferenceFailure.invalidRequest("ACE preparation deadlines must be positive and finite.")
@@ -44,14 +72,14 @@ public actor ACEModelPreparation {
         self.configuration = configuration
     }
 
-    public func prepare(source: URL, destination: URL) async throws {
+    func prepare(source: URL, destination: URL, declaration: EngineDeclaration) async throws {
         guard !executing, permit == nil, drained else {
             throw InferenceFailure.backendFailed("Previous ACE preparation has not fully drained.")
         }
         executing = true
         defer { executing = false }
         do {
-            try await prepareOwned(source: source, destination: destination)
+            try await prepareOwned(source: source, destination: destination, declaration: declaration)
         } catch {
             let primary = error
             do { try await finishAfterDrain() }
@@ -92,7 +120,7 @@ public actor ACEModelPreparation {
         if let cleanupFailure { throw cleanupFailure }
     }
 
-    private func prepareOwned(source: URL, destination: URL) async throws {
+    private func prepareOwned(source: URL, destination: URL, declaration: EngineDeclaration) async throws {
         try Task.checkCancellation()
         let source = try AudioFileSystem.absoluteLocal(source, label: "ACE original source")
         let destination = try AudioFileSystem.absoluteLocal(destination, label: "ACE private destination")
@@ -132,20 +160,19 @@ public actor ACEModelPreparation {
         let temporary = run.appendingPathComponent("tmp")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        var arguments = ["-B", configuration.providerScript.path,
-                         "--source", source.path, "--destination", destination.path,
-                         "--manifest", configuration.modelManifest.path,
-                         "--vendor", configuration.vendorDirectory.path]
+        var paths = ["source": source.path, "destination": destination.path,
+                     "manifest": configuration.modelManifest.path, "vendor": configuration.vendorDirectory.path]
         var allowed = [source, parent, configuration.vendorDirectory]
         if let reuse = configuration.reusablePreparationRoot, FileManager.default.fileExists(atPath: reuse.path) {
             try AudioFileSystem.validateDirectory(reuse, label: "Existing ACE preparation")
-            arguments += ["--reuse-root", reuse.path]
+            paths["reuse_root"] = reuse.path
             allowed.append(reuse)
         }
         if let bootstrap = configuration.accessBootstrapRoot {
             access = try AudioProviderAccess.prepare(root: bootstrap, runID: token,
                 directories: allowed)
-            arguments += ["--access-manifest", access!.manifest.path, "--access-run-id", token.uuidString.lowercased()]
+            paths["access_manifest"] = access!.manifest.path
+            paths["access_run_id"] = token.uuidString.lowercased()
         }
         let environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8",
                            "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -154,24 +181,16 @@ public actor ACEModelPreparation {
                            "XDG_CACHE_HOME": run.appendingPathComponent("cache").path,
                            "TMPDIR": temporary.path, "D_TEST_TEMP_DIR": temporary.path,
                            "PYTHONPYCACHEPREFIX": run.appendingPathComponent("pycache").path]
-        let terminal = try await OwnedEngineProcess(executable: configuration.pythonExecutable,
-            arguments: arguments, environment: environment, currentDirectory: access?.directory ?? run,
-            timeoutSeconds: configuration.timeoutSeconds,
-            cancellationGraceSeconds: configuration.cancellationGraceSeconds).run()
-        drained = terminal.fullyDrained
-        guard drained else {
-            throw InferenceFailure.resourceCleanupUnconfirmed(
-                "ACE preparation child cleanup is unconfirmed; permit retained. PID \(terminal.processID.map(String.init) ?? "unknown"). \(terminal.stderrTail)")
-        }
-        switch terminal.reason {
-        case .cancelled: throw CancellationError()
-        case .timedOut: throw InferenceFailure.backendFailed("ACE preparation timed out. \(terminal.stderrTail)")
-        case .cleanupUnconfirmed:
-            throw InferenceFailure.backendFailed("ACE preparation child contract failed. \(terminal.stderrTail)")
-        case .exited: break
-        }
-        guard terminal.exitCode == 0 else {
-            throw InferenceFailure.backendFailed("ACE preparation failed (exit \(terminal.exitCode.map(String.init) ?? "unknown")). \(terminal.stderrTail)")
+        let worker = try SubprocessModelEngine(interpreter: configuration.pythonExecutable,
+            host: SubprocessModelEngine.signedHost(), implementation: configuration.providerScript,
+            workspace: access?.directory ?? run, environment: environment, timeout: configuration.timeoutSeconds,
+            grace: configuration.cancellationGraceSeconds)
+        do {
+            let complete: Bool = try await worker.call("prepare", declaration, paths)
+            guard complete else { throw InferenceFailure.backendFailed("Incomplete preparation") }
+        } catch {
+            if case InferenceFailure.resourceCleanupUnconfirmed = error { drained = false }
+            throw error
         }
         try Task.checkCancellation()
         try AudioFileSystem.validateDirectory(destination, label: "Prepared ACE model files")

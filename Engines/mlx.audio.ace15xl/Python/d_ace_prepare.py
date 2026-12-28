@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Explicit, offline preparation. The model library owns destination publication."""
 from __future__ import annotations
-import argparse
+from types import SimpleNamespace
 import hashlib
 import json
 from contextlib import nullcontext
@@ -18,7 +18,7 @@ from d_audio_ace_contract import (MAX_MANIFEST_BYTES, load_json, validate_manife
 from d_ace_ssd import prepare_decoder, PreparedDecoder, CONVERTER, identity, check_cancel
 
 
-def prepare(source: Path, destination: Path, manifest_path: Path, vendor: Path, cancelled, reuse_root: Path | None = None) -> None:
+def prepare_files(source: Path, destination: Path, manifest_path: Path, vendor: Path, cancelled, reuse_root: Path | None = None) -> None:
     if destination.exists() or destination.is_symlink():
         raise ACEContractError("Preparation never replaces existing files", "configuration")
     if source == destination or source in destination.parents or destination in source.parents:
@@ -75,14 +75,15 @@ def prepare(source: Path, destination: Path, manifest_path: Path, vendor: Path, 
         shutil.rmtree(private)  # Exclusively created by this invocation, child fully synchronous.
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    for name in ("source", "destination", "manifest", "vendor"):
-        parser.add_argument("--" + name, required=True)
-    parser.add_argument("--reuse-root")
-    parser.add_argument("--access-manifest")
-    parser.add_argument("--access-run-id")
-    args = parser.parse_args()
+def prepare(declaration, payload, emit):
+    from d_audio_ace_contract import MODEL_REVISION
+    expected = {"engine": "mlx.audio.ace15xl", "converter": "decoder-layers-f32", "version": 1, "residency": "low"}
+    required = {"source", "destination", "manifest", "vendor"}
+    optional = {"access_manifest", "access_run_id", "reuse_root"}
+    if (declaration["revision"] != MODEL_REVISION or expected not in declaration["preparation"]
+            or set(payload) - required - optional or required - set(payload)):
+        raise ValueError("Invalid music conversion request")
+    args = SimpleNamespace(**{**dict.fromkeys(optional), **payload})
     source, destination, manifest, vendor = [checked_absolute_path(getattr(args, name), label=name)
         for name in ("source", "destination", "manifest", "vendor")]
     reuse = checked_absolute_path(args.reuse_root, label="reusable preparation") if args.reuse_root else None
@@ -97,8 +98,10 @@ def main() -> None:
     access = acquire_file_access(Path(args.access_manifest), run_id=str(UUID(args.access_run_id)),
         allowed_paths=(source, destination.parent, vendor) + ((reuse,) if reuse else ())) if args.access_manifest else nullcontext()
     with access:
-        prepare(source, destination, manifest, vendor, lambda: stopped, reuse)
+        prepare_files(source, destination, manifest, vendor, lambda: stopped, reuse)
+    return True
 
 
-if __name__ == "__main__":
-    main()
+def release():
+    # File grants and unpublished staging end in prepare_files/prepare before returning.
+    pass

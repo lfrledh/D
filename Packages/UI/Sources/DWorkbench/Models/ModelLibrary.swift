@@ -6432,9 +6432,8 @@ public extension ModelLibrary {
     /// are written while inspecting or waiting for the user's file-use decision.
     func modelFilePreparation(for request: InferenceRequest, entryToken: UUID) throws -> ModelFilePreparationProposal? {
         if let indexFailure { throw indexFailure }
-        guard case .audio(let audio) = request.input, case .aceStep15(let ace) = audio.parameters,
-              ace.loadingStrategy == .ssdLayered,
-              let entry = catalog.first(where: { ModelACEPreparation.supports($0) && $0.revision == request.model.revision }) else { return nil }
+        guard let entry = try DeclaredModel.preparationEntry(for: request, in: catalog,
+                                                             supports: ModelACEPreparation.supports) else { return nil }
         try requireAdmission()
         let directory = try ModelDirectory(request.model.directory)
         try checkACESelection(directory, allowingFinalization: true)

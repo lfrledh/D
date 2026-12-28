@@ -1603,7 +1603,7 @@ def _test_digest(inventory):
 
 
 _REVIEWED_TESTS = {
-    "ACEMusicEngine.dengine": "f1cc22064268b6b58872d7107c8ce1c39b92c481dcfc552b2bbdec1637df1e48",
+    "ACEMusicEngine.dengine": "8f44d325615c8324ec3caa5e5baf1645d1d9b827ffc9920fc1d271b94e3ade2e",
     "AudioEngine.dengine": "dc201fdf12a767a061b01272b7cf51b8228dafd06ee7d4c6be10ef8869b18937",
     "ExternalVideoEngine.dengine": "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
     "MRT2MusicEngine.dengine": "eb9194227b6037ad1bc2e365a9e20e1a63b65e3d66af049420895c67f6dbc665",

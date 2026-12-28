@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse
+from types import SimpleNamespace
 from contextlib import contextmanager, redirect_stdout
 import json
 import math
@@ -12,14 +12,14 @@ from pathlib import Path
 import random
 import signal
 import sys
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 
 from d_audio_access import AudioAccessError, acquire_file_access
 from d_audio_contract import ContractError, checked_absolute_path, publish_exclusive, validate_launch_paths
 from d_audio_mrt2_contract import encode_float32_wave, validate_float32_wave
 from d_audio_ace_contract import (
     ACEContractError, MAX_MANIFEST_BYTES, MAX_REQUEST_BYTES, MODEL_REVISION,
-    PROFILE, SHARED_REVISION, SOURCE_REVISION, load_json, reference_path,
+    PROFILE, SHARED_REVISION, SOURCE_REVISION, decode_request, load_json, reference_path,
     capture_verified_record, validate_manifest, validate_request,
     verify_manifest_files, verify_source_files, verify_wav,
 )
@@ -32,25 +32,21 @@ class DeliveryError(Exception):
 
 
 class EventWriter:
-    def __init__(self) -> None:
-        self.terminal = False
-        # Keep the protocol stream stable while upstream diagnostics use stderr.
-        self.stream = sys.stdout
+    def __init__(self, owner, forward):
+        self.owner = owner
+        self.forward = forward
+        self.terminal = None
 
-    def emit(self, value: dict[str, Any], *, terminal: bool = False) -> None:
-        if self.terminal:
-            raise DeliveryError("ACE terminal event already emitted")
-        try:
-            self.stream.write(json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
-            self.stream.flush()
-        except (OSError, UnicodeError, TypeError, ValueError) as exc:
-            raise DeliveryError(f"ACE control stream failed: {exc}") from exc
-        if terminal:
-            self.terminal = True
+    def emit(self, value, *, terminal=False):
+        if self.terminal is not None or not terminal or value.get("runID") not in (self.owner, None):
+            raise DeliveryError("Unexpected terminal")
+        self.terminal = value
 
-    def progress(self, run_id: str, phase: str, completed: int, total: int) -> None:
-        self.emit({"schemaVersion": 1, "type": "progress", "runID": run_id,
-                   "phase": phase, "completed": completed, "total": total})
+    def progress(self, run_id, phase, completed, total):
+        if (self.terminal is not None or self.owner != run_id
+                or type(completed) is not int or type(total) is not int or not 0 <= completed <= total or total <= 0):
+            raise DeliveryError("Invalid progress")
+        self.forward({"progress": {"completed": completed, "total": total}})
 
 
 class DeferredWriter:
@@ -163,7 +159,7 @@ def float32_samples(payload: dict[str, Any]) -> tuple[Any, int]:
 def run_provider(request_path: Path, job: Path, model: Path, manifest_path: Path,
                  vendor: Path, writer: Any, cancelled: Callable[[], bool],
                  handler_factory: Callable[[Path, dict[str, Any], Path, Path], Any],
-                 *, access_mode: bool = False, prepared_directory: Path | None = None) -> int:
+                 *, request_json: str, access_mode: bool = False, prepared_directory: Path | None = None) -> int:
     run_id: str | None = None
     manifest: dict[str, Any] | None = None
     request: dict[str, Any] | None = None
@@ -175,7 +171,11 @@ def run_provider(request_path: Path, job: Path, model: Path, manifest_path: Path
         if "ACESTEP_CHECKPOINTS_DIR" in os.environ:
             raise ACEContractError("ACESTEP_CHECKPOINTS_DIR overrides the private ACE view", "configuration")
         validate_launch_paths(request_path, job, model, manifest_path, vendor)
-        request = validate_request(load_json(request_path, MAX_REQUEST_BYTES))
+        envelope = load_json(request_path, 8 * MAX_REQUEST_BYTES)
+        if (envelope.get("protocol") != "d-engine/1" or envelope.get("action") != "run"
+                or envelope.get("payload", {}).get("requestJSON") != request_json):
+            raise ACEContractError("Incorrect request envelope", "inputMutation")
+        request = validate_request(decode_request(request_json))
         run_id = request["runID"]
         writer.progress(run_id, "validating", 0, 1)
         manifest = validate_manifest(load_json(manifest_path, MAX_MANIFEST_BYTES))
@@ -332,19 +332,12 @@ def run_provider(request_path: Path, job: Path, model: Path, manifest_path: Path
             return 2
 
 
-def parser() -> argparse.ArgumentParser:
-    item = argparse.ArgumentParser(prog="d_audio_ace_backend.py", exit_on_error=False)
-    for option in ("request", "job-directory", "model-directory", "manifest", "vendor-directory"):
-        item.add_argument("--" + option, required=True)
-    item.add_argument("--prepared-directory")
-    item.add_argument("--access-manifest")
-    item.add_argument("--access-run-id")
-    return item
-
-
-def main(argv: Sequence[str] | None = None,
-         *, handler_factory: Callable[[Path, dict[str, Any], Path, Path], Any] = make_handler) -> int:
-    writer = EventWriter()
+def _execute(payload, writer, handler_factory):
+    required = {"request", "job_directory", "model_directory", "vendor_directory", "manifest", "runID", "requestJSON"}
+    optional = {"prepared_directory", "access_manifest", "access_run_id"}
+    if set(payload) - required - optional or required - set(payload):
+        raise ValueError("Invalid music engine request")
+    args = SimpleNamespace(**{**dict.fromkeys(optional), **payload})
     requested = {"cancelled": False}
 
     def stop(_signum: int, _frame: Any) -> None:
@@ -353,7 +346,6 @@ def main(argv: Sequence[str] | None = None,
     previous = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
     for number in previous: signal.signal(number, stop)
     try:
-        args = parser().parse_args(argv)
         request = checked_absolute_path(args.request, label="ACE request")
         job = checked_absolute_path(args.job_directory, label="ACE job")
         model = checked_absolute_path(args.model_directory, label="ACE model")
@@ -373,13 +365,13 @@ def main(argv: Sequence[str] | None = None,
                 with redirect_stdout(sys.stderr):
                     code = run_provider(request, job, model, manifest, vendor, deferred,
                                         lambda: requested["cancelled"], handler_factory,
-                                        access_mode=True, prepared_directory=prepared)
+                                        request_json=args.requestJSON, access_mode=True, prepared_directory=prepared)
             deferred.deliver()
             return code
         with redirect_stdout(sys.stderr):
             return run_provider(request, job, model, manifest, vendor, writer,
-                                lambda: requested["cancelled"], handler_factory, prepared_directory=prepared)
-    except (ACEContractError, ContractError, AudioAccessError, ValueError, argparse.ArgumentError) as exc:
+                                lambda: requested["cancelled"], handler_factory, request_json=args.requestJSON, prepared_directory=prepared)
+    except (ACEContractError, ContractError, AudioAccessError, ValueError) as exc:
         try: writer.emit(_error(None, "configuration", str(exc)), terminal=True)
         except DeliveryError: pass
         return 2
@@ -387,5 +379,20 @@ def main(argv: Sequence[str] | None = None,
         for number, old in previous.items(): signal.signal(number, old)
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def run(declaration, payload, emit):
+    from d_engine import EngineFault
+    if declaration["revision"] != MODEL_REVISION or declaration["repository"] != "ACE-Step/acestep-v15-xl-sft":
+        raise ValueError("Incorrect music implementation binding")
+    writer = EventWriter(payload["runID"], emit)
+    result = _execute(payload, writer, make_handler)
+    terminal = writer.terminal or {}
+    if result or terminal.get("type") != "result":
+        if terminal.get("kind") == "inputMutation":
+            raise EngineFault("inputIntegrityChanged", "Source or frozen inputs changed while the engine was active")
+        raise EngineFault("execution", "Music request failed: " + str(terminal.get("kind", "no terminal")))
+    return json.dumps(terminal, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def release():
+    # run_provider verifies original and private inputs in finally before returning to the host.
+    pass

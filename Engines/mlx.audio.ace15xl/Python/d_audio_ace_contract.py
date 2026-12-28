@@ -67,6 +67,16 @@ def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return value
 
 
+def decode_request(text: str) -> dict[str, Any]:
+    if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_REQUEST_BYTES:
+        raise ACEContractError("Invalid frozen request size", "configuration")
+    try:
+        return json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=lambda _: (_ for _ in ()).throw(
+            ACEContractError("nonfinite JSON number")))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ACEContractError("Invalid frozen request") from exc
+
+
 def load_json(path: Path, maximum: int) -> dict[str, Any]:
     try:
         if not path.is_file() or path.stat().st_size > maximum:

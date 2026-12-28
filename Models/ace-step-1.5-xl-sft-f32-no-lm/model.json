@@ -1,0 +1,453 @@
+{
+  "files": [
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/README.md",
+      "size": 4113,
+      "sha256": "6cfd536f953f5171283d84baf223c68d88979d8215cac9209324d04c331988e2",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/config.json",
+      "size": 2525,
+      "sha256": "174cf8c4afc2c41212546b4dca9afb11e7958f8b1e1a770d7cd009a82d72a6f1",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/model-00001-of-00004.safetensors",
+      "size": 4986971456,
+      "sha256": "1d304b8a34859cd92c349c71ae6c27d50564844c7f7611d2d32913f67508e5a4",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/model-00002-of-00004.safetensors",
+      "size": 4986942776,
+      "sha256": "94e33648f514fdd00f473f2d2680af959204b58b15f7ab37246ac16d066aac87",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/model-00003-of-00004.safetensors",
+      "size": 4986942808,
+      "sha256": "befe558365f53bc6c44f3f7e521cb2dd026927a817c36aa05ad94fcd80a533a9",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/model-00004-of-00004.safetensors",
+      "size": 4988483464,
+      "sha256": "dfbc77aa26e54d0127892d6e7f3c0868bfc4623aa067867f6595c3b2fb7d31a4",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/model.safetensors.index.json",
+      "size": 71471,
+      "sha256": "0a0c7e153a7bb6f6061b155739e9502cf83977bb959186d4df688595302a9474",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/acestep-v15-xl-sft/silence_latent.pt",
+      "size": 3841215,
+      "sha256": "a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/added_tokens.json",
+      "size": 707,
+      "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/chat_template.jinja",
+      "size": 4116,
+      "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/config.json",
+      "size": 1359,
+      "sha256": "bb23c1607cfe059a58d8f0196cf1cebb52082b1056b8e358a579da80a5759420",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/merges.txt",
+      "size": 1671853,
+      "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/model.safetensors",
+      "size": 1191586416,
+      "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/special_tokens_map.json",
+      "size": 613,
+      "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer.json",
+      "size": 11423705,
+      "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/tokenizer_config.json",
+      "size": 5404,
+      "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/Qwen3-Embedding-0.6B/vocab.json",
+      "size": 2776833,
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/vae/config.json",
+      "size": 425,
+      "sha256": "14e019904df567f26df750317a70e2bd08f9f8f3c40ff4a24c97d1cd3f20ccd2",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    },
+    {
+      "path": "checkpoints/vae/diffusion_pytorch_model.safetensors",
+      "size": 337431388,
+      "sha256": "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0",
+      "digestAlgorithm": "sha256",
+      "repository": "ACE-Step/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22"
+    }
+  ],
+  "display": {
+    "family": "ACE-Step",
+    "name": "ACE-Step 1.5 XL SFT · F32 / no-LM",
+    "precision": "F32",
+    "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title"
+  },
+  "engine": {
+    "minVersion": 1,
+    "id": "mlx.audio.ace15xl",
+    "config": {
+      "channels": 2,
+      "sampleRate": 48000,
+      "layerCount": 32
+    }
+  },
+  "tasks": [
+    {
+      "task": "music.generate",
+      "inputs": {
+        "prompt": {
+          "required": true
+        },
+        "lyrics": {
+          "required": false
+        },
+        "sourceAudio": {
+          "required": false
+        },
+        "referenceAudio": {
+          "required": false
+        }
+      },
+      "output": {
+        "format": "audio/wav",
+        "channels": 2,
+        "sampleRate": 48000
+      },
+      "parameters": [
+        {
+          "id": "mode",
+          "type": "text",
+          "default": "generate",
+          "group": "basic",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.mode",
+          "oneOf": [
+            "generate",
+            "variation",
+            "inpaint"
+          ]
+        },
+        {
+          "id": "duration",
+          "type": "decimal",
+          "default": 6,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.duration",
+          "min": 0.1,
+          "max": 600
+        },
+        {
+          "id": "vocal",
+          "type": "text",
+          "default": "instrumental",
+          "group": "basic",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.vocal",
+          "oneOf": [
+            "instrumental",
+            "lyrics"
+          ]
+        },
+        {
+          "id": "language",
+          "type": "text",
+          "default": "en",
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.language",
+          "optional": true
+        },
+        {
+          "id": "bpm",
+          "type": "integer",
+          "default": 100,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.bpm",
+          "min": 1,
+          "max": 2147483647,
+          "optional": true
+        },
+        {
+          "id": "keyScale",
+          "type": "text",
+          "default": "",
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.keyScale",
+          "optional": true
+        },
+        {
+          "id": "meter",
+          "type": "text",
+          "default": "4",
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.meter",
+          "oneOf": [
+            "2",
+            "3",
+            "4",
+            "6"
+          ],
+          "optional": true
+        },
+        {
+          "id": "steps",
+          "type": "integer",
+          "default": 50,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.steps",
+          "min": 1,
+          "max": 2147483647
+        },
+        {
+          "id": "guidance",
+          "type": "decimal",
+          "default": 7,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.guidance",
+          "min": 0
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.seed",
+          "min": 0,
+          "max": 4294967295
+        },
+        {
+          "id": "coverStrength",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.coverStrength",
+          "min": 0,
+          "max": 1,
+          "optional": true
+        },
+        {
+          "id": "noiseStrength",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.noiseStrength",
+          "min": 0,
+          "max": 1,
+          "optional": true
+        },
+        {
+          "id": "repaintStrength",
+          "type": "decimal",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.repaintStrength",
+          "min": 0,
+          "max": 1,
+          "optional": true
+        },
+        {
+          "id": "startFrame",
+          "type": "integer",
+          "default": 0,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.startFrame",
+          "min": 0,
+          "optional": true
+        },
+        {
+          "id": "endFrame",
+          "type": "integer",
+          "default": 1,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.field.endFrame",
+          "min": 1,
+          "optional": true
+        }
+      ],
+      "conditions": [
+        {
+          "when": {
+            "mode": "generate"
+          },
+          "require": [],
+          "forbid": [
+            "sourceAudio",
+            "coverStrength",
+            "noiseStrength",
+            "repaintStrength",
+            "startFrame",
+            "endFrame"
+          ],
+          "hide": [
+            "sourceAudio",
+            "coverStrength",
+            "noiseStrength",
+            "repaintStrength",
+            "startFrame",
+            "endFrame"
+          ]
+        },
+        {
+          "when": {
+            "mode": "variation"
+          },
+          "require": [
+            "sourceAudio",
+            "coverStrength",
+            "noiseStrength"
+          ],
+          "forbid": [
+            "repaintStrength",
+            "startFrame",
+            "endFrame"
+          ],
+          "hide": [
+            "repaintStrength",
+            "startFrame",
+            "endFrame"
+          ]
+        },
+        {
+          "when": {
+            "mode": "inpaint"
+          },
+          "require": [
+            "sourceAudio",
+            "repaintStrength",
+            "startFrame",
+            "endFrame"
+          ],
+          "forbid": [
+            "coverStrength",
+            "noiseStrength"
+          ],
+          "hide": [
+            "coverStrength",
+            "noiseStrength"
+          ]
+        },
+        {
+          "when": {
+            "vocal": "instrumental"
+          },
+          "forbid": [
+            "lyrics",
+            "language"
+          ],
+          "hide": [
+            "lyrics",
+            "language"
+          ]
+        },
+        {
+          "when": {
+            "vocal": "lyrics"
+          },
+          "require": [
+            "lyrics",
+            "language"
+          ]
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "residentReserveBytes": 8589934592,
+    "layeredReserveBytes": 2147483648
+  },
+  "residency": [
+    "full",
+    "low"
+  ],
+  "preparation": [
+    {
+      "engine": "mlx.audio.ace15xl",
+      "converter": "decoder-layers-f32",
+      "version": 1,
+      "residency": "low"
+    }
+  ],
+  "verification": [
+    "ACEParameterProbe",
+    "ACEBackendTests",
+    "ACERealModelTests"
+  ],
+  "id": "ace-step-1.5-xl-sft-f32-no-lm",
+  "repository": "ACE-Step/acestep-v15-xl-sft",
+  "revision": "d06de46b4622f781cf07f4a013a67d591ca52819",
+  "offered": true
+}

@@ -1,11 +1,12 @@
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 
 /// One ACE request per process. The existing process bridge drains stdout, stderr and
 /// the child process before control returns; the MLX process lease remains held to release().
-public actor ExternalACEBackend: InferenceExecutionPlanning {
-    public nonisolated let descriptor = BackendDescriptor(
+public actor ACEEngine: ModelEngine {
+    static let descriptor = BackendDescriptor(
         id: "mlx.audio.ace15xl", version: "1", capabilities: [.audioGeneration])
     public nonisolated let executionCapability = AudioExecutionCapability(
         profile: .init(identifier: ACERequest.fixedProfile),
@@ -16,13 +17,24 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         operations: [.generate, .variation, .inpaint], noteControlFidelity: .unsupported,
         maximumSeed: UInt64(UInt32.max))
 
-    private let configuration: ACEBackendConfiguration
+    let configuration: ACEBackendConfiguration
     private var lease: UUID?
     private var executing = false
     private var releasing = false
     private var cleanupUnconfirmed = false
 
+    let converter: ACEConversion
+
     public init(configuration: ACEBackendConfiguration) throws {
+        try self.init(configuration: configuration, converter: ACEConversion(configuration: .init(
+            pythonExecutable: configuration.pythonExecutable,
+            providerScript: configuration.providerScript.deletingLastPathComponent().appendingPathComponent("d_ace_prepare.py"),
+            modelManifest: configuration.modelManifest, vendorDirectory: configuration.vendorDirectory,
+            accessBootstrapRoot: configuration.accessBootstrapRoot)))
+    }
+
+    init(configuration: ACEBackendConfiguration, converter: ACEConversion) throws {
+        self.converter = converter
         guard configuration.timeoutSeconds.isFinite, configuration.timeoutSeconds > 0,
               configuration.ssdTimeoutSeconds.isFinite, configuration.ssdTimeoutSeconds > 0,
               configuration.cancellationGraceSeconds.isFinite,
@@ -41,44 +53,11 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         return reference
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        try Task.checkCancellation()
-        try configuration.confirmDeployment?()
-        let inventory = try ACEModelInventory.inspect(request, configuration: configuration)
-        guard case .audio(let audio) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
-        }
-        try executionCapability.validateDuration(audio.durationSeconds)
-        return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes, confidence: .estimated)
-    }
-
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        let inventory = try ACEModelInventory.inspect(request, configuration: configuration)
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: inventory.files.map { $0.file.path })
-    }
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
-            strategyVersion: 1, modelIdentityToken: seal.token)]
-    }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .layered, plan.strategyVersion == 1,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved model or execution plan changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ task: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let request = InferenceRequest(id: task.id, model: task.model,
+                                       input: .audio(try Self.audio(task.invocation)),
+                                       memoryBudgetBytes: task.memoryBudgetBytes)
         guard !executing, !releasing, lease == nil else {
             throw InferenceFailure.backendFailed("ACE requires release of the preceding run.")
         }
@@ -87,12 +66,10 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         try Task.checkCancellation()
         try configuration.confirmDeployment?()
         let inventory = try ACEModelInventory.inspect(request, configuration: configuration)
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.files.map { $0.file.path }).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed before loading.")
-            }
+        guard inventory.estimatedPeakBytes <= task.memoryBudgetBytes else {
+            throw InferenceFailure.invalidResourceEstimate
         }
+        try Self.verifyBinding(task, inventory: inventory)
         guard case .audio(let audio) = request.input, let ace = audio.ace else {
             throw InferenceFailure.invalidRequest("ACE typed request is absent.")
         }
@@ -101,13 +78,9 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         let token = UUID()
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
-        if let expectedPlan {
-            guard try ModelExecutionSeal.capture(request.model, backend: descriptor,
-                names: inventory.files.map { $0.file.path }).token == expectedPlan.modelIdentityToken else {
-                throw InferenceFailure.inputIntegrityChanged("Approved model files changed while waiting for compute.")
-            }
-        }
-        let run = try Self.makeRunDirectory(root: configuration.artifactDirectory, requestID: request.id)
+        try Self.verifyBinding(task, inventory: inventory)
+        let run = try Self.makeRunDirectory(root: configuration.artifactDirectory, requestID: request.id,
+            reserved: task.invocation.reservedTaskName(under: configuration.artifactDirectory, owner: task.id))
         let job = run.appendingPathComponent("job", isDirectory: true)
         let jobIdentity = try EngineReportCommit.captureJobIdentity(job)
         let source = audio.source
@@ -139,7 +112,6 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
             }
             let expectation = try ACEMetadataExpectation(requestData: requestData, audio: audio)
             let requestURL = run.appendingPathComponent("request.json")
-            try AudioFileSystem.writeExclusive(requestData, to: requestURL)
             let cache = run.appendingPathComponent("cache", isDirectory: true)
             let temporary = run.appendingPathComponent("tmp", isDirectory: true)
             let environment = [
@@ -151,36 +123,37 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
                 "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                 "HF_DATASETS_OFFLINE": "1", "TOKENIZERS_PARALLELISM": "false",
             ]
-            var arguments = ["-B", configuration.providerScript.path,
-                             "--request", requestURL.path,
-                             "--job-directory", job.path,
-                             "--model-directory", inventory.root.path,
-                             "--manifest", configuration.modelManifest.path,
-                             "--vendor-directory", configuration.vendorDirectory.path]
+            var paths = ["runID": request.id.uuidString.lowercased(),
+                         "requestJSON": String(decoding: requestData, as: UTF8.self),
+                         "request": requestURL.path, "job_directory": job.path,
+                         "model_directory": inventory.root.path,
+                         "manifest": configuration.modelManifest.path,
+                         "vendor_directory": configuration.vendorDirectory.path]
             var accessDirectories = [inventory.root, configuration.vendorDirectory, run]
             if ace.loadingStrategy == .ssdLayered {
                 let prepared = inventory.root.appendingPathComponent("D-ACE-F32-v1", isDirectory: true)
                 try AudioFileSystem.validateDirectory(prepared, label: "Prepared ACE model files")
-                arguments += ["--prepared-directory", prepared.path]
+                paths["prepared_directory"] = prepared.path
                 accessDirectories.append(prepared)
             }
             let access: AudioProviderAccess?
             if let bootstrap = configuration.accessBootstrapRoot {
                 access = try AudioProviderAccess.prepare(root: bootstrap, runID: request.id,
                     directories: accessDirectories)
-                arguments += ["--access-manifest", access!.manifest.path,
-                              "--access-run-id", request.id.uuidString.lowercased()]
+                paths["access_manifest"] = access!.manifest.path
+                paths["access_run_id"] = request.id.uuidString.lowercased()
             } else { access = nil }
             let terminal: AudioProviderResult
             do {
                 try configuration.confirmDeployment?()
-                let process = AudioProviderProcess(executable: configuration.pythonExecutable,
-                    arguments: arguments, environment: environment,
-                    currentDirectory: access?.directory ?? run,
-                    timeoutSeconds: ace.loadingStrategy == .ssdLayered ? configuration.ssdTimeoutSeconds : configuration.timeoutSeconds,
-                    cancellationGraceSeconds: configuration.cancellationGraceSeconds)
+                let process = try SubprocessModelEngine(interpreter: configuration.pythonExecutable,
+                    host: SubprocessModelEngine.signedHost(), implementation: configuration.providerScript,
+                    workspace: access?.directory ?? run, environment: environment,
+                    timeout: ace.loadingStrategy == .ssdLayered ? configuration.ssdTimeoutSeconds : configuration.timeoutSeconds,
+                    grace: configuration.cancellationGraceSeconds)
                 providerStarted = true
-                terminal = try await process.run(runID: request.id, emit: emit)
+                let data: String = try await process.call("run", declaration, paths, record: requestURL, emit)
+                terminal = try AudioProviderProtocol.parseResultSnapshot(Data(data.utf8), runID: request.id)
             } catch {
                 let stoppedError = error
                 if case InferenceFailure.resourceCleanupUnconfirmed = stoppedError {
@@ -197,7 +170,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
                 throw stoppedError
             }
             try Self.finishStopped(access: access, confirmation: configuration.confirmDeployment)
-            try await Self.verifyStopped(originals, inventory: inventory)
+            try await Self.verifyStopped(originals, task: task, inventory: inventory)
             let recordURL = EngineReportCommit.observedURL(job: job, accessConfigured: access != nil)
             let (recordData, recordIdentity) = try AudioFileSystem.readRegularFile(
                 recordURL, label: "ACE pending result", maximumBytes: 2 * 1024 * 1024)
@@ -243,7 +216,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
                 cleanupUnconfirmed = true
                 throw stoppedError
             }
-            do { try await Self.verifyStopped(originals, inventory: inventory) }
+            do { try await Self.verifyStopped(originals, task: task, inventory: inventory) }
             catch let verification as InferenceFailure {
                 if case .invalidRequest = verification {
                     throw InferenceFailure.inputIntegrityChanged(
@@ -277,10 +250,11 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
 
     /// A detached read-only audit has its own cancellation state. It must complete after
     /// the process bridge drains, including when the caller task was cancelled.
-    private static func verifyStopped(_ references: [AudioSourceReference],
+    private static func verifyStopped(_ references: [AudioSourceReference], task: EngineJob,
                                       inventory: ACEModelInventory) async throws {
         try await Task.detached(priority: .utility) {
             try Self.verify(references)
+            try Self.verifyBinding(task, inventory: inventory)
             try inventory.confirmUnchanged()
         }.value
     }
@@ -299,10 +273,10 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
     }
 
 
-    private static func makeRunDirectory(root: URL, requestID: UUID) throws -> URL {
+    private static func makeRunDirectory(root: URL, requestID: UUID, reserved: String?) throws -> URL {
         let rootFD = try AudioFileSystem.openDirectory(root, label: "ACE artifact directory")
         defer { Darwin.close(rootFD) }
-        let name = requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased()
+        let name = reserved ?? (requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased())
         guard Darwin.mkdirat(rootFD, name, 0o700) == 0 else {
             throw InferenceFailure.backendFailed("Cannot create private ACE run directory.")
         }
@@ -333,7 +307,7 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         return try metadata["effectiveFrames"]!.requiredInteger(context: "ACE effective frames")
     }
 
-    private struct FrozenRequest: Encodable {
+    struct FrozenRequest: Encodable {
         let schemaVersion = 1
         let runID: String
         let operation: AudioOperation

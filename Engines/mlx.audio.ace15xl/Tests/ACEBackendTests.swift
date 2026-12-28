@@ -6,6 +6,39 @@ import Testing
 
 @Suite("ACE pinned inventory and stopped-process audit", .serialized)
 struct ACEBackendTests {
+    @Test("Declared conversion returns only a complete staged component and never overwrites it")
+    func stagedPreparation() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let target = fixture.artifacts.appendingPathComponent("converted")
+        let action = try ACEModelPreparation(configuration: .init(
+            pythonExecutable: fixture.configuration().pythonExecutable, providerScript: fixture.provider,
+            modelManifest: fixture.manifest, vendorDirectory: fixture.vendor, timeoutSeconds: 10))
+        let program = """
+            import pathlib
+            def prepare(declaration, payload, emit):
+                dest = pathlib.Path(payload['destination'])
+                dest.mkdir()
+                for path in ['manifest.json', 'resident.safetensors'] + ['layer-%03d.safetensors' % i for i in range(32)]:
+                    (dest / path).write_bytes(b'fixture')
+                return True
+            def release(): pass
+            """
+        try Data(program.utf8).write(to: fixture.provider)
+        try await action.prepare(source: fixture.model, destination: target)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).count == 34)
+        #expect(!FileManager.default.fileExists(atPath: fixture.model.appendingPathComponent("D-ACE-F32-v1").path))
+        await #expect(throws: InferenceFailure.self) {
+            try await action.prepare(source: fixture.model, destination: target)
+        }
+        let partial = fixture.artifacts.appendingPathComponent("partial")
+        try Data(program.replacingOccurrences(of: "range(32)", with: "range(31)").utf8).write(to: fixture.provider)
+        await #expect(throws: InferenceFailure.self) {
+            try await action.prepare(source: fixture.model, destination: partial)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).count == 34)
+    }
+
     @Test("Header estimate rejects overflow and changed files without a trap")
     func layeredHeaderSafety() throws {
         let fixture = try Fixture(); defer { fixture.remove() }
@@ -250,21 +283,22 @@ struct ACEBackendTests {
         let marker = Data(fixture.marker.path.utf8).base64EncodedString()
         let script = """
             import base64,json,sys,time,signal,urllib.parse
-            a=sys.argv;r=json.load(open(a[a.index('--request')+1]))
-            def terminal(*_):
-                if '\(mode)' != 'configuration':
-                    p=urllib.parse.unquote(urllib.parse.urlsplit(r['source']['url']).path)
-                    with open(p,'r+b') as f:
-                        f.seek(-1,2);f.write(b'\\x01');f.flush()
-                kind='configuration' if '\(mode)' == 'configuration' else 'inputMutation'
-                print(json.dumps({'schemaVersion':1,'type':'error','runID':r['runID'],
-                      'kind':kind,'message':'controlled private-view verification cause'}),flush=True)
-                sys.exit(2)
-            signal.signal(signal.SIGTERM, terminal)
-            open(base64.b64decode('\(marker)').decode(),'wb').write(b'1')
-            if '\(mode)'.startswith('cancelledMutation'):
-                while True: time.sleep(0.02)
-            terminal()
+            from d_engine import EngineFault
+            def release(): pass
+            def run(spec,payload,emit):
+                r=json.loads(payload['requestJSON'])
+                def terminal(*_):
+                    if '\(mode)' != 'configuration':
+                        p=urllib.parse.unquote(urllib.parse.urlsplit(r['source']['url']).path)
+                        with open(p,'r+b') as f:
+                            f.seek(-1,2);f.write(b'\\x01');f.flush()
+                    kind='execution' if '\(mode)' == 'configuration' else 'inputIntegrityChanged'
+                    raise EngineFault(kind,'controlled private-view verification cause')
+                signal.signal(signal.SIGTERM, terminal)
+                open(base64.b64decode('\(marker)').decode(),'wb').write(b'1')
+                if '\(mode)'.startswith('cancelledMutation'):
+                    while True: time.sleep(0.02)
+                terminal()
             """
         try Data(script.utf8).write(to: fixture.provider)
         let markerURL = fixture.marker
@@ -340,6 +374,21 @@ struct ACEBackendTests {
                 let raw: Data
                 if path.hasSuffix("model.safetensors.index.json") {
                     raw = Data(#"{"metadata":{"total_size":4},"weight_map":{"a":"model-00001-of-00004.safetensors","b":"model-00002-of-00004.safetensors","c":"model-00003-of-00004.safetensors","d":"model-00004-of-00004.safetensors"}}"#.utf8)
+                } else if path.hasSuffix(".safetensors") {
+                    let count = role == "xl" ? 8 : 1
+                    let shard = Int(path.split(separator: "-").dropLast(2).last ?? "1") ?? 1
+                    var tensors: [String: Any] = [:]
+                    for i in 0..<count {
+                        let key = role == "xl" ? "decoder.layers.\((shard - 1) * count + i).weight" : "weight"
+                        tensors[key] = ["dtype": "F32", "shape": [1], "data_offsets": [i * 4, i * 4 + 4]]
+                    }
+                    var header = try JSONSerialization.data(withJSONObject: tensors, options: [.sortedKeys])
+                    while !header.count.isMultiple(of: 8) { header.append(32) }
+                    var data = Data()
+                    data.appendLE(UInt64(header.count))
+                    data.append(header)
+                    data.append(Data(repeating: 0, count: 4 * count))
+                    raw = data
                 } else { raw = Data(("fixture " + path).utf8) }
                 files.append(try write(raw, at: model, path: path, role: role))
             }
@@ -375,23 +424,21 @@ struct ACEBackendTests {
             let markerToken = Data(marker.path.utf8).base64EncodedString()
             let script = sleepUntilCancelled ? """
                 import base64,json,sys,time
-                a=sys.argv
-                r=json.load(open(a[a.index('--request')+1]))
-                open(base64.b64decode('\(markerToken)').decode(),'wb').write(b'1')
-                print(json.dumps({'schemaVersion':1,'type':'progress','runID':r['runID'],
-                                  'phase':'denoising','completed':0,'total':1}),flush=True)
-                while True: time.sleep(1)
+                def release(): pass
+                def run(spec,payload,emit):
+                    open(base64.b64decode('\(markerToken)').decode(),'wb').write(b'1')
+                    emit({'progress':{'completed':0,'total':1}})
+                    while True: time.sleep(1)
                 """ : mutateSource ? """
-                import json,sys,urllib.parse
-                a=sys.argv
-                r=json.load(open(a[a.index('--request')+1]))
-                p=urllib.parse.urlsplit(r['requestedSource']).path
-                with open(p,'r+b') as f:
-                    f.seek(-1,2);f.write(b'\\x01');f.flush()
-                print(json.dumps({'schemaVersion':1,'type':'error','runID':r['runID'],
-                                  'kind':'engine','message':'fake child failed'}),flush=True)
-                sys.exit(2)
-                """ : "raise SystemExit(2)\n"
+                import json,urllib.parse
+                def release(): pass
+                def run(spec,payload,emit):
+                    r=json.loads(payload['requestJSON'])
+                    p=urllib.parse.unquote(urllib.parse.urlsplit(r['requestedSource']).path)
+                    with open(p,'r+b') as f:
+                        f.seek(-1,2);f.write(b'\\x01');f.flush()
+                    raise ValueError('fake child failed')
+                """ : "def release(): pass\ndef run(*_): raise ValueError('failure')\n"
             try Data(script.utf8).write(to: provider)
         }
 

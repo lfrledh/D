@@ -1,0 +1,11 @@
+{
+  "id": "mlx.audio.ace15xl",
+  "version": 1,
+  "mode": "subprocess",
+  "tasks": [
+    "music.generate"
+  ],
+  "converters": {
+    "decoder-layers-f32": 1
+  }
+}

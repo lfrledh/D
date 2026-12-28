@@ -22,7 +22,8 @@ struct ACERealModelTests {
         let reference = AudioSourceReference(url: source, sha256: sha, frameCount: 288_000,
                                              sampleRate: 48_000, channels: 2)
         let backend = try ExternalACEBackend(configuration: .init(
-            pythonExecutable: engine.appendingPathComponent("python/bin/python3"),
+            pythonExecutable: env["D_TEST_ACE_INTERPRETER"].map { URL(fileURLWithPath: $0) }
+                ?? engine.appendingPathComponent("python/bin/python3"),
             providerScript: engine.appendingPathComponent("provider/d_audio_ace_backend.py"),
             vendorDirectory: engine.appendingPathComponent("vendor"),
             modelManifest: engine.appendingPathComponent("model-manifests/ace-xl-sft.json"),
