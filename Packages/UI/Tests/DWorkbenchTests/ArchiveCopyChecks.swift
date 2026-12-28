@@ -1,3 +1,4 @@
+import DInference
 import Darwin
 import Foundation
 import Testing
@@ -120,6 +121,96 @@ struct ArchiveCopyChecks {
             } catch {
                 Issue.record("Archive \(tag) stopped with \(String(describing: type(of: error)))")
             }
+        }
+    }
+
+    /// Keep an unavailable model binding in place and execute only the
+    /// independently recorded, model-free input. No fallback to generation.
+    @MainActor
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_ARCHIVE_COPIES"] != nil))
+    func rerunArchivedInputWithoutResolvingAnInstallation() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let temp = URL(fileURLWithPath: try #require(env["D_TEST_TEMP_DIR"]), isDirectory: true)
+        let name = try #require(env["D_TEST_ARCHIVE_COPIES"])
+        try #require(name.range(of: #"^s5-copy[0-9]+$"#, options: .regularExpression) != nil)
+        let copies = temp.appendingPathComponent(name, isDirectory: true)
+        let inventory = try JSONDecoder().decode([String: Original].self,
+            from: Data(contentsOf: copies.appendingPathComponent("scope.json")))
+        var completed = Set<String>()
+        for tag in inventory.keys.sorted() where tag.range(of: #"^qa[0-9]+$"#, options: .regularExpression) != nil {
+            let original = try #require(inventory[tag])
+            let dir = temp.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let root = dir.appendingPathComponent("rerun.dproject")
+            try FileManager.default.copyItem(at: copies.appendingPathComponent(tag + ".dproject"), to: root)
+            let source = copies.appendingPathComponent(tag + ".dproject/project.json")
+            let bytes = try Data(contentsOf: root.appendingPathComponent("project.json"))
+            try #require(AssetLocationFiles.hash(bytes) == original.original)
+            let store = try await ProjectStore.open(at: root)
+            guard let archive = try await store.workflowState().archive,
+                  let old = archive.runs.last,
+                  let call = old.planCheckpoint?.records.first(where: {
+                      $0.step.node.operationID == "d.text.input" && $0.step.status == .completed &&
+                      $0.step.inputs.isEmpty && $0.step.inputsBound == true && !$0.step.outputs.isEmpty
+                  }) else {
+                print("no independent recorded input \(tag)")
+                try await store.close()
+                continue
+            }
+            let engine = LocalOnly()
+            let session = WorkbenchSession(engine: engine, backendID: "archive.local",
+                status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+                shutdown: {}, cleanup: {}, validateModel: { _ in throw DIssue("No model allowed") })
+            let services = WorkflowServices(store: store, session: session, resolveModel: { _, _ in
+                Issue.record("Archived local call attempted model resolution")
+                throw DIssue("No model allowed")
+            })
+            let controller = WorkflowController(services: services)
+            await controller.load()
+            try #require(controller.runs == archive.runs && !controller.hasPendingSaves)
+            try #require(controller.canRerunCall(call))
+            let ref = WorkflowCallReference(address: call.address, stepID: call.step.id)
+            await controller.rerunCall(ref)
+            try #require(controller.errorMessage == nil && !controller.hasPendingSaves)
+            try #require(controller.runs.count == archive.runs.count + 1)
+            try #require(Array(controller.runs.dropLast()) == archive.runs)
+            let derived = try #require(controller.runs.last)
+            try #require(derived.scope?.originCall == ref && derived.id != old.id && derived.status == .completed)
+            try #require(derived.steps.count == 1 && derived.steps[0].id != call.step.id)
+            let parent = try #require(call.step.outputs["output"]?.asset)
+            let copy = try #require(derived.steps[0].outputs["output"]?.asset)
+            let text = try #require(call.step.node.parameters["text"]?.string)
+            try #require(copy.assetID != parent.assetID)
+            for ref in [parent, copy] {
+                let data = try await store.workflowData(ref)
+                try #require(data == Data(text.utf8))
+            }
+            try await controller.close()
+            try await store.close()
+            try #require(await engine.submissions == 0)
+            let again = try await ProjectStore.open(at: root)
+            let saved = try #require(try await again.workflowState().archive)
+            try #require(saved.runs == archive.runs + [derived])
+            try #require((saved.batchStages ?? []) == (archive.batchStages ?? []))
+            for ref in [parent, copy] {
+                let data = try await again.workflowData(ref)
+                try #require(data == Data(text.utf8))
+            }
+            try await again.close()
+            let pristine = try Data(contentsOf: source)
+            try #require(bytes == pristine)
+            print("replayed local input \(tag) · archive v\(original.v)")
+            completed.insert(tag)
+        }
+        try #require(completed == Set(["qa18", "qa20", "qa21"]))
+    }
+
+    private actor LocalOnly: InferenceEngine {
+        private(set) var submissions = 0
+        func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
+            submissions += 1
+            throw DIssue("No model allowed")
         }
     }
 }
