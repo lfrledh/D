@@ -16,6 +16,16 @@ public struct AudioSourceReference: Codable, Sendable, Equatable {
         self.url = url; self.sha256 = sha256; self.frameCount = frameCount
         self.sampleRate = sampleRate; self.channels = channels
     }
+
+    public func validate() throws {
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              url.host == nil || url.host == "" || url.host == "localhost",
+              frameCount > 0, sampleRate > 0, channels > 0,
+              sha256.utf8.count == 64,
+              sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw InferenceFailure.invalidRequest("Invalid audio source reference.")
+        }
+    }
 }
 
 /// Half-open source-frame interval; it is never a byte or latent offset.
@@ -176,15 +186,7 @@ public struct AudioRequest: Codable, Sendable, Equatable {
               diffusion.strength > 0, diffusion.strength <= 1 else {
             throw InferenceFailure.invalidRequest("Invalid audio diffusion parameters.")
         }
-        if let source {
-            guard source.url.isFileURL, source.url.path.hasPrefix("/"),
-                  source.url.host == nil || source.url.host == "" || source.url.host == "localhost",
-                  source.frameCount > 0, source.sampleRate > 0, source.channels > 0,
-                  source.sha256.utf8.count == 64,
-                  source.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-                throw InferenceFailure.invalidRequest("Invalid audio source reference.")
-            }
-        }
+        try source?.validate()
         switch operation {
         case .generate:
             guard source == nil, editRegion == nil, diffusion.strength == 1 else {

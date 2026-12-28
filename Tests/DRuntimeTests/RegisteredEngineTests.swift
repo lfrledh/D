@@ -170,6 +170,50 @@ private struct Fixture {
         }
     }
 
+    @Test func frozenMediaPreservesIdentityAndClock() throws {
+        let file = URL(fileURLWithPath: "/isolated/record")
+        func build(_ task: EngineTask, port: String, input: EngineInputValue) throws -> EngineInvocation {
+            let spec = try definition(task, model: "fixture", engine: "local") {
+                $0.replacingOccurrences(of: #""inputs":{"#, with: #""inputs":{"\#(port)":{"required":true},"#)
+            }
+            try spec.validate(engines: ["local": 2], keys: keys)
+            return try spec.invocation(for: task, inputs: ["prompt": [.text("a")], port: [input]],
+                                       parameters: [:], outputDirectory: file.deletingLastPathComponent())
+        }
+        let frame = EngineInputValue.frame(.init(url: file, width: 32, height: 16, byteCount: 104, contentSHA256: digest))
+        let audio = EngineInputValue.audioSource(.init(url: file, sha256: digest, frameCount: 128, sampleRate: 44_100, channels: 2))
+        for (task, port, input) in [(EngineTask.video, "firstFrame", frame), (.video, "lastFrame", frame),
+                                    (.music, "referenceAudio", audio), (.music, "sourceAudio", audio)] {
+            let command = try build(task, port: port, input: input)
+            let read = try JSONDecoder().decode(EngineInvocation.self, from: JSONEncoder().encode(command))
+            #expect(read.inputs[port] == [input])
+            #expect(throws: InferenceFailure.self) {
+                try build(task, port: port, input: .file(url: file, sha256: digest))
+            }
+        }
+        #expect(throws: InferenceFailure.self) { try build(.video, port: "firstFrame", input: audio) }
+        #expect(throws: InferenceFailure.self) { try build(.music, port: "sourceAudio", input: frame) }
+        #expect(throws: InferenceFailure.self) {
+            try build(.video, port: "lastFrame", input: .frame(.init(url: file, width: 1, height: 1, byteCount: 0, contentSHA256: digest)))
+        }
+        #expect(throws: InferenceFailure.self) {
+            try build(.music, port: "referenceAudio", input: .audioSource(.init(url: file, sha256: digest, frameCount: 2, sampleRate: 0, channels: 2)))
+        }
+    }
+
+    @Test func preparedIdentityPinsOneRecipeAndOneRevision() throws {
+        func make(_ prefix: String, extra: String = "") throws -> EngineDeclaration {
+            let value = try definition(.video, model: "prepared", engine: "host") {
+                $0.replacingOccurrences(of: #""files":"#, with: #""executionNamespace":"\#(prefix)",\#(extra)"files":"#)
+            }
+            try value.validate(engines: ["host": 2], keys: keys)
+            return value
+        }
+        #expect(try make("variant-1").executionRevision == "variant-1@" + revision)
+        #expect(throws: InferenceFailure.self) { try make("escape@fake") }
+        #expect(throws: InferenceFailure.self) { try make("variant", extra: #""executionArtifact":"data","#) }
+    }
+
     @Test func executionIdentityMustPinAnExistingFile() throws {
         func artifact(_ name: String) throws -> EngineDeclaration {
             try definition(.pitch, model: "sample", engine: "native") {

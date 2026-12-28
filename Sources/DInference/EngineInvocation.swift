@@ -9,6 +9,8 @@ public enum EngineInputValue: Codable, Sendable, Equatable {
     case tool(TextToolDefinition)
     case analysis(PitchAnalysisRequest)
     case rgb(ImageReference)
+    case frame(VideoFrameReference)
+    case audioSource(AudioSourceReference)
     case file(url: URL, sha256: String)
 
     fileprivate func check(port: String) throws {
@@ -16,11 +18,12 @@ public enum EngineInputValue: Codable, Sendable, Equatable {
         case (let key, .text) where ["prompt", "lyrics", "text", "notes", "chords"].contains(key): break
         case ("audio", .analysis(let source)): try source.validate()
         case ("references", .rgb(let source)): try source.validate()
+        case ("firstFrame", .frame(let frame)), ("lastFrame", .frame(let frame)): try frame.validate()
+        case ("sourceAudio", .audioSource(let source)), ("referenceAudio", .audioSource(let source)): try source.validate()
         case ("images", .image(let source)): try source.validate()
         case ("videos", .video(let source)): try source.validate()
         case ("messages", .message), ("tools", .tool): break
-        case (let key, .file(let url, let digest)) where ["references", "images", "videos", "files", "firstFrame",
-            "lastFrame", "audio", "sourceAudio", "referenceAudio"].contains(key):
+        case (let key, .file(let url, let digest)) where ["references", "images", "videos", "files", "audio"].contains(key):
             try requireModel(url.isFileURL && url.path.hasPrefix("/") && digest.utf8.count == 64
                 && EngineDeclaration.pin(digest), port)
         default: throw InferenceFailure.invalidRequest("Invalid input: \(port)")

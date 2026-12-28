@@ -59,7 +59,11 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     /// Source revision is a download pin. Some installed formats instead
     /// use the content digest of a particular required file at execution.
     public let executionArtifact: String?
+    /// Optional signed namespace for prepared packages that identify one
+    /// particular execution recipe at the same upstream revision.
+    public let executionNamespace: String?
     public var executionRevision: String {
+        if let executionNamespace { return executionNamespace + "@" + revision }
         guard let executionArtifact else { return revision }
         return files.first { $0.path == executionArtifact }?.sha256 ?? ""
     }
@@ -78,6 +82,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
         try requireModel(!repository.isEmpty && Self.pin(revision)
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
+        if let executionNamespace {
+            try requireModel(Self.identifier(executionNamespace) && executionArtifact == nil, "execution namespace")
+        }
         if let executionArtifact {
             try requireModel(files.contains { $0.path == executionArtifact && $0.digestAlgorithm != .gitBlobSHA1 },
                              "missing execution identity")
