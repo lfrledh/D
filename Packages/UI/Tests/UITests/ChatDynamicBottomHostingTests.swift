@@ -252,21 +252,31 @@ import XCTest
         await chat.waitForCompletion()
         XCTAssertTrue(chat.selectedSession?.attempts.last?.status == .completed)
         XCTAssertTrue(chat.selectedSession?.attempts.last?.rawText == final)
+        let clock = ContinuousClock()
+        let completedAt = clock.now
         host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(150))
+        let leaf = try XCTUnwrap(chat.selectedSession?.selectedLeafID)
         if firstTurn {
-            let leaf = try XCTUnwrap(chat.selectedSession?.selectedLeafID)
-            for _ in 0..<2 {
+            // These fixed observation times test a transient blank. Never
+            // postpone a sample until the body is visible.
+            for ms in [150, 550] {
+                try await clock.sleep(until: completedAt + .milliseconds(ms))
                 let viewport = try XCTUnwrap(frames["transcript"])
                 let row = try XCTUnwrap(frames["glass-chat-message-\(leaf.uuidString)"])
                 let body = try XCTUnwrap(frames["original-version-\(leaf.uuidString)"])
                 XCTAssertGreaterThan(row.intersection(viewport).height, 12)
                 XCTAssertGreaterThan(body.intersection(viewport).height, 50)
-                try await Task.sleep(for: .milliseconds(400))
             }
             try await closeFixture()
             return
         }
+        // Away from the bottom a lazy list need not have mounted the last
+        // answer yet. Wait for the control that can actually reveal it.
+        try await host.waitForTestLayout {
+            frames["transcript"] != nil &&
+                (replay ? frames["message-\(leaf.uuidString)"] != nil : frames["bottom-button"] != nil)
+        }
+        print("D_DYNAMIC_BOTTOM before action, leaf mounted", frames["message-\(leaf.uuidString)"] != nil)
         let viewportBefore = try XCTUnwrap(frames["transcript"])
         let scrollCandidates = Self.descendants(host).compactMap { $0 as? NSScrollView }.filter {
             let frame = host.convert($0.bounds, from: $0)
@@ -319,13 +329,20 @@ import XCTest
                 "Bottom event not delivered")
             print("D_DYNAMIC_BOTTOM", "click returned")
         }
-        try await Task.sleep(for: .milliseconds(600))
-        // Sample a stable final layout, not independently cached rectangles from
-        // either side of an actor suspension. Never select the smallest distance.
+        // Sample immediately and throughout the original settling interval.
+        // Keep the late observation window, so a short-lived match cannot pass.
+        let settleAt = clock.now + .milliseconds(600)
+        var mounted = false
+        repeat {
+            host.layoutSubtreeIfNeeded()
+            mounted = mounted || frames["message-\(leaf.uuidString)"] != nil
+            try await clock.sleep(until: min(settleAt, clock.now + .milliseconds(50)))
+        } while clock.now < settleAt
+        print("D_DYNAMIC_BOTTOM leaf during settling interval", mounted)
         var previousSample: [CGRect] = []
         var stableSamples = 0
         for _ in 0..<12 {
-            try await Task.sleep(for: .milliseconds(50))
+            try await clock.sleep(for: .milliseconds(50))
             host.layoutSubtreeIfNeeded()
             let id = try XCTUnwrap(chat.selectedSession?.messages.last?.id)
             let sample = [try XCTUnwrap(frames["message-" + id.uuidString]),

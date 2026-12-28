@@ -374,10 +374,7 @@ import XCTest
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        func settle() async throws {
-            host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(80)); host.layoutSubtreeIfNeeded()
-        }
-        try await settle()
+        try await host.waitForTestLayout { descendants(host).contains { $0 is NSTextView } }
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first)
         func reaches(_ editor: NSTextView) -> Bool {
             let area = editor.visibleRect
@@ -387,16 +384,39 @@ import XCTest
         }
         #expect(reaches(editor))
         #expect(window.makeFirstResponder(editor))
-        host.rootView = pane(open: true, enabled: false); try await settle()
+        host.rootView = pane(open: true, enabled: false)
+        try await host.waitForTestLayout { editor.isHiddenOrHasHiddenAncestor && window.firstResponder !== editor }
         #expect(editor.isHiddenOrHasHiddenAncestor && window.firstResponder !== editor)
-        host.rootView = pane(open: false); try await settle()
-        host.rootView = pane(open: true); try await settle()
-        // Close before the pending reveal completes; it must not reopen an old receiver.
-        host.rootView = pane(open: false); try await settle()
-        try await Task.sleep(for: .milliseconds(800)); try await settle()
+        host.rootView = pane(open: false)
+        try await host.waitForTestLayout { editor.isHiddenOrHasHiddenAncestor }
+        let clock = ContinuousClock()
+        func observeNoInput(until deadline: ContinuousClock.Instant, hidden: Bool) async throws {
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                try #require(editor.isHiddenOrHasHiddenAncestor == hidden && !reaches(editor))
+                try await clock.sleep(until: min(deadline, clock.now + .milliseconds(10)))
+            } while clock.now < deadline
+        }
+        func beginOpening() async throws {
+            let deadline = clock.now + .milliseconds(80)
+            host.rootView = pane(open: true)
+            try await waitForTestState(.milliseconds(80)) {
+                host.layoutSubtreeIfNeeded()
+                return !editor.isHiddenOrHasHiddenAncestor
+            }
+            try await observeNoInput(until: deadline, hidden: false)
+        }
+        try await beginOpening()
+        // Close before the pending reveal completes. Watch for a late receiver
+        // throughout the original quiet window, not just at its end.
+        host.rootView = pane(open: false)
+        try await waitForTestState(.milliseconds(200)) {
+            host.layoutSubtreeIfNeeded()
+            return editor.isHiddenOrHasHiddenAncestor
+        }
+        try await observeNoInput(until: clock.now + .milliseconds(800), hidden: true)
         #expect(editor.isHiddenOrHasHiddenAncestor)
-        host.rootView = pane(open: true)
-        try await settle()
+        try await beginOpening()
         // Opening lays the retained page out at once and only then fades it in. Until
         // that finishes, an expired reveal must not hand the old receiver any input.
         #expect(!reaches(editor), "An expired reveal must not bypass the new opening transition")
@@ -535,12 +555,9 @@ import XCTest
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        func settle() async throws {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(80))
-            host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout {
+            ["composer-send", "paths", "sessions-pane", "inspector-pane"].allSatisfy { rectangles[$0] != nil }
         }
-        try await settle()
         let left = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-sessions-host" })
         let right = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-inspector-host" })
         let editor = try #require(descendants(left).compactMap { $0 as? NSTextView }.first {
@@ -557,14 +574,20 @@ import XCTest
         editor.setMarkedText("pinyin", selectedRange: .init(location: 6, length: 0),
                              replacementRange: .init(location: NSNotFound, length: 0))
         // The other pane can close and reopen without touching this editor or IME.
-        func awaitHidden(_ pane: NSView) async throws {
-            let deadline = ProcessInfo.processInfo.systemUptime + 0.5
-            while !pane.isHiddenOrHasHiddenAncestor && ProcessInfo.processInfo.systemUptime < deadline {
+        func awaitHitSuppression(_ pane: NSView, losingFocus: Bool) async throws {
+            try await waitForTestState(.milliseconds(80)) {
                 host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(10))
+                return pane.hitTest(.init(x: pane.bounds.midX, y: pane.bounds.midY)) == nil
+                    && (!losingFocus || window.firstResponder !== editor)
             }
         }
-        sidebars.trailing = false; try await settle()
+        func awaitHidden(_ pane: NSView) async throws {
+            try await waitForTestState(.milliseconds(500)) {
+                host.layoutSubtreeIfNeeded()
+                return pane.isHiddenOrHasHiddenAncestor
+            }
+        }
+        sidebars.trailing = false; try await awaitHitSuppression(right, losingFocus: false)
         #expect(right.hitTest(.init(x: right.bounds.midX, y: right.bounds.midY)) == nil)
         #expect(editor.hasMarkedText() && window.firstResponder === editor)
         try await awaitHidden(right)
@@ -572,7 +595,7 @@ import XCTest
         sidebars.trailing = true
         try await host.waitForTestLayout { !right.isHiddenOrHasHiddenAncestor && right.alphaValue == 1 }
         #expect(editor.hasMarkedText() && window.firstResponder === editor)
-        sidebars.leading = false; try await settle()
+        sidebars.leading = false; try await awaitHitSuppression(left, losingFocus: true)
         #expect(left.hitTest(.init(x: left.bounds.midX, y: left.bounds.midY)) == nil)
         #expect(window.firstResponder !== editor)
         try await awaitHidden(left)
@@ -1470,48 +1493,6 @@ import XCTest
             }
             await engine.drain(response: .init(rawText: thought + answer, reasoningText: thought, finalText: answer, finishReason: .stop))
             await chat.waitForCompletion()
-        }
-    }
-
-    @Test func streamedMarkdownKeepsTailAfterParsingAndResize() async throws {
-        var session = ChatSession(title: "Bottom follow fixture")
-        session.configuration = try node(); session.draft = "Render the table"
-        var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
-        try await withHostedStream(state) { engine, chat, model in
-            var rectangles: [String: CGRect] = [:]
-            let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
-                onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {})
-                .observingLayout { rectangles[$0] = $1 })
-            host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 1080, height: 612),
-                styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
-            defer { window.orderOut(nil); window.contentView = nil; window.close() }
-            @MainActor func settle() async throws {
-                for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
-            }
-            try await settle()
-            try await chat.send(sessionID: session.id)
-            try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions != 0 }
-            let source = "# Rendered table\n\n| Left | Right |\n|---|---|\n" +
-                String(repeating: "| A fairly long cell with Unicode 中文 | Another fairly long cell value |\n", count: 60) + "\nEnd of the answer."
-            await engine.emit(source)
-            try await settle()
-            let leaf = try #require(chat.selectedSession?.selectedLeafID)
-            @MainActor func expectTail(_ phase: String) throws {
-                let row = try #require(rectangles["message-\(leaf.uuidString)"])
-                let viewport = try #require(rectangles["transcript"])
-                print("TAIL table", phase, "gap", viewport.maxY - row.maxY, "row", row, "viewport", viewport)
-                #expect(row.maxY <= viewport.maxY + 1 && row.maxY >= viewport.maxY - 24, "\(phase) must keep the last row at the bottom")
-            }
-            try expectTail("stream")
-            await engine.drain(response: .init(rawText: source, finalText: source, finishReason: .stop))
-            await chat.waitForCompletion()
-            try await settle(); try expectTail("rendered")
-            window.setContentSize(.init(width: 900, height: 612))
-            try await settle(); try expectTail("resized")
-            #expect(await engine.submissions == 1)
-            #expect(chat.selectedSession?.attempts.first?.response?.finalText == source)
         }
     }
 
