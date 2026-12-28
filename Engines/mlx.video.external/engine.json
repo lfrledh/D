@@ -1,0 +1,10 @@
+{
+  "id": "mlx.video.external",
+  "version": 1,
+  "implementationVersion": "1",
+  "mode": "subprocess",
+  "tasks": [
+    "video.generate"
+  ],
+  "converters": {}
+}

@@ -299,6 +299,8 @@ def copy_adapters(video, provider):
     source = video / "Adapters"
     shutil.copytree(source, provider, ignore=shutil.ignore_patterns(
         "*.patch", "*.pyc", "*.pyo", *core.SKIPPED_NAMES))
+    copy_file(Path(__file__).resolve().parents[3] / "Engines/mlx.video.external/Python/app_video_driver.py",
+              provider / "app_video_driver.py")
     for name in (*LTX_RAW_PATCHES, "h3-raw.json", "LTX-MIT-LICENSE.txt"):
         path = Path("Patches") / name
         if core._sha256(source / path) != core._sha256(provider / path):

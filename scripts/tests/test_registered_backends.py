@@ -14,7 +14,7 @@ class RegisteredBackends(unittest.TestCase):
     def test_r51_runtime_reservations_and_factory_names(self):
         engines = compiler["RESERVED_BACKEND_IDS"]
         self.assertIsInstance(engines, frozenset)
-        self.assertEqual(len(engines), 13)
+        self.assertEqual(len(engines), 14)
         self.assertLessEqual({"mlx.text", "mlx.vlm.qwen35", "mlx.image.flux2-klein"}, engines)
         self.assertIn("qwen2", compiler["FACTORIES"])
         # Compare against actual backend declarations, not a second list of IDs.
@@ -32,6 +32,7 @@ class RegisteredBackends(unittest.TestCase):
                     declared.extend(re.findall(r'static let id = "([^"]+)"', swift))
             self.assertEqual(declared, [identity], package)
             self.assertNotIn(identity, fixed)
+            self.assertIn(identity, compiler["RESERVED_MODULE_BACKEND_IDS"])
             fixed.add(identity)
         catalog = json.loads((root / compiler["CATALOG"]).read_text())
         external = {"local.video." + item["workflowIdentity"][6:].split("@")[0]

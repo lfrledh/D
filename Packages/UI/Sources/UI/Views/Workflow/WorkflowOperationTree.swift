@@ -60,18 +60,15 @@ struct WorkflowOperationTree: Identifiable {
                 case .audio: workspaceText(language, "audio")
                 }
                 // Group by stable adapter identity, never by translated display text.
-                var families = ["text.generate/1": "Qwen2.5",
+                let families = ["text.generate/1": "Qwen2.5",
                     WorkflowModelRoutes.qwen35: "Qwen3.5", WorkflowModelRoutes.qwen38: "Qwen3.8",
                     "verified512/1": "FLUX.2 Klein", "d.image.generate": "FLUX.2 Klein",
                     WorkflowModelRoutes.fluxDev: "FLUX.2 Dev",
                     "audio.sa3.diffusion.generate": "Stable Audio 3",
                     "audio.pitch.analyze": "SwiftF0", "audio.singing.qixuan": "Qixuan",
                     "video.generate/1": "Wan 2.1", WorkflowModelRoutes.ace: "ACE-Step 1.5"]
-                for profile in ExternalVideoExecutionProfile.allCases {
-                    families[WorkflowVideoRecipe(profile: profile).operationID] = profile == .h3BF16Full ? "h3.c" : "ltx-2-mlx"
-                }
                 let family = descriptor.operations.first.flatMap { families[$0.id] }
-                    ?? ModelNodeCatalog.declaredFamily(for: descriptor.id) ?? descriptor.id
+                    ?? ModelNodeCatalog.declaredFamily(for: descriptor.id, operationID: descriptor.operations.first?.id) ?? descriptor.id
                 return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, family)]
             }
             if entry.item.kind == .tool { return [("custom", workspaceText(language, "custom"))] }

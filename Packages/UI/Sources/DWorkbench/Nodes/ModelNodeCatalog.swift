@@ -27,8 +27,12 @@ public enum ModelNodeCatalog {
         return profile == WorkflowMusicOperations.musicID ? musicDetails(model) : nil
     }
 
-    public static func declaredFamily(for id: String) -> String? {
-        DeclaredModel.supplied.first(where: { $0.id == id })?.display.family
+    public static func declaredFamily(for id: String, operationID: String? = nil) -> String? {
+        if let exact = DeclaredModel.supplied.first(where: { $0.id == id }) { return exact.display.family }
+        guard let operationID, let entries = try? FrozenModelCatalog.entries() else { return nil }
+        let ids = Set(entries.filter { $0.workflowProfileID == operationID }.map(\.id))
+        let groups = Set(DeclaredModel.supplied.filter { ids.contains($0.id) }.map(\.display.family))
+        return groups.count == 1 ? groups.first : nil
     }
 
     private static func textDetails(_ model: EngineDeclaration, id: String,

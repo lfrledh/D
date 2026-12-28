@@ -6,7 +6,7 @@ Only the parent-issued task directory may receive outputs and diagnostics.
 
 from __future__ import annotations
 
-import argparse
+from types import SimpleNamespace
 from contextlib import contextmanager, redirect_stdout
 import hashlib
 import json
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import uuid
 
 
@@ -45,6 +46,76 @@ MAX_LOG = 4 * 1024 * 1024
 # At most one line per step of the validated request, plus one for decoding.
 # Swift accepts positive machine integers. LTX has no H3-style 1000-step cap.
 MAX_PROGRESS_STEPS = sys.maxsize
+
+
+@contextmanager
+def _report_steps(run, steps, emit):
+    """Translate a native child's private append-only steps to the host stream.
+    A malformed or incomplete line is never counted. No access outlives run.
+    """
+    if emit is None:
+        yield
+        return
+    done = threading.Event()
+    errors = []
+
+    def monitor():
+        fd = None
+        pending = b""
+        offset = completed = 0
+        try:
+            while True:
+                last = done.wait(.08)
+                if fd is None:
+                    try:
+                        fd = os.open(run / "progress.v1", os.O_RDONLY | os.O_CLOEXEC |
+                                     os.O_NONBLOCK | os.O_NOFOLLOW)
+                    except FileNotFoundError:
+                        if last:
+                            return
+                        continue
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                        not offset <= info.st_size <= 49 * (steps + 1)):
+                    return
+                while offset < info.st_size:
+                    data = os.read(fd, min(info.st_size - offset, 65536))
+                    if not data:
+                        return
+                    offset += len(data)
+                    lines = (pending + data).split(b"\n")
+                    pending = lines.pop()
+                    for line in lines:
+                        if completed < steps and line == f"step {completed + 1} {steps}".encode():
+                            completed += 1
+                            emit({"progress": {"completed": completed, "total": steps}})
+                        elif completed == steps and line == b"decoding":
+                            emit({"videoPhase": {"_0": {"decoding": {}}}})
+                            return
+                        else:
+                            return
+                    if len(pending) > 48:
+                        return
+                if last:
+                    return
+        except OSError:
+            # Loss of the optional progress channel never authorizes a result.
+            return
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+    thread = threading.Thread(target=monitor)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+    if errors:
+        raise errors[0]
 
 
 @contextmanager
@@ -314,10 +385,6 @@ def _file_access(args, run: Path, pack: Path):
     access = _lexical(args.access_manifest, "access manifest")
     if type(args.access_run_id) is not str or str(uuid.UUID(args.access_run_id)) != args.access_run_id:
         raise ValueError("Access run ID must be a canonical UUID")
-    # Deployment puts the helper beside this provider; repository tests use the
-    # reviewed audio helper at its existing location.
-    if not (Path(__file__).parent / "d_audio_access.py").is_file():
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Audio" / "Python"))
     from d_audio_access import acquire_file_access, AudioAccessError
     try:
         with acquire_file_access(access, run_id=args.access_run_id, allowed_paths=[pack, run]):
@@ -517,7 +584,7 @@ def _execute(request: dict, *, pack: Path, run: Path,
         "weight_loading": plan["provenance"]["weight_loading"]}
 
 
-def run(args) -> int:
+def _execute_packet(args, emit=None) -> int:
     """One already-owned App task. All acquired access stays live through children."""
     try:
         engine_timeout = args.engine_timeout_seconds
@@ -577,6 +644,9 @@ def run(args) -> int:
                 tempfile.tempdir = str(scratch)
                 request_snapshot = _read_snapshot(request_path, 1024 * 1024)
                 wire = _wire(request_snapshot[0])
+                if (wire["request"]["profile"] != args.expected_profile or
+                        request_snapshot[2] != args.request_digest):
+                    raise ValueError("Signed profile or request digest mismatch")
                 if args.access_run_id and args.access_run_id != wire["run_id"]:
                     raise ValueError("Access run ID differs from request run_id")
                 manifest_path = _physical(pack / MANIFEST_NAME, "pack manifest", kind="file")
@@ -598,9 +668,10 @@ def run(args) -> int:
                 os.chdir(run_dir)
                 try:
                     try:
-                        admission, source = _execute(request, pack=pack, run=run_dir,
-                                                     h3_engine=h3_engine, h3_shader=h3_shader,
-                                                     frames=frames, engine_timeout_seconds=engine_timeout)
+                        with _report_steps(run_dir, request["steps"], emit):
+                            admission, source = _execute(request, pack=pack, run=run_dir,
+                                                         h3_engine=h3_engine, h3_shader=h3_shader,
+                                                         frames=frames, engine_timeout_seconds=engine_timeout)
                         record.update(admission=admission, source=source)
                         from ltx_job import raw_outputs
                         outputs = raw_outputs(run_dir, request, h3=request["profile"] == H3,
@@ -634,22 +705,21 @@ def run(args) -> int:
         return 2
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("request", "pack"):
-        parser.add_argument("--" + name, required=True)
-    for name in ("h3-engine", "h3-shader", "access-manifest", "access-run-id"):
-        parser.add_argument("--" + name)
-    # The Swift parent remains the owner of the end-to-end deadline and process
-    # group. Avoid imposing a second, shorter fixed deadline on the H3 child.
-    parser.add_argument("--engine-timeout-seconds", type=float, default=7200)
-    args = parser.parse_args(argv)
-    try:
-        return run(args)
-    except Exception as error:
-        print(f"Video App driver rejected input: {type(error).__name__}: {str(error)[:2048]}", file=sys.stderr, flush=True)
-        return 2
+def run(declaration, payload, emit):
+    """Only the bundled d-engine/1 host dispatches a generation."""
+    args = SimpleNamespace(
+        request=payload["request"], pack=payload["pack"],
+        h3_engine=payload.get("h3Engine"), h3_shader=payload.get("h3Shader"),
+        access_manifest=payload.get("accessManifest"), access_run_id=payload.get("accessRunID"),
+        engine_timeout_seconds=payload["engineTimeout"], request_digest=payload["requestDigest"],
+        expected_profile=declaration["executionNamespace"])
+    if _execute_packet(args, emit) != 0:
+        raise RuntimeError("Video provider rejected or failed the job")
+    return args.request_digest
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def release():
+    # The access context and all native children have already drained. This
+    # process is single-use; the shared host waits for its exit before publish.
+    import gc
+    gc.collect()

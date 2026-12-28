@@ -22,6 +22,7 @@ import zlib
 
 ADAPTERS = Path(__file__).resolve().parents[1] / "Adapters"
 sys.path.insert(0, str(ADAPTERS))
+sys.path.insert(0, str(ADAPTERS.parents[2] / "Engines/mlx.video.external/Python"))
 import app_video_driver as driver
 
 
@@ -112,20 +113,23 @@ class AppVideoDriverTests(unittest.TestCase):
         (self.pack / driver.MANIFEST_NAME).write_bytes(raw_manifest)
         wire = {"schema_version": 1, "run_id": self.run_id,
                 "manifest_sha256": hashlib.sha256(raw_manifest).hexdigest(), "request": self.request}
-        (self.task / "request.json").write_bytes(json.dumps(wire, sort_keys=True).encode())
+        raw = json.dumps(wire, sort_keys=True).encode()
+        (self.task / "request.json").write_bytes(raw)
+        self.digest = hashlib.sha256(raw).hexdigest()
 
     def _args(self, *, h3=True):
         return types.SimpleNamespace(request=str(self.task / "request.json"), pack=str(self.pack),
             h3_engine=str(self.h3_engine) if h3 else None,
             h3_shader=str(self.shader) if h3 else None,
-            access_manifest=None, access_run_id=None, engine_timeout_seconds=7200)
+            access_manifest=None, access_run_id=None, engine_timeout_seconds=7200,
+            request_digest=self.digest, expected_profile=self.profile)
 
     def test_explicit_h3_budget_reaches_child_without_two_hour_clamp(self):
         args = self._args()
         args.engine_timeout_seconds = 43_200
         admission, shader = self._h3_patches()
         with admission, shader, mock.patch.object(driver, "_run_child", wraps=driver._run_child) as child:
-            self.assertEqual(driver.run(args), 0)
+            self.assertEqual(driver._execute_packet(args), 0)
         engine_calls = [call for call in child.call_args_list if call.args[1] == "engine"]
         self.assertEqual(len(engine_calls), 1)
         self.assertEqual(engine_calls[0].args[2], 43_200)
@@ -135,7 +139,7 @@ class AppVideoDriverTests(unittest.TestCase):
             with self.subTest(value=value), mock.patch.object(driver, "_execute") as execute:
                 args = self._args()
                 args.engine_timeout_seconds = value
-                self.assertEqual(driver.run(args), 2)
+                self.assertEqual(driver._execute_packet(args), 2)
                 execute.assert_not_called()
 
     def _h3_patches(self):
@@ -172,7 +176,7 @@ class AppVideoDriverTests(unittest.TestCase):
         last, last_value = self._frame("last")
         admission, shader = self._h3_patches()
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 0)
+            self.assertEqual(driver._execute_packet(self._args()), 0)
         observed = json.loads((self.task / "engine-observation.json").read_text())
         self.assertIn(f"--first-frame={self.task / 'first-prepared.rgb'}", observed["argv"])
         self.assertIn(f"--last-frame={self.task / 'last-prepared.rgb'}", observed["argv"])
@@ -205,7 +209,7 @@ class AppVideoDriverTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"ltx_pipelines_mlx": module, "ltx_pipelines_mlx.cli": cli}), \
              mock.patch.object(ltx_admission, "admit_ltx23", return_value={"simulated": True}), \
              mock.patch.object(ltx_job, "_confirm_tokenizer_patch", return_value="simulated patch"):
-            self.assertEqual(driver.run(self._args(h3=False)), 0)
+            self.assertEqual(driver._execute_packet(self._args(h3=False)), 0)
         index = called.index("--image")
         self.assertEqual(called[index:index + 5], ["--image", str(self.task / "first-prepared.png"), "0", "1.0", "0"])
         self.assertEqual(self._result()["frame_conditions"], {"first_prepared_frame_sha256": value["prepared_sha256"], "first_frame_sha256": value["content_sha256"]})
@@ -274,7 +278,7 @@ class AppVideoDriverTests(unittest.TestCase):
         path.symlink_to(target)
         admission, shader = self._h3_patches()
         with admission, shader, mock.patch.dict(os.environ, {"D_VIDEO_PROGRESS_FD": "1"}):
-            self.assertEqual(driver.run(self._args()), 0)
+            self.assertEqual(driver._execute_packet(self._args()), 0)
         self.assertIn("video_sha256", self._result())
         self.assertTrue(path.is_symlink())
         self.assertEqual(target.read_bytes(), b"original")
@@ -295,7 +299,7 @@ class AppVideoDriverTests(unittest.TestCase):
         self.request["first_frame"]["content_sha256"] = "0" * 64
         self._write_wire()
         with mock.patch.object(driver, "_execute") as execute:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
             execute.assert_not_called()
         (self.task / "result.json").unlink()
         self.request["first_frame"]["content_sha256"] = correct_digest
@@ -304,7 +308,7 @@ class AppVideoDriverTests(unittest.TestCase):
         first.rename(original)
         first.symlink_to(original)
         with mock.patch.object(driver, "_execute") as execute:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
             execute.assert_not_called()
 
     def test_private_frame_replacement_after_child_fails_terminal(self):
@@ -317,14 +321,33 @@ class AppVideoDriverTests(unittest.TestCase):
             first.write_bytes(b"replacement")
             return result
         with admission, shader, mock.patch.object(driver, "_run_child", side_effect=replaced):
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertNotIn("video_sha256", self._result())
         self.assertIn("changed", self._result()["error"]["message"])
+
+    def test_declared_job_preserves_max_seed_through_the_native_boundary(self):
+        self.request["seed"] = 2**64 - 1
+        self._write_wire()
+        args = self._args()
+        payload = dict(request=args.request, requestDigest=self.digest, pack=args.pack,
+                       engineTimeout=10, h3Engine=args.h3_engine, h3Shader=args.h3_shader)
+        admission, shader = self._h3_patches()
+        with admission, shader:
+            self.assertEqual(driver.run({"executionNamespace": self.profile}, payload, None), self.digest)
+        observed = json.loads((self.task / "engine-observation.json").read_text())
+        self.assertEqual(observed["seed"], "18446744073709551615")
+
+    def test_changed_request_digest_rejected_before_compute(self):
+        args = self._args()
+        args.request_digest = "0" * 64
+        with mock.patch.object(driver, "_execute") as compute:
+            self.assertEqual(driver._execute_packet(args), 2)
+            compute.assert_not_called()
 
     def test_h3_success_frozen_seed_inherited_group_and_plain_diagnostic(self):
         admission, shader = self._h3_patches()
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 0)
+            self.assertEqual(driver._execute_packet(self._args()), 0)
         record = self._result()
         observed = json.loads((self.task / "engine-observation.json").read_text())
         self.assertEqual(observed["seed"], str(2**53 + 17))
@@ -351,7 +374,7 @@ class AppVideoDriverTests(unittest.TestCase):
                 self._write_wire()
                 (self.task / "result.json").unlink(missing_ok=True)
                 with mock.patch.object(h3_admission, "admit_h3_fl2va") as admit:
-                    self.assertEqual(driver.run(self._args()), 2)
+                    self.assertEqual(driver._execute_packet(self._args()), 2)
                     admit.assert_not_called()
                 self.assertFalse((self.task / "frames.rgb").exists())
                 self.assertFalse((self.task / "progress.v1").exists())
@@ -385,7 +408,7 @@ class AppVideoDriverTests(unittest.TestCase):
                      mock.patch("socket.socket.connect", side_effect=AssertionError("network forbidden")) as connect:
                     output = io.StringIO()
                     with redirect_stdout(output), mock.patch.object(driver, "MAX_LOG", 3):
-                        self.assertEqual(driver.run(self._args(h3=False)), 0)
+                        self.assertEqual(driver._execute_packet(self._args(h3=False)), 0)
                     connect.assert_not_called()
                 self.assertEqual(len(called), 1)
                 self.assertIn("plain in-process LTX diagnostic", output.getvalue())
@@ -425,7 +448,7 @@ class AppVideoDriverTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'ltx_pipelines_mlx': module, 'ltx_pipelines_mlx.cli': cli}), \
              mock.patch.object(ltx_admission, 'admit_ltx25', return_value={'synthetic': True}) as admit, \
              mock.patch.object(ltx_job, '_confirm_tokenizer_patch', return_value='simulated patch'):
-            self.assertEqual(driver.run(self._args(h3=False)), 0)
+            self.assertEqual(driver._execute_packet(self._args(h3=False)), 0)
         admit.assert_called_once()
         self.assertEqual(admit.call_args.kwargs['model'], self.pack / 'model')
         self.assertEqual(len(calls), 1)
@@ -444,44 +467,44 @@ class AppVideoDriverTests(unittest.TestCase):
         self.request = self._request(driver.LTX_TEST)
         self._write_wire(manifest_profile=driver.LTX_FULL)
         with mock.patch.object(driver, "_execute") as execute:
-            self.assertEqual(driver.run(self._args(h3=False)), 2)
+            self.assertEqual(driver._execute_packet(self._args(h3=False)), 2)
             execute.assert_not_called()
         (self.task / "result.json").unlink()
         self.profile = driver.LTX_25
         self.request = self._request(driver.LTX_25)
         self._write_wire()
-        self.assertEqual(driver.run(self._args(h3=False)), 2)
+        self.assertEqual(driver._execute_packet(self._args(h3=False)), 2)
         self.assertIn("Required pack files are missing", self._result()["error"]["message"])
         (self.task / "result.json").unlink()
         raw = (self.task / "request.json").read_bytes()
         (self.task / "request.json").write_bytes(raw.replace(b'"schema_version": 1,', b'"schema_version": 1, "schema_version": 1,', 1))
-        self.assertEqual(driver.run(self._args(h3=False)), 2)
+        self.assertEqual(driver._execute_packet(self._args(h3=False)), 2)
         self.assertIn("duplicate JSON key", self._result()["error"]["message"])
 
     def test_existing_outputs_and_symlink_are_preserved(self):
         candidate = self.task / "frames.rgb"
         candidate.write_bytes(b"ORIGINAL")
-        self.assertEqual(driver.run(self._args()), 2)
+        self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertEqual(candidate.read_bytes(), b"ORIGINAL")
         (self.task / "result.json").unlink()
         candidate.unlink()
         report = self.task / "result.json"
         report.write_bytes(b"ORIGINAL REPORT")
-        self.assertEqual(driver.run(self._args()), 2)
+        self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertEqual(report.read_bytes(), b"ORIGINAL REPORT")
         report.unlink()
         actual = self.task / "other.json"
         actual.write_bytes((self.task / "request.json").read_bytes())
         (self.task / "request.json").unlink()
         (self.task / "request.json").symlink_to(actual)
-        self.assertEqual(driver.run(self._args()), 2)
+        self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertFalse(report.exists())
 
     def test_invalid_pcm_and_input_mutation_do_not_verify(self):
         admission, shader = self._h3_patches()
         self.h3_engine.write_text(self.h3_engine.read_text().replace("29600", "0"))
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertNotIn("video_sha256", self._result())
         self.assertTrue((self.task / "frames.rgb").exists())
         for name in ("frames.rgb", "audio.pcm", "result.json", "h3_shaders.metal", "engine.stdout", "engine.stderr",
@@ -499,7 +522,7 @@ class AppVideoDriverTests(unittest.TestCase):
         ''')
         admission, shader = self._h3_patches()
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertIn("changed during execution", self._result()["error"]["message"])
         self.assertNotIn("video_sha256", self._result())
 
@@ -512,7 +535,7 @@ class AppVideoDriverTests(unittest.TestCase):
         ''')
         admission, shader = self._h3_patches()
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertNotIn("video_sha256", self._result())
         self.assertFalse((self.task / "frames.rgb").exists())
         self.assertIn("simulated engine failure", (self.task / "engine.stderr").read_text())
@@ -569,7 +592,7 @@ class AppVideoDriverTests(unittest.TestCase):
              mock.patch.object(Path, "lstat", path_lstat), mock.patch.object(Path, "stat", path_stat), \
              mock.patch.object(Path, "open", path_open), mock.patch("os.open", os_open), \
              mock.patch("os.stat", os_stat), mock.patch("os.lstat", os_lstat), admission, shader:
-            self.assertEqual(driver.run(args), 0)
+            self.assertEqual(driver._execute_packet(args), 0)
         self.assertTrue(state["read"])
         self.assertFalse(state["active"])
 
@@ -607,7 +630,7 @@ class AppVideoDriverTests(unittest.TestCase):
         ''')
         admission, shader = self._h3_patches()
         with admission, shader:
-            self.assertEqual(driver.run(self._args()), 2)
+            self.assertEqual(driver._execute_packet(self._args()), 2)
         self.assertIn("changed during execution", self._result()["error"]["message"])
         self.assertNotIn("video_sha256", self._result())
         self.assertEqual(self._result()["source_request"]["seed"], 2**53 + 17)
@@ -617,7 +640,7 @@ class AppVideoDriverTests(unittest.TestCase):
         (nested / "request.json").write_bytes((self.task / "request.json").read_bytes())
         args = self._args()
         args.request = str(nested / "request.json")
-        self.assertEqual(driver.run(args), 2)
+        self.assertEqual(driver._execute_packet(args), 2)
         self.assertFalse((nested / "result.json").exists())
 
     def test_missing_pcm_fails_inside_access_scope(self):
@@ -647,7 +670,7 @@ class AppVideoDriverTests(unittest.TestCase):
         admission, shader = self._h3_patches()
         with mock.patch.dict(sys.modules, {"d_audio_access": module}), \
              mock.patch.object(driver, "_write_result", side_effect=write), admission, shader:
-            self.assertEqual(driver.run(args), 2)
+            self.assertEqual(driver._execute_packet(args), 2)
         self.assertTrue(state["report_at_release"], "failure report must be written before access release")
         self.assertEqual(self._result()["schema"], driver.RESULT_SCHEMA)
         self.assertLess((self.task / "result.json").stat().st_size, 2 * 1024 * 1024)
@@ -667,7 +690,7 @@ class AppVideoDriverTests(unittest.TestCase):
         request = (self.task / "request.json").read_bytes()
         manifest = (self.pack / driver.MANIFEST_NAME).read_bytes()
         with mock.patch.dict(sys.modules, {"d_audio_access": module}):
-            self.assertEqual(driver.run(args), 2)
+            self.assertEqual(driver._execute_packet(args), 2)
         self.assertFalse((self.task / "result.json").exists())
         self.assertEqual((self.task / "request.json").read_bytes(), request)
         self.assertEqual((self.pack / driver.MANIFEST_NAME).read_bytes(), manifest)
@@ -689,7 +712,7 @@ class AppVideoDriverTests(unittest.TestCase):
              mock.patch.object(driver.sys, "prefix", str(venv)), \
              mock.patch.dict(os.environ, {"TMPDIR": str(nested / "tmp")}), \
              mock.patch.object(driver, "_file_access", side_effect=AssertionError("unsafe runtime overlap reached access")) as access:
-            self.assertEqual(driver.run(args), 2)
+            self.assertEqual(driver._execute_packet(args), 2)
             access.assert_not_called()
         self.assertEqual((nested / "request.json").read_bytes(), source)
         self.assertEqual((self.pack / driver.MANIFEST_NAME).read_bytes(), manifest)

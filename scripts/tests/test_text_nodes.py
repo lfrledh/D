@@ -127,6 +127,7 @@ class TextNodes(unittest.TestCase):
         # Include node-local evidence, implementation descriptors and review history.
         shutil.copytree(ROOT / "ModelNodes", self.root / "ModelNodes")
         files = {RES / read(p)["manifest"] for p in self.nodes.glob("*/node.json")}
+        files.update(p.relative_to(ROOT) for p in (ROOT / "Engines").glob("*/engine.json"))
         for entry in read(ROOT / CATALOG)["entries"]:
             if (entry.get("workflowIdentity") or "").startswith("image:"):
                 path = Path(entry["provenance"])

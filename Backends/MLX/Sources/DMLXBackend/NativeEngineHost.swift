@@ -5,7 +5,13 @@ import Foundation
 /// Only the editor still speaks in task-specific values. Normalize them before
 /// asking the registered engine anything. No secondary admission or compute path.
 public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBackend {
-    public var descriptor: BackendDescriptor { registration.descriptor }
+    public let descriptor: BackendDescriptor
+    /// A deployment can share one process implementation across models or
+    /// assign separate immutable runtime routes to distinct installed recipes.
+    enum Deployment {
+        case shared
+        case dedicated(id: String, revision: String)
+    }
     let implementation: Implementation
     private let registration: RegisteredEngine
     private let bind: @Sendable (InferenceRequest) throws -> InferenceRequest
@@ -23,9 +29,19 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     }
 
     init(implementation: Implementation, id: String, directory: URL, mode: EngineRegistration.Mode = .native,
+         deployment: Deployment = .shared,
          defaultBudget: UInt64 = ResourceBudgetPolicy().inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory),
          project: @escaping @Sendable (InferenceRequest, [EngineDeclaration]) throws -> EngineInvocation) throws {
-        let (engine, models) = try Self.catalog(id: id, mode: mode)
+        let (engine, available) = try Self.catalog(id: id, mode: mode)
+        let models: [EngineDeclaration]
+        let route: String
+        switch deployment {
+        case .shared: models = available; route = id
+        case let .dedicated(key, revision):
+            models = available.filter { $0.executionRevision == revision }
+            guard !key.isEmpty, models.count == 1 else { throw InferenceFailure.unknownBackend(key) }
+            route = key
+        }
         declarations = models
         self.implementation = implementation
         // The build checks these keys against both language bundles. The backend
@@ -48,6 +64,8 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
                 }
                 return (call.outputDirectory, request.model.installationID == nil ? .folder(request.model.directory) : .installation)
             }
+        descriptor = .init(id: route, version: registration.descriptor.version,
+                           capabilities: registration.descriptor.capabilities)
         bind = { request in
             try request.validate()
             let call: EngineInvocation

@@ -47,6 +47,16 @@
       "version": 1
     },
     {
+      "converters": {},
+      "id": "mlx.video.external",
+      "implementationVersion": "1",
+      "mode": "subprocess",
+      "tasks": [
+        "video.generate"
+      ],
+      "version": 1
+    },
+    {
       "converters": {
         "original-names-tensor-shards": 1
       },
@@ -905,6 +915,1231 @@
       "verification": [
         "D-ARCH-01/S2: signed file list and admission, fixed revision",
         "RELEASE_MODEL_MATRIX.zh-CN.md"
+      ]
+    },
+    {
+      "display": {
+        "distilled": false,
+        "engineLabel": "ltx-2-mlx · Python MLX",
+        "family": "ltx-2-mlx",
+        "identityLabel": "Lightricks/LTX · dev",
+        "name": "LTX2.3 BF16 Full",
+        "operationTitle": "LTX 2.3 dev · BF16",
+        "precision": "BF16",
+        "precisionKey": "modelNode.owned.c222",
+        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.detail"
+      },
+      "engine": {
+        "config": {
+          "profile": "ltx-2.3-dev-bf16-full-v1",
+          "strategyVersion": 2,
+          "textEncoderRepository": "mlx-community/gemma-3-12b-it-bf16",
+          "textEncoderRevision": "b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a"
+        },
+        "id": "mlx.video.external",
+        "minVersion": 1
+      },
+      "executionNamespace": "ltx-2.3-dev-bf16-full-v1",
+      "files": [
+        {
+          "path": "model/LICENSE",
+          "sha256": "e28ef68d90e17b06308e4c5cba5c9a967b70c3d67f87ddc3dfc46a312cb6a134",
+          "size": 21399
+        },
+        {
+          "path": "model/README.md",
+          "sha256": "aeeb2a51544eb6207f57a56976c2ba6333e403be25a115ab6766250eaa968bb2",
+          "size": 2589
+        },
+        {
+          "path": "model/audio_vae.safetensors",
+          "sha256": "442119db8eaf976f83a105cc8c5f2c930e0f625062f9776b10adcdb7bc96c416",
+          "size": 106509048
+        },
+        {
+          "path": "model/config.json",
+          "sha256": "2dd64d4f8b7a385b0471a23a6e2069e4bc0f9d9903fc289347b2e4cac3c776ec",
+          "size": 951
+        },
+        {
+          "path": "model/connector.safetensors",
+          "sha256": "5885c2bd7af4e761b3257cf5b17bc1fdb2d187cea3ca520ea723b6a129b7029f",
+          "size": 6344495512
+        },
+        {
+          "path": "model/embedded_config.json",
+          "sha256": "c09755357e21d2b2eb15ea2b5c3c11f1e6b44c514ebb6d8babeee30e86f7bd14",
+          "size": 7234
+        },
+        {
+          "path": "model/split_model.json",
+          "sha256": "5d42e96f3f61efd93d8e00e7eef6b3d72769ca570bf115c578c21a209a9ed048",
+          "size": 1756
+        },
+        {
+          "path": "model/transformer-dev.safetensors",
+          "sha256": "ac914855a09df67a855df79de63a3c21205eb7bda8a86f838dae1a02a7bfe19b",
+          "size": 37987706193
+        },
+        {
+          "path": "model/vae_decoder.safetensors",
+          "sha256": "f404026fe0b59418eaec4a3fcdc474125c798f0b787dc390f6eb4e79934d4160",
+          "size": 814349531
+        },
+        {
+          "path": "model/vae_encoder.safetensors",
+          "sha256": "1512f5ef8387901db0baecb328690676e2667ddf2b63e28f8e6645188c1a8c06",
+          "size": 637885319
+        },
+        {
+          "path": "model/vocoder.safetensors",
+          "sha256": "410cee86c14f76956bf487d153211ef15050fe8bf51f86d47a1d27ca6e3ba287",
+          "size": 258313851
+        },
+        {
+          "path": "text_encoder/README.md",
+          "sha256": "b17563367ffc5811b01ca9614227bb8ac8e0c2d0bcfb54aceaee756faee4a046",
+          "size": 945
+        },
+        {
+          "path": "text_encoder/added_tokens.json",
+          "sha256": "50b2f405ba56a26d4913fd772089992252d7f942123cc0a034d96424221ba946",
+          "size": 35
+        },
+        {
+          "path": "text_encoder/chat_template.json",
+          "sha256": "fe16baf728db49457cde32802cd7efc0ac8a7a9877dbe22fe3322b2d9dc6ccd9",
+          "size": 1615
+        },
+        {
+          "path": "text_encoder/config.json",
+          "sha256": "16a876d6326c4762377a74118847bd3410b66a1875ba05aeb6b695ddbf64b21f",
+          "size": 1039
+        },
+        {
+          "path": "text_encoder/generation_config.json",
+          "sha256": "e04ecb65db447404710114fb282baaac482d22a95e2244ecaab428b81672ba78",
+          "size": 192
+        },
+        {
+          "path": "text_encoder/model-00001-of-00005.safetensors",
+          "sha256": "319b50ee905f2cfb3f2a9061ed4858ad77a31a73a35a119ea6b7492347069968",
+          "size": 5301386994
+        },
+        {
+          "path": "text_encoder/model-00002-of-00005.safetensors",
+          "sha256": "c6d569f73b66667ad5c4ad5d34f98a301868f2b98ca1c2deada9da9f002cc0d1",
+          "size": 5261631359
+        },
+        {
+          "path": "text_encoder/model-00003-of-00005.safetensors",
+          "sha256": "8038b2b0e059d3d7a3cdcc911dc3f499952341564526eb9b3b4e6036041b2b37",
+          "size": 5348137629
+        },
+        {
+          "path": "text_encoder/model-00004-of-00005.safetensors",
+          "sha256": "7211182ea44707e0857413691164fc146940cf6b3cdf85f7ff037c59a71d5ffa",
+          "size": 5363867587
+        },
+        {
+          "path": "text_encoder/model-00005-of-00005.safetensors",
+          "sha256": "71666d602253574a56bb07719d5d8a958baa9a1373c2c4255ebbec1fc796bc45",
+          "size": 5113526967
+        },
+        {
+          "path": "text_encoder/model.safetensors.index.json",
+          "sha256": "788cc42a1a92835df62d9a3791f47105f63504c7c404637a73288e9b11bc7b82",
+          "size": 108605
+        },
+        {
+          "path": "text_encoder/preprocessor_config.json",
+          "sha256": "f688d6bb20c5017601c4011de7ca656da8485b540b05013efdaf986c0fcc918d",
+          "size": 570
+        },
+        {
+          "path": "text_encoder/processor_config.json",
+          "sha256": "3ffd5f11778dc73e2b69b3c00535e4121e1badf7018136263cd17b5b34fbaa53",
+          "size": 70
+        },
+        {
+          "path": "text_encoder/special_tokens_map.json",
+          "sha256": "2f7b0adf4fb469770bb1490e3e35df87b1dc578246c5e7e6fc76ecf33213a397",
+          "size": 662
+        },
+        {
+          "path": "text_encoder/tokenizer.json",
+          "sha256": "4667f2089529e8e7657cfb6d1c19910ae71ff5f28aa7ab2ff2763330affad795",
+          "size": 33384568
+        },
+        {
+          "path": "text_encoder/tokenizer.model",
+          "sha256": "1299c11d7cf632ef3b4e11937501358ada021bbdf7c47638d13c0ee982f2e79c",
+          "size": 4689074
+        },
+        {
+          "path": "text_encoder/tokenizer_config.json",
+          "sha256": "0d95398b39395e5cfb290683a78f3fb0551223c672d8b033333c1a5307473760",
+          "size": 1157007
+        }
+      ],
+      "id": "local-ltx-2.3-dev-bf16-full-v1",
+      "memory": {
+        "bytesPerPixel": 96,
+        "residentFloor": 55834574848,
+        "streamingFloor": 8589934592
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "dgrauet/ltx-2.3-mlx",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "cfc837526e56abf8657823a0ae192eec3a40177d",
+      "tasks": [
+        {
+          "inputs": {
+            "firstFrame": {
+              "required": false
+            },
+            "prompt": {
+              "required": true
+            }
+          },
+          "output": {
+            "format": "video/mp4"
+          },
+          "parameters": [
+            {
+              "default": "",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.negativePrompt",
+              "id": "negativePrompt",
+              "type": "text"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.width",
+              "id": "width",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.height",
+              "id": "height",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 49,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.frameCount",
+              "id": "frameCount",
+              "max": 2147483647,
+              "min": 1,
+              "step": {
+                "base": 1,
+                "every": 8
+              },
+              "type": "integer"
+            },
+            {
+              "default": 24,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.frameRate",
+              "id": "frameRate",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+              "id": "frameRateDenominator",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 30,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.steps",
+              "id": "steps",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 3,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.guidance",
+              "id": "guidance",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.seed",
+              "id": "seed",
+              "max": 4294967295,
+              "min": 0,
+              "type": "seed"
+            },
+            {
+              "default": 0,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.field.stg",
+              "id": "stg",
+              "min": 0,
+              "type": "decimal"
+            }
+          ],
+          "task": "video.generate"
+        }
+      ],
+      "verification": [
+        "PackMigrationProbe",
+        "ExternalVideoBackendTests",
+        "ExternalVideoRealModelTests"
+      ]
+    },
+    {
+      "display": {
+        "distilled": false,
+        "engineLabel": "ltx-2-mlx · Python MLX",
+        "family": "ltx-2-mlx",
+        "identityLabel": "Lightricks/LTX · dev",
+        "name": "LTX2.3 Q8 / Gemma3 Q4",
+        "operationTitle": "LTX 2.3 dev · Q8 / Gemma Q4",
+        "precision": "Q8 / Q4",
+        "precisionKey": "modelNode.owned.c220",
+        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.detail"
+      },
+      "engine": {
+        "config": {
+          "profile": "ltx-2.3-dev-q8-gemma3-q4-test-v1",
+          "strategyVersion": 2,
+          "textEncoderRepository": "mlx-community/gemma-3-12b-it-4bit",
+          "textEncoderRevision": "86cc6a8dedbc456dd0e4af01a9d09f396f77e558"
+        },
+        "id": "mlx.video.external",
+        "minVersion": 1
+      },
+      "executionNamespace": "ltx-2.3-dev-q8-gemma3-q4-test-v1",
+      "files": [
+        {
+          "path": "model/LICENSE",
+          "sha256": "e28ef68d90e17b06308e4c5cba5c9a967b70c3d67f87ddc3dfc46a312cb6a134",
+          "size": 21399
+        },
+        {
+          "path": "model/README.md",
+          "sha256": "1f0bbc7bf285b87d3e4e2e11054849c11c3d0f6d9c28be531f3dcccc9fb3cbaa",
+          "size": 2977
+        },
+        {
+          "path": "model/audio_vae.safetensors",
+          "sha256": "442119db8eaf976f83a105cc8c5f2c930e0f625062f9776b10adcdb7bc96c416",
+          "size": 106509048
+        },
+        {
+          "path": "model/config.json",
+          "sha256": "2dd64d4f8b7a385b0471a23a6e2069e4bc0f9d9903fc289347b2e4cac3c776ec",
+          "size": 951
+        },
+        {
+          "path": "model/connector.safetensors",
+          "sha256": "5885c2bd7af4e761b3257cf5b17bc1fdb2d187cea3ca520ea723b6a129b7029f",
+          "size": 6344495512
+        },
+        {
+          "path": "model/embedded_config.json",
+          "sha256": "c09755357e21d2b2eb15ea2b5c3c11f1e6b44c514ebb6d8babeee30e86f7bd14",
+          "size": 7234
+        },
+        {
+          "path": "model/quantize_config.json",
+          "sha256": "aebe5755de31b1619d5d50b5f6fdc1e53123097505c328cfddb45b4ebc4e447b",
+          "size": 100
+        },
+        {
+          "path": "model/split_model.json",
+          "sha256": "45dcbdc86120ad9c9af193670be2276a897cbd8c574114fdbfb366e2c8962f02",
+          "size": 1835
+        },
+        {
+          "path": "model/transformer-dev.safetensors",
+          "sha256": "bd28c73e333581a81c4b3e2213051bfcce989fdb40682d22f062cf8b691455e2",
+          "size": 20597189549
+        },
+        {
+          "path": "model/vae_decoder.safetensors",
+          "sha256": "f404026fe0b59418eaec4a3fcdc474125c798f0b787dc390f6eb4e79934d4160",
+          "size": 814349531
+        },
+        {
+          "path": "model/vae_encoder.safetensors",
+          "sha256": "1512f5ef8387901db0baecb328690676e2667ddf2b63e28f8e6645188c1a8c06",
+          "size": 637885319
+        },
+        {
+          "path": "model/vocoder.safetensors",
+          "sha256": "410cee86c14f76956bf487d153211ef15050fe8bf51f86d47a1d27ca6e3ba287",
+          "size": 258313851
+        },
+        {
+          "path": "text_encoder/README.md",
+          "sha256": "e6cbf9a42bcd91e2ca8299ba0c509b3b4df5d565b59866ccca79c2f3cbe6a6a0",
+          "size": 945
+        },
+        {
+          "path": "text_encoder/added_tokens.json",
+          "sha256": "50b2f405ba56a26d4913fd772089992252d7f942123cc0a034d96424221ba946",
+          "size": 35
+        },
+        {
+          "path": "text_encoder/chat_template.json",
+          "sha256": "fe16baf728db49457cde32802cd7efc0ac8a7a9877dbe22fe3322b2d9dc6ccd9",
+          "size": 1615
+        },
+        {
+          "path": "text_encoder/config.json",
+          "sha256": "73ed96a3f1d596fcf3c07f17ed7e4358fd99be688c97da45f2464fd48dd069ed",
+          "size": 1141
+        },
+        {
+          "path": "text_encoder/generation_config.json",
+          "sha256": "e04ecb65db447404710114fb282baaac482d22a95e2244ecaab428b81672ba78",
+          "size": 192
+        },
+        {
+          "path": "text_encoder/model-00001-of-00002.safetensors",
+          "sha256": "995cbd05b7bfd8f5ab5307b476eb5496b5ec3f5256a9dd26366236ce8816c93f",
+          "size": 5367455313
+        },
+        {
+          "path": "text_encoder/model-00002-of-00002.safetensors",
+          "sha256": "8b7af7eb5ff32109fc65cbcd0af5b8016ac0de46df17f40705f043f899495333",
+          "size": 2661219935
+        },
+        {
+          "path": "text_encoder/model.safetensors.index.json",
+          "sha256": "788cc42a1a92835df62d9a3791f47105f63504c7c404637a73288e9b11bc7b82",
+          "size": 108605
+        },
+        {
+          "path": "text_encoder/preprocessor_config.json",
+          "sha256": "f688d6bb20c5017601c4011de7ca656da8485b540b05013efdaf986c0fcc918d",
+          "size": 570
+        },
+        {
+          "path": "text_encoder/processor_config.json",
+          "sha256": "3ffd5f11778dc73e2b69b3c00535e4121e1badf7018136263cd17b5b34fbaa53",
+          "size": 70
+        },
+        {
+          "path": "text_encoder/special_tokens_map.json",
+          "sha256": "2f7b0adf4fb469770bb1490e3e35df87b1dc578246c5e7e6fc76ecf33213a397",
+          "size": 662
+        },
+        {
+          "path": "text_encoder/tokenizer.json",
+          "sha256": "4667f2089529e8e7657cfb6d1c19910ae71ff5f28aa7ab2ff2763330affad795",
+          "size": 33384568
+        },
+        {
+          "path": "text_encoder/tokenizer.model",
+          "sha256": "1299c11d7cf632ef3b4e11937501358ada021bbdf7c47638d13c0ee982f2e79c",
+          "size": 4689074
+        },
+        {
+          "path": "text_encoder/tokenizer_config.json",
+          "sha256": "0d95398b39395e5cfb290683a78f3fb0551223c672d8b033333c1a5307473760",
+          "size": 1157007
+        }
+      ],
+      "id": "local-ltx-2.3-dev-q8-gemma3-q4-test-v1",
+      "memory": {
+        "bytesPerPixel": 96,
+        "residentFloor": 30064771072,
+        "streamingFloor": 8589934592
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "dgrauet/ltx-2.3-mlx-q8",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "6671a7572a530862d1d60ce393b5d93491e3f76b",
+      "tasks": [
+        {
+          "inputs": {
+            "firstFrame": {
+              "required": false
+            },
+            "prompt": {
+              "required": true
+            }
+          },
+          "output": {
+            "format": "video/mp4"
+          },
+          "parameters": [
+            {
+              "default": "",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.negativePrompt",
+              "id": "negativePrompt",
+              "type": "text"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.width",
+              "id": "width",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.height",
+              "id": "height",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 49,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.frameCount",
+              "id": "frameCount",
+              "max": 2147483647,
+              "min": 1,
+              "step": {
+                "base": 1,
+                "every": 8
+              },
+              "type": "integer"
+            },
+            {
+              "default": 24,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.frameRate",
+              "id": "frameRate",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+              "id": "frameRateDenominator",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 30,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.steps",
+              "id": "steps",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 3,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.guidance",
+              "id": "guidance",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.seed",
+              "id": "seed",
+              "max": 4294967295,
+              "min": 0,
+              "type": "seed"
+            },
+            {
+              "default": 0,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.field.stg",
+              "id": "stg",
+              "min": 0,
+              "type": "decimal"
+            }
+          ],
+          "task": "video.generate"
+        }
+      ],
+      "verification": [
+        "PackMigrationProbe",
+        "ExternalVideoBackendTests",
+        "ExternalVideoRealModelTests"
+      ]
+    },
+    {
+      "display": {
+        "distilled": false,
+        "engineLabel": "ltx-2-mlx · Python MLX",
+        "family": "ltx-2-mlx",
+        "identityLabel": "Lightricks/LTX · dev",
+        "name": "LTX-2.5 · BF16",
+        "operationTitle": "LTX-2.5 dev · BF16",
+        "precision": "BF16",
+        "precisionKey": "modelNode.owned.c222",
+        "purposeKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.detail"
+      },
+      "engine": {
+        "config": {
+          "profile": "ltx-2.5-dev-bf16-full-v1",
+          "strategyVersion": 1
+        },
+        "id": "mlx.video.external",
+        "minVersion": 1
+      },
+      "executionNamespace": "ltx-2.5-dev-bf16-full-v1",
+      "files": [
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "LICENSE",
+          "sha256": "aa1e32a736bb14f4da11fadca8ad4507a2764edb",
+          "size": 34441
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "README.md",
+          "sha256": "9eb48357dfd2dcd3b04b3fc200389ba24fe22e6e",
+          "size": 2144
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "audio_vae.safetensors",
+          "sha256": "847a62b7b20691a55fe9c097f5d745eb4bbcc1f68bdeeb570140dfeec5175624",
+          "size": 106510732
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "chat_template.jinja",
+          "sha256": "e61bbfe9a31db79ea1e4e557b046f895ad7899d0",
+          "size": 17466
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "connector.safetensors",
+          "sha256": "dd1273769b8b7ada9edd3887999c8384d2357f91cce21ad4ac09f5816b2d70d5",
+          "size": 4032375032
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "duration_head.safetensors",
+          "sha256": "9b2d78ade8aced87586523c795b8b76c6241516b8ea7bf969b6fa5818f0e1604",
+          "size": 3808466
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "embedded_config.json",
+          "sha256": "62f78f1aba7b1d3bdf47c8bc1557cd6bafdedae8",
+          "size": 2557
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "generation_config.json",
+          "sha256": "2528bb46703f6abf6489b1bd15e6a724ab4525d7",
+          "size": 255
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "processor_config.json",
+          "sha256": "b889adcd78015bf5a0139438c5fb0b7067529a61",
+          "size": 1382
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "split_model.json",
+          "sha256": "9576954b4d4594d715183aabe494d4bc98664a7e",
+          "size": 1000
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "text_encoder.safetensors",
+          "sha256": "fdb1c082d033a75f13d1f9bcd9600447ee3a06f393bbc7ad01e5a9907f659ee7",
+          "size": 26231670945
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "text_encoder_config.json",
+          "sha256": "c6148a703195fd3dec6646b6c7db738d8d18295a",
+          "size": 4377
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer.json",
+          "sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+          "size": 32169626
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer_config.json",
+          "sha256": "df4afd629c3e51c2a7ef4e72b967a3f17acbffe1",
+          "size": 2749
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "transformer-dev.safetensors",
+          "sha256": "aa94922199890d72f57f7f214d1b5ce4ca1e6203cd3eb1fdac6208f88026a5cd",
+          "size": 37985738816
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae_decoder_av.safetensors",
+          "sha256": "9a2c5fc6b8cd6349188d0d8295223f9ed70ea1362ed3f94e9dab10d991db9268",
+          "size": 834306032
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae_decoder_conv.safetensors",
+          "sha256": "c81bc87c8739fbcafb8c33c66b8351ef5232f3a66ea347914f85619d67b206b5",
+          "size": 814351176
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vae_encoder_conv.safetensors",
+          "sha256": "5e1be85f6d31ec059853077101ff673fd6c37f3057194432a8b6f1117e2795fd",
+          "size": 637887026
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "vocoder.safetensors",
+          "sha256": "da8635f84dc97d35aad860810ca86a2fad8e5f4df8073fff23a4d5d5043ea506",
+          "size": 258315824
+        }
+      ],
+      "id": "ltx-2.5-bf16",
+      "memory": {
+        "bytesPerPixel": 96,
+        "residentFloor": 55834574848,
+        "streamingFloor": 8589934592
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "dgrauet/ltx-2.5-mlx",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2",
+      "tasks": [
+        {
+          "inputs": {
+            "firstFrame": {
+              "required": false
+            },
+            "prompt": {
+              "required": true
+            }
+          },
+          "output": {
+            "format": "video/mp4"
+          },
+          "parameters": [
+            {
+              "default": "",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.negativePrompt",
+              "id": "negativePrompt",
+              "type": "text"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.width",
+              "id": "width",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.height",
+              "id": "height",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 49,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.frameCount",
+              "id": "frameCount",
+              "max": 2147483647,
+              "min": 1,
+              "step": {
+                "base": 1,
+                "every": 8
+              },
+              "type": "integer"
+            },
+            {
+              "default": 24,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.frameRate",
+              "id": "frameRate",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+              "id": "frameRateDenominator",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 30,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.steps",
+              "id": "steps",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 3,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.guidance",
+              "id": "guidance",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.seed",
+              "id": "seed",
+              "max": 4294967295,
+              "min": 0,
+              "type": "seed"
+            },
+            {
+              "default": 0,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.field.stg",
+              "id": "stg",
+              "min": 0,
+              "type": "decimal"
+            }
+          ],
+          "task": "video.generate"
+        }
+      ],
+      "verification": [
+        "PackMigrationProbe",
+        "ExternalVideoBackendTests",
+        "ExternalVideoRealModelTests"
+      ]
+    },
+    {
+      "display": {
+        "distilled": true,
+        "engineLabel": "modelNode.owned.c218",
+        "family": "h3.c",
+        "identityLabel": "MiniMaxAI/MiniMax-H3 · FL2VA",
+        "name": "MiniMax H3 Base · FL2VA BF16",
+        "operationTitle": "MiniMax H3 Base FL2VA · BF16",
+        "precision": "BF16",
+        "precisionKey": "modelNode.owned.c221",
+        "purposeKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.detail"
+      },
+      "engine": {
+        "config": {
+          "profile": "minimax-h3-fl2va-bf16-full-v1",
+          "strategyVersion": 1
+        },
+        "id": "mlx.video.external",
+        "minVersion": 1
+      },
+      "executionNamespace": "minimax-h3-fl2va-bf16-full-v1",
+      "files": [
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00001-of-00014.safetensors",
+          "sha256": "6b9dfbc930e505402ae9d7e5091a9d7d656cda5f34614f01cfe70bfb0cca27cb",
+          "size": 4932328944
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00002-of-00014.safetensors",
+          "sha256": "d8bb44b4ff303fe76fe9e894022fb3dc71b15a2e716592790fe0e3c3e60478fa",
+          "size": 4875990528
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00003-of-00014.safetensors",
+          "sha256": "54f22e8b3168f8dc962fac0d313607ebf52a12b433d4cf3098a0d82d9f042940",
+          "size": 4875990552
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00004-of-00014.safetensors",
+          "sha256": "ad09c74d3c13ee29b5d0d84548fd8a3424a651564eaccd519946c296e59c557f",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00005-of-00014.safetensors",
+          "sha256": "fc993c8a0e2a5b0570f383e1a95dc3a1281d1b224b6f3ee908f4827941e1dfc2",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00006-of-00014.safetensors",
+          "sha256": "82f05620d1f718a90c362b221d6a184ff1a0f53301d706882d3df49695fa1974",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00007-of-00014.safetensors",
+          "sha256": "fb91da8cb01ff4de3eef0eab1c3e769a734b3a1aafc61734068638a0d6c86934",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00008-of-00014.safetensors",
+          "sha256": "431ca56535c8781944ce3801f5eb61c45531e853ecc5846d936ebaf4761b764f",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00009-of-00014.safetensors",
+          "sha256": "3825e3f4302f4d2f7d76aa7430d2ce0864fde6b9e540a5806bf0d8e38e4d9f47",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00010-of-00014.safetensors",
+          "sha256": "aded5a4d1d5e22dbd8b6f79266b6eb88c840411b09527c53917a1419ace22e2f",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00011-of-00014.safetensors",
+          "sha256": "3820ffe8d8d6477f6fe8d614ef3c87abb264ee39accebf43a1507b970d80946f",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00012-of-00014.safetensors",
+          "sha256": "05ad2d08ce71963121c9b03f1d9ec5d7641052f4b23c6c12b80d71065eb8e98e",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00013-of-00014.safetensors",
+          "sha256": "b64f2289871261fdd1abbd3b78bcd66011b341de3dc8eeb2ed1a473ee7c8d95c",
+          "size": 4875990584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model-00014-of-00014.safetensors",
+          "sha256": "e45b6c9998c77ee5a6577f9f47bc76416c1d4d387169e50c4c9d3134ea51b13b",
+          "size": 3270697008
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00001-of-00013.safetensors",
+          "sha256": "0b3386565e476bfdea287e9ea9f269d036e5c649ed14bb9b4afac1dc4661bd2a",
+          "size": 5227812968
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00002-of-00013.safetensors",
+          "sha256": "9c98fd4579c9bc96d1b1bbf65c1243f9256df60bccd229570cecc61897773003",
+          "size": 5164578856
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00003-of-00013.safetensors",
+          "sha256": "fa484c940d4170199fb69f5016739df2daf6ecd1150631b12a297e06e3964730",
+          "size": 5164578872
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00004-of-00013.safetensors",
+          "sha256": "4a851df37cce2d14b39cb58df41def7b591b1f11b8520a32b421a5fa3e997c9f",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00005-of-00013.safetensors",
+          "sha256": "3fe6ff94dc9d3107c6776a25277d2b72b5443f88cf0f4ed835fd5b65a94ea5d4",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00006-of-00013.safetensors",
+          "sha256": "79b47e1b9ff03a2c6f06dd15a28972acf32c0867172ee34e5aa6e96b99494127",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00007-of-00013.safetensors",
+          "sha256": "6ac4d6ce639786b722a8dd99843ed56dcab48a0d174a4b0f9b8cdcbe5160fb0f",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00008-of-00013.safetensors",
+          "sha256": "03531812243fb0a333e01efa7e3d39750580bca8cbf2ba0529da419278eab736",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00009-of-00013.safetensors",
+          "sha256": "7e82a80b0d0d267026eb841b81523069cc7b956c1ebd8a18c07e462ffb262487",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00010-of-00013.safetensors",
+          "sha256": "ef0a1f6b65145232543dd2232d58d91a4d31f44b0da5084acf22cea123255481",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00011-of-00013.safetensors",
+          "sha256": "bf885b8f2f078c5499b75fded21094a26bfe0e6e00bee276e499443ecd2f298d",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00012-of-00013.safetensors",
+          "sha256": "dc717572d014ebf8527e35af815d10eb2f5a6bc87253b8a7d2f456965192db69",
+          "size": 5164578896
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model-00013-of-00013.safetensors",
+          "sha256": "8bfd852d5817e9836de1d3ec8dbac1c5446b167568b717371f08282b22291aa2",
+          "size": 4242305176
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/video_vae/source/model.safetensors",
+          "sha256": "5f0c2e161d895a9fee7645ca32d4a7e3a22b90cacfcbeba62ec999cdbbefe0d3",
+          "size": 10415548320
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/audio_vae/model.safetensors",
+          "sha256": "37dddc2f3e6d5d5139d823d5ea283bbf304dadcb885b1ccda818aa13dade5ea2",
+          "size": 605429308
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/tokenizer/tokenizer.json",
+          "sha256": "a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7",
+          "size": 7032403
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/config.json",
+          "sha256": "f619093a231fcfbcc3d035bec26c50ad864e7331a500d5c519f5045dc1e50458",
+          "size": 604
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/video_vae/config.json",
+          "sha256": "3edd2cdd1ebc823c868be55ef917e1b3b8a398fde4d3150dae44a3bf05d9f627",
+          "size": 1807
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/audio_vae/config.json",
+          "sha256": "d8f3bcc62e23c7e9806970fa63cca6139c06faa3797cf9c94034f60db8512771",
+          "size": 1973
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/model.safetensors.index.json",
+          "sha256": "06c952c569285870b811989b794b9766493e280fb77fbcb957fc4e5fcf25403a",
+          "size": 97831
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/text_encoder/config.json",
+          "sha256": "d2dd0c60d01b9e195d9447c52da61c7302d28828524914c044d9c6e1b81d0427",
+          "size": 1474
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "FL2VA/transformer/model.safetensors.index.json",
+          "sha256": "fb457a26ffa6294660e249b0ddd03a337f2e5393f770b5c34c8b8f90a29a7efb",
+          "size": 38323
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "LICENSE",
+          "sha256": "59b99642b95ea21630e311198ddbfffbfe05aadba0c2f5d884cbdf4efcc90f44",
+          "size": 17604
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "README.md",
+          "sha256": "f0116a90332496bdfcc827320c603a26b849c73bf804f2674d03682fbbd2334a",
+          "size": 38406
+        }
+      ],
+      "id": "minimax-h3-fl2va-bf16",
+      "memory": {
+        "bytesPerPixel": 96,
+        "residentFloor": 77309411328,
+        "streamingFloor": 10737418240
+      },
+      "offered": true,
+      "preparation": [],
+      "repository": "MiniMaxAI/MiniMax-H3",
+      "residency": [
+        "full",
+        "low"
+      ],
+      "revision": "42ed227ee7df40d41602854ae760620d6eb651fe",
+      "tasks": [
+        {
+          "inputs": {
+            "firstFrame": {
+              "required": false
+            },
+            "lastFrame": {
+              "required": false
+            },
+            "prompt": {
+              "required": true
+            }
+          },
+          "maxProduct": [
+            {
+              "factors": [
+                "width",
+                "height"
+              ],
+              "limit": 1032192
+            }
+          ],
+          "output": {
+            "format": "video/mp4"
+          },
+          "parameters": [
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.width",
+              "id": "width",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.height",
+              "id": "height",
+              "max": 2147483647,
+              "min": 32,
+              "multipleOf": 32,
+              "type": "integer"
+            },
+            {
+              "default": 56,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.frameCount",
+              "id": "frameCount",
+              "max": 362,
+              "min": 22,
+              "step": {
+                "base": 5,
+                "every": 17
+              },
+              "type": "integer"
+            },
+            {
+              "default": 24,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.frameRate",
+              "id": "frameRate",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.generate.field.frameRateDenominator",
+              "id": "frameRateDenominator",
+              "max": 2147483647,
+              "min": 1,
+              "type": "integer"
+            },
+            {
+              "default": 20,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.steps",
+              "id": "steps",
+              "max": 1000,
+              "min": 2,
+              "type": "integer"
+            },
+            {
+              "default": 1,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.guidance",
+              "id": "guidance",
+              "max": 1,
+              "min": 1,
+              "type": "decimal"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.field.seed",
+              "id": "seed",
+              "min": 0,
+              "type": "seed"
+            }
+          ],
+          "task": "video.generate"
+        }
+      ],
+      "verification": [
+        "PackMigrationProbe",
+        "ExternalVideoBackendTests",
+        "ExternalVideoRealModelTests"
       ]
     },
     {

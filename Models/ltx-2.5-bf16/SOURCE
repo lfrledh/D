@@ -1,0 +1,4 @@
+https://huggingface.co/dgrauet/ltx-2.5-mlx/tree/e378b7e1b50fcb1795fce74219b40bb0b1ede1e2
+Inventory: Backends/Video/Adapters/Resources/ltx25-bf16.json
+LICENSE SHA-256 f73a218c7d5acb02e607d6ac3b1ae11f26b346f08674e0cbad3f0f0e600244e1
+All required components and their source pins are listed in model.json. No weights are bundled.

@@ -4,22 +4,22 @@ import Foundation
 extension ModelNodeCatalog {
     static let externalVideoEntries: [ModelNodeDescriptor] = ExternalVideoExecutionProfile.allCases.map { profile in
         let definition = WorkflowExternalVideoOperations.operations.first { $0.definition.id == WorkflowVideoRecipe(profile: profile).operationID }!.definition
-        let h3 = profile == .h3BF16Full
-        let quantized = profile == .ltx23Q8GemmaQ4
+        let spec = DeclaredModel.supplied.first { $0.executionRevision == profile.modelIdentity }
+        let acceptsLastFrame = spec?.tasks.first?.inputs["lastFrame"] != nil
         return ModelNodeDescriptor(id: "video.model." + profile.rawValue, modality: .video,
             title: definition.title, summary: definition.detail,
-            modelIdentity: h3 ? "MiniMaxAI/MiniMax-H3 · FL2VA" : "Lightricks/LTX · dev",
+            modelIdentity: spec?.display.identityLabel ?? definition.title,
             revision: profile.modelRevision,
-            engine: h3 ? "modelNode.owned.c218" : "ltx-2-mlx · Python MLX",
+            engine: spec?.display.engineLabel ?? definition.title,
             device: "modelNode.owned.c219",
-            precision: quantized ? "modelNode.owned.c220" : (h3 ? "modelNode.owned.c221" : "modelNode.owned.c222"),
+            precision: spec?.display.precisionKey ?? spec?.display.precision ?? "",
             availability: .evaluation,
             deploymentNote: "modelNode.owned.c223",
             operations: [.init(id: definition.id, title: definition.title, summary: definition.detail,
                 inputs: [.init(id: "prompt", title: "modelNode.owned.c224", dataType: "UTF-8 String", requirement: .required,
                                detail: "可由输入框或文字端口提供；本节点没有参考图或首尾帧端口。")],
                 outputs: [.init(id: "output", title: "modelNode.owned.c226", dataType: "H.264 + AAC MP4", requirement: .required,
-                                detail: h3 ? "modelNode.owned.c227" : "modelNode.owned.c228")],
+                                detail: acceptsLastFrame ? "modelNode.owned.c227" : "modelNode.owned.c228")],
                 parameters: definition.fields.filter { $0.id != "modelID" }.map { field in
                     .init(id: field.id, title: field.title, defaultValue: String(describing: field.defaultValue),
                           acceptedValues: "modelNode.owned.c229", detail: field.id == "streamWeights"

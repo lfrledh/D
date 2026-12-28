@@ -1,19 +1,19 @@
 import DCore
 import Darwin
 import DInference
+import DRuntime
 import Foundation
 
 /// Fixed local implementations share DRuntime and the process-wide compute lease.
 /// Only this owner spawns/terminates the process group; the Python driver cannot
 /// create another session. Released compute never deletes an emitted artifact.
-public actor ExternalVideoBackend: InferenceExecutionPlanning {
+public actor PackVideoEngine: ModelEngine {
     public nonisolated let descriptor: BackendDescriptor
     private let configuration: ExternalVideoBackendConfiguration
     private var lease: UUID?
     private var executing = false
     private var drained = true
     private var retainedModelScope: URL?
-    private var quarantinedProcess: OwnedEngineProcessResult?
     private var retainedAccess: AudioProviderAccess?
 
     public init(configuration: ExternalVideoBackendConfiguration) throws {
@@ -22,30 +22,61 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             throw InferenceFailure.invalidRequest("External video deadlines must be positive and finite.")
         }
         self.configuration = configuration
-        descriptor = .init(id: configuration.profile.backendID, version: "1", capabilities: [.videoGeneration])
+        descriptor = .init(id: configuration.profile.backendID, version: Self.registeredEngine.version,
+                           capabilities: Self.registeredEngine.capabilities)
     }
 
-    public func validateModel(at directory: URL) throws -> ModelReference {
-        _ = try configuration.inspectPack(at: directory)
+    func validateModel(at directory: URL, spec: EngineDeclaration) throws -> ModelReference {
+        _ = try configuration.inspectPack(at: directory, declaration: spec)
         return ModelReference(directory: directory, revision: configuration.profile.modelIdentity)
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
-        let (video, _) = try inspect(request)
-        let stream: Bool
-        switch video.adapterOptions {
-        case .h3(let value)?: stream = value
-        case .ltx(let value, _)?: stream = value
-        case nil, .wan: throw InferenceFailure.invalidRequest("Missing video loading strategy.")
+    private func check(_ model: ModelReference, _ spec: EngineDeclaration) throws {
+        let profile = configuration.profile
+        var expected: [String: TextJSONValue] = ["profile": .string(profile.rawValue), "strategyVersion": .int(Int64(streamingStrategyVersion))]
+        if let revision = profile.textEncoderRevision {
+            expected["textEncoderRevision"] = .string(revision)
+            expected["textEncoderRepository"] = .string(profile == .ltx23Q8GemmaQ4
+                ? "mlx-community/gemma-3-12b-it-4bit" : "mlx-community/gemma-3-12b-it-bf16")
         }
+        guard spec.offered, spec.engine.id == Self.id, spec.executionNamespace == profile.rawValue,
+              spec.revision == profile.modelRevision, spec.executionRevision == model.revision,
+              spec.engine.config == expected else {
+            throw InferenceFailure.inputIntegrityChanged("Changed video installation binding")
+        }
+    }
+
+    public func inspect(_ model: ModelReference, residency: EngineResidency,
+                        declaration: EngineDeclaration) throws -> EngineInspection {
+        try check(model, declaration)
+        return try snapshot(model, declaration)
+    }
+
+    public func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
+                        emit: @escaping EngineEmitter) throws -> EngineInspection {
+        throw InferenceFailure.invalidRequest("This engine reads completed video packages in place")
+    }
+
+    public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
+        try check(job.model, declaration)
+        let video = try Self.video(job.invocation, profile: configuration.profile, stream: job.invocation.method == .streaming)
+        return [
+            .init(method: nil, version: 1, resources: try estimate(video, stream: false, declaration: declaration)),
+            .init(method: .streaming, version: streamingStrategyVersion,
+                  resources: try estimate(video, stream: true, declaration: declaration))
+        ]
+    }
+
+    private func estimate(_ video: VideoRequest, stream: Bool, declaration: EngineDeclaration) throws -> ResourceEstimate {
         // Stage-based planning estimates, not a physical-RAM prohibition. Users
         // can explicitly raise the runtime budget; actual peaks are run evidence.
-        let baseGiB: UInt64
-        if stream { baseGiB = configuration.profile == .h3BF16Full ? 10 : 8 }
-        else { baseGiB = configuration.profile == .h3BF16Full ? 72 : (configuration.profile == .ltx23Q8GemmaQ4 ? 28 : 52) }
+        let floor: UInt64 = stream ? (configuration.profile == .h3BF16Full ? 10 : 8) << 30
+            : (configuration.profile == .h3BF16Full ? 72 : (configuration.profile == .ltx23Q8GemmaQ4 ? 28 : 52)) << 30
+        guard declaration.memory[stream ? "streamingFloor" : "residentFloor"] == floor,
+              declaration.memory["bytesPerPixel"] == 96 else { throw InferenceFailure.invalidResourceEstimate }
         let units = UInt64(video.width) * UInt64(video.height) * UInt64(video.frameCount)
         let (workspace, overflow) = units.multipliedReportingOverflow(by: 96)
-        let (total, overflow2) = (baseGiB * 1_073_741_824).addingReportingOverflow(workspace)
+        let (total, overflow2) = floor.addingReportingOverflow(workspace)
         guard !overflow, !overflow2 else { throw InferenceFailure.invalidRequest("Video estimate overflows.") }
         // Resident requests retain the original whole-tower bound. Streaming
         // now evaluates all 49 Gemma3 states before releasing its weights, then
@@ -71,14 +102,8 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         return ResourceEstimate(peakBytes: max(total, textStage), confidence: .estimated)
     }
 
-    private func inspect(_ request: InferenceRequest) throws -> (VideoRequest, Data) {
-        try request.validate()
-        guard case .video(let video) = request.input,
-              request.model.revision == configuration.profile.modelIdentity else {
-            throw InferenceFailure.invalidRequest("External video request/model identity mismatch.")
-        }
-        try configuration.profile.validate(video)
-        let manifest = try configuration.inspectPack(at: request.model.directory)
+    private func validatePack(_ model: ModelReference, _ spec: EngineDeclaration) throws -> Data {
+        let manifest = try configuration.inspectPack(at: model.directory, declaration: spec)
         try AudioFileSystem.validateDirectory(configuration.artifactDirectory, label: "external video outputs")
         for file in [configuration.pythonExecutable] + [configuration.h3Executable].compactMap({ $0 }) {
             guard FileManager.default.isExecutableFile(atPath: file.path) else {
@@ -89,16 +114,17 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         if configuration.profile == .h3BF16Full, configuration.h3Executable == nil || configuration.h3Shader == nil {
             throw InferenceFailure.invalidRequest("H3 engine deployment is incomplete.")
         }
-        return (video, manifest)
+        return manifest
     }
 
     /// Only called during request admission, never from a view or per-node refresh.
     /// The existing fixed provider still hashes its exact code-owned inventory before loading.
-    private func planSeal(_ request: InferenceRequest) throws -> ModelExecutionSeal {
-        _ = try inspect(request)
+    private func snapshot(_ model: ModelReference, _ spec: EngineDeclaration) throws -> EngineInspection {
+        let manifest = try validatePack(model, spec)
+        var retained = UInt64(manifest.count)
         var names = [ExternalVideoModelManifest.filename]
         for component in ["model"] + (configuration.profile.textEncoderRevision == nil ? [] : ["text_encoder"]) {
-            let root = request.model.directory.appendingPathComponent(component)
+            let root = model.directory.appendingPathComponent(component)
             let rootIdentity = try AudioFileSystem.directoryIdentity(root, label: "Video model component")
             let startCount = names.count
             var enumerationFailure: Error?
@@ -109,11 +135,18 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             }
             for case let file as URL in enumerator {
                 try Task.checkCancellation()
-                let relative = String(file.path.dropFirst(request.model.directory.path.count + 1))
+                let relative = String(file.path.dropFirst(model.directory.path.count + 1))
                 let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey])
                 guard values.isSymbolicLink != true, relative.split(separator: "/").count <= 12,
                       names.count < 4096 else { throw InferenceFailure.invalidRequest("Video model inventory exceeds the bounded file policy.") }
-                if values.isRegularFile == true { names.append(relative) }
+                if values.isRegularFile == true {
+                    let info = try AudioFileSystem.regularFile(model.directory.appendingPathComponent(relative),
+                                                              label: "Video component", maximumBytes: nil)
+                    let (next, overflow) = retained.addingReportingOverflow(UInt64(info.size))
+                    guard !overflow, names.count < 4096 else { throw InferenceFailure.invalidResourceEstimate }
+                    retained = next
+                    names.append(relative)
+                }
                 else if values.isDirectory != true { throw InferenceFailure.invalidRequest("Unsupported file in video model pack.") }
             }
             if let enumerationFailure { throw enumerationFailure }
@@ -122,42 +155,25 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
                 throw InferenceFailure.inputIntegrityChanged("Video model component is empty or changed while planning.")
             }
         }
-        return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: names)
+        let seal = try ModelExecutionSeal.capture(model, backend: descriptor, names: names)
+        return .init(seal: seal.token, retainedBytes: retained, requiredFreeBytes: 0, needsCopy: false)
     }
-    public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        let seal = try planSeal(request)
-        return [.init(request: try request.lowMemoryRequest(method: .streaming), method: .streaming,
-            strategyVersion: streamingStrategyVersion, modelIdentityToken: seal.token)]
-    }
+
     private var streamingStrategyVersion: Int {
         switch configuration.profile {
         case .ltx23BF16Full, .ltx23Q8GemmaQ4: 2
         default: 1
         }
     }
-    public func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
-        try plan.validateSemantics(original: original)
-        guard plan.method == .streaming, plan.strategyVersion == streamingStrategyVersion,
-              try planSeal(original).token == plan.modelIdentityToken else {
-            throw InferenceFailure.inputIntegrityChanged("Approved video weights or execution plan changed.")
-        }
-    }
-    public func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await validate(plan, for: original)
-        return try await execute(plan.request, expectedPlan: plan, emit: emit)
-    }
-    public func execute(_ request: InferenceRequest,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await execute(request, expectedPlan: nil, emit: emit)
-    }
-    private func execute(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                        emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    public func run(_ job: EngineJob, declaration: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        guard let chosen = try estimate(job, declaration: declaration).first(where: { $0.method == job.invocation.method }),
+              chosen.resources.peakBytes <= job.memoryBudgetBytes else { throw InferenceFailure.invalidResourceEstimate }
         guard !executing, lease == nil, drained else { throw InferenceFailure.backendFailed("Previous video execution has not been released.") }
         executing = true
         defer { executing = false }
         do {
-            let result = try await executeOwned(request, expectedPlan: expectedPlan, emit: emit)
+            let result = try await executeOwned(job, spec: declaration, emit: emit)
             try finishAccessAfterDrain()
             return result
         } catch {
@@ -182,27 +198,40 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         try access.finish()
     }
 
-    private func executeOwned(_ request: InferenceRequest, expectedPlan: InferenceExecutionPlan?,
-                              emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+    private func confirm(_ job: EngineJob, _ spec: EngineDeclaration) throws {
+        do {
+            guard try snapshot(job.model, spec).seal == job.seal else {
+                throw InferenceFailure.inputIntegrityChanged("Approved video weights changed")
+            }
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw InferenceFailure.inputIntegrityChanged(error.localizedDescription) }
+    }
+
+    private struct RunParameters: Encodable {
+        let request, pack: String
+        let engineTimeout: Double
+        let h3Engine, h3Shader, accessManifest, accessRunID: String?
+        let requestDigest: String
+    }
+
+    private func executeOwned(_ request: EngineJob, spec: EngineDeclaration,
+                              emit: @escaping EngineEmitter) async throws -> InferenceResult {
         try Task.checkCancellation()
-        let (video, manifest) = try inspect(request)
+        let video = try Self.video(request.invocation, profile: configuration.profile, stream: request.invocation.method == .streaming)
+        let manifest = try validatePack(request.model, spec)
         let manifestURL = request.model.directory.appendingPathComponent(ExternalVideoModelManifest.filename)
         let (frozenManifest, manifestIdentity) = try AudioFileSystem.readRegularFile(manifestURL, label: "video manifest snapshot", maximumBytes: 16_384)
         guard frozenManifest == manifest else { throw InferenceFailure.inputIntegrityChanged("Video pack changed during admission.") }
-        if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
-            throw InferenceFailure.inputIntegrityChanged("Approved video weights changed before loading.")
-        }
+        try confirm(request, spec)
         let token = UUID(); try await MLXExecutionLease.shared.acquire(token); lease = token
         try await emit(.videoPhase(.loading))
         try Task.checkCancellation()
-        if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
-            throw InferenceFailure.inputIntegrityChanged("Approved video weights changed while waiting for compute.")
-        }
+        try confirm(request, spec)
         if request.model.directory.startAccessingSecurityScopedResource() { retainedModelScope = request.model.directory }
         let scopedFrames = [video.firstFrame, video.lastFrame].compactMap { $0?.url }
             .filter { $0.startAccessingSecurityScopedResource() }
         defer { for url in scopedFrames { url.stopAccessingSecurityScopedResource() } }
-        let run = try makeRunDirectory(request.id)
+        let run = try makeRunDirectory(request.id, reserved: request.invocation.reservedTaskName(under: configuration.artifactDirectory, owner: request.id))
         // Keep the directory itself pinned. Only these two transient files belong
         // to the provider. Never reap them before the whole process group drains.
         let directory = try AudioFileSystem.openDirectory(run, label: "video run")
@@ -230,29 +259,41 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         guard bytes.count <= 1_048_576 else { throw InferenceFailure.invalidRequest("Video request exceeds 1 MiB.") }
         try AudioFileSystem.writeExclusive(bytes, to: input)
         let (_, inputIdentity) = try AudioFileSystem.readRegularFile(input, label: "frozen video input", maximumBytes: 1_048_576)
-        var arguments = ["-B", configuration.providerScript.path, "--request", input.path,
-                         "--pack", request.model.directory.path,
-                         "--engine-timeout-seconds", String(configuration.timeoutSeconds)]
-        if let h3 = configuration.h3Executable, let shader = configuration.h3Shader {
-            arguments += ["--h3-engine", h3.path, "--h3-shader", shader.path]
-        }
         if let root = configuration.accessBootstrapRoot {
             retainedAccess = try AudioProviderAccess.prepare(root: root, runID: request.id, directories: [request.model.directory, run])
-            arguments += ["--access-manifest", retainedAccess!.manifest.path, "--access-run-id", request.id.uuidString.lowercased()]
         }
+        let command = RunParameters(request: input.path, pack: request.model.directory.path,
+            engineTimeout: configuration.timeoutSeconds, h3Engine: configuration.h3Executable?.path,
+            h3Shader: configuration.h3Shader?.path, accessManifest: retainedAccess?.manifest.path,
+            accessRunID: retainedAccess == nil ? nil : request.id.uuidString.lowercased(),
+            requestDigest: DChecksum.sha256(bytes))
         let environment = ["PATH": "/usr/bin:/bin",
             "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HOME": run.appendingPathComponent("cache/hf").path,
             "XDG_CACHE_HOME": run.appendingPathComponent("cache").path, "TMPDIR": run.appendingPathComponent("tmp").path,
             "LTX2_GEMMA_MAX_LENGTH": "1024"]
-        let process = OwnedEngineProcess(executable: configuration.pythonExecutable, arguments: arguments,
-            environment: environment, currentDirectory: retainedAccess?.directory ?? run,
-            timeoutSeconds: configuration.timeoutSeconds, cancellationGraceSeconds: configuration.cancellationGraceSeconds)
-        let (terminal, emissionFailure) = try await process.reporting(directory: directory, steps: video.steps, emit: emit)
-        drained = terminal.fullyDrained
-        guard drained else {
-            quarantinedProcess = terminal
-            throw InferenceFailure.resourceCleanupUnconfirmed("Video process cleanup is unconfirmed; runtime disabled and resource lease retained. PID \(terminal.processID.map(String.init) ?? "unknown"). \(terminal.stderrTail)")
+        let transport = try SubprocessModelEngine(interpreter: configuration.pythonExecutable,
+            host: SubprocessModelEngine.signedHost(), implementation: configuration.providerScript,
+            workspace: retainedAccess?.directory ?? run, environment: environment, timeout: configuration.timeoutSeconds,
+            grace: configuration.cancellationGraceSeconds)
+        var failure: (any Error)?
+        do {
+            let receipt: String = try await transport.call("run", spec, command) { event in
+                switch event {
+                case let .progress(_, total) where total == video.steps:
+                    try await emit(event)
+                case .videoPhase(.decoding):
+                    try await emit(event)
+                default:
+                    throw InferenceFailure.backendFailed("Invalid video progress event")
+                }
+            }
+            guard receipt == command.requestDigest else {
+                throw InferenceFailure.inputIntegrityChanged("Unexpected video request digest")
+            }
+        } catch {
+            if case InferenceFailure.resourceCleanupUnconfirmed = error { drained = false; throw error }
+            failure = error
         }
         // A bounded detached read deliberately does not inherit user cancellation:
         // protection failures must remain observable on every drained terminal path.
@@ -270,21 +311,9 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
                 throw InferenceFailure.inputIntegrityChanged("Video frozen input verification failed: \(error.localizedDescription)")
             }
         }.value
-        if let expectedPlan {
-            // Check all drained outcomes before publishing, including cancellation.
-            try await Task.detached { try await self.validate(expectedPlan, for: request) }.value
-        }
+        try await Task.detached { try await self.confirm(request, spec) }.value
+        if let failure { throw failure }
         try finishAccessAfterDrain()
-        if let emissionFailure { throw emissionFailure }
-        switch terminal.reason {
-        case .cancelled: throw CancellationError()
-        case .timedOut: throw InferenceFailure.backendFailed("Video generation exceeded the explicit deadline. \(terminal.stderrTail)")
-        case .cleanupUnconfirmed: throw InferenceFailure.backendFailed("Video process exited before all owned work completed. " + terminal.stderrTail)
-        case .exited: break
-        }
-        guard terminal.exitCode == 0 else {
-            throw InferenceFailure.backendFailed("Video engine failed (exit \(terminal.exitCode.map(String.init) ?? "unknown")). \(terminal.stderrTail)")
-        }
         try Task.checkCancellation()
         let (resultData, _) = try AudioFileSystem.readRegularFile(run.appendingPathComponent("result.json"), label: "video terminal result", maximumBytes: 2_097_152)
         var parser = AudioJSONParser(data: resultData, maximumDepth: 24)
@@ -334,7 +363,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         try Task.checkCancellation()
         try firstFrame?.recheck()
         try lastFrame?.recheck()
-        if let expectedPlan { try await validate(expectedPlan, for: request) }
+        try confirm(request, spec)
         try AudioFileSystem.writeExclusive(try encoder.encode(inspection), to: run.appendingPathComponent("inspection.json"))
         let artifact = ArtifactReference(url: output, mediaType: "video/mp4")
         try await emit(.artifact(artifact))
@@ -433,10 +462,10 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         return .init(reference: reference, sourceIdentity: identity, frozenURL: frozenURL, frozenIdentity: savedIdentity,
                      preparedURL: target, preparedIdentity: preparedIdentity, preparedDigest: DChecksum.sha256(prepared))
     }
-    private func makeRunDirectory(_ id: UUID) throws -> URL {
+    private func makeRunDirectory(_ id: UUID, reserved: String?) throws -> URL {
         let root = try AudioFileSystem.openDirectory(configuration.artifactDirectory, label: "video artifact root")
         defer { Darwin.close(root) }
-        let name = id.uuidString.lowercased() + "-" + UUID().uuidString.lowercased()
+        let name = reserved ?? (id.uuidString.lowercased() + "-" + UUID().uuidString.lowercased())
         guard mkdirat(root, name, 0o700) == 0 else { throw InferenceFailure.backendFailed("Cannot create private video output directory.") }
         let child = openat(root, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard child >= 0 else { throw InferenceFailure.backendFailed("Cannot open private video output directory.") }

@@ -41,7 +41,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     }
     public struct Display: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
-        public let engineLabel, precisionKey, operationTitle: String?
+        public let engineLabel, identityLabel, precisionKey, operationTitle: String?
         public let parameterCount: UInt64?
         public let distilled: Bool?
     }
@@ -99,7 +99,8 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         }
         try requireModel(!display.name.isEmpty && !display.family.isEmpty && !display.precision.isEmpty
             && display.parameterCount != 0 && keys.contains(display.purposeKey)
-            && display.precisionKey.map(keys.contains) != false && display.engineLabel?.isEmpty != true, "display")
+            && display.precisionKey.map(keys.contains) != false && display.engineLabel?.isEmpty != true
+            && display.identityLabel?.isEmpty != true, "display")
         try requireModel(!verification.isEmpty && verification.allSatisfy { !$0.isEmpty }
             && !memory.isEmpty && !residency.isEmpty && Set(residency).count == residency.count, "evidence or residency")
         for step in preparation {

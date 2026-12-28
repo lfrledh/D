@@ -1,0 +1,5 @@
+https://huggingface.co/dgrauet/ltx-2.3-mlx/tree/cfc837526e56abf8657823a0ae192eec3a40177d
+Inventory: dgrauet/ltx-2.3-mlx@cfc837526e56abf8657823a0ae192eec3a40177d + mlx-community/gemma-3-12b-it-bf16@b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a
+LICENSE SHA-256 e28ef68d90e17b06308e4c5cba5c9a967b70c3d67f87ddc3dfc46a312cb6a134
+All required components and their source pins are listed in model.json. No weights are bundled.
+text_encoder/: https://huggingface.co/mlx-community/gemma-3-12b-it-bf16/tree/b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a

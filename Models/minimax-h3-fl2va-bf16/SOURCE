@@ -1,0 +1,4 @@
+https://huggingface.co/MiniMaxAI/MiniMax-H3/tree/42ed227ee7df40d41602854ae760620d6eb651fe
+Inventory: Backends/Video/Adapters/Resources/h3-fl2va-bf16.json
+LICENSE SHA-256 59b99642b95ea21630e311198ddbfffbfe05aadba0c2f5d884cbdf4efcc90f44
+All required components and their source pins are listed in model.json. No weights are bundled.

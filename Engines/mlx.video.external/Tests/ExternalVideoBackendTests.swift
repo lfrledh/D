@@ -29,6 +29,7 @@ struct ExternalVideoBackendTests {
     @Test func orderedProgressSurvivesFullLogPipesAndRejectsUntrustedCounts() async throws {
         for mode in ["steps", "wrong-total", "truncated", "symlink"] {
             let fixture = try Fixture(), backend = try fixture.backend(mode: mode, access: true)
+            defer { fixture.sparseFiles.discard() }
             let events = Events()
             let result = try await backend.execute(fixture.request()) { await events.append($0) }
             await backend.release()
@@ -47,6 +48,7 @@ struct ExternalVideoBackendTests {
 
     @Test func failedStepConsumerStillDrainsBeforeReleasingCompute() async throws {
         let fixture = try Fixture(), backend = try fixture.backend(mode: "steps-wait")
+        defer { fixture.sparseFiles.discard() }
         do {
             _ = try await backend.execute(fixture.request()) { event in
                 if case .progress = event { throw CancellationError() }
@@ -60,12 +62,16 @@ struct ExternalVideoBackendTests {
     }
 
     @Test func planRejectsEmptyComponentsAndChangedWeightsBeforeExecution() async throws {
-        let fixture = try Fixture(), backend = try fixture.backend(mode: "success")
+        var fixture = try Fixture(empty: true)
+        let backend = try fixture.backend(mode: "success")
+        defer { fixture.sparseFiles.discard() }
         let request = fixture.request()
         await #expect(throws: (any Error).self) { _ = try await backend.lowMemoryPlans(for: request) }
         for component in ["model", "text_encoder"] {
             try Data("fixed fixture weights".utf8).write(to: fixture.model.appendingPathComponent(component + "/weights.safetensors"))
         }
+        await #expect(throws: (any Error).self) { _ = try await backend.lowMemoryPlans(for: request) }
+        try fixture.populate()
         let plan = try #require(try await backend.lowMemoryPlans(for: request).first)
         try await backend.validate(plan, for: request)
         guard case .video(let original) = request.input, case .video(let selected) = plan.request.input else { Issue.record("Expected video"); return }
@@ -83,6 +89,7 @@ struct ExternalVideoBackendTests {
     @Test func ltx23StreamingStagesFitDefaultBudgetWithoutAdmittingWholeTower() async throws {
         for profile in [ExternalVideoExecutionProfile.ltx23BF16Full, .ltx23Q8GemmaQ4] {
             let fixture = try Fixture(profile: profile), backend = try fixture.backend(mode: "success")
+            defer { fixture.sparseFiles.discard() }
             let request = fixture.request()
             let streaming = try await backend.estimate(request)
             // Covers the measured 1024-token BF16 stage with planning headroom.
@@ -96,6 +103,7 @@ struct ExternalVideoBackendTests {
     @Test func rawIntegrityAndPublicationAreIndependentOfTheProvider() async throws {
         for mode in ["old-result", "bad-hash", "wrong-rate", "missing-pcm", "alias", "existing"] {
             let fixture = try Fixture()
+            defer { fixture.sparseFiles.discard() }
             let backend = try fixture.backend(mode: mode)
             await #expect(throws: (any Error).self) {
                 _ = try await backend.execute(fixture.request()) { event in
@@ -123,6 +131,7 @@ struct ExternalVideoBackendTests {
 
     @Test func successSurvivesReleaseAndAnotherExecution() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let backend = try fixture.backend(mode: "success")
         for _ in 0..<2 {
             let request = fixture.request()
@@ -148,6 +157,7 @@ struct ExternalVideoBackendTests {
 
     @Test func changedFrozenInputWinsOverNonzeroExitAndReleases() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let backend = try fixture.backend(mode: "mutate-input")
         do {
             _ = try await backend.execute(fixture.request()) { event in
@@ -166,6 +176,7 @@ struct ExternalVideoBackendTests {
 
     @Test func bootstrapRemainderReportsFailureWithoutPoisoningComputeLease() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let backend = try fixture.backend(mode: "bootstrap-remainder", access: true)
         do {
             _ = try await backend.execute(fixture.request()) { event in
@@ -187,18 +198,20 @@ struct ExternalVideoBackendTests {
     }
 
     @Test func incomplete25PackCannotBecomeReady() async throws {
-        let fixture = try Fixture(profile: .ltx25BF16Full)
+        let fixture = try Fixture(profile: .ltx25BF16Full, empty: true)
+        defer { fixture.sparseFiles.discard() }
         let backend = try fixture.backend(mode: "success")
         do {
             _ = try await backend.validateModel(at: fixture.model)
             Issue.record("A manifest without the fixed LTX 2.5 resources must fail registration")
         } catch {
-            #expect(String(describing: error).contains("LTX 2.5 component"))
+            #expect(String(describing: error).contains("LTX-2.5 · BF16 component"))
         }
     }
 
     @Test func firstFrameIsFrozenIndependentlyAndKeepsSourceProvenance() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let frame = try fixture.frame()
         let backend = try fixture.backend(mode: "success")
         let result = try await backend.execute(fixture.request(firstFrame: frame)) { _ in }
@@ -217,6 +230,7 @@ struct ExternalVideoBackendTests {
     @Test func sourceOrPrivateFrameMutationWinsAfterProcessDrain() async throws {
         for mode in ["mutate-source", "mutate-source-fail", "replace-frame"] {
             let fixture = try Fixture()
+            defer { fixture.sparseFiles.discard() }
             let frame = try fixture.frame()
             let backend = try fixture.backend(mode: mode)
             do {
@@ -235,6 +249,7 @@ struct ExternalVideoBackendTests {
 
     @Test func mismatchedOrSymlinkedSourceCannotLaunch() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let frame = try fixture.frame()
         let backend = try fixture.backend(mode: "success")
         let wrong = VideoFrameReference(url: frame.url, width: frame.width, height: frame.height,
@@ -262,6 +277,7 @@ struct ExternalVideoBackendTests {
 
     @Test func sourceMutationWinsOverCancellationAfterOwnedChildDrains() async throws {
         let fixture = try Fixture()
+        defer { fixture.sparseFiles.discard() }
         let frame = try fixture.frame()
         let backend = try fixture.backend(mode: "mutate-source-wait")
         let execution = Task { try await backend.execute(fixture.request(firstFrame: frame)) { _ in } }
@@ -283,10 +299,24 @@ struct ExternalVideoBackendTests {
     }
 }
 
+private struct SparseFiles: Sendable {
+    // Synthetic tensors only, never recurse into a fixture or touch a replacement.
+    var files: [(URL, AudioFileSystem.Identity)] = []
+    func discard() {
+        for (url, captured) in files {
+            if let current = try? AudioFileSystem.regularFile(url, label: "fixture", maximumBytes: nil),
+               current == captured {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+}
+
 private struct Fixture {
+    private(set) var sparseFiles = SparseFiles()
     let root: URL, model: URL, outputs: URL, access: URL, script: URL
     let profile: ExternalVideoExecutionProfile
-    init(profile: ExternalVideoExecutionProfile = .ltx23Q8GemmaQ4) throws {
+    init(profile: ExternalVideoExecutionProfile = .ltx23Q8GemmaQ4, empty: Bool = false) throws {
         let parent = try #require(ProcessInfo.processInfo.environment["D_TEST_EXTERNAL_VIDEO_ROOT"])
         root = URL(fileURLWithPath: parent).appendingPathComponent("backend-" + UUID().uuidString)
         self.profile = profile
@@ -295,65 +325,93 @@ private struct Fixture {
         for item in [model.appendingPathComponent("model"), model.appendingPathComponent("text_encoder"), outputs, access, script.deletingLastPathComponent()] {
             try FileManager.default.createDirectory(at: item, withIntermediateDirectories: true)
         }
+        if !empty { try populate() }
         try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
             .write(to: model.appendingPathComponent(ExternalVideoModelManifest.filename))
     }
+    // Sparse files preserve the exact admitted path and size without copying weights.
+    // The simulated driver never opens the contents as a tensor.
+    mutating func populate() throws {
+        let volume = try model.resourceValues(forKeys: [.volumeSupportsSparseFilesKey])
+        try #require(volume.volumeSupportsSparseFiles == true, "A sparse-capable test volume is required")
+        let declarations = try ExternalVideoBackend.catalog(id: PackVideoEngine.id, mode: .subprocess).1
+        let spec = try #require(declarations.first { $0.executionRevision == profile.modelIdentity })
+        for file in spec.files {
+            let url = model.appendingPathComponent(file.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url, options: .withoutOverwriting)
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.truncate(atOffset: file.size)
+            let identity = try AudioFileSystem.regularFile(url, label: "fixture", maximumBytes: file.size)
+            sparseFiles.files.append((url, identity))
+        }
+    }
+
     func backend(mode: String, access useAccess: Bool = false) throws -> ExternalVideoBackend {
         let code = "mode = " + String(reflecting: mode) + "\n" + #"""
         import sys,json,hashlib,pathlib
-        def arg(name): return pathlib.Path(sys.argv[sys.argv.index(name)+1])
-        assert float(sys.argv[sys.argv.index('--engine-timeout-seconds')+1]) == 10
-        request=arg('--request'); raw=request.read_bytes(); wire=json.loads(raw)
-        run=request.parent; pack=arg('--pack'); manifest=(pack/'D-VIDEO-PACK.json').read_bytes()
-        progress=run/'progress.v1'
-        if mode in ('steps','steps-wait'):
-            import time
-            sys.stdout.write('x'*350000)
-            sys.stderr.write('y'*350000)
-            with progress.open('x') as f:
-                f.write('step 1 2\nste'); f.flush()
-                time.sleep(30 if mode=='steps-wait' else 0.15)
-                f.write('p 2 2\ndecoding\n')
-        if mode=='wrong-total': progress.write_text('step 1 3\ndecoding\n')
-        if mode=='truncated': progress.write_text('step 1 2\nstep 2 2')
-        if mode=='symlink':
-            target=run/'not-progress'; target.write_text('step 1 2\nstep 2 2\ndecoding\n')
-            progress.symlink_to(target)
-        if mode=='mutate-input':
-            request.write_bytes(b'changed'); sys.exit(7)
-        if mode in ('mutate-source','mutate-source-fail','mutate-source-wait'):
-            (run.parent.parent/'source.png').write_bytes(b'changed source')
-        if mode=='mutate-source-wait':
-            import time
-            (run.parent.parent/'mutation-ready').write_text('ready')
-            time.sleep(30)
-        if mode=='mutate-source-fail': sys.exit(7)
-        if mode=='replace-frame':
-            frame=run/wire['request']['first_frame']['file']
-            held=run/'held-frame.png'; frame.rename(held); frame.symlink_to(held)
-        if mode=='bootstrap-remainder': pathlib.Path('unknown-marker').write_text('retain me')
-        rgb=run/'frames.rgb'; pcm=run/'audio.pcm'
-        rgb.write_bytes(bytes(64 * 64 * 3 * 9))
-        pcm.write_bytes(bytes(18000 * 4))
-        result={'schema':'d.external-video.app-result.v2','run_id':wire['run_id'],
-          'request_sha256':hashlib.sha256(raw).hexdigest(),'manifest_sha256':hashlib.sha256(manifest).hexdigest(),
-          'profile':wire['request']['profile'],'published':False,
-          'video_file':rgb.name,'video_sha256':hashlib.sha256(rgb.read_bytes()).hexdigest(),
-          'audio_file':pcm.name,'audio_sha256':hashlib.sha256(pcm.read_bytes()).hexdigest(),
-          'audio_samples':18000,'audio_sample_rate':48000}
-        if mode=='bad-hash': result['video_sha256']='f'*64
-        if mode=='wrong-rate': result['audio_sample_rate']=32000
-        if mode=='missing-pcm': pcm.unlink()
-        if mode=='old-result': result['schema']='d.external-video.app-result.v1'
-        if mode=='existing': (run/'output.mp4').write_bytes(b'original')
-        if mode=='alias':
-            import os
-            os.link(rgb, run/'held.bin')
-        if 'first_frame' in wire['request']:
-            result['frame_conditions']={'first_frame_sha256':wire['request']['first_frame']['content_sha256'],
-                'first_prepared_frame_sha256':hashlib.sha256((run/'first-prepared.png').read_bytes()).hexdigest()}
-        (run/'result.json').write_text(json.dumps(result))
+        import app_video_driver
+        def release(): pass
+        def run(spec, job, emit):
+            assert job['engineTimeout'] == 10
+            request=pathlib.Path(job['request']); raw=request.read_bytes(); wire=json.loads(raw)
+            assert spec['executionNamespace']==wire['request']['profile']
+            run=request.parent; pack=pathlib.Path(job['pack']); manifest=(pack/'D-VIDEO-PACK.json').read_bytes()
+            with app_video_driver._report_steps(run, wire['request']['steps'], emit):
+                progress=run/'progress.v1'
+                if mode in ('steps','steps-wait'):
+                    import time
+                    sys.stdout.write('x'*350000)
+                    sys.stderr.write('y'*350000)
+                    with progress.open('x') as f:
+                        f.write('step 1 2\nste'); f.flush()
+                        time.sleep(30 if mode=='steps-wait' else 0.15)
+                        f.write('p 2 2\ndecoding\n')
+                if mode=='wrong-total': progress.write_text('step 1 3\ndecoding\n')
+                if mode=='truncated': progress.write_text('step 1 2\nstep 2 2')
+                if mode=='symlink':
+                    target=run/'not-progress'; target.write_text('step 1 2\nstep 2 2\ndecoding\n')
+                    progress.symlink_to(target)
+            if mode=='mutate-input':
+                request.write_bytes(b'changed'); sys.exit(7)
+            if mode in ('mutate-source','mutate-source-fail','mutate-source-wait'):
+                (run.parent.parent/'source.png').write_bytes(b'changed source')
+            if mode=='mutate-source-wait':
+                import time
+                (run.parent.parent/'mutation-ready').write_text('ready')
+                time.sleep(30)
+            if mode=='mutate-source-fail': sys.exit(7)
+            if mode=='replace-frame':
+                frame=run/wire['request']['first_frame']['file']
+                held=run/'held-frame.png'; frame.rename(held); frame.symlink_to(held)
+            if mode=='bootstrap-remainder': pathlib.Path('unknown-marker').write_text('retain me')
+            rgb=run/'frames.rgb'; pcm=run/'audio.pcm'
+            rgb.write_bytes(bytes(64 * 64 * 3 * 9))
+            pcm.write_bytes(bytes(18000 * 4))
+            result={'schema':'d.external-video.app-result.v2','run_id':wire['run_id'],
+              'request_sha256':hashlib.sha256(raw).hexdigest(),'manifest_sha256':hashlib.sha256(manifest).hexdigest(),
+              'profile':wire['request']['profile'],'published':False,
+              'video_file':rgb.name,'video_sha256':hashlib.sha256(rgb.read_bytes()).hexdigest(),
+              'audio_file':pcm.name,'audio_sha256':hashlib.sha256(pcm.read_bytes()).hexdigest(),
+              'audio_samples':18000,'audio_sample_rate':48000}
+            if mode=='bad-hash': result['video_sha256']='f'*64
+            if mode=='wrong-rate': result['audio_sample_rate']=32000
+            if mode=='missing-pcm': pcm.unlink()
+            if mode=='old-result': result['schema']='d.external-video.app-result.v1'
+            if mode=='existing': (run/'output.mp4').write_bytes(b'original')
+            if mode=='alias':
+                import os
+                os.link(rgb, run/'held.bin')
+            if 'first_frame' in wire['request']:
+                result['frame_conditions']={'first_frame_sha256':wire['request']['first_frame']['content_sha256'],
+                    'first_prepared_frame_sha256':hashlib.sha256((run/'first-prepared.png').read_bytes()).hexdigest()}
+            (run/'result.json').write_text(json.dumps(result))
+            return hashlib.sha256(raw).hexdigest()
         """#
+        let module = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Python/app_video_driver.py")
+        try Data(contentsOf: module).write(to: script.deletingLastPathComponent().appendingPathComponent(module.lastPathComponent))
         try Data(code.utf8).write(to: script)
         return try ExternalVideoBackend(configuration: .init(profile: profile,
             pythonExecutable: URL(fileURLWithPath: "/usr/bin/python3"), providerScript: script,
