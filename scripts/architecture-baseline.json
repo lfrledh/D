@@ -15,16 +15,16 @@
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4360,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowDataForms.swift": 1865,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowGraphSurface.swift": 2355,
-    "Packages/UI/Tests/DWorkbenchTests/ChatTests.swift": 3244,
+    "Packages/UI/Tests/DWorkbenchTests/ChatTests.swift": 3236,
     "Packages/UI/Tests/DWorkbenchTests/ProjectSessionTests.swift": 1501,
     "Packages/UI/Tests/DWorkbenchTests/QuickGenerationTests.swift": 2622,
-    "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5781,
-    "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2709,
+    "Packages/UI/Tests/DWorkbenchTests/WorkflowLifecycleTests.swift": 5758,
+    "Packages/UI/Tests/ModelLibraryTests/DownloadManagementTests.swift": 2694,
     "Packages/UI/Tests/ModelLibraryTests/ModelLibraryTests.swift": 1905,
-    "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2701,
-    "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2071,
-    "Packages/UI/Tests/UITests/WorkbenchLocalGlassTests.swift": 1980,
-    "Packages/UI/Tests/UITests/WorkflowWorkspacePresentationTests.swift": 2237
+    "Packages/UI/Tests/UITests/ChatPresentationTests.swift": 2700,
+    "Packages/UI/Tests/UITests/ModelLibraryPresentationTests.swift": 2051,
+    "Packages/UI/Tests/UITests/WorkbenchLocalGlassTests.swift": 1979,
+    "Packages/UI/Tests/UITests/WorkflowWorkspacePresentationTests.swift": 2230
   },
   "pairs": {
     "DWorkbench": 18,

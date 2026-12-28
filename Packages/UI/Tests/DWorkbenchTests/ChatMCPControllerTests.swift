@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -41,7 +42,8 @@ struct ChatMCPControllerTests {
         _ = try await chat.executeTool(.mcp(endpoint: endpoint, tool: "test_error_handling", argumentsJSON: "{}"), sessionID: a, mcpPermission: true)
         #expect(chat.state.sessions.first { $0.id == a }?.toolActivities?.last?.status == .failed)
         let task = Task { try await chat.executeTool(.mcp(endpoint: endpoint, tool: "test_progress", argumentsJSON: #"{"duration_ms":2000}"#), sessionID: a, mcpPermission: true) }
-        try await Task.sleep(for: .milliseconds(200)); await chat.cancelAll()
+        try await waitForTestState(.seconds(1)) { chat.isToolRunning }
+        await chat.cancelAll()
         await #expect(throws: (any Error).self) { try await task.value }
         #expect(!chat.isBusy && chat.mcpSessionID == nil)
         #expect(chat.state.sessions.first { $0.id == a }?.toolActivities?.last?.status == .cancelled)
@@ -119,11 +121,11 @@ extension ChatMCPControllerTests {
         let call = Task { try await chat.executeTool(.mcp(endpoint: endpoint,
             tool: "controlled-slow", argumentsJSON: "{}"), sessionID: a, mcpPermission: true) }
         do {
-            for _ in 0..<200 { if await service.callEntered { break }; try await Task.sleep(for: .milliseconds(10)) }
+            try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await service.callEntered }
             try #require(await service.callEntered)
             // Invoke exactly the UI entry, without cancelAll pre-cancelling it.
             let stop = Task { await chat.disconnectMCP() }
-            for _ in 0..<200 { if await service.disconnects > 0 { break }; try await Task.sleep(for: .milliseconds(10)) }
+            try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await service.disconnects > 0 }
             try #require(await service.disconnects == 1)
             #expect(chat.isMCPStopping && chat.isToolRunning && chat.mcpSessionID == a)
             await #expect(throws: ChatMCPError.busy) {

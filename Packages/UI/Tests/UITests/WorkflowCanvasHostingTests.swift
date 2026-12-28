@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 @testable import DWorkbench
@@ -205,10 +206,7 @@ struct WorkflowCanvasHostingTests {
         c.addExample("text")
         let rewrite = try #require(c.graph?.nodes.first { $0.operationID == "d.text.rewrite" })
         let execution = Task { await c.run(target: rewrite.id, only: false) }
-        for _ in 0..<100 {
-            if await compute.started { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await compute.started }
         #expect(await compute.started, "\(c.errorMessage ?? c.progressMessage)")
         c.selectedGraphID = graph.id
         host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
@@ -384,7 +382,7 @@ extension WorkflowCanvasHostingTests {
                 return "late source A"
             })
         }
-        for _ in 0..<100 { if await gate.started { break }; try await Task.sleep(for: .milliseconds(2)) }
+        try await waitForTestState(.milliseconds(200), poll: .milliseconds(2)) { await gate.started }
         #expect(await gate.started)
         if outcome == "cancel" { old.cancel() }
         if outcome == "disappear" { state.invalidate() }
@@ -536,7 +534,7 @@ extension WorkflowCanvasHostingTests {
         }
         let probe = try await control("dha-hosting-probe")
         try #require(probe.performPress())
-        for _ in 0..<40 where probePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { probePresses != 0 }
         try #require(probePresses == 1, "The hosted accessibility action must reach this window's button")
         let recoveryID = "workflow-run-recovery-" + run.id.uuidString
         let savingButton = try await control(recoveryID)
@@ -544,10 +542,7 @@ extension WorkflowCanvasHostingTests {
         var writes = 0
         c.beforeHistorySave = { writes += 1 }; await engine.configure {}
         try #require(savingButton.performPress())
-        for _ in 0..<200 {
-            if c.runs.last?.status == .failed && !c.isRunning { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10)) { c.runs.last?.status == .failed && !c.isRunning }
         try #require(writes > 0, "The displayed recovery button must reach the real history save")
         try #require(c.runs.last?.id == run.id && c.runs.last?.status == .failed && !c.hasPendingSaves)
         #expect(await engine.calls == 1)
@@ -559,10 +554,7 @@ extension WorkflowCanvasHostingTests {
         let retryButton = try await control(recoveryID)
         try #require(retryButton.label == (locale == "en" ? "Retry Computation" : "重试计算"))
         try #require(retryButton.performPress())
-        for _ in 0..<200 {
-            if await engine.calls == 2, !c.isRunning { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10)) { (await engine.calls == 2) && (!c.isRunning) }
         #expect(await engine.calls == 2 && c.runs.last?.status == .failed)
         #expect(c.errorMessage?.contains("DHA UI serious") == true)
         try await c.close(); try await store.close()

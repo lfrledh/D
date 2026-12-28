@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -118,7 +119,7 @@ struct ChatPythonWiringTests {
         let (store, chat) = try await fixture(); let id = try chat.newSession()
         try chat.updateDraft("Keep this", sessionID: id)
         let run = Task { try await chat.executeTool(.python(code: "while True: pass", inputs: []), sessionID: id) }
-        for _ in 0..<200 where !chat.isToolRunning { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(.milliseconds(1000), onTimeout: { Issue.record($0) }) { chat.isToolRunning }
         #expect(chat.isToolRunning)
         try await Task.sleep(for: .milliseconds(150))
         await chat.cancelTool()

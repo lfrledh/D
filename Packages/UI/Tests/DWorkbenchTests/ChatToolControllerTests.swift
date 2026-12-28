@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -183,10 +184,7 @@ struct ChatToolControllerTests {
         let id = try chat.newSession(); var options = ChatWebOptions(); options.allowed = true
         try chat.setWebOptions(options, sessionID: id)
         let operation = Task { try await chat.executeTool(.webSearch(query: "cancel", language: .en), sessionID: id) }
-        for _ in 0..<200 {
-            if !(await transport.queries.isEmpty) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { !(await transport.queries.isEmpty) }
         try #require(!(await transport.queries.isEmpty))
         // A competing valid sidecar revision makes the next actual save fail closed.
         let disk = try await store.chatState()

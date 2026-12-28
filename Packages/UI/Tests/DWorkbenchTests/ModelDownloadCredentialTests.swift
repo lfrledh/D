@@ -1,3 +1,4 @@
+import DTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -222,10 +223,7 @@ struct ModelDownloadCredentialTests {
         try Data("hf_fake_test_only".utf8).write(to: token)
         try await library.connectDownloadCredential(at: token)
         let id = try await library.install(catalogID: entry.id)
-        for _ in 0..<100 {
-            if await transport.hasEntered() { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await transport.hasEntered() }
         guard await transport.hasEntered() else {
             try await library.pause(id)
             try await library.shutdown()

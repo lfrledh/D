@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 import Foundation
@@ -487,7 +488,10 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         #expect(!reaches(editor), "An expired reveal must not bypass the new opening transition")
         #expect(window.firstResponder !== editor)
         // Allow width delay, spring and content fade before checking the retained editor.
-        try await Task.sleep(for: .milliseconds(820)); host.layoutSubtreeIfNeeded()
+        try await waitForTestState(.milliseconds(820)) {
+            host.layoutSubtreeIfNeeded()
+            return reaches(editor)
+        }
         #expect(descendants(host).contains { $0 === editor })
         #expect(!editor.isHiddenOrHasHiddenAncestor && editor.string == "保留输入")
         #expect(reaches(editor), "The finished reveal hands input back")
@@ -742,20 +746,26 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
-        func settle() async throws {
-            host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        func waitForEditor(editable: Bool, marker: String? = nil) async throws {
+            try await waitForTestState(.seconds(1)) {
+                host.layoutSubtreeIfNeeded()
+                if let marker, rectangles[marker]?.isEmpty != false { return false }
+                let editors = descendants(host).compactMap { $0 as? FileDropTextView }
+                guard editable else { return editors.isEmpty }
+                return editors.first?.isEditable == true && editors.first?.string == session.draft
+            }
         }
-        try await settle()
+        try await waitForEditor(editable: false, marker: "composer-readonly")
         #expect(rectangles["composer-readonly"] != nil)
         #expect(descendants(host).compactMap { $0 as? FileDropTextView }.isEmpty,
                 "Do not advertise a normal input field that silently rejects typing")
         #expect(chat.selectedSession?.contextChoices?.deletedAt != nil && chat.selectedSession?.draft == session.draft)
-        try chat.setDeleted(false, sessionID: session.id); try await settle()
+        try chat.setDeleted(false, sessionID: session.id); try await waitForEditor(editable: true)
         let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
         #expect(editor.isEditable && editor.string == session.draft)
-        try chat.setArchived(true, sessionID: session.id); try await settle()
+        try chat.setArchived(true, sessionID: session.id); try await waitForEditor(editable: false)
         #expect(descendants(host).compactMap { $0 as? FileDropTextView }.isEmpty)
-        try chat.setArchived(false, sessionID: session.id); try await settle()
+        try chat.setArchived(false, sessionID: session.id); try await waitForEditor(editable: true)
         #expect(try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first).isEditable)
         #expect(chat.selectedSession?.draft == session.draft && chat.state.sessions.count == 1)
         try chat.setArchived(true, sessionID: session.id)
@@ -764,7 +774,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await store.close()
         do { try await chat.flush(); Issue.record("Expected closed-store save failure") } catch {}
         #expect(chat.saveIssue != nil)
-        try await settle()
+        try await waitForEditor(editable: false, marker: "composer-retry-save")
         #expect(rectangles["composer-retry-save"] != nil)
         try FileManager.default.removeItem(at: root)
     }
@@ -1189,10 +1199,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         host.layoutSubtreeIfNeeded()
         try await chat.send(sessionID: session.id)
-        for _ in 0..<100 {
-            if await engine.submissions == 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions == 1 }
         #expect(await engine.submissions == 1)
         for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
         var rowUpdates: [UUID: Int] = [:]
@@ -1252,10 +1259,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         #expect(chat.state.sessions.first(where: { $0.id == other.id })?.draft == "Keep this draft")
         try capture("back")
         let cancelling = Task { await chat.cancel() }
-        for _ in 0..<100 {
-            if await engine.cancellationSeen { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.cancellationSeen }
         #expect(await engine.cancellationSeen)
         #expect(chat.isRunning, "Cancellation must remain busy until the execution drains")
         var repeatedCancelReturned = false
@@ -1333,10 +1337,16 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
-        func settle() async throws {
-            for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        func settle(_ target: UUID) async throws {
+            try await waitForTestState(.seconds(1)) {
+                host.layoutSubtreeIfNeeded()
+                guard let box = rectangles["transcript"], box.height > 0,
+                      let current = model.readingState(for: chat).markers?.capture(sessionID: session.id, path: [target]),
+                      current.messageID == target else { return false }
+                return current.offset <= 1 && current.height - current.offset <= box.height + 1
+            }
         }
-        try await settle()
+        try await settle(edited)
         let viewportHeight = try #require(rectangles["transcript"]).height
         func expectVisible(_ target: UUID) throws {
             // Preferences need not emit again when a retained row has the same
@@ -1349,7 +1359,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try expectVisible(edited)
         for target in [laterAnswer.id, edited, laterAnswer.id] {
             try chat.selectLeaf(target, sessionID: session.id)
-            try await settle(); try expectVisible(target)
+            try await settle(target); try expectVisible(target)
         }
         #expect(chat.selectedSession?.attempts == session.attempts)
         #expect(chat.selectedSession?.messages.count == 5)
@@ -1386,7 +1396,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         try await settle()
         try await chat.send(sessionID: session.id)
-        for _ in 0..<100 where await engine.submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions != 0 }
         let thought = String(repeating: "先看画面再考虑标题。", count: 600)
         let answer = "First answer line\n" + String(repeating: "A night sky over a reading club.\n", count: 40)
         await engine.think(thought)
@@ -1464,7 +1474,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         try await settle()
         try await chat.send(sessionID: session.id)
-        for _ in 0..<100 where await engine.submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions != 0 }
         // A CPU fixture token is the literal " sky" plus a separator. No model tokenizer.
         let leaf = try #require(chat.selectedSession?.selectedLeafID)
         let key = "message-\(leaf.uuidString)"
@@ -1549,7 +1559,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         try await settle()
         try await chat.send(sessionID: session.id)
-        for _ in 0..<100 where await engine.submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions != 0 }
         let source = "# Rendered table\n\n| Left | Right |\n|---|---|\n" +
             String(repeating: "| A fairly long cell with Unicode 中文 | Another fairly long cell value |\n", count: 60) + "\nEnd of the answer."
         await engine.emit(source)
@@ -1580,9 +1590,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let engine = ChatPresentationStreamEngine()
         let (chat, model, store, root) = try await fixture(state, engine: engine)
         try await chat.send(sessionID: session.id)
-        for _ in 0..<30 where chat.selectedSession?.attempts.first?.rawText.isEmpty != false {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(300), poll: .milliseconds(10)) { chat.selectedSession?.attempts.first?.rawText.isEmpty == false }
         #expect(chat.selectedSession?.attempts.first?.status == .running)
         #expect(chat.selectedSession?.attempts.first?.rawText.isEmpty == false)
         let layout = renderFixture(chat, model: model, width: 620, scrolledUp: true)
@@ -2248,17 +2256,11 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         } else {
             try await chat.send(sessionID: session.id)
         }
-        for _ in 0..<100 {
-            if await engine.submissions == 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await engine.submissions == 1 }
         let startedCount = await engine.submissions
         XCTAssertEqual(startedCount, 1)
         await engine.emit("O")
-        for _ in 0..<100 {
-            if chat.selectedSession?.attempts.last?.rawText == "O" { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { chat.selectedSession?.attempts.last?.rawText == "O" }
         _ = try XCTUnwrap(chat.selectedSession?.attempts.last?.rawText == "O" && chat.isRunning ? true : nil,
             "Controlled stream did not expose its in-flight state")
         host.layoutSubtreeIfNeeded()
@@ -2315,10 +2317,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
                 (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.minY
                     - scroll.contentView.bounds.height
             }
-            for _ in 0..<100 {
-                if distanceToBottom() <= 28 { break }
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { distanceToBottom() <= 28 }
             guard distanceToBottom() <= 28 else {
                 throw DIssue("Replay fixture did not follow its completed sibling to the bottom: \(distanceToBottom())")
             }

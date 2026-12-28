@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 import DWorkbench
@@ -367,7 +368,7 @@ struct WorkflowLocalizationTests {
         let connection = try #require(controller.graph?.connections.first)
         let probe = try #require(HostingControlClick.control("hosting-action-probe", in: host))
         try #require(probe.performPress())
-        for _ in 0..<40 where positivePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { positivePresses != 0 }
         try #require(positivePresses == 1)
 
         // The workflow name and save state label the mounted management menu.

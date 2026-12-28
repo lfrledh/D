@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 @testable import DWorkbench
@@ -94,10 +95,7 @@ private actor LayoutNoInference: InferenceEngine {
                 else { await c.stopBatchQueue(id) }
             } else { recordsOpened += 1 }
         }
-        for _ in 0..<200 {
-            if action == "choose" ? recordsOpened == 1 : (c.batchStages[0].state != .paused && !c.isRunning) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10)) { action == "choose" ? recordsOpened == 1 : (c.batchStages[0].state != .paused && !c.isRunning) }
         if action == "choose" { #expect(recordsOpened == 1 && c.runs == before && c.batchStages == stages) }
         else {
             #expect(c.batchStages[0].id == firstStage)

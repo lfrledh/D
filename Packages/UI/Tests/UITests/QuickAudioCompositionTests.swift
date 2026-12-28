@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DWorkbench
 import SwiftUI
@@ -69,10 +70,7 @@ import Testing
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         NSApp.activate(); window.makeKeyAndOrderFront(nil)
-        for _ in 0..<40 {
-            if window.isVisible && window.isKeyWindow && host.window === window { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { window.isVisible && window.isKeyWindow && host.window === window }
         try #require(window.isVisible && window.isKeyWindow && host.window === window)
         func settle() async throws {
             for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }

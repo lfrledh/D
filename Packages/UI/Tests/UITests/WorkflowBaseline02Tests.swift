@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 import DWorkbench
@@ -292,10 +293,7 @@ struct WorkflowBaseline02Tests {
         if hand.selected != true {
             try #require(HostingControlClick.send(to: hand, in: host))
         }
-        for _ in 0..<40 {
-            if probe.tool == .hand && !probe.isHiddenOrHasHiddenAncestor && probe.navigationID == nil { break }
-            try await Task.sleep(for: .milliseconds(15))
-        }
+        try await waitForTestState(.milliseconds(600), poll: .milliseconds(15)) { probe.tool == .hand && !probe.isHiddenOrHasHiddenAncestor && probe.navigationID == nil }
         try #require(probe.tool == .hand && !probe.isHiddenOrHasHiddenAncestor && probe.navigationID == nil)
         let clip = scroll.contentView
         let bounds = clip.bounds

@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -55,10 +56,10 @@ struct QuickDraftArchiveTests {
         let (store, quick, _) = try await fixture()
         let selected = try #require(quick.draft?.id)
         quick.setParameter("task", value: .text(String(repeating: "田", count: 5_600_000)), draftID: selected)
-        for _ in 0..<300 where quick.saveIssue == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitForTestState(.milliseconds(6000), poll: .milliseconds(20), onTimeout: { Issue.record($0) }) { quick.saveIssue != nil }
         try #require(quick.saveIssueCode == "project.failure.quickRecordSizeLimit")
         quick.setParameter("task", value: .text("fits"), draftID: selected)
-        for _ in 0..<300 where quick.hasUnwrittenChanges { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitForTestState(.milliseconds(6000), poll: .milliseconds(20), onTimeout: { Issue.record($0) }) { !(quick.hasUnwrittenChanges) }
         #expect(quick.saveIssue == nil && quick.errorCode == nil && quick.error == nil)
         #expect(!quick.hasUnwrittenChanges)
         #expect(try await store.quickCreationState() == quick.state)

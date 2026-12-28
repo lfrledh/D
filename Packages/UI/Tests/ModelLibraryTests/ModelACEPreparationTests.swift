@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import Darwin
 import DInference
@@ -270,10 +271,7 @@ import Synchronization
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let preparing = Task { try await library.prepareModelFiles(proposal) }
-        for _ in 0..<500 {
-            if await gate.entered { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await gate.entered }
         #expect(await gate.entered)
         do {
             _ = try await library.enqueueDownloads([download.entry.id], startIfIdle: false)
@@ -370,10 +368,7 @@ import Synchronization
         try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let preparing = Task { try await library.prepareModelFiles(proposal) }
-        for _ in 0..<500 {
-            if await gate.entered { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await gate.entered }
         #expect(await gate.entered)
         let task = try await library.enqueueDownloads([download.entry.id])[0]
         #expect(await library.snapshot().downloads.first { $0.id == task.id }?.state == .queued)

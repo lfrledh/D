@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import SwiftUI
 import Foundation
@@ -439,10 +440,7 @@ extension ModelLibraryPresentationTests {
         try await library.configureRoot(at: root)
         await transport.open()
         _ = try await library.enqueueDownloads([target.id], postAction: .register)
-        for _ in 0..<500 {
-            if (await library.snapshot()).downloads.first?.state == .completed { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { (await library.snapshot()).downloads.first?.state == .completed }
         let resource = try #require((await library.snapshot()).resources.first { $0.record.catalogID == target.id })
         try #require(resource.record.registrationState == .registered)
         var registrationEvents = resource.control.events.filter { $0.action == "registered" }.count
@@ -455,10 +453,7 @@ extension ModelLibraryPresentationTests {
             entered = true; await gate.wait()
         }
         try await library.resumeQueue()
-        for _ in 0..<500 {
-            if (await library.snapshot()).downloads.last?.state == .completed { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { (await library.snapshot()).downloads.last?.state == .completed }
         let operation = try #require(target.workflowProfileID), identity = try #require(target.workflowIdentity)
         let prepare = Task { await model.prepareNode(operationID: operation, identity: identity, isCurrent: { true }) { _, _ in bound = true } }
         for _ in 0..<500 { if entered { break }; await Task.yield() }
@@ -494,10 +489,7 @@ extension ModelLibraryPresentationTests {
         var stopping: Task<Void, any Error>?
         do {
         let task = try await library.enqueueDownloads([entry.id])[0]
-        for _ in 0..<500 {
-            if await transfer.started { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { await transfer.started }
         try #require(await transfer.started)
         await model.refresh()
         #expect(model.hasActiveWork && model.activityCount == 1) // Resource + task count once.
@@ -638,10 +630,7 @@ extension ModelLibraryPresentationTests {
             }
             if scenario == "existing-files" {
                 await transport.open()
-                for _ in 0..<500 {
-                    if (await library.snapshot()).downloads.first?.state == .completed { break }
-                    try await Task.sleep(for: .milliseconds(10))
-                }
+                try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { (await library.snapshot()).downloads.first?.state == .completed }
                 let task = try #require((await library.snapshot()).downloads.first)
                 try #require(task.state == .completed)
                 try await library.clearDownloadHistory([task.id])
@@ -664,10 +653,7 @@ extension ModelLibraryPresentationTests {
                 #expect(await transport.count == 0 && bound.isEmpty)
             } else {
                 await transport.open()
-                for _ in 0..<500 {
-                    if !model.preparingNodeIdentities.contains(identity), model.snapshot?.downloads.first?.state == .completed || scenario == "existing-files" { break }
-                    try await Task.sleep(for: .milliseconds(10))
-                }
+                try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { (!model.preparingNodeIdentities.contains(identity)) && (model.snapshot?.downloads.first?.state == .completed || scenario == "existing-files") }
                 for _ in 0..<5 { await Task.yield() }
                 let resource = try #require(model.snapshot?.resources.first)
                 #expect(await transport.count == 1)
@@ -746,10 +732,7 @@ extension ModelLibraryPresentationTests {
             bound = true
         }
         await transport.open()
-        for _ in 0..<500 {
-            if (await library.snapshot()).downloads.first?.state == .completed { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(5000), poll: .milliseconds(10)) { (await library.snapshot()).downloads.first?.state == .completed }
         let resource = try #require((await library.snapshot()).resources.first)
         try #require(resource.record.registrationState == .registered)
         var refresh: Task<Void, Never>?
@@ -816,10 +799,7 @@ extension ModelLibraryPresentationTests {
         let record = try #require(model.snapshot?.resources.first?.record)
         #expect(owner.workflowInstallationID(for: identity) == nil, "Acquisition must not rewrite an explicit installation choice")
         owner.observeModelAvailability(try #require(model.snapshot))
-        for _ in 0..<500 {
-            if owner.explicitModelReadiness[identity] == .available { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await waitForTestState(.milliseconds(2500)) { owner.explicitModelReadiness[identity] == .available }
         #expect(owner.explicitModelReadiness[identity] == .available, "The event-owned check must finish without another view action")
         #expect(controller.graph?.nodes.contains { $0.parameters["modelID"]?.string == identity } == true)
         #expect(controller.graphs == graph && controller.canUndo == undo)

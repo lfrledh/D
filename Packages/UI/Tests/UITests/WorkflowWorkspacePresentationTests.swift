@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 @testable import DWorkbench
@@ -7,14 +8,6 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import UI
-
-private actor WorkspaceNoInference: InferenceEngine {
-    private(set) var submissions = 0
-    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        submissions += 1
-        throw DIssue("Presentation must not submit inference")
-    }
-}
 
 @MainActor private final class MetadataHostProbeState {
     var starts = 0
@@ -1595,7 +1588,7 @@ extension WorkflowWorkspacePresentationTests {
         let drain = Task { @MainActor in
             await c.processCollectionRequests { _ in await withCheckedContinuation { release = $0 } }
         }
-        for _ in 0..<1000 where release == nil { try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1)) { release != nil }
         let gate = try #require(release)
         // A second drain returns immediately while the existing owner is busy.
         // The receipt must keep observing that owner's later durable completion.
@@ -1721,7 +1714,7 @@ extension WorkflowWorkspacePresentationTests {
         let model = WorkbenchModel(projectSession: f.owner)
         viewer.beginAnnotationEditing(model: model)
         let save = Task { try await viewer.saveMetadata(expected, "recoverable draft", nil, nil) }
-        for _ in 0..<100 where waiting == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(.milliseconds(500)) { waiting != nil }
         let release = try #require(waiting)
         viewer.suspend()
         release.resume(throwing: SharedLibraryError.externalChange)
@@ -1810,7 +1803,7 @@ extension WorkflowWorkspacePresentationTests {
         try #require(preview.consume(scope: scope))
         try #require(WorkflowLibraryPortDrop.submit(transfer, port: port, scope: scope, controller: c, language: nil))
         #expect(!preview.consume(scope: scope), "The same surface delivery is consumed once")
-        for _ in 0..<50 where c.graph?.nodes.count == original.nodes.count { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(20)) { c.graph?.nodes.count != original.nodes.count }
         let after = try #require(c.graph)
         #expect(c.errorMessage == nil)
         #expect(after.nodes.count == original.nodes.count + 1 && after.connections.count == original.connections.count + 1)

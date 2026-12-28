@@ -40,10 +40,11 @@ let package = Package(
                 .product(name: "SwiftStreamingMarkdown", package: "SwiftStreamingMarkdown")],
                 exclude: ["Resources/Localization", "Resources/Shaders"],
                 resources: [.copy("Resources/Chat-Third-Party-Notices.txt"), .copy("Resources/Mermaid")]),
-        .testTarget(name: "DWorkbenchTests", dependencies: ["DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),
+        .target(name: "DTestSupport", path: "Tests/DTestSupport"),
+        .testTarget(name: "DWorkbenchTests", dependencies: ["DTestSupport", "DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),
                 .product(name: "DMLXBackend", package: "DMLXIntegration")]),
-        .testTarget(name: "UITests", dependencies: ["UI", "DWorkbench", "DDesign"]),
-        .testTarget(name: "ModelLibraryTests", dependencies: ["DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform")]),
+        .testTarget(name: "UITests", dependencies: ["DTestSupport", "UI", "DWorkbench", "DDesign"]),
+        .testTarget(name: "ModelLibraryTests", dependencies: ["DTestSupport", "DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform")]),
     ],
     swiftLanguageModes: [.v6]
 )

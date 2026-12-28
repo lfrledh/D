@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 import DWorkbench
@@ -257,10 +258,7 @@ struct WorkflowCanvasViewportHostingTests {
         window.contentView = host
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
-        for _ in 0..<40 {
-            if window.isVisible && window.isKeyWindow && host.window === window { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { window.isVisible && window.isKeyWindow && host.window === window }
         try #require(window.isVisible && window.isKeyWindow && host.window === window)
         func descendants(_ view: NSView) -> [NSView] {
             view.subviews.flatMap { [$0] + descendants($0) }
@@ -610,10 +608,7 @@ struct WorkflowCanvasViewportHostingTests {
         try await dispatch(wheel(at: mouseInWindow, in: window, delta: 24))
         #expect(scroll.documentView?.frame.size == sheetSize)
         window.endSheet(sheet)
-        for _ in 0..<150 {
-            if sheetDidEnd && window.attachedSheet == nil && sheet.sheetParent == nil { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(1500), poll: .milliseconds(10)) { sheetDidEnd && window.attachedSheet == nil && sheet.sheetParent == nil }
         try #require(sheetDidEnd && window.attachedSheet == nil && sheet.sheetParent == nil,
                      "AppKit must finish dismissing the fixture sheet before it is closed")
         sheet.close()
