@@ -8,8 +8,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// CPU-only PNG encoding. Reading pixels back forces ImageIO to decode the complete image.
-internal enum ImagePNG {
-    static func encode(rgb: [UInt8], width: Int, height: Int) throws -> Data {
+package enum ImagePNG {
+    package static func encode(rgb: [UInt8], width: Int, height: Int) throws -> Data {
         guard width > 0, height > 0, width <= 16384, height <= 16384,
               rgb.count == width * height * 3 else {
             throw InferenceFailure.backendFailed("Unexpected RGB image size.")
@@ -40,7 +40,7 @@ internal enum ImagePNG {
         return result
     }
 
-    static func validate(_ data: Data, width: Int, height: Int) throws {
+    package static func validate(_ data: Data, width: Int, height: Int) throws {
         guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) == 1,
               CGImageSourceGetStatus(source) == .statusComplete,
@@ -55,8 +55,8 @@ internal enum ImagePNG {
 
 /// One private directory anchored by file descriptors. Only files created by this transaction
 /// can be removed. The host explicitly requests cleanup; backend release never removes images.
-internal final class ImageArtifactTransaction {
-    let directory: URL
+package final class ImageArtifactTransaction {
+    package let directory: URL
     private let root: URL
     private let name: String
     private let rootFD: Int32
@@ -66,7 +66,7 @@ internal final class ImageArtifactTransaction {
     private(set) var published = false
     private var cleanedUp = false
 
-    static func validateRoot(_ root: URL, model: URL? = nil) throws {
+    package static func validateRoot(_ root: URL, model: URL? = nil) throws {
         guard root.isFileURL, root.path.hasPrefix("/"), !root.path.contains("\0") else {
             throw InferenceFailure.invalidRequest("Artifact directory must be an absolute local directory.")
         }
@@ -81,7 +81,7 @@ internal final class ImageArtifactTransaction {
         close(fd)
     }
 
-    init(root: URL, requestID: UUID, invocation: EngineInvocation? = nil) throws {
+    package init(root: URL, requestID: UUID, invocation: EngineInvocation? = nil) throws {
         self.root = root.standardizedFileURL
         name = try invocation?.reservedTaskName(under: root, owner: requestID)
             ?? (requestID.uuidString + "-" + UUID().uuidString)
@@ -103,7 +103,7 @@ internal final class ImageArtifactTransaction {
 
     deinit { close(directoryFD); close(rootFD) }
 
-    func publish(_ png: Data, width: Int, height: Int) throws -> ArtifactReference {
+    package func publish(_ png: Data, width: Int, height: Int) throws -> ArtifactReference {
         guard !published, !cleanedUp, temporaryIdentity == nil else {
             throw InferenceFailure.backendFailed("Artifact transaction was already used.")
         }
@@ -149,7 +149,7 @@ internal final class ImageArtifactTransaction {
         return ArtifactReference(url: directory.appendingPathComponent("image.png"), mediaType: "image/png")
     }
 
-    func cleanupUnpublished() throws {
+    package func cleanupUnpublished() throws {
         guard !published, !cleanedUp else { return }
         try validateLocations()
         if let expected = temporaryIdentity {

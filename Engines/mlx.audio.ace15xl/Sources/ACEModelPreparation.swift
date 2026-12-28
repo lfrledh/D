@@ -1,3 +1,4 @@
+import DMLXBackend
 import Darwin
 import CryptoKit
 import DInference

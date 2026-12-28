@@ -3,15 +3,22 @@ import CoreMedia
 import Foundation
 
 /// Interleaved stereo PCM. sampleCount counts sample frames, not individual channel values.
-internal struct VideoAudioSequence: Sendable {
-    let rawURL: URL
-    let sampleRate: Int
-    let sampleCount: Int
-    let sha256: String
+package struct VideoAudioSequence: Sendable {
+    package let rawURL: URL
+    package let sampleRate: Int
+    package let sampleCount: Int
+    package let sha256: String
 
-    var bytesPerFrame: Int { sampleRate == 32_000 ? 8 : 4 }
+    package init(rawURL: URL, sampleRate: Int, sampleCount: Int, sha256: String) {
+        self.rawURL = rawURL
+        self.sampleRate = sampleRate
+        self.sampleCount = sampleCount
+        self.sha256 = sha256
+    }
 
-    func validatedByteCount(for video: VideoFrameSequence) throws -> Int64 {
+    package var bytesPerFrame: Int { sampleRate == 32_000 ? 8 : 4 }
+
+    package func validatedByteCount(for video: VideoFrameSequence) throws -> Int64 {
         let (bytes, overflow) = sampleCount.multipliedReportingOverflow(by: bytesPerFrame)
         guard rawURL.isFileURL, sampleRate == 32_000 || sampleRate == 48_000,
               sampleCount > 0, !overflow, sha256.utf8.count == 64,
@@ -36,7 +43,7 @@ internal struct VideoAudioSequence: Sendable {
         return Int64(bytes)
     }
 
-    func pcmFormat() throws -> CMAudioFormatDescription {
+    package func pcmFormat() throws -> CMAudioFormatDescription {
         let flags = sampleRate == 32_000 ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger
         var basic = AudioStreamBasicDescription(
             mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
@@ -55,7 +62,7 @@ internal struct VideoAudioSequence: Sendable {
         return format
     }
 
-    func sampleBuffer(_ data: Data, at offset: Int, format: CMAudioFormatDescription) throws -> CMSampleBuffer {
+    package func sampleBuffer(_ data: Data, at offset: Int, format: CMAudioFormatDescription) throws -> CMSampleBuffer {
         guard !data.isEmpty, data.count.isMultiple(of: bytesPerFrame), offset >= 0, offset < sampleCount,
               data.count / bytesPerFrame <= sampleCount - offset else {
             throw VideoMediaError.invalidInput("Invalid stereo PCM block size or position.")

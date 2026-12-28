@@ -1,3 +1,4 @@
+@testable import DAdapterDevImageEngine
 import DInference
 import DRuntime
 import Foundation

@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import DInference
 import Foundation
@@ -31,5 +32,15 @@ extension WanEngine: EngineFactory {
             _ = try await backend.estimate(InferenceRequest.freeze(model: reference, input: .video(video)))
             return reference
         }]
+    }
+}
+
+extension WanEngine: EngineCommandProvider {
+    package static var command: EngineCommand {
+        .video(revision: VideoBackendConfiguration.revision, profile: VideoBackendConfiguration.profile) {
+            python, script, directory, budget, timeout in
+            try MLXVideoBackend(configuration: .init(pythonExecutable: python, providerScript: script,
+                artifactDirectory: directory, memoryLimitBytes: budget, timeoutSeconds: timeout))
+        }
     }
 }

@@ -5,6 +5,24 @@ import Foundation
 import Testing
 
 struct CompiledRegistrationTests {
+    @Test func commandUsesOnlyRegisteredDeveloperProviders() throws {
+        let entries = try CompiledEngines.entries()
+        for task in EngineTask.allCases {
+            let candidates = entries.filter {
+                $0.registration.tasks.contains(task) && $0.implementation is any EngineCommandProvider.Type
+            }
+            if candidates.count == 1 {
+                let command = try CompiledEngines.command(for: task)
+                switch (task, command) {
+                case (.text, .text), (.image, .image), (.music, .audio), (.video, .video): break
+                default: Issue.record("Unexpected command binding: \(task)")
+                }
+            } else {
+                #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task) }
+            }
+        }
+    }
+
     @Test func signedIndexHasOneImplementationPerEntry() throws {
         let catalog = try SignedEngineIndex.catalog.get()
         let entries = try CompiledEngines.entries()

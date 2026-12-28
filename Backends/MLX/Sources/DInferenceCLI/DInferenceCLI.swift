@@ -1,3 +1,4 @@
+import DCompiledEngines
 import Darwin
 import DInference
 import DMLXBackend
@@ -15,7 +16,7 @@ struct DInferenceCLI {
         var report = CLIReport()
         var reportPath = CLIOptions.reportDestination(in: arguments)
         var runtime: InferenceRuntime?
-        var imageBackend: MLXImageBackend?
+        var cleanup: EngineCommand.Cleanup?
         var singingBackend: SingingBackend?
         let control = ExecutionControl()
         var signalMonitor: SignalMonitor?
@@ -32,24 +33,27 @@ struct DInferenceCLI {
             let backend: any InferenceBackend
             switch options.capability {
             case .text:
-                backend = try MLXTextBackend(
-                    configuration: MLXBackendConfiguration(
+                guard case .text(_, let create) = try CompiledEngines.command(for: .text) else {
+                    throw CLIArgumentError("Unavailable text command.")
+                }
+                backend = try create(MLXBackendConfiguration(
                         maximumPromptTokens: options.maxPromptTokens,
                         maximumOutputTokens: options.maxOutputTokens,
                         cacheLimitBytes: options.cacheLimitBytes),
-                    observer: { event in await recorder.append(event) })
+                    { event in await recorder.append(event) })
             case .image:
                 guard let path = options.artifacts else {
                     throw CLIArgumentError("Image mode requires --artifacts.")
                 }
                 let directory = URL(fileURLWithPath: path, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let image = try MLXImageBackend(configuration: .init(
-                                                   artifactDirectory: directory,
-                                                   profile: options.selectedImageProfile,
-                                                   memoryLimitBytes: options.imageMemoryLimitBytes),
-                                               observer: { event in await recorder.append(event) })
-                if !options.inspect { imageBackend = image }
+                guard case .image(let create) = try CompiledEngines.command(for: .image) else {
+                    throw CLIArgumentError("Unavailable image command.")
+                }
+                let (image, discard) = try create(.init(artifactDirectory: directory,
+                    profile: options.selectedImageProfile, memoryLimitBytes: options.imageMemoryLimitBytes),
+                    { event in await recorder.append(event) })
+                if !options.inspect { cleanup = discard }
                 backend = image
             case .video:
                 guard let artifacts = options.artifacts, let python = options.videoPython,
@@ -58,10 +62,11 @@ struct DInferenceCLI {
                 }
                 let directory = URL(fileURLWithPath: artifacts, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                backend = try MLXVideoBackend(configuration: .init(
-                    pythonExecutable: URL(fileURLWithPath: python), providerScript: URL(fileURLWithPath: script),
-                    artifactDirectory: directory,
-                    memoryLimitBytes: options.memoryBudgetBytes, timeoutSeconds: options.timeoutSeconds))
+                guard case .video(_, _, let create) = try CompiledEngines.command(for: .video) else {
+                    throw CLIArgumentError("Unavailable video command.")
+                }
+                backend = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
+                                     directory, options.memoryBudgetBytes, options.timeoutSeconds)
             case .audio:
                 guard let artifactPath = options.artifacts,
                       let python = options.audioPython,
@@ -73,15 +78,12 @@ struct DInferenceCLI {
                 }
                 let directory = URL(fileURLWithPath: artifactPath, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                backend = try MLXAudioBackend(configuration: AudioBackendConfiguration(
-                    pythonExecutable: URL(fileURLWithPath: python),
-                    providerScript: URL(fileURLWithPath: script),
-                    vendorDirectory: URL(fileURLWithPath: vendor, isDirectory: true),
-                    modelManifest: URL(fileURLWithPath: manifest),
-                    artifactDirectory: directory,
-                    profile: profile,
-                    licenseAcknowledged: options.audioLicenseAcknowledged,
-                    timeoutSeconds: options.timeoutSeconds))
+                guard case .audio(_, _, let create) = try CompiledEngines.command(for: .music) else {
+                    throw CLIArgumentError("Unavailable audio command.")
+                }
+                backend = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
+                                     URL(fileURLWithPath: vendor, isDirectory: true), URL(fileURLWithPath: manifest),
+                                     directory, profile, options.audioLicenseAcknowledged, options.timeoutSeconds)
             case .singing:
                 guard let artifacts = options.artifacts, let python = options.singingPython,
                       let script = options.singingScript, let vendor = options.singingVendor,
@@ -112,7 +114,7 @@ struct DInferenceCLI {
                     if await control.interruption != nil { break }
                     let runReport = await execute(iteration: iteration, options: options,
                                                   runtime: engine, recorder: recorder, control: control,
-                                                  imageBackend: imageBackend)
+                                                  backendID: backend.descriptor.id, cleanup: cleanup)
                     report.runs.append(runReport)
                     if runReport.outcome == "failed" || runReport.outputError != nil
                         || runReport.artifactCleanupError != nil {
@@ -136,7 +138,7 @@ struct DInferenceCLI {
         // Outcome awaits per-run cleanup; shutdown also closes admission and drains any residual work.
         await runtime?.shutdown()
         await singingBackend?.release()
-        do { try await imageBackend?.cleanupUnpublishedArtifacts() }
+        do { try await cleanup?() }
         catch {
             report.artifactCleanupError = error.localizedDescription
             report.exitCode = 1
@@ -165,7 +167,7 @@ struct DInferenceCLI {
                                 runtime: InferenceRuntime,
                                 recorder: LifecycleRecorder,
                                 control: ExecutionControl,
-                                imageBackend: MLXImageBackend?) async -> CLIRunReport {
+                                backendID: String, cleanup: EngineCommand.Cleanup?) async -> CLIRunReport {
         let runID = options.singingDecodedRequest?.id ?? UUID()
         let started = ProcessInfo.processInfo.systemUptime
         var report = CLIRunReport(iteration: iteration, runID: runID, startedAt: Date())
@@ -174,7 +176,7 @@ struct DInferenceCLI {
         do {
             let request = try makeRequest(options: options, id: runID)
             report.request = request
-            let run = try await runtime.submit(request, backendID: options.backendID)
+            let run = try await runtime.submit(request, backendID: backendID)
             await control.activate(run)
             var outputFailure: String?
             do {
@@ -269,7 +271,7 @@ struct DInferenceCLI {
             report.errorMessage = error.localizedDescription
         }
         // The run has drained before this host-owned cleanup. Published artifacts are retained.
-        do { try await imageBackend?.cleanupUnpublishedArtifacts() }
+        do { try await cleanup?() }
         catch {
             report.artifactCleanupError = error.localizedDescription
             CLIOutput.diagnostic("Artifact cleanup failed: \(error.localizedDescription)")
@@ -289,16 +291,19 @@ struct DInferenceCLI {
         let input: InferenceInput
         switch options.capability {
         case .text:
+            guard case .text(let profile, _) = try CompiledEngines.command(for: .text) else {
+                throw CLIArgumentError("Unavailable text command.")
+            }
             input = .text(TextRequest(prompt: options.prompt, maxTokens: options.maxTokens,
                                       temperature: options.temperature, topP: options.topP,
-                                      execution: .init(profile: .init(identifier: "qwen2-text"), maximumPromptTokens: options.maxPromptTokens)))
+                                      execution: .init(profile: profile, maximumPromptTokens: options.maxPromptTokens)))
         case .image:
             input = .image(ImageRequest(prompt: options.prompt, width: options.width,
                                         height: options.height, steps: options.steps,
                                         guidanceScale: options.guidance, seed: options.seed,
                                         executionProfile: .init(identifier: options.selectedImageProfile.identifier)))
         case .video:
-            input = .video(options.videoRequest)
+            input = .video(try options.videoRequest())
         case .audio:
             let source: AudioSourceReference? = options.audioSource.map {
                 AudioSourceReference(

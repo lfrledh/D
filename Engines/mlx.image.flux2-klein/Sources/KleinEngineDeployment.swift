@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import DInference
 import Foundation
@@ -19,5 +20,14 @@ extension KleinEngine: EngineFactory {
             }
             return try await backend.validateModel(at: model.directory, revision: spec.revision)
         }]
+    }
+}
+
+extension KleinEngine: EngineCommandProvider {
+    package static var command: EngineCommand {
+        .image { configuration, observer in
+            let backend = try MLXImageBackend(configuration: configuration, observer: observer)
+            return (backend, { try await backend.cleanupUnpublishedArtifacts() })
+        }
     }
 }

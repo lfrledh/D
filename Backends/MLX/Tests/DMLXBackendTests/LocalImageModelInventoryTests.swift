@@ -1,3 +1,4 @@
+@testable import DAdapterKleinEngine
 import CryptoKit
 import Darwin
 import DInference

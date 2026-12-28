@@ -3,16 +3,27 @@ import Foundation
 /// Private, completed frame spool. Pixels are packed, top-to-bottom RGB8, with no alpha.
 /// V0 explicitly interprets generated display RGB as full-range Rec.709; this is an
 /// output interpretation, not a claim about the training data's color space.
-internal struct VideoFrameSequence: Sendable {
-    let rawURL: URL
-    let width: Int
-    let height: Int
-    let frameCount: Int
-    let fpsNumerator: Int32
-    let fpsDenominator: Int32
-    let sha256: String
+package struct VideoFrameSequence: Sendable {
+    package let rawURL: URL
+    package let width: Int
+    package let height: Int
+    package let frameCount: Int
+    package let fpsNumerator: Int32
+    package let fpsDenominator: Int32
+    package let sha256: String
 
-    func validatedByteCounts() throws -> (frame: Int, total: Int64) {
+    package init(rawURL: URL, width: Int, height: Int, frameCount: Int, fpsNumerator: Int32,
+                 fpsDenominator: Int32, sha256: String) {
+        self.rawURL = rawURL
+        self.width = width
+        self.height = height
+        self.frameCount = frameCount
+        self.fpsNumerator = fpsNumerator
+        self.fpsDenominator = fpsDenominator
+        self.sha256 = sha256
+    }
+
+    package func validatedByteCounts() throws -> (frame: Int, total: Int64) {
         guard rawURL.isFileURL, rawURL.path.hasPrefix("/"), !rawURL.path.contains("\0"),
               width > 0, height > 0, frameCount > 0,
               fpsNumerator > 0, fpsDenominator > 0,
@@ -32,35 +43,41 @@ internal struct VideoFrameSequence: Sendable {
 }
 
 /// Caller-selected resource policy, separate from a model's supported geometry.
-internal struct VideoMediaLimits: Sendable {
+package struct VideoMediaLimits: Sendable {
     /// Maximum size of one packed RGB8 frame. The whole spool must match the frozen frame count.
-    let maximumFrameBytes: UInt64
-    let maximumOutputBytes: UInt64
-    let timeoutSeconds: Double
+    package let maximumFrameBytes: UInt64
+    package let maximumOutputBytes: UInt64
+    package let timeoutSeconds: Double
+
+    package init(maximumFrameBytes: UInt64, maximumOutputBytes: UInt64, timeoutSeconds: Double) {
+        self.maximumFrameBytes = maximumFrameBytes
+        self.maximumOutputBytes = maximumOutputBytes
+        self.timeoutSeconds = timeoutSeconds
+    }
 }
 
-internal struct VideoMediaInspection: Codable, Sendable {
-    let width: Int
-    let height: Int
-    let frameCount: Int
-    let fpsNumerator: Int32
-    let fpsDenominator: Int32
-    let durationNumerator: Int64
-    let durationDenominator: Int32
-    let byteCount: UInt64
-    let sha256: String
-    let codec: String
-    let colorInterpretation: String
+package struct VideoMediaInspection: Codable, Sendable {
+    package let width: Int
+    package let height: Int
+    package let frameCount: Int
+    package let fpsNumerator: Int32
+    package let fpsDenominator: Int32
+    package let durationNumerator: Int64
+    package let durationDenominator: Int32
+    package let byteCount: UInt64
+    package let sha256: String
+    package let codec: String
+    package let colorInterpretation: String
 }
 
-internal enum VideoMediaError: Error, LocalizedError {
+package enum VideoMediaError: Error, LocalizedError {
     case invalidInput(String)
     case io(String)
     case encoding(String)
     case verification(String)
     case timedOut
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .invalidInput(let message), .io(let message), .encoding(let message), .verification(let message): message
         case .timedOut: "Video media operation exceeded its deadline."

@@ -1,3 +1,5 @@
+import DAdapterMusicEngine
+import DAdapterPitchEngine
 import AVFoundation
 import CryptoKit
 import DInference

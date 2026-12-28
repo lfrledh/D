@@ -1,3 +1,5 @@
+import DAdapterMusicEngine
+import DAdapterWanEngine
 import DInference
 import DMLXBackend
 import DWorkbench

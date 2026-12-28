@@ -1,3 +1,4 @@
+import DMLXBackend
 import Darwin
 import DInference
 import Foundation
@@ -131,15 +132,5 @@ extension AudioFileSystem {
             cancellationGraceSeconds: configuration.cancellationGraceSeconds,
             providerIdentity: providerIdentity, manifestIdentity: manifestIdentity,
             vendorIdentity: vendorIdentity, modelIdentity: modelIdentity)
-    }
-
-    static func directoryIdentity(_ url: URL, label: String) throws -> Identity {
-        let descriptor = try openDirectory(url, label: label)
-        defer { Darwin.close(descriptor) }
-        var value = stat()
-        guard Darwin.fstat(descriptor, &value) == 0 else {
-            throw InferenceFailure.invalidRequest("Cannot inspect \(label).")
-        }
-        return Identity(value)
     }
 }

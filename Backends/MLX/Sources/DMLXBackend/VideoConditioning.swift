@@ -4,8 +4,8 @@ import Foundation
 import ImageIO
 
 /// H3 consumes scaled RGB. LTX reads the original frozen PNG without a lossy color conversion.
-enum VideoConditioning {
-    static func prepare(_ data: Data, h3: Bool, cover: Bool, width: Int, height: Int) throws -> Data {
+package enum VideoConditioning {
+    package static func prepare(_ data: Data, h3: Bool, cover: Bool, width: Int, height: Int) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else {

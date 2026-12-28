@@ -1,3 +1,4 @@
+import DCompiledEngines
 import Darwin
 import DInference
 import DMLXBackend
@@ -40,7 +41,7 @@ struct CLIOptions: Sendable, Codable {
     var audioEditStartFrame: Int64?
     var audioEditEndFrame: Int64?
     var audioStrength: Float = 1
-    var audioProfile: AudioBackendProfile?
+    var audioProfile: String?
     var audioPython: String?
     var audioScript: String?
     var audioVendor: String?
@@ -67,15 +68,6 @@ struct CLIOptions: Sendable, Codable {
     var cacheLimitBytes: Int { cacheLimitMiB * 1024 * 1024 }
     var imageMemoryLimitBytes: Int? {
         imageMemoryLimitMiB.map { Int($0 * 1024 * 1024) }
-    }
-    var backendID: String {
-        switch capability {
-        case .text: "mlx.text"
-        case .image: "mlx.image.flux2-klein"
-        case .audio: "mlx.audio.sa3"
-        case .video: "mlx.video.wan21"
-        case .singing: "audio.singing.qixuan"
-        }
     }
     var selectedImageProfile: ImageExecutionProfile {
         imageProfile == .verified512 ? .verified512 : .scalableKlein4B
@@ -314,17 +306,21 @@ struct CLIOptions: Sendable, Codable {
         return options
     }
 
-    var videoRequest: VideoRequest {
-        VideoRequest(prompt: prompt, negativePrompt: negativePrompt, width: width, height: height,
+    func videoRequest() throws -> VideoRequest {
+        guard case .video(let fixed, let profile, _) = try CompiledEngines.command(for: .video), revision == fixed else {
+            throw CLIArgumentError("The requested video implementation is not installed.")
+        }
+        return VideoRequest(prompt: prompt, negativePrompt: negativePrompt, width: width, height: height,
             frameCount: frames, frameRate: .init(numerator: fpsNumerator, denominator: fpsDenominator),
             steps: steps, guidanceScale: guidance, scheduleShift: shift, seed: seed,
-            executionProfile: VideoBackendConfiguration.profile)
+            executionProfile: profile)
     }
 
     private static func parseVideo(_ values: [String: String], into options: inout Self) throws {
         guard let python = absolute(values["--video-python"]), let script = absolute(values["--video-script"]),
               let negative = values["--negative-prompt"],
-              options.revision == VideoBackendConfiguration.revision,
+              case .video(let revision, _, _) = try CompiledEngines.command(for: .video),
+              options.revision == revision,
               values["--memory-budget-mib"] != nil, options.memoryBudgetBytes <= Int64.max else {
             throw CLIArgumentError("Video requires explicit runtime, negative prompt, pinned revision and representable memory budget.")
         }
@@ -350,7 +346,7 @@ struct CLIOptions: Sendable, Codable {
             throw CLIArgumentError("Video timeout must be finite and positive.")
         }
         options.timeoutSeconds = timeout
-        do { try options.videoRequest.validate() } catch { throw CLIArgumentError(error.localizedDescription) }
+        do { try options.videoRequest().validate() } catch { throw CLIArgumentError(error.localizedDescription) }
     }
 
     private static func parseAudio(_ values: [String: String], into options: inout Self) throws {
@@ -369,8 +365,8 @@ struct CLIOptions: Sendable, Codable {
         if operation == .generate, options.audioStrength != 1 {
             throw CLIArgumentError("Audio generation requires --audio-strength 1.")
         }
-        guard let profileRaw = values["--audio-profile"],
-              let profile = AudioBackendProfile(rawValue: profileRaw) else {
+        guard case .audio(let fixed, let profiles, _) = try CompiledEngines.command(for: .music),
+              let profile = values["--audio-profile"], profiles.contains(profile) else {
             throw CLIArgumentError("Audio mode requires --audio-profile sm-music, sm-sfx, or medium.")
         }
         options.audioProfile = profile
@@ -394,8 +390,8 @@ struct CLIOptions: Sendable, Codable {
             }
             options.timeoutSeconds = value
         }
-        guard options.revision == AudioBackendConfiguration.registeredModelRevision else {
-            throw CLIArgumentError("Audio mode requires --revision \(AudioBackendConfiguration.registeredModelRevision).")
+        guard options.revision == fixed else {
+            throw CLIArgumentError("Audio mode requires --revision \(fixed).")
         }
         let sourceKeys = ["--audio-source", "--audio-source-sha256", "--audio-source-frames"]
         if operation == .generate {

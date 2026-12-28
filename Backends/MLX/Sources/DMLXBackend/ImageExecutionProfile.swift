@@ -4,7 +4,7 @@ import DInference
 /// The scalable envelope describes shape adaptation only; it does not imply support
 /// for another model size, quantization, scheduler, or text configuration.
 public struct ImageExecutionProfile: Sendable, Hashable {
-    let executionCapability: ImageExecutionCapability
+    package let executionCapability: ImageExecutionCapability
 
     public var identifier: String { executionCapability.profile.identifier }
     public var minimumWidth: Int { executionCapability.minimumWidth }
@@ -33,11 +33,11 @@ public struct ImageExecutionProfile: Sendable, Hashable {
         hasher.combine(executionCapability.profile)
     }
 
-    func validate(_ request: ImageRequest) throws {
+    package func validate(_ request: ImageRequest) throws {
         try executionCapability.validate(request)
     }
 
-    func resolvedCapability(for request: ImageRequest) throws -> ImageExecutionCapability {
+    package func resolvedCapability(for request: ImageRequest) throws -> ImageExecutionCapability {
         try executionCapability.resolvedCapability(for: request)
     }
 

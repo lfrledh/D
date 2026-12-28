@@ -1,3 +1,4 @@
+@testable import DAdapterVisionTextEngine
 import DInference
 import Foundation
 import Testing

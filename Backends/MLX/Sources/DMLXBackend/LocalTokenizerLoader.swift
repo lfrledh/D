@@ -5,23 +5,23 @@ import MLXLMCommon
 import Tokenizers
 
 /// Loads only an already-installed tokenizer. It cannot fall back to a Hub download.
-struct LocalTokenizerLoader: MLXLMCommon.TokenizerLoader {
-    let fileSet: LocalModelFileSet?
-    let chatTemplateOverride: String?
-    let hasTools: Bool
+package struct LocalTokenizerLoader: MLXLMCommon.TokenizerLoader {
+    package let fileSet: LocalModelFileSet?
+    package let chatTemplateOverride: String?
+    package let hasTools: Bool
 
-    init(fileSet: LocalModelFileSet? = nil, chatTemplateOverride: String? = nil,
+    package init(fileSet: LocalModelFileSet? = nil, chatTemplateOverride: String? = nil,
          hasTools: Bool = false) {
         self.fileSet = fileSet
         self.chatTemplateOverride = chatTemplateOverride
         self.hasTools = hasTools
     }
 
-    func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+    package func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
         try await loadLocal(from: directory)
     }
 
-    func loadLocal(from directory: URL) async throws -> LocalTokenizer {
+    package func loadLocal(from directory: URL) async throws -> LocalTokenizer {
         guard directory.isFileURL, directory.path.hasPrefix("/") else {
             throw LocalTokenizerFailure.invalidTemplate("Tokenizer directory must be local.")
         }
@@ -121,23 +121,23 @@ struct LocalTokenizerLoader: MLXLMCommon.TokenizerLoader {
     }
 }
 
-struct LocalTokenizer: MLXLMCommon.Tokenizer {
-    let base: any Tokenizers.Tokenizer
-    let config: Config
-    let sourceTemplate: String
-    let chatTemplateOverride: String?
-    func encode(text: String, addSpecialTokens: Bool) -> [Int] {
+package struct LocalTokenizer: MLXLMCommon.Tokenizer {
+    package let base: any Tokenizers.Tokenizer
+    package let config: Config
+    package let sourceTemplate: String
+    package let chatTemplateOverride: String?
+    package func encode(text: String, addSpecialTokens: Bool) -> [Int] {
         base.encode(text: text, addSpecialTokens: addSpecialTokens)
     }
-    func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
+    package func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
         base.decode(tokens: tokenIds, skipSpecialTokens: skipSpecialTokens)
     }
-    func convertTokenToId(_ token: String) -> Int? { base.convertTokenToId(token) }
-    func convertIdToToken(_ id: Int) -> String? { base.convertIdToToken(id) }
-    var bosToken: String? { base.bosToken }
-    var eosToken: String? { base.eosToken }
-    var unknownToken: String? { base.unknownToken }
-    func applyChatTemplate(messages: [[String: any Sendable]],
+    package func convertTokenToId(_ token: String) -> Int? { base.convertTokenToId(token) }
+    package func convertIdToToken(_ id: Int) -> String? { base.convertIdToToken(id) }
+    package var bosToken: String? { base.bosToken }
+    package var eosToken: String? { base.eosToken }
+    package var unknownToken: String? { base.unknownToken }
+    package func applyChatTemplate(messages: [[String: any Sendable]],
                            tools: [[String: any Sendable]]?,
                            additionalContext: [String: any Sendable]?) throws -> [Int] {
         do {
@@ -164,7 +164,7 @@ struct LocalTokenizer: MLXLMCommon.Tokenizer {
         }
     }
 
-    func preview(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
+    package func preview(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
                  additionalContext: [String: any Sendable]?) throws -> (String, String, [Int]) {
         let source = chatTemplateOverride ?? sourceTemplate
         if chatTemplateOverride != nil {

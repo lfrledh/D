@@ -5,14 +5,14 @@ import Foundation
 
 /// One immutable read of the host-frozen row-major RGB8 derivative.
 /// The opened inode, the path after the read, the declared length and digest must all agree.
-struct ImageReferenceInput: Sendable, Equatable {
-    let rgb: Data
-    let sha256: String
-    let width: Int
-    let height: Int
-    let encoding: String
+package struct ImageReferenceInput: Sendable, Equatable {
+    package let rgb: Data
+    package let sha256: String
+    package let width: Int
+    package let height: Int
+    package let encoding: String
 
-    static func load(_ reference: ImageReference) throws -> Self {
+    package static func load(_ reference: ImageReference) throws -> Self {
         try reference.validate()
         let (descriptor, initial) = try open(reference.url, expectedByteCount: reference.byteCount)
         defer { Darwin.close(descriptor) }

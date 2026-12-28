@@ -1,3 +1,4 @@
+@testable import DAdapterWanEngine
 import DInference
 import Foundation
 import Testing

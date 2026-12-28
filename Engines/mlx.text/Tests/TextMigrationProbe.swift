@@ -1,3 +1,4 @@
+@testable import DAdapterTextEngine
 import Foundation
 import DInference
 import DRuntime

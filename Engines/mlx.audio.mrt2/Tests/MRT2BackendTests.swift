@@ -1,3 +1,4 @@
+@testable import DAdapterMusicEngine
 import CryptoKit
 import Darwin
 import DInference

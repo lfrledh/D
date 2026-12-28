@@ -1,5 +1,43 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+// Only compiled entry points get a Swift target. The registry generator checks
+// uniqueness and the signed engine declarations before a release build.
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let components = root.appendingPathComponent("EnginePackages")
+let packages = try FileManager.default.contentsOfDirectory(atPath: components.path).sorted()
+let engines: [(name: String, path: String)] = try packages.compactMap { id in
+    let package = components.appendingPathComponent(id)
+    let path = package.appendingPathComponent("Sources")
+    guard FileManager.default.fileExists(atPath: package.appendingPathComponent("engine.json").path),
+          FileManager.default.fileExists(atPath: path.path) else { return nil }
+    guard try package.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
+          try path.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+        fatalError("Linked engine implementation")
+    }
+    let files = try FileManager.default.contentsOfDirectory(atPath: path.path).filter { $0.hasSuffix("Deployment.swift") }
+    guard let file = files.first, files.count == 1 else { fatalError("Missing or ambiguous factory in " + id) }
+    return ("DAdapter" + String(file.dropLast("Deployment.swift".count)), "EnginePackages/" + id + "/Sources")
+}
+let adapters: [Target.Dependency] = engines.map { .target(name: $0.name) }
+let libraries: [Target.Dependency] = [
+    .product(name: "DCore", package: "DPlatform"),
+    .product(name: "DRuntime", package: "DPlatform"),
+    .product(name: "DInference", package: "DPlatform"),
+    .product(name: "MLX", package: "mlx-swift"),
+    .product(name: "MLXNN", package: "mlx-swift"),
+    .product(name: "Flux2", package: "flux2-swift"),
+    .product(name: "MLXLLM", package: "mlx-swift-lm"),
+    .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+    .product(name: "MLXVLM", package: "mlx-swift-lm"),
+    .product(name: "Tokenizers", package: "swift-transformers"),
+    .product(name: "Hub", package: "swift-transformers"),
+    .product(name: "Jinja", package: "swift-jinja"),
+]
+let engineTargets: [Target] = engines.map {
+    .target(name: $0.name, dependencies: ["DMLXBackend"] + libraries, path: $0.path)
+}
 
 // Keep the Metal toolchain and remote dependencies out of the portable runtime package.
 let package = Package(
@@ -20,25 +58,12 @@ let package = Package(
                  exact: "2.3.2"),
     ],
     targets: [
-        .target(name: "DMLXBackend", dependencies: [
-            .product(name: "DCore", package: "DPlatform"),
-            .product(name: "DRuntime", package: "DPlatform"),
-            .product(name: "DInference", package: "DPlatform"),
-            .product(name: "MLX", package: "mlx-swift"),
-            .product(name: "MLXNN", package: "mlx-swift"),
-            .product(name: "Flux2", package: "flux2-swift"),
-            .product(name: "MLXLLM", package: "mlx-swift-lm"),
-            .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-            .product(name: "MLXVLM", package: "mlx-swift-lm"),
-            .product(name: "Tokenizers", package: "swift-transformers"),
-            .product(name: "Hub", package: "swift-transformers"),
-            .product(name: "Jinja", package: "swift-jinja"),
-        ], resources: [.process("Resources")]),
+        .target(name: "DMLXBackend", dependencies: libraries, resources: [.process("Resources")]),
         .target(name: "DCompiledEngines", dependencies: [
             "DMLXBackend", .product(name: "DInference", package: "DPlatform")
-        ], path: "Registry"),
+        ] + adapters, path: "Registry"),
         .executableTarget(name: "DInferenceCLI", dependencies: [
-            "DMLXBackend",
+            "DMLXBackend", "DCompiledEngines",
             .product(name: "DInference", package: "DPlatform"),
             .product(name: "DRuntime", package: "DPlatform"),
         ]),
@@ -56,7 +81,7 @@ let package = Package(
             .product(name: "Flux2", package: "flux2-swift"),
             .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Tokenizers", package: "swift-transformers"),
-        ]),
-    ],
+        ] + adapters),
+    ] + engineTargets,
     swiftLanguageModes: [.v6]
 )

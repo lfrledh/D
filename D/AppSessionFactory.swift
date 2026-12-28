@@ -93,7 +93,7 @@ enum AppSessionFactory {
                 guard let image = modules.image else { throw InferenceFailure.unknownBackend("image") }
                 _ = try await image.validate(directory)
             }, textBackendID: modules.text?.id, validateTextModel: modules.text?.validate,
-            previewTextTemplate: { model, request in try await ChatTemplatePreviewProvider.preview(model: model, request: request) },
+            previewTextTemplate: modules.textPreview,
             audioBackendID: modules.audio?.id, validateAudioModel: modules.audio?.validate,
             musicBackendID: modules.music?.id, validateMusicModel: modules.music?.validate,
             imageCapability: modules.image?.capability ?? .verified512, textCapability: modules.text?.capability,

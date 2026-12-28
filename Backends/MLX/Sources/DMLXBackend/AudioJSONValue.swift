@@ -1,7 +1,7 @@
 import DInference
 import Foundation
 
-enum AudioJSONValue: Sendable, Equatable {
+package enum AudioJSONValue: Sendable, Equatable {
     case object([String: AudioJSONValue])
     case array([AudioJSONValue])
     case string(String)
@@ -11,7 +11,7 @@ enum AudioJSONValue: Sendable, Equatable {
     case bool(Bool)
     case null
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    package static func == (lhs: Self, rhs: Self) -> Bool {
         if let left = lhs.decimalNumber, let right = rhs.decimalNumber {
             return left == right
         }
@@ -35,21 +35,21 @@ enum AudioJSONValue: Sendable, Equatable {
         }
     }
 
-    func object(exactKeys: Set<String>, context: String) throws -> [String: AudioJSONValue] {
+    package func object(exactKeys: Set<String>, context: String) throws -> [String: AudioJSONValue] {
         guard case .object(let value) = self, Set(value.keys) == exactKeys else {
             throw InferenceFailure.invalidRequest("Unexpected keys or type in \(context).")
         }
         return value
     }
 
-    func requiredString(context: String) throws -> String {
+    package func requiredString(context: String) throws -> String {
         guard case .string(let value) = self else {
             throw InferenceFailure.invalidRequest("\(context) must be a string.")
         }
         return value
     }
 
-    func requiredInteger(context: String) throws -> Int64 {
+    package func requiredInteger(context: String) throws -> Int64 {
         switch self {
         case .integer(let value): return value
         case .unsignedInteger(let value) where value <= UInt64(Int64.max): return Int64(value)
@@ -58,7 +58,7 @@ enum AudioJSONValue: Sendable, Equatable {
         }
     }
 
-    func requiredUInt64(context: String) throws -> UInt64 {
+    package func requiredUInt64(context: String) throws -> UInt64 {
         switch self {
         case .integer(let value) where value >= 0: return UInt64(value)
         case .unsignedInteger(let value): return value
@@ -67,7 +67,7 @@ enum AudioJSONValue: Sendable, Equatable {
         }
     }
 
-    var nonnegativeNumber: Bool {
+    package var nonnegativeNumber: Bool {
         guard let decimalNumber else { return false }
         return decimalNumber >= 0
     }
@@ -76,22 +76,22 @@ enum AudioJSONValue: Sendable, Equatable {
 /// Small bounded RFC 8259 parser used before any Foundation object decoding. It preserves
 /// integer-vs-Boolean types and compares decoded object keys, so `"path"` and `"p\u0061th"`
 /// are correctly rejected as duplicates.
-struct AudioJSONParser {
-    struct ParseError: Error, LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
+package struct AudioJSONParser {
+    package struct ParseError: Error, LocalizedError {
+        package let message: String
+        package var errorDescription: String? { message }
     }
 
     private let bytes: [UInt8]
     private let maximumDepth: Int
     private var index = 0
 
-    init(data: Data, maximumDepth: Int) {
+    package init(data: Data, maximumDepth: Int) {
         bytes = Array(data)
         self.maximumDepth = maximumDepth
     }
 
-    mutating func parse() throws -> AudioJSONValue {
+    package mutating func parse() throws -> AudioJSONValue {
         guard !bytes.isEmpty else { throw ParseError(message: "Empty JSON input.") }
         skipWhitespace()
         let value = try parseValue(depth: 1)

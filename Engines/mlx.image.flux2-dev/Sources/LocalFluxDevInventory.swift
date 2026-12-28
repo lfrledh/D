@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import CryptoKit
 import Darwin
@@ -39,7 +40,7 @@ struct LocalFluxDevInventory: Sendable {
         let files: [File]
 
         static func bundled() throws -> Self {
-            guard let url = Bundle.module.url(forResource: "flux2-dev-model", withExtension: "json") else {
+            guard let url = SignedEngineIndex.manifest(named: "flux2-dev-model") else {
                 throw InferenceFailure.backendFailed("The bundled FLUX.2 model manifest is missing.")
             }
             do {

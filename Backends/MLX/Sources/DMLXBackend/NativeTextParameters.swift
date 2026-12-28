@@ -6,10 +6,14 @@ import DInference
 
 /// Bind the editor's values once. Do not silently turn a missing setting into
 /// zero, rewrite text, or infer an effective limit from a past request.
-struct NativeTextParameters {
-    let values: [String: EngineScalar]
+package struct NativeTextParameters {
+    package let values: [String: EngineScalar]
 
-    static func fields(for input: TextRequest) throws -> [String: EngineScalar] {
+    package init(values: [String: EngineScalar]) {
+        self.values = values
+    }
+
+    package static func fields(for input: TextRequest) throws -> [String: EngineScalar] {
         func number(_ value: Float) throws -> EngineScalar {
             guard value.isFinite, let decimal = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")),
                   Float(decimal.description) == value else { throw InferenceFailure.invalidRequest("Sampling precision") }
@@ -37,10 +41,10 @@ struct NativeTextParameters {
         return value
     }
 
-    func int(_ name: String) throws -> Int? { try read(name, parse: Int.init) }
-    func float(_ name: String) throws -> Float? { try read(name, parse: Float.init) }
+    package func int(_ name: String) throws -> Int? { try read(name, parse: Int.init) }
+    package func float(_ name: String) throws -> Float? { try read(name, parse: Float.init) }
 
-    func input(prompt: String, profile: ExecutionProfileReference, mode: EngineResidency,
+    package func input(prompt: String, profile: ExecutionProfileReference, mode: EngineResidency,
                messages: [TextMessage]? = nil, tools: [TextToolDefinition]? = nil,
                images: [TextImageReference]? = nil, video: TextVideoReference? = nil,
                visual: TextVisualProcessing? = nil, thinking: TextThinkingOptions? = nil,
@@ -58,7 +62,7 @@ struct NativeTextParameters {
     }
 }
 
-extension NativeEngineHost {
+package extension NativeEngineHost {
     /// Existing projects always supply the exact revision. Only a direct folder caller
     /// (e.g. the CLI) may resolve an omitted revision, and only from a unique file set.
     static func textDeclaration(for model: ModelReference, in models: [EngineDeclaration]) throws -> EngineDeclaration {

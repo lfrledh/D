@@ -3,18 +3,28 @@ import Darwin
 import DInference
 import Foundation
 
-enum AudioFileSystem {
-    struct Identity: Sendable, Equatable {
-        let device: Int64
-        let inode: UInt64
-        let mode: UInt32
-        let size: Int64
-        let modifiedSeconds: Int64
-        let modifiedNanoseconds: Int64
-        let changedSeconds: Int64
-        let changedNanoseconds: Int64
+package enum AudioFileSystem {
+    package static func directoryIdentity(_ url: URL, label: String) throws -> Identity {
+        let descriptor = try openDirectory(url, label: label)
+        defer { Darwin.close(descriptor) }
+        var value = stat()
+        guard Darwin.fstat(descriptor, &value) == 0 else {
+            throw InferenceFailure.invalidRequest("Cannot inspect \(label).")
+        }
+        return Identity(value)
+    }
 
-        init(_ value: stat) {
+    package struct Identity: Sendable, Equatable {
+        package let device: Int64
+        package let inode: UInt64
+        package let mode: UInt32
+        package let size: Int64
+        package let modifiedSeconds: Int64
+        package let modifiedNanoseconds: Int64
+        package let changedSeconds: Int64
+        package let changedNanoseconds: Int64
+
+        package init(_ value: stat) {
             device = Int64(value.st_dev)
             inode = UInt64(value.st_ino)
             mode = UInt32(value.st_mode)
@@ -26,7 +36,7 @@ enum AudioFileSystem {
         }
     }
 
-    static func absoluteLocal(_ url: URL, label: String) throws -> URL {
+    package static func absoluteLocal(_ url: URL, label: String) throws -> URL {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.path.contains("\0"),
               !url.pathComponents.contains(".."),
               url.host == nil || url.host == "" || url.host == "localhost" else {
@@ -35,12 +45,12 @@ enum AudioFileSystem {
         return url.standardizedFileURL
     }
 
-    static func validateDirectory(_ url: URL, label: String) throws {
+    package static func validateDirectory(_ url: URL, label: String) throws {
         let descriptor = try openDirectory(url, label: label)
         Darwin.close(descriptor)
     }
 
-    static func openDirectory(_ url: URL, label: String) throws -> Int32 {
+    package static func openDirectory(_ url: URL, label: String) throws -> Int32 {
         let path = try absoluteLocal(url, label: label).path
         let components = path.split(separator: "/").map(String.init)
         let traversalFlags = O_SEARCH | O_NOFOLLOW | O_CLOEXEC
@@ -59,7 +69,7 @@ enum AudioFileSystem {
         return descriptor
     }
 
-    static func regularFile(_ url: URL, label: String, maximumBytes: UInt64?) throws -> Identity {
+    package static func regularFile(_ url: URL, label: String, maximumBytes: UInt64?) throws -> Identity {
         let (descriptor, identity) = try openRegularFile(url, label: label)
         defer { Darwin.close(descriptor) }
         if let maximumBytes {
@@ -70,7 +80,7 @@ enum AudioFileSystem {
         return identity
     }
 
-    static func readRegularFile(_ url: URL, label: String, maximumBytes: UInt64) throws -> (Data, Identity) {
+    package static func readRegularFile(_ url: URL, label: String, maximumBytes: UInt64) throws -> (Data, Identity) {
         let (descriptor, before) = try openRegularFile(url, label: label)
         defer { Darwin.close(descriptor) }
         guard before.size >= 0, UInt64(before.size) <= maximumBytes else {
@@ -98,7 +108,7 @@ enum AudioFileSystem {
         return (data, before)
     }
 
-    static func writeExclusive(_ data: Data, to url: URL, mode: mode_t = 0o600) throws {
+    package static func writeExclusive(_ data: Data, to url: URL, mode: mode_t = 0o600) throws {
         let descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)
         guard descriptor >= 0 else { throw backendFile("Cannot create \(url.lastPathComponent)") }
         defer { Darwin.close(descriptor) }
@@ -108,19 +118,19 @@ enum AudioFileSystem {
         guard Darwin.fsync(descriptor) == 0 else { throw backendFile("Cannot flush \(url.lastPathComponent)") }
     }
 
-    static func overlaps(_ lhs: URL, _ rhs: URL) -> Bool {
+    package static func overlaps(_ lhs: URL, _ rhs: URL) -> Bool {
         let a = lhs.standardizedFileURL.path
         let b = rhs.standardizedFileURL.path
         return a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
     }
 
-    static func contains(_ directory: URL, _ item: URL) -> Bool {
+    package static func contains(_ directory: URL, _ item: URL) -> Bool {
         let parent = directory.standardizedFileURL.path
         let child = item.standardizedFileURL.path
         return child == parent || child.hasPrefix(parent + "/")
     }
 
-    static func openRegularFile(_ url: URL, label: String) throws -> (Int32, Identity) {
+    package static func openRegularFile(_ url: URL, label: String) throws -> (Int32, Identity) {
         let path = try absoluteLocal(url, label: label).path
         let components = path.split(separator: "/").map(String.init)
         guard let filename = components.last else {
@@ -139,7 +149,7 @@ enum AudioFileSystem {
         return (descriptor, Identity(value))
     }
 
-    static func invalidFile(_ action: String) -> InferenceFailure {
+    package static func invalidFile(_ action: String) -> InferenceFailure {
         .invalidRequest("\(action): \(String(cString: strerror(errno)))")
     }
 

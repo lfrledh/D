@@ -4,14 +4,14 @@ import MLXLMCommon
 
 /// Frozen operational paths for registered Qwen revisions. Sizes come from the
 /// corresponding DWorkbench catalog manifests; ModelLibrary owns full digest verification.
-struct LocalModelFileSet: Sendable {
-    let revision: String
-    let files: [String: UInt64]
-    var selection: ModelFileSelection { ModelFileSelection(paths: Set(files.keys)) }
-    var weightNames: [String] { files.keys.filter { $0.hasSuffix(".safetensors") }.sorted() }
-    func admits(_ name: String) -> Bool { files[name] != nil }
+package struct LocalModelFileSet: Sendable {
+    package let revision: String
+    package let files: [String: UInt64]
+    package var selection: ModelFileSelection { ModelFileSelection(paths: Set(files.keys)) }
+    package var weightNames: [String] { files.keys.filter { $0.hasSuffix(".safetensors") }.sorted() }
+    package func admits(_ name: String) -> Bool { files[name] != nil }
 
-    func validateRequired(in directory: URL) throws {
+    package func validateRequired(in directory: URL) throws {
         try AudioFileSystem.validateDirectory(directory, label: "Fixed Qwen model")
         for (name, expected) in files {
             guard !name.contains("/"), name != ".", name != ".." else {
@@ -25,7 +25,7 @@ struct LocalModelFileSet: Sendable {
         }
     }
 
-    static func resolve(_ revision: String?) throws -> Self? {
+    package static func resolve(_ revision: String?) throws -> Self? {
         // Only catalog revisions select a frozen file set. Other revision labels
         // retain the existing metadata and directory validation path.
         guard let revision, let files = catalog[revision] else { return nil }

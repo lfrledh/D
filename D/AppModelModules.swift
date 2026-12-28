@@ -86,6 +86,18 @@ struct AppModelModules: Sendable {
     private(set) var adapters: [WorkflowModelAdapter] = []
     private(set) var videoAdapters: [WorkflowVideoAdapter] = []
     private(set) var backends: [any InferenceBackend] = []
+    private var previewByRevision: [String: EngineTextPreview] = [:]
+
+    var textPreview: EngineTextPreview? {
+        guard !previewByRevision.isEmpty else { return nil }
+        return { [previewByRevision] reference, request in
+            guard let revision = reference.revision, let preview = previewByRevision[revision] else {
+                throw InferenceFailure.inputIntegrityChanged("Missing text preview binding")
+            }
+            return try await preview(reference, request)
+        }
+    }
+
     private var cleanups: [@Sendable () async throws -> Void] = []
 
     func cleanup() async throws {
@@ -204,6 +216,9 @@ struct AppModelModules: Sendable {
                     adapters.append(.init(kind: schema.task == .pitch ? .pitch : .music, modelRevision: spec.executionRevision,
                         operationID: operation, title: spec.display.name, backendID: id, validateModel: validate))
                 }
+            }
+            if schema.task == .text, let preview = entry.implementation.textPreview {
+                guard previewByRevision.updateValue(preview, forKey: spec.executionRevision) == nil else { throw invalid }
             }
         }
         backends.append(backend)

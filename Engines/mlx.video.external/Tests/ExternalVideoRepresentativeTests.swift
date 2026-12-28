@@ -1,3 +1,4 @@
+@testable import DAdapterPackVideoEngine
 import CryptoKit
 import DInference
 import DRuntime

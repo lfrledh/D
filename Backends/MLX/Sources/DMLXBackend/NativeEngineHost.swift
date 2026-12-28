@@ -8,16 +8,16 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     public let descriptor: BackendDescriptor
     /// A deployment can share one process implementation across models or
     /// assign separate immutable runtime routes to distinct installed recipes.
-    enum Deployment {
+    package enum Deployment {
         case shared
         case dedicated(id: String, revision: String)
     }
-    let implementation: Implementation
+    package let implementation: Implementation
     private let registration: RegisteredEngine
     private let bind: @Sendable (InferenceRequest) throws -> InferenceRequest
     public let declarations: [EngineDeclaration]
 
-    static func catalog(id: String, mode: EngineRegistration.Mode = .native) throws -> (EngineRegistration, [EngineDeclaration]) {
+    package static func catalog(id: String, mode: EngineRegistration.Mode = .native) throws -> (EngineRegistration, [EngineDeclaration]) {
         let catalog = try SignedEngineIndex.catalog.get()
         guard let row = catalog.engines.first(where: { $0.id == id && $0.mode == mode }) else {
             throw InferenceFailure.unknownBackend(id)
@@ -25,7 +25,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         return (row, catalog.models.filter { $0.engine.id == id })
     }
 
-    init(implementation: Implementation, id: String, directory: URL, mode: EngineRegistration.Mode = .native,
+    package init(implementation: Implementation, id: String, directory: URL, mode: EngineRegistration.Mode = .native,
          deployment: Deployment = .shared,
          defaultBudget: UInt64 = ResourceBudgetPolicy().inferenceBudgetBytes(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory),
          project: @escaping @Sendable (InferenceRequest, [EngineDeclaration]) throws -> EngineInvocation) throws {
@@ -96,7 +96,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         }
     }
 
-    func projected(_ request: InferenceRequest) throws -> InferenceRequest { try bind(request) }
+    package func projected(_ request: InferenceRequest) throws -> InferenceRequest { try bind(request) }
 
     public func inspectForRegistration(_ request: InferenceRequest) async throws -> ResourceEstimate {
         try await registration.inspectForRegistration(bind(request))

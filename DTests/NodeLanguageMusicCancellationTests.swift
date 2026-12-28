@@ -1,3 +1,4 @@
+import DAdapterMusicEngine
 @preconcurrency import AVFoundation
 import DInference
 @testable import DMLXBackend

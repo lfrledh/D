@@ -1,3 +1,4 @@
+@testable import DAdapterDiffusionAudioEngine
 import CryptoKit
 import Darwin
 import DInference

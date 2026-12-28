@@ -1,3 +1,4 @@
+@testable import DAdapterPackVideoEngine
 import CryptoKit
 import Darwin
 import DInference

@@ -8,14 +8,20 @@ import MLX
 import MLXNN
 
 /// The real backend and independent numerical fixtures exercise these same operations.
-internal enum Flux2ImageMath {
-    struct ReferenceConditioning {
-        let latents: MLXArray
-        let ids: MLXArray
-        let referenceCount: Int
+package enum Flux2ImageMath {
+    package struct ReferenceConditioning {
+        package let latents: MLXArray
+        package let ids: MLXArray
+        package let referenceCount: Int
+
+        package init(latents: MLXArray, ids: MLXArray, referenceCount: Int) {
+            self.latents = latents
+            self.ids = ids
+            self.referenceCount = referenceCount
+        }
     }
 
-    static func configure(scheduler: FlowMatchEulerDiscreteScheduler, latents: MLXArray, steps: Int) throws {
+    package static func configure(scheduler: FlowMatchEulerDiscreteScheduler, latents: MLXArray, steps: Int) throws {
         guard steps > 0, latents.ndim == 3, latents.dim(0) > 0 else {
             throw InferenceFailure.backendFailed("Invalid packed latent shape or step count.")
         }
@@ -52,7 +58,7 @@ internal enum Flux2ImageMath {
     }
 
     @inline(never)
-    static func step(_ denoiser: Flux2Denoiser, current: MLXArray, timestep: Float,
+    package static func step(_ denoiser: Flux2Denoiser, current: MLXArray, timestep: Float,
                      promptEmbeds: MLXArray, textIDs: MLXArray, imageIDs: MLXArray,
                      referenceLatents: MLXArray? = nil, guidanceScale: Float? = nil) throws -> MLXArray {
         let time = MLX.full([current.dim(0)], values: timestep).asType(current.dtype)
@@ -66,7 +72,7 @@ internal enum Flux2ImageMath {
         return output.prevLatents
     }
 
-    static func referenceTensor(_ input: ImageReferenceInput, dtype: DType) throws -> MLXArray {
+    package static func referenceTensor(_ input: ImageReferenceInput, dtype: DType) throws -> MLXArray {
         let (pixels, overflow) = input.width.multipliedReportingOverflow(by: input.height)
         let (expected, byteOverflow) = pixels.multipliedReportingOverflow(by: 3)
         guard !overflow, !byteOverflow, input.rgb.count == expected else {
@@ -83,7 +89,7 @@ internal enum Flux2ImageMath {
     }
 
     @inline(never)
-    static func prepareReference(vae: Flux2AutoencoderKL, images: [MLXArray],
+    package static func prepareReference(vae: Flux2AutoencoderKL, images: [MLXArray],
                                  dtype: DType, targetBatch: Int = 1,
                                  checkpoint: () throws -> Void = { try Task.checkCancellation() }) throws -> ReferenceConditioning {
         guard targetBatch > 0, !images.isEmpty,
@@ -140,12 +146,12 @@ internal enum Flux2ImageMath {
                                      referenceCount: images.count)
     }
 
-    static func prepareReference(vae: Flux2AutoencoderKL, image: MLXArray,
+    package static func prepareReference(vae: Flux2AutoencoderKL, image: MLXArray,
                                  dtype: DType, targetBatch: Int = 1) throws -> ReferenceConditioning {
         try prepareReference(vae: vae, images: [image], dtype: dtype, targetBatch: targetBatch)
     }
 
-    static func appendReferenceIDs(outputIDs: MLXArray,
+    package static func appendReferenceIDs(outputIDs: MLXArray,
                                    reference: ReferenceConditioning?) throws -> MLXArray {
         guard outputIDs.ndim == 3, outputIDs.dim(2) == 4,
               (outputIDs[.ellipsis, 0] .== MLXArray(Int32(0))).all().item(Bool.self) else {
@@ -163,7 +169,7 @@ internal enum Flux2ImageMath {
     /// Upstream VAE loading uses verify:none. Compare the tensors needed by the new
     /// encoder path against the fixed safetensors headers, then evaluate each loaded
     /// tensor so missing, random or non-finite encoder state cannot reach conditioning.
-    static func validateVAEEncoderWeightCoverage(vae: Flux2AutoencoderKL, snapshot: URL,
+    package static func validateVAEEncoderWeightCoverage(vae: Flux2AutoencoderKL, snapshot: URL,
                                                  expectedDType: DType, fileSet: Flux2FileSet? = nil) throws {
         func required(_ name: String) -> Bool {
             name.hasPrefix("encoder.") || name.hasPrefix("quant_conv.") ||
@@ -208,7 +214,7 @@ internal enum Flux2ImageMath {
     }
 
     @inline(never)
-    static func decode(vae: Flux2AutoencoderKL, latents: MLXArray, ids: MLXArray) throws -> MLXArray {
+    package static func decode(vae: Flux2AutoencoderKL, latents: MLXArray, ids: MLXArray) throws -> MLXArray {
         let unpacked = try Flux2LatentUtils.unpackLatentsWithIds(latents, ids: ids)
         let input = try Flux2LatentUtils.denormalizeAndUnpatchify(unpacked, vae: vae)
         let decoded = vae.decode(input)
@@ -217,7 +223,7 @@ internal enum Flux2ImageMath {
         return decoded
     }
 
-    static func requireFinite(_ array: MLXArray, name: String) throws {
+    package static func requireFinite(_ array: MLXArray, name: String) throws {
         guard MLX.isFinite(array).all().item(Bool.self) else {
             throw InferenceFailure.backendFailed("\(name) contain NaN or infinity.")
         }

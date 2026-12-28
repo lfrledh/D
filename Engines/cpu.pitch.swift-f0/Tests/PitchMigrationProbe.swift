@@ -1,3 +1,4 @@
+@testable import DAdapterPitchEngine
 import CryptoKit
 import DInference
 import Foundation

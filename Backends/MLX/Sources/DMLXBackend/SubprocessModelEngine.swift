@@ -114,7 +114,7 @@ public struct SubprocessModelEngine: ModelEngine {
     // cannot outlive call(): failure to prove this closes runtime admission.
     public func release() async {}
 
-    static func signedHost() throws -> URL {
+    package static func signedHost() throws -> URL {
         guard let host = Bundle.module.url(forResource: "d-engine-host", withExtension: "py") else {
             throw InferenceFailure.backendFailed("Missing signed process host")
         }
@@ -123,7 +123,7 @@ public struct SubprocessModelEngine: ModelEngine {
 
     /// Adapters retaining a compute lease through native postprocessing also
     /// use this transport. They release it only after postprocessing and drain.
-    func call<Payload: Encodable, Result: Decodable & Sendable>(
+    package func call<Payload: Encodable, Result: Decodable & Sendable>(
         _ action: String, _ spec: EngineDeclaration, _ value: Payload, record: URL? = nil,
         maximumStreamBytes: Int = .max, maximumMessageBytes: Int = 32 * 1024 * 1024,
         _ emit: EngineEmitter? = nil

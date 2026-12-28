@@ -1,3 +1,4 @@
+@testable import DAdapterTextEngine
 import DInference
 @testable import DMLXBackend
 import Foundation

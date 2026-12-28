@@ -1,3 +1,9 @@
+import DAdapterACEEngine
+import DAdapterDiffusionAudioEngine
+import DAdapterMusicEngine
+import DAdapterPackVideoEngine
+import DAdapterPitchEngine
+import DAdapterWanEngine
 import CryptoKit
 import Foundation
 @testable import DWorkbench

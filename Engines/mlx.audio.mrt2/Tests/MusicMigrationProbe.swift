@@ -1,3 +1,4 @@
+@testable import DAdapterMusicEngine
 import DInference
 import DRuntime
 import Foundation

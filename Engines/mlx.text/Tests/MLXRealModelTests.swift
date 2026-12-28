@@ -1,3 +1,4 @@
+@testable import DAdapterTextEngine
 import DInference
 import DMLXBackend
 import DRuntime

@@ -5,14 +5,14 @@ import Foundation
 
 /// Private transport of already-held directory access to the fixed bundled provider.
 /// This file is never a project artifact or a durable application bookmark store.
-struct AudioProviderAccess: Sendable {
-    let directory: URL
-    let manifest: URL
+package struct AudioProviderAccess: Sendable {
+    package let directory: URL
+    package let manifest: URL
     private let directoryDevice: Int64
     private let directoryInode: UInt64
     private let manifestIdentity: AudioFileSystem.Identity
 
-    static func prepare(root: URL, runID: UUID, directories: [URL],
+    package static func prepare(root: URL, runID: UUID, directories: [URL],
                         bookmark: (URL) throws -> Data = {
                             try $0.bookmarkData(options: [], includingResourceValuesForKeys: nil,
                                                 relativeTo: nil)
@@ -121,7 +121,7 @@ struct AudioProviderAccess: Sendable {
 
     /// Call only after the owned provider and its pipe readers have actually stopped.
     /// Refuses unknown/replaced objects; it never recursively removes a directory.
-    func finish() throws {
+    package func finish() throws {
         let parentFD = try AudioFileSystem.openDirectory(directory.deletingLastPathComponent(),
                                                          label: "Audio bootstrap parent")
         defer { Darwin.close(parentFD) }

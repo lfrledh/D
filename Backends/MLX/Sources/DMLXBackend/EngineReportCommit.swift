@@ -5,22 +5,22 @@ import Foundation
 
 /// Commits an already validated private-access report without granting the child any
 /// additional path. All operations are anchored to the existing, no-follow job descriptor.
-enum EngineReportCommit {
-    static let pendingName = "pending-result.json"
-    static let finalName = "result.json"
+package enum EngineReportCommit {
+    package static let pendingName = "pending-result.json"
+    package static let finalName = "result.json"
 
-    static func observedURL(job: URL, accessConfigured: Bool) -> URL {
+    package static func observedURL(job: URL, accessConfigured: Bool) -> URL {
         job.appendingPathComponent(accessConfigured ? pendingName : finalName)
     }
 
-    static func captureJobIdentity(_ job: URL) throws -> AudioFileSystem.Identity {
+    package static func captureJobIdentity(_ job: URL) throws -> AudioFileSystem.Identity {
         let descriptor = try AudioFileSystem.openDirectory(
             job, label: "engine job directory")
         defer { Darwin.close(descriptor) }
         return try directoryIdentity(descriptor, context: "Capture engine job directory")
     }
 
-    static func promotePending(
+    package static func promotePending(
         in job: URL,
         expectedJobIdentity: AudioFileSystem.Identity,
         expectedData: Data,

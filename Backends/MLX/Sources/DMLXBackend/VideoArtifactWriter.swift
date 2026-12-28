@@ -9,8 +9,8 @@ import VideoToolbox
 
 /// Apple media delivery for completed, private RGB8 and optional stereo PCM spools.
 /// A successful return requires independent full decoding and exclusive publication.
-internal enum VideoArtifactWriter {
-    static func encode(
+package enum VideoArtifactWriter {
+    package static func encode(
         _ sequence: VideoFrameSequence,
         to destination: URL,
         limits: VideoMediaLimits,
@@ -188,7 +188,7 @@ internal enum VideoArtifactWriter {
         guard writer.status == .completed else { throw writerFailure(writer, "MP4 encoding did not complete.") }
     }
 
-    static func inspect(
+    package static func inspect(
         _ url: URL,
         matching sequence: VideoFrameSequence,
         limits: VideoMediaLimits,
@@ -243,7 +243,7 @@ internal enum VideoArtifactWriter {
         ]
     }
 
-    static func checkedBitRate(pixelCount: Int, fps: Double) throws -> Int {
+    package static func checkedBitRate(pixelCount: Int, fps: Double) throws -> Int {
         // One target bit per pixel per frame, with a floor for small frames and codec overhead.
         let derived = Double(pixelCount) * fps
         guard pixelCount > 0, fps.isFinite, fps > 0, derived.isFinite, derived >= 1,
@@ -313,7 +313,7 @@ internal enum VideoArtifactWriter {
         let message: String
     }
 
-    static func isVideoEncoderUnavailable(_ error: NSError) -> Bool {
+    package static func isVideoEncoderUnavailable(_ error: NSError) -> Bool {
         var current = error
         for _ in 0..<8 {
             if current.domain == NSOSStatusErrorDomain {
@@ -1023,8 +1023,8 @@ private final class AnchoredReadFile {
     }
 }
 
-internal final class VideoPublication {
-    let temporaryURL: URL
+package final class VideoPublication {
+    package let temporaryURL: URL
     private let destination: LocalFileLocation
     private let parentFD: Int32
     private let parentIdentity: stat
@@ -1036,7 +1036,7 @@ internal final class VideoPublication {
     private var published = false
     private var cleaned = false
 
-    init(destination url: URL) throws {
+    package init(destination url: URL) throws {
         destination = try LocalFileLocation(url: url)
         parentFD = try SecurePath.openDirectory(destination.parentPath)
         var parentInfo = stat()
@@ -1074,7 +1074,7 @@ internal final class VideoPublication {
 
     /// Bind AVFoundation's URL-only writer to the held private directory's inode.
     /// No pathname fallback: unavailable identity paths fail before AV starts.
-    func identityAddressedWriterURL() throws -> URL {
+    package func identityAddressedWriterURL() throws -> URL {
         try validateLocations()
         var existing = stat()
         guard fstatat(directoryFD, temporaryName, &existing, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
@@ -1096,7 +1096,7 @@ internal final class VideoPublication {
         return URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent(temporaryName)
     }
 
-    func captureTemporaryIdentityIfPresent() throws -> Bool {
+    package func captureTemporaryIdentityIfPresent() throws -> Bool {
         try validateLocations()
         var info = stat()
         guard fstatat(directoryFD, temporaryName, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -1110,7 +1110,7 @@ internal final class VideoPublication {
         return true
     }
 
-    func checkTemporarySize(maximum: UInt64) throws {
+    package func checkTemporarySize(maximum: UInt64) throws {
         guard let expected = temporaryIdentity else { return }
         var info = stat()
         guard fstatat(directoryFD, temporaryName, &info, AT_SYMLINK_NOFOLLOW) == 0,
@@ -1123,7 +1123,7 @@ internal final class VideoPublication {
         try validateLocations()
     }
 
-    func validateCompletedTemporary(maximum: UInt64) throws {
+    package func validateCompletedTemporary(maximum: UInt64) throws {
         try checkTemporarySize(maximum: maximum)
         guard let expected = temporaryIdentity else {
             throw VideoMediaError.verification("The private MP4 has no recorded identity.")
@@ -1238,7 +1238,7 @@ internal final class VideoPublication {
         }
     }
 
-    func cleanupUnpublished() throws {
+    package func cleanupUnpublished() throws {
         guard !cleaned else { return }
         if published {
             try validateLocations()

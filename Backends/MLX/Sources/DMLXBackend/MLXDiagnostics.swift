@@ -26,7 +26,7 @@ public struct MLXLifecycleEvent: Sendable, Codable {
     public let uptimeSeconds: Double
     public let memory: MLXMemorySnapshot
 
-    init(runID: UUID, phase: Phase) {
+    package init(runID: UUID, phase: Phase) {
         self.runID = runID
         self.phase = phase
         self.uptimeSeconds = ProcessInfo.processInfo.systemUptime

@@ -6,6 +6,10 @@ import Foundation
 /// This index ships inside the code signature. Never use a type or executable
 /// name supplied by an installation, a document or a remote model catalog.
 public enum SignedEngineIndex {
+    package static func manifest(named resource: String) -> URL? {
+        Bundle.module.url(forResource: resource, withExtension: "json")
+    }
+
     public static let catalog = Result<EngineCatalog, Error> {
         guard let url = Bundle.module.url(forResource: "engine-catalog", withExtension: "json") else {
             throw InferenceFailure.invalidRequest("Missing engine catalog")
@@ -41,7 +45,10 @@ public struct EngineResources: Sendable {
 public typealias EngineConversion = @Sendable (_ modelID: String, _ revision: String,
                                               _ source: URL, _ destination: URL) async throws -> Void
 
+public typealias EngineTextPreview = @Sendable (ModelReference, TextRequest) async throws -> TextTemplatePreview
+
 public protocol EngineFactory: Sendable {
+    static var textPreview: EngineTextPreview? { get }
     static var engineID: String { get }
     static func install(_ context: EngineLaunch) throws -> [EngineInstallation]
     static var package: EnginePackageLayout? { get }
@@ -49,6 +56,7 @@ public protocol EngineFactory: Sendable {
 }
 
 public extension EngineFactory {
+    static var textPreview: EngineTextPreview? { nil }
     static var package: EnginePackageLayout? { nil }
     static func conversion(resources: EngineResources, workspace: URL) throws -> EngineConversion? { nil }
 }

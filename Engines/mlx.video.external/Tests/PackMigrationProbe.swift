@@ -1,3 +1,4 @@
+@testable import DAdapterPackVideoEngine
 import DCore
 import DInference
 import Foundation

@@ -5,10 +5,10 @@ import Foundation
 /// A bounded seal of files already selected by the backend's model inventory.
 /// ModelLibrary's full integrity check remains authoritative. No weight bytes are
 /// hashed here, and a directory's unrelated modification time is not model identity.
-struct ModelExecutionSeal: Sendable {
-    let token: String
-    let files: [String: String]
-    static func capture(_ model: ModelReference, backend: BackendDescriptor, names: [String]) throws -> Self {
+package struct ModelExecutionSeal: Sendable {
+    package let token: String
+    package let files: [String: String]
+    package static func capture(_ model: ModelReference, backend: BackendDescriptor, names: [String]) throws -> Self {
         guard !names.isEmpty, names.count <= 4096, Set(names).count == names.count else {
             throw InferenceFailure.invalidRequest("The admitted model file set is not bounded.")
         }

@@ -1,3 +1,4 @@
+@testable import DAdapterKleinEngine
 import DInference
 import CryptoKit
 import Flux2

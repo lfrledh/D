@@ -1,3 +1,4 @@
+import DAdapterVisionTextEngine
 import DInference
 import DMLXBackend
 import DRuntime

@@ -1092,13 +1092,13 @@ def generate(root, *, require_review=False):
         + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n"
         + "\nextension CompiledTextRegistration {\n    public static let all: [CompiledTextRegistration] = [\n"
         + ",\n".join(text_registration(e, d) for e, d in text_adapters) + "\n    ]\n}\n",
-        BACKEND: HEADER + "extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
+        BACKEND: HEADER + "package extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
         + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
         + (",\n".join(vlm) or "        :") + "\n    ]\n}\n"
-        + f"\nenum GeneratedDevAvailability {{\n    static let offered = {dev_offer}\n}}\n"
-        + "\nextension LocalImageModelInventory {\n"
-        + "    static let kleinBundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [\n"
+        + f"\npackage enum GeneratedDevAvailability {{\n    package static let offered = {dev_offer}\n}}\n"
+        + "\npackage enum SignedImageResources {\n"
+        + "    package static let bundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [\n"
         + bundles + "\n    ]\n}\n",
     }
 

@@ -1,3 +1,4 @@
+import DMLXBackend
 import DInference
 import DRuntime
 import Flux2

@@ -1,3 +1,4 @@
+import DMLXBackend
 @preconcurrency import AVFoundation
 import CoreImage
 import DInference

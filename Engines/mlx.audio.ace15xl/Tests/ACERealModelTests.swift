@@ -1,3 +1,4 @@
+@testable import DAdapterACEEngine
 import CryptoKit
 import DInference
 import DRuntime

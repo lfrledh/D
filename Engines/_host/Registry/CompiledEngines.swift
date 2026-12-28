@@ -2,6 +2,20 @@ import DInference
 import DMLXBackend
 
 public enum CompiledEngines {
+    /// A CLI mode has one explicit binding. Adding an editor model cannot
+    /// silently redirect an existing invocation or supply executable paths.
+    package static func command(for task: EngineTask) throws -> EngineCommand {
+        let options = try entries().compactMap { entry -> EngineCommand? in
+            guard entry.registration.tasks.contains(task),
+                  let provider = entry.implementation as? any EngineCommandProvider.Type else { return nil }
+            return provider.command
+        }
+        guard options.count == 1, let only = options.first else {
+            throw InferenceFailure.invalidRequest("No unique command binding for " + task.rawValue)
+        }
+        return only
+    }
+
     public struct Entry: Sendable {
         public let registration: EngineRegistration
         public let implementation: any EngineFactory.Type

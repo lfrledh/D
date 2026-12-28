@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import CryptoKit
 import Darwin
@@ -48,12 +49,12 @@ struct LocalImageModelInventory: Sendable {
 
         static func bundled(revision: String? = nil) throws -> Self {
             let expected = revision ?? LocalImageModelInventory.revision
-            guard let row = LocalImageModelInventory.kleinBundles[expected],
+            guard let row = SignedImageResources.bundles[expected],
                   try MLXImageBackend.catalog(id: KleinEngine.id).1.contains(where: { $0.revision == expected && $0.offered }) else {
                 throw InferenceFailure.invalidRequest("Unsupported image model revision.")
             }
             let resource = row.resource
-            guard let url = Bundle.module.url(forResource: resource, withExtension: "json") else {
+            guard let url = SignedEngineIndex.manifest(named: resource) else {
                 throw InferenceFailure.backendFailed("The bundled FLUX.2 model manifest is missing.")
             }
             do {
@@ -70,10 +71,10 @@ struct LocalImageModelInventory: Sendable {
         }
 
         fileprivate func validate() throws {
-            let full = repository == LocalImageModelInventory.fullRepository && LocalImageModelInventory.kleinBundles[revision]?.q8 == false
+            let full = repository == LocalImageModelInventory.fullRepository && SignedImageResources.bundles[revision]?.q8 == false
             let required = full ? LocalImageModelInventory.fullRequiredPaths : LocalImageModelInventory.requiredPaths
             guard schemaVersion == 1,
-                  full || (repository == LocalImageModelInventory.repository && LocalImageModelInventory.kleinBundles[revision]?.q8 == true),
+                  full || (repository == LocalImageModelInventory.repository && SignedImageResources.bundles[revision]?.q8 == true),
                   files.count == required.count, Set(files.map(\.path)) == required else {
                 throw InferenceFailure.invalidRequest("The image manifest must describe the complete pinned FLUX.2 Klein installation.")
             }
@@ -163,7 +164,7 @@ struct LocalImageModelInventory: Sendable {
             peak = try layeredPeak(stageBytes: stage.bytes, transformerWidth: stage.transformerWidth,
                                    textWidth: stage.textWidth, image: image,
                                    textTokens: resolvedCapability.maximumTextTokens)
-        } else if kleinBundles[manifest.revision]?.q8 == false {
+        } else if SignedImageResources.bundles[manifest.revision]?.q8 == false {
             let (resident, overflow) = weightBytes.addingReportingOverflow(8 * 1024 * 1024 * 1024)
             guard !overflow else { throw InferenceFailure.invalidRequest("Image estimate exceeds UInt64 capacity.") }
             peak = max(estimatedPeakBytes, resident)

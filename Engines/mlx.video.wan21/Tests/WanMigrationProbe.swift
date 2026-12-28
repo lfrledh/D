@@ -1,3 +1,4 @@
+@testable import DAdapterWanEngine
 import DInference
 import DRuntime
 @testable import DMLXBackend

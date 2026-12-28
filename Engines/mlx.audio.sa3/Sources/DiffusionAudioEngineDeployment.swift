@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import DInference
 import Foundation
@@ -52,4 +53,19 @@ extension DiffusionAudioEngine: EngineFactory {
         #endif
     }
 
+}
+
+extension DiffusionAudioEngine: EngineCommandProvider {
+    package static var command: EngineCommand {
+        .audio(revision: AudioBackendConfiguration.registeredModelRevision,
+               profiles: Set(AudioBackendProfile.allCases.map(\.rawValue))) {
+            python, script, vendor, manifest, directory, name, accepted, timeout in
+            guard let profile = AudioBackendProfile(rawValue: name) else {
+                throw InferenceFailure.invalidRequest("Unsupported audio profile")
+            }
+            return try MLXAudioBackend(configuration: .init(pythonExecutable: python, providerScript: script,
+                vendorDirectory: vendor, modelManifest: manifest, artifactDirectory: directory,
+                profile: profile, licenseAcknowledged: accepted, timeoutSeconds: timeout))
+        }
+    }
 }

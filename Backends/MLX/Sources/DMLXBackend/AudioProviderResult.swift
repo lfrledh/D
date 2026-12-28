@@ -3,19 +3,19 @@ import Darwin
 import DInference
 import Foundation
 
-struct AudioProviderArtifact: Sendable, Equatable {
-    let path: String
-    let sha256: String
-    let byteCount: UInt64
-    let frameCount: Int64
-    let sampleRate: Int
-    let channels: Int
-    let encoding: String
+package struct AudioProviderArtifact: Sendable, Equatable {
+    package let path: String
+    package let sha256: String
+    package let byteCount: UInt64
+    package let frameCount: Int64
+    package let sampleRate: Int
+    package let channels: Int
+    package let encoding: String
 }
 
-struct AudioProviderResult: Sendable, Equatable {
-    let artifact: AudioProviderArtifact
-    let snapshot: AudioJSONValue
+package struct AudioProviderResult: Sendable, Equatable {
+    package let artifact: AudioProviderArtifact
+    package let snapshot: AudioJSONValue
 }
 
 private enum AudioProviderTerminal: Sendable, Equatable {
@@ -23,8 +23,8 @@ private enum AudioProviderTerminal: Sendable, Equatable {
     case error(kind: String, message: String)
 }
 
-enum AudioProviderProtocol {
-    static func parseResultSnapshot(_ data: Data, runID: UUID) throws -> AudioProviderResult {
+package enum AudioProviderProtocol {
+    package static func parseResultSnapshot(_ data: Data, runID: UUID) throws -> AudioProviderResult {
         var parser = AudioJSONParser(data: data, maximumDepth: 32)
         let value = try parser.parse()
         let terminal = try parseEvent(value, runID: runID)
@@ -91,7 +91,7 @@ enum AudioProviderProtocol {
     }
 }
 
-extension AudioJSONValue {
+package extension AudioJSONValue {
     func objectAny(context: String) throws -> [String: AudioJSONValue] {
         guard case .object(let object) = self else {
             throw InferenceFailure.backendFailed("\(context) must be an object.")
@@ -100,13 +100,13 @@ extension AudioJSONValue {
     }
 }
 
-enum AudioWAV {
-    struct SourceInfo: Sendable {
-        let sampleEncoding: String
-        let sha256: String
+package enum AudioWAV {
+    package struct SourceInfo: Sendable {
+        package let sampleEncoding: String
+        package let sha256: String
     }
 
-    static func validateSource(_ url: URL, reference: AudioSourceReference) throws -> SourceInfo {
+    package static func validateSource(_ url: URL, reference: AudioSourceReference) throws -> SourceInfo {
         let (data, _) = try AudioFileSystem.readRegularFile(
             url, label: "Audio source", maximumBytes: 512 * 1024 * 1024)
         let parsed = try parse(data, outputOnly: false)
@@ -121,7 +121,7 @@ enum AudioWAV {
         return SourceInfo(sampleEncoding: parsed.encoding, sha256: digest)
     }
 
-    static func validateOutput(_ url: URL, claim: AudioProviderArtifact,
+    package static func validateOutput(_ url: URL, claim: AudioProviderArtifact,
                                expectedFrames: Int64, expectedSampleRate: Int = 44_100,
                                expectedChannels: Int = 2, requireNonzero: Bool = false) throws -> ArtifactReference {
         guard expectedFrames > 0, [44_100, 48_000].contains(expectedSampleRate), [1, 2].contains(expectedChannels) else {

@@ -1,8 +1,13 @@
+import DMLXBackend
 import DCore
 import DInference
 import Foundation
 
 extension VisionTextEngine: EngineFactory {
+    public static var textPreview: EngineTextPreview? {
+        { try await ChatTemplatePreviewProvider.preview(model: $0, request: $1) }
+    }
+
     public static var engineID: String { descriptor.id }
 
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {

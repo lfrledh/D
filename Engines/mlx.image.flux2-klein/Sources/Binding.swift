@@ -1,3 +1,4 @@
+import DMLXBackend
 import DInference
 import Foundation
 
@@ -39,7 +40,7 @@ extension KleinEngine {
         guard declaration.engine.id == Self.id, declaration.revision == model.revision,
               declaration.repository == manifest.repository, declaration.files.count == manifest.files.count,
               declaration.engine.config["maximumTextTokens"] == .int(Int64(executionCapability.maximumTextTokens)),
-              declaration.engine.config["quantized"] == .bool(LocalImageModelInventory.kleinBundles[manifest.revision]?.q8 == true),
+              declaration.engine.config["quantized"] == .bool(SignedImageResources.bundles[manifest.revision]?.q8 == true),
               declaration.memory == ["baseBytes": 8589934592, "basePixels": 262144, "workspaceBytes": 1073741824],
               declaration.files.allSatisfy({ item in
                   manifest.files.contains { file in

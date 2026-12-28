@@ -5,10 +5,11 @@ import Foundation
 /// A later token may extend an already emitted grapheme with a combining scalar or ZWJ.
 /// Comparing Character counts loses those scalars. Tokenizer prefix rewrites cannot be
 /// represented by textDelta and must fail rather than silently corrupt the answer.
-struct IncrementalTextDecoder {
+package struct IncrementalTextDecoder {
+    package init() {}
     private var emitted = [UInt8]()
 
-    mutating func consume(_ decoded: String, final: Bool = false) throws -> String? {
+    package mutating func consume(_ decoded: String, final: Bool = false) throws -> String? {
         // A partial UTF-8 token commonly decodes to a trailing replacement scalar.
         // Wait for the next token; at completion deliver the tokenizer's actual final
         // decoding (which may intentionally contain U+FFFD), without inventing text.

@@ -1,3 +1,4 @@
+@testable import DAdapterDevImageEngine
 import Foundation
 import Flux2
 import MLX

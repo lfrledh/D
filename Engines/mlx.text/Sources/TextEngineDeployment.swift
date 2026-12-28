@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import DInference
 import Foundation
@@ -14,5 +15,11 @@ extension TextEngine: EngineFactory {
             _ = try await backend.inspectForRegistration(InferenceRequest.freeze(model: reference, input: .text(input)))
             return reference
         }]
+    }
+}
+
+extension TextEngine: EngineCommandProvider {
+    package static var command: EngineCommand {
+        .text(profile: TextExecutionCapability.qwen2Profile) { try MLXTextBackend(configuration: $0, observer: $1) }
     }
 }

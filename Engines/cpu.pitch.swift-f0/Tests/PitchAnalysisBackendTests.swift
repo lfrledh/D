@@ -1,3 +1,4 @@
+@testable import DAdapterPitchEngine
 import CryptoKit
 import DInference
 @testable import DMLXBackend

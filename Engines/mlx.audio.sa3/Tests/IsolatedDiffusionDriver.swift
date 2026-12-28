@@ -1,3 +1,4 @@
+@testable import DAdapterDiffusionAudioEngine
 import DInference
 @testable import DMLXBackend
 import Foundation

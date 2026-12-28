@@ -1,11 +1,11 @@
 import DInference
 import MLXLMCommon
 
-enum GenerationTermination {
+package enum GenerationTermination {
     /// LM 3.31.4 counts the consumed iterator correctly. Its cancelled result is no
     /// longer normalized to length (the workaround was specific to LM 2.30.6).
     /// Explicit parent/owned-task cancellation ALWAYS wins, even at exactly the limit.
-    static func resolve(_ info: GenerateCompletionInfo, requestedTokens: Int,
+    package static func resolve(_ info: GenerateCompletionInfo, requestedTokens: Int,
                         taskWasCancelled: Bool) throws -> String {
         guard !taskWasCancelled else { throw CancellationError() }
         guard info.generationTokenCount >= 0, info.generationTokenCount <= requestedTokens else {

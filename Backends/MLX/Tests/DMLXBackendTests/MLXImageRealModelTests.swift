@@ -1,3 +1,5 @@
+@testable import DAdapterKleinEngine
+@testable import DAdapterTextEngine
 import CryptoKit
 import Darwin
 import DInference

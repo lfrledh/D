@@ -1,3 +1,4 @@
+import DAdapterWanEngine
 import DMLXBackend
 @preconcurrency import AVFoundation
 import CryptoKit

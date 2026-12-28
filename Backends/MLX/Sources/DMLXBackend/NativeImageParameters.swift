@@ -1,8 +1,8 @@
 import Foundation
 import DInference
 
-enum NativeImageParameters {
-    static func project(_ request: InferenceRequest, models: [EngineDeclaration], defaultRevision: String,
+package enum NativeImageParameters {
+    package static func project(_ request: InferenceRequest, models: [EngineDeclaration], defaultRevision: String,
                         configuration: MLXImageBackendConfiguration) throws -> EngineInvocation {
         guard case .image(let image) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
@@ -28,7 +28,7 @@ enum NativeImageParameters {
 
     /// This is the final set of arguments for the MLX functions, independent of
     /// the document/CLI representation and shared by estimation and execution.
-    static func arguments(_ call: EngineInvocation, residency: EngineResidency) throws -> ImageRequest {
+    package static func arguments(_ call: EngineInvocation, residency: EngineResidency) throws -> ImageRequest {
         func integer(_ key: String) throws -> Int {
             guard case .number(let value)? = call.parameters[key], let n = Int(value.description) else {
                 throw InferenceFailure.invalidRequest(key)
@@ -54,7 +54,7 @@ enum NativeImageParameters {
             loadingStrategy: residency == .low ? .ssdLayered : .staged)
     }
 
-    static func executionProfileMetadata(_ profile: ExecutionProfileReference) -> [String: String] {
+    package static func executionProfileMetadata(_ profile: ExecutionProfileReference) -> [String: String] {
         ["imageExecutionProfile": profile.identifier,
          "imageExecutionProfileRevision": String(profile.revision)]
     }

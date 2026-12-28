@@ -1,3 +1,4 @@
+@testable import DAdapterKleinEngine
 import DInference
 @testable import DMLXBackend
 import Foundation

@@ -15,7 +15,7 @@ public struct MLXImageBackendConfiguration: Sendable {
         self.memoryLimitBytes = memoryLimitBytes
     }
 
-    func allocatorMemoryLimit(estimatedPeakBytes: UInt64) throws -> Int {
+    package func allocatorMemoryLimit(estimatedPeakBytes: UInt64) throws -> Int {
         if let memoryLimitBytes { return memoryLimitBytes }
         guard estimatedPeakBytes <= UInt64(Int.max) else {
             throw InferenceFailure.invalidRequest("The image allocator limit exceeds platform Int capacity.")

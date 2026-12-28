@@ -1,3 +1,4 @@
+@testable import DAdapterVisionTextEngine
 import CoreImage
 import CoreMedia
 import CryptoKit
