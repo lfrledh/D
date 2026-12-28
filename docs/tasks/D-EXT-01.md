@@ -31,3 +31,11 @@
 独立复核指出带设备和来源说明的声明不能通过原生注册。修前在 `0fb1b666` 跑停供图像引擎的 signedButNotOffered，实际报 Invalid model contract: display。之前的小尺寸验证早于后补来源字段，不足以证明最终装配。RC04 按引擎隔离失败，未向用户开放这项模型，未改动冻结分支。
 
 现让注册和移除单引擎的目录测试共用完整语言键集合。仍由生成器读两份真实语言包，未跳过任何声明校验。针对每个声明分别删除每个必要键，均要求拒绝。修前 `ext-registration1`，中间 `ext-registration2` 尚有测试自建目录遗漏，最后 `ext-registration3` 五项注册和四项停供图像组件通过，含随机数值复跑。`ext-guard6` 仍为 592。
+
+## 模型试验
+
+- `640f29e69d733b91cbe0d7af71fce921a64b8560`，Qwen3-TTS 12Hz 0.6B CustomVoice，**未用真实权重验证**。新增独立引擎、模型声明、生成索引和中英文键。核对 [官方模型卡](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5) 及 Apache-2.0 参考实现。只取小文件及两个 256 KiB 头部范围，完整安装所需 11 项合计 2,498,383,610 字节。工作区预留 4 GiB 未经整机校准。停供，不附 Python 运行包，未验真实加载、连续合成、取消清理与听感。
+- [复跑条件](../../Engines/torch.speech.qwen3/Reference/README.md) 和 `ext-tts-tolerance.txt`。官方对照为 CPU FP32 随机小张量，种子 20261228，绝对 1e-4、相对 1e-3。14 个输入 token、文字投影、普通与方言音色前缀、三组采样及选择均相同。主干预填充与缓存单步最大绝对差 7.16e-7，主输出 1.20e-7，另 15 组预测头 8.95e-8。8 帧 15,360 点解码与浮点 WAV 逐点相同。参考侧与实现共用固定分词器，非整段自然发音对照。按头部 673 个张量只过形状和类型，保持 BF16 主干和 FP32 解码。见 `ext-t4/t7.log`、`ext-tts-meta-shape.log`。初次自估提示长度有误，改为在官方采样前捕获真实输入。独立复核指出收录位置不符，修为小写任务目录内 job/output.wav，补错归属与防覆盖。
+- `ext-tts-catalog1` 12 引擎 22 声明，`ext-guard7` 592，`ext-tts-sw2` 5+4+1 项通过。初次测试错把读取合法声明当作放行推理。现先验证请求合法，再确认执行入口按停供拒绝。未改 1.0。
+- FLUX 3 Image Klein，**未用真实权重验证**。仅限仓库外预研。用 [官方代码](https://github.com/black-forest-labs/flux-3-image-klein/tree/bfc8889a4497f846416f253a3972a1941ac698b9) 及随机参数做对照，容差与种子同上。文生图、单图编辑的主干单步最大绝对差分别 1.79e-7、2.39e-7。16 步时间表一致，首步状态差不超过 5.97e-8。参考编码一致，64×64 解码差 5.91e-6。复用框架的文字模型与编解码子层，固定整数输入只验文字层组合，未验官方模板。见 `ext-flux2.log`、`../tests/flux3-reference/measure.py`。公开元数据可读，固定版 3b767ff9 的模型、VAE、变换器配置与聊天模板访问返回 401，见 `ext-flux-meta.log`。等待具备该版本访问资格的完整配置再核实接入，不发布缺件声明。
+- [FLUX Kommunity License v1.0 第 1、2 节](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md) 与公开参考代码 Apache-2.0 分开。模型许可的商业输出例外要求使用者连同关联方年化总收入严格低于 500 万美元，另有过滤或分发前审查、适用的生成内容标识和用途限制。不能据此推导可商用分发模型或商用微调。未代办账号、许可或接受条款。
