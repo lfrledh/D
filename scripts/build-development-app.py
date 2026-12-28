@@ -1612,7 +1612,7 @@ _REVIEWED_TESTS = {
     "ExternalVideoEngine.dengine": "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
     "MRT2MusicEngine.dengine": "eb9194227b6037ad1bc2e365a9e20e1a63b65e3d66af049420895c67f6dbc665",
     "PitchEngine.dengine": "37f83b137b7d622b70e47c8dfb62d7953079c1ea1ce14d0ca980b5dfd94c6387",
-    "VideoEngine.dengine": "909409c1adf771c4afbe88a10cb9ab8484b8f410d09c90fc5d5d0d2b98c5218f"
+    "VideoEngine.dengine": "f26d510d81224fb32960abe523faa29302dcbc3267dcdbe28a59584b04cb3637"
 }
 
 

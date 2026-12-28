@@ -1,4 +1,4 @@
-# Isolated Apple Silicon Python 3.12 environment, 2026-09-14.
+# Isolated Apple Silicon Python 3.12 environment, 2026-09-14. Torch aligned with audio on 2026-12-28.
 # Recorded versions; installation requires the caller's authorization.
 annotated-doc==0.0.5
 anyio==4.15.1
@@ -33,7 +33,7 @@ setuptools==84.0.0
 shellingham==1.5.4
 sympy==1.14.0
 tokenizers==0.22.2
-torch==2.7.1
+torch==2.10.0
 tqdm==4.70.1
 transformers==5.3.0
 typer==0.27.2

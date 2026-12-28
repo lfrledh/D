@@ -447,8 +447,12 @@ def _sign_engine(engine: Path, identity: str, team: str) -> int:
         )
     if native:
         manifest_path = engine / "engine.json"
+        # The release inventory also pins engine.json. Keep existing byte conventions
+        # on re-sign, including compact manifests taking the bounded reader path.
+        with manifest_path.open("rb") as stream:
+            style = {"indent": 2} if stream.read(2) == b"{\n" else {"separators": (",", ":")}
         manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            json.dumps(manifest, ensure_ascii=False, sort_keys=True, **style) + "\n",
             encoding="utf-8",
         )
     expected_after = prepare_engine._manifest(engine)["files"]

@@ -37,7 +37,7 @@ REQUIRED_DISTRIBUTIONS = {
     "tokenizers": "0.22.2",
     "ftfy": "6.3.1",
     "wcwidth": "0.8.3",
-    "torch": "2.7.1", "safetensors": "0.7.0", "filelock": "3.32.6",
+    "torch": "2.10.0", "safetensors": "0.7.0", "filelock": "3.32.6",
     "typing-extensions": "4.16.0", "setuptools": "84.0.0", "sympy": "1.14.0",
     "mpmath": "1.3.0", "networkx": "3.6.1", "jinja2": "3.1.6",
     "markupsafe": "3.0.3", "fsspec": "2026.7.0", "packaging": "26.3",
@@ -414,7 +414,8 @@ def prepare(args: argparse.Namespace) -> None:
         if manifest["files"] != _manifest(staging)["files"]:
             raise PackagingError("post-copy manifest integrity verification failed")
         with (staging / "engine.json").open("w", encoding="utf-8", newline="\n") as handle:
-            json.dump(manifest, handle, ensure_ascii=False, sort_keys=True, indent=2)
+            # Compact JSON keeps complete path/digest rows inside the original 4 MiB reader limit.
+            json.dump(manifest, handle, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             handle.write("\n")
         prepare_engine._publish_exclusive(staging, output)
     except (OSError, shutil.Error, UnicodeError) as error:

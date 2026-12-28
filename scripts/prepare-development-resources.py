@@ -555,7 +555,9 @@ def _resource_manifest(config_digest: str, inventories: dict[str, dict[str, Any]
 
 
 def _write_json_new(path: Path, value: dict[str, Any]) -> None:
-    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8") + b"\n"
+    # Rebuilding the engine inventory during thinning must fit its original byte budget.
+    style = {"separators": (",", ":")} if path.name == "engine.json" else {"indent": 2}
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, **style).encode("utf-8") + b"\n"
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except OSError as error:

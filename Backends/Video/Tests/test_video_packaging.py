@@ -124,6 +124,20 @@ class VideoFixture(unittest.TestCase):
 
 
 class PrepareVideoEngineTests(VideoFixture):
+    def test_converter_matches_audio_torch_and_keeps_every_inventory_row(self) -> None:
+        import ast
+        audio = ROOT / "Backends/Audio/Packaging/prepare_ace_engine.py"
+        pins = next(ast.literal_eval(node.value) for node in ast.parse(audio.read_bytes()).body
+                    if isinstance(node, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == "FIXED_DISTRIBUTIONS" for t in node.targets))
+        for package in ("torch", "safetensors"):
+            self.assertEqual(prepare_video_engine.REQUIRED_DISTRIBUTIONS[package], pins[package])
+        self.prepare()
+        raw = (self.output / "engine.json").read_bytes()
+        self.assertEqual(raw, (json.dumps(json.loads(raw), ensure_ascii=False,
+                                         sort_keys=True, separators=(",", ":")) + "\n").encode())
+        package_video_app._validate_video_engine(self.output)
+
     def test_standalone_python_dependency_closure_is_preserved(self) -> None:
         self.prepare()
         for name in ("libtcl9.0.dylib", "libtcl9tk9.0.dylib"):
@@ -161,7 +175,7 @@ class PrepareVideoEngineTests(VideoFixture):
         with self.assertRaises(prepare_video_engine.PackagingError):
             self.prepare()
         (self.site / "typing_extensions.py").write_text("# restored fixture")
-        metadata = self.site / "torch-2.7.1.dist-info/METADATA"
+        metadata = self.site / "torch-2.10.0.dist-info/METADATA"
         metadata.write_text("Name: torch\nVersion: 0.0.0\n")
         with self.assertRaises(prepare_video_engine.PackagingError):
             self.prepare()
