@@ -1,3 +1,4 @@
+import Darwin
 import DTestSupport
 import Foundation
 import Testing
@@ -118,16 +119,60 @@ struct ChatPythonWiringTests {
     func realCancellationKeepsDraftThenNextRequestWorks() async throws {
         let (store, chat) = try await fixture(); let id = try chat.newSession()
         try chat.updateDraft("Keep this", sessionID: id)
-        let run = Task { try await chat.executeTool(.python(code: "while True: pass", inputs: []), sessionID: id) }
-        try await waitForTestState(.milliseconds(1000), onTimeout: { Issue.record($0) }) { chat.isToolRunning }
-        #expect(chat.isToolRunning)
-        try await Task.sleep(for: .milliseconds(150))
+        let package = try #require(ProcessInfo.processInfo.environment["D_CHAT_PYTHON_TEST_PACKAGE"])
+        let runner = URL(fileURLWithPath: package).appendingPathComponent("runner").resolvingSymlinksInPath()
+        let marker = UUID().uuidString
+        let code = "print('\(marker)', flush=True)\nwhile True: pass"
+        let run = Task { try await chat.executeTool(.python(code: code, inputs: []), sessionID: id) }
+        var output: URL?
+        do {
+            try await waitForTestState(.seconds(1)) { chat.isToolRunning }
+            // The running flag precedes launch. Wait for this guest to write.
+            try await waitForTestState(.seconds(15)) {
+                output = Self.guestOutput(runner: runner, marker: marker)
+                return output != nil
+            }
+            #expect(chat.isToolRunning)
+        } catch {
+            // Drain the owned helper on observation failure as well.
+            run.cancel()
+            await chat.cancelTool()
+            _ = await run.result
+            try? await store.close()
+            throw error
+        }
         await chat.cancelTool()
         await #expect(throws: (any Error).self) { try await run.value }
         #expect(!chat.isToolRunning && chat.selectedSession?.toolActivities?.last?.status == .cancelled)
+        if let output {
+            #expect(!FileManager.default.fileExists(atPath: output.deletingLastPathComponent().path))
+        }
         #expect(chat.selectedSession?.draft == "Keep this" && chat.selectedSession?.messages.isEmpty == true)
         _ = try await chat.executeTool(.python(code: "print(42)", inputs: []), sessionID: id)
         #expect(chat.selectedSession?.toolActivities?.last?.status == .completed)
         try await store.close()
+    }
+
+    /// Inspect only direct children of this test process running its exact
+    /// helper. Do not enumerate the user's temporary files or read the script.
+    private static func guestOutput(runner: URL, marker: String) -> URL? {
+        var children = [pid_t](repeating: 0, count: 64)
+        let bytes = children.withUnsafeMutableBytes { proc_listchildpids(getpid(), $0.baseAddress, Int32($0.count)) }
+        guard bytes > 0 else { return nil }
+        for pid in children where pid > 0 {
+            var path = [UInt8](repeating: 0, count: 4096)
+            let n = path.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, UInt32($0.count)) }
+            guard n > 0, String(decoding: path.prefix(Int(n)), as: UTF8.self) == runner.path else { continue }
+            var info = proc_vnodepathinfo()
+            let size = Int32(MemoryLayout.size(ofValue: info))
+            guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { continue }
+            let directory = withUnsafeBytes(of: info.pvi_cdir.vip_path) {
+                URL(fileURLWithPath: String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self))
+            }
+            guard directory.lastPathComponent.hasPrefix("d-python-") else { continue }
+            let file = directory.appendingPathComponent("stdout")
+            if (try? Data(contentsOf: file)) == Data((marker + "\n").utf8) { return file }
+        }
+        return nil
     }
 }

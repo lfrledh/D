@@ -1,6 +1,7 @@
 import DInference
 import Foundation
 import Testing
+@testable import DMedia
 @testable import DWorkbench
 
 @Suite("Pitch note preview")
@@ -13,7 +14,12 @@ struct PitchNotePreviewTests {
             + Array(repeating: frame(523.2511306), count: 5)
         let result = makeResult(frames, sampleCount: frames.count * 256 + 17)
 
-        let wave = try ParsedWave(PitchNotePreview.encodeWAV(result: result))
+        let original = try PitchNotePreview.encodeWAV(result: result)
+        var blocks = [Int]()
+        let observed = try PitchNotePreview.encodeWAV(result: result) { blocks.append($0) }
+        #expect(observed == original)
+        #expect(blocks == Array(stride(from: 4_096, to: result.sampleCount * 3, by: 4_096)))
+        let wave = try ParsedWave(original)
         #expect(wave.formatTag == 1)
         #expect(wave.channels == 1)
         #expect(wave.sampleRate == 48_000)

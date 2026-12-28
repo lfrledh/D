@@ -7,6 +7,11 @@ import Foundation
 /// selection's free timing, but does not reproduce the source timbre or dynamics.
 public enum PitchNotePreview {
     public static func encodeWAV(result: PitchAnalysisResult) throws -> Data {
+        try encodeWAV(result: result, didRenderBlock: nil)
+    }
+
+    /// Report complete PCM blocks at the existing cancellation boundaries.
+    static func encodeWAV(result: PitchAnalysisResult, didRenderBlock: ((Int) -> Void)?) throws -> Data {
         try Task.checkCancellation()
         try result.validate()
 
@@ -38,6 +43,7 @@ public enum PitchNotePreview {
             var noteIndex = 0
             for outputFrame in 0..<outputFrameCount {
                 if outputFrame & 4_095 == 0 {
+                    if outputFrame > 0 { didRenderBlock?(outputFrame) }
                     try Task.checkCancellation()
                 }
 
