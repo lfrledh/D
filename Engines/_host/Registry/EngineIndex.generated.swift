@@ -6,6 +6,7 @@ import DAdapterMusicEngine
 import DAdapterDiffusionAudioEngine
 import DAdapterDevImageEngine
 import DAdapterKleinEngine
+import DAdapterTurbo
 import DAdapterTextEngine
 import DAdapterPackVideoEngine
 import DAdapterWanEngine
@@ -19,6 +20,7 @@ extension CompiledEngines {
         DiffusionAudioEngine.self,
         DevImageEngine.self,
         KleinEngine.self,
+        TurboEngine.self,
         TextEngine.self,
         PackVideoEngine.self,
         WanEngine.self,

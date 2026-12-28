@@ -1,0 +1,9 @@
+{
+  "id": "mlx.image.z-image",
+  "mode": "native",
+  "version": 1,
+  "tasks": [
+    "image.generate"
+  ],
+  "converters": {}
+}

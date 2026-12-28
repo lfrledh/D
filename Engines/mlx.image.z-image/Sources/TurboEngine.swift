@@ -1,0 +1,189 @@
+import CryptoKit
+import DCore
+import DInference
+import DMLXBackend
+import Flux2
+import Foundation
+import MLX
+
+/// Original precision only. No conversion, offload, or automatic alternative.
+public actor TurboEngine: ModelEngine {
+    static let descriptor = BackendDescriptor(id: "mlx.image.z-image", version: "1", capabilities: [.imageGeneration])
+    private let root: URL
+    private var active = false
+    private var token: UUID?
+    private var publications = TurboPublications()
+    private static let changed = InferenceFailure.inputIntegrityChanged("Image model files or configuration changed")
+
+    init(root: URL) { self.root = root }
+
+    public func inspect(_ model: ModelReference, residency: EngineResidency,
+                        declaration spec: EngineDeclaration) throws -> EngineInspection {
+        try Task.checkCancellation()
+        try ImageArtifactTransaction.validateRoot(root, model: model.directory)
+        guard residency == .full, spec.residency == [.full], spec.engine.id == Self.descriptor.id,
+              spec.executionRevision == model.revision, spec.files.count == 19,
+              spec.engine.config == ["maximumTextTokens": .int(512), "shift": .int(3)],
+              spec.memory == ["baseBytes": 32_848_305_533, "workspaceBytes": 8_589_934_592] else {
+            throw Self.changed
+        }
+        let seal = try ModelExecutionSeal.capture(model, backend: Self.descriptor, names: spec.files.map(\.path))
+        return EngineInspection(seal: seal.token, retainedBytes: spec.files.reduce(0) { $0 + $1.size },
+                                requiredFreeBytes: 0, needsCopy: false)
+    }
+
+    public func prepare(_ request: EnginePreparation, declaration: EngineDeclaration,
+                        emit: @escaping EngineEmitter) throws -> EngineInspection {
+        throw InferenceFailure.invalidRequest("No preparation step")
+    }
+
+    private struct Settings {
+        let width, height: Int
+        let prompt: String
+        let seed: UInt64
+
+        init(_ input: EngineInvocation) throws {
+            guard input.task == .image, input.residency == .full, input.inputs.count == 1,
+                  let prompts = input.inputs["prompt"], prompts.count == 1, case .text(let prompt) = prompts[0],
+                  let seed = input.seed, input.parameters["guidance"] == .number(0),
+                  input.parameters["steps"] == .number(9),
+                  case .number(let width) = input.parameters["width"], let w = Int(width.description),
+                  case .number(let height) = input.parameters["height"], let h = Int(height.description),
+                  (256...1024).contains(w), (256...1024).contains(h), w % 16 == 0, h % 16 == 0 else {
+                throw TurboEngine.changed
+            }
+            self.width = w
+            self.height = h
+            self.seed = seed
+            self.prompt = prompt
+        }
+    }
+
+    public func estimate(_ job: EngineJob, declaration spec: EngineDeclaration) throws -> [EngineEstimate] {
+        _ = try Settings(job.invocation)
+        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
+        return [.init(method: nil, version: 1, resources: .init(peakBytes: 32_848_305_533 + 8_589_934_592))]
+    }
+
+    private func verify(_ file: EngineDeclaration.File, in model: URL) throws {
+        let (fd, identity) = try AudioFileSystem.openRegularFile(model.appendingPathComponent(file.path), label: file.path)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard identity.size == file.size else { throw Self.changed }
+        func check<H: HashFunction>(_ initial: H) throws {
+            var hash = initial
+            var count: UInt64 = 0
+            while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty {
+                try Task.checkCancellation()
+                count += UInt64(data.count)
+                guard count <= file.size else { throw Self.changed }
+                hash.update(data: data)
+            }
+            guard count == file.size, DChecksum.hex(hash.finalize()) == file.sha256 else { throw Self.changed }
+        }
+        if file.digestAlgorithm == .gitBlobSHA1 {
+            var hash = Insecure.SHA1()
+            hash.update(data: Data("blob \(file.size)\0".utf8))
+            try check(hash)
+        } else {
+            try check(SHA256())
+        }
+    }
+
+    private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet) throws -> Data {
+        let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16).1
+        let state = MLXRandom.RandomState(seed: settings.seed)
+        var x = MLXRandom.normal([1, 16, settings.height / 8, settings.width / 8], key: state)
+        let sigmas = try TurboFlow.sigmas(steps: 9)
+        do {
+            var tensors: [String: MLXArray] = [:]
+            for path in files.paths.sorted() where path.hasPrefix("transformer/") && path.hasSuffix(".safetensors") {
+                try Task.checkCancellation()
+                try tensors.merge(MLX.loadArrays(url: source.appendingPathComponent(path))) { _, _ in throw Self.changed }
+            }
+            let flow = TurboFlow(weights: tensors, shape: .release)
+            for (sigma, next) in zip(sigmas, sigmas.dropFirst()) {
+                try Task.checkCancellation()
+                let prediction = try flow.predict(x, text: text, sigma: sigma)
+                x = TurboFlow.advance(x, prediction: prediction, from: sigma, to: next)
+                MLX.eval(x)
+            }
+        }
+        try Task.checkCancellation()
+        let rgb = try TurboFlow.decode(x, from: source, files: files, dtype: .bfloat16)
+        guard rgb.shape == [1, 3, settings.height, settings.width], all(isFinite(rgb)).item(Bool.self) else {
+            throw Self.changed
+        }
+        let bytes = round(clip(rgb[0] / 2 + 0.5, min: 0, max: 1) * 255)
+            .transposed(1, 2, 0).reshaped(-1).asType(.uint8).asArray(UInt8.self)
+        return try ImagePNG.encode(rgb: bytes, width: settings.width, height: settings.height)
+    }
+
+    public func run(_ job: EngineJob, declaration spec: EngineDeclaration,
+                    emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        guard !active, token == nil else { throw InferenceFailure.executionBusy(preparingModel: false) }
+        guard spec.offered, job.model.installationID != nil, job.invocation.modelID == spec.id,
+              let plan = try estimate(job, declaration: spec).first,
+              plan.resources.peakBytes <= job.memoryBudgetBytes else { throw Self.changed }
+        let settings = try Settings(job.invocation)
+        _ = try job.invocation.reservedTaskName(under: root, owner: job.id)
+        active = true
+        defer { active = false }
+        let lease = UUID()
+        try await MLXExecutionLease.shared.acquire(lease)
+        token = lease
+        defer { Stream.gpu.synchronize(); Stream.cpu.synchronize() }
+        for file in spec.files { try verify(file, in: job.model.directory) }
+        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
+        let files = try Flux2FileSet(paths: Set(spec.files.map(\.path)))
+        let data = try generate(settings, at: job.model.directory, files: files)
+        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
+        try Task.checkCancellation()
+        let transaction = try ImageArtifactTransaction(root: root, requestID: job.id, invocation: job.invocation)
+        let artifact = try publications.publish(transaction, data: data, width: settings.width, height: settings.height)
+        try await emit(.artifact(artifact))
+        try Task.checkCancellation()
+        return InferenceResult(artifacts: [artifact], metadata: ["modelRevision": spec.revision,
+            "modelRepository": spec.repository, "seed": String(settings.seed), "steps": "9",
+            "width": String(settings.width), "height": String(settings.height), "guidanceScale": "0"])
+    }
+
+    public func release() async {
+        guard !active, let owner = token else { return }
+        active = true
+        Flux2RuntimeResources.clearCaches()
+        Stream.gpu.synchronize()
+        Stream.cpu.synchronize()
+        Memory.clearCache()
+        await MLXExecutionLease.shared.relinquish(owner)
+        token = nil
+        active = false
+    }
+
+    func cleanup() throws {
+        guard !active, token == nil else { throw InferenceFailure.executionBusy(preparingModel: false) }
+        try publications.cleanup()
+    }
+}
+
+/// A failed transaction remains owned until host cleanup. It does not own the compute lease.
+struct TurboPublications {
+    private var pending: [ImageArtifactTransaction] = []
+
+    mutating func publish(_ transaction: ImageArtifactTransaction, data: Data,
+                          width: Int, height: Int) throws -> ArtifactReference {
+        pending.append(transaction)
+        let artifact = try transaction.publish(data, width: width, height: height)
+        pending.removeAll { $0 === transaction }
+        return artifact
+    }
+
+    mutating func cleanup() throws {
+        var first: Error?
+        pending.removeAll { transaction in
+            do { try transaction.cleanupUnpublished(); return true }
+            catch { first = first ?? error; return false }
+        }
+        if let first { throw first }
+    }
+}
