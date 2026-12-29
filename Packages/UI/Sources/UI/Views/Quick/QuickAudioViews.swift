@@ -58,13 +58,9 @@ struct QuickAudioSettings: View {
                 }
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if advanced {
-                    separator
-                    parameter("seed", draft: draft, title: "seed")
-                    if form == .vocalTrack {
-                        ForEach(["steps", "guidance", "bpm", "keyScale", "meter", "loadingStrategy", "memoryBudgetGiB"], id: \.self) { key in
-                            separator
-                            parameter(key, draft: draft)
-                        }
+                    ForEach(QuickAudioPresentation.advancedFields(draft), id: \.self) { key in
+                        separator
+                        parameter(key, draft: draft, title: key == "seed" ? "seed" : nil)
                     }
                 }
             }

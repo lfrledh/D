@@ -5,6 +5,27 @@ extension QuickAudioPresentation {
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }
+    /// Project the signed generation schema into the existing compact editor.
+    /// Lyrics language has a dedicated editor. Loading and budget are host controls.
+    public static func advancedFields(_ draft: QuickDraft) -> [String] {
+        guard let form = form(for: draft), !requiresWorkflow(draft),
+              let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return [] }
+        let order = ["seed", "steps", "guidance", "bpm", "keyScale", "meter"]
+        let controls = form == .vocalTrack ? ["loadingStrategy", "memoryBudgetGiB"] : []
+        let rows = WorkflowModelRoutes.catalogEntries.filter { $0.workflowProfileID == draft.node.operationID }
+        let schemas = rows.compactMap { $0.installationDeclaration?.tasks.first { $0.task == .music } }
+        let fieldIDs = Set(definition.fields.map(\.id))
+        guard let schema = schemas.first, rows.count == schemas.count, schemas.allSatisfy({ $0 == schema })
+        else { return (order + controls).filter(fieldIDs.contains) }
+        let rules = schema.activeRules(for: draft.node)
+        let visible = schema.parameters.filter { field in
+            field.group == .advanced && field.id != "language" && fieldIDs.contains(field.id) &&
+                !rules.contains { $0.hide?.contains(field.id) == true || $0.forbid?.contains(field.id) == true }
+        }.map(\.id)
+        return order.filter(visible.contains) + visible.filter { !order.contains($0) && !controls.contains($0) }
+            + controls.filter(fieldIDs.contains)
+    }
+
     public static func requiresWorkflow(_ draft: QuickDraft) -> Bool {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return false }
         if let route = DeclaredModel.route(draft.node.operationID) {
