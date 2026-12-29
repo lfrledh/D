@@ -1097,6 +1097,17 @@ import Observation
     }
     // Starting a run does not change the identity of the selected node.
     // Do not permit a pending replacement to unlock its frozen selection.
+    public func canChooseInstallation(_ target: WorkflowModelSelectionTarget) -> Bool {
+        guard allowsSelection(target),
+              let node = graph?.nodes.first(where: { $0.id == target.nodeID }),
+              node.recipeInstallation == nil else { return false }
+        if target.canChangeModel { return true }
+        guard !isRunning, let route = DeclaredModel.route(target.operationID),
+              route.kind == target.kind, route.identity == target.previousIdentity else { return false }
+        return WorkflowModelRoutes.permitsSelection(
+            operationID: target.operationID, modelID: target.previousIdentity)
+    }
+
     public func allowsSelection(_ target: WorkflowModelSelectionTarget) -> Bool {
         isCurrent(target) && !(target.canFollowDefault && isRunning && editingOriginalID == target.scope?.rootID)
     }

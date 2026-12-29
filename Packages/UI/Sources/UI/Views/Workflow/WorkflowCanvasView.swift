@@ -1330,9 +1330,9 @@ struct WorkflowNodeInspector: View {
     }
 
     private func modelPicker(for target: WorkflowModelSelectionTarget) -> (() -> Void)? {
-        guard target.canChangeModel, controller.allowsSelection(target) else { return nil }
+        guard controller.canChooseInstallation(target) else { return nil }
         return {
-            guard !readOnly, controller.allowsSelection(target) else { return }
+            guard !readOnly, controller.canChooseInstallation(target) else { return }
             switch target.kind {
             case .image: onImageModel()
             case .text: onTextModel()

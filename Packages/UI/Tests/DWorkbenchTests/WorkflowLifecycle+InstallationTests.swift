@@ -12,6 +12,33 @@ import UniformTypeIdentifiers
 @testable import DWorkbench
 
 extension WorkflowLifecycleTests {
+    @Test func sameIdentityInstallationNeverUnlocksRecipe() async throws {
+        let (_, store, _, c) = try await fixture()
+        let route = try #require(DeclaredModel.routes.first {
+            $0.kind == .music && $0.model.offered
+        })
+        c.addBlankGraph()
+        c.addNode(operationID: route.id)
+        let t = try #require(c.modelSelectionTarget())
+        let before = c.graph
+        #expect(!t.canChangeModel)
+        #expect(c.canChooseInstallation(t))
+        try t.validateSelection(route.identity)
+        #expect(throws: DIssue.self) { try t.validateSelection(route.identity + "-wrong") }
+        c.bindModel(route.identity, to: t)
+        #expect(c.graph == before)
+        let id = UUID()
+        let pin = QuickRecipeInstallation(identity: route.identity, selected: id,
+            executable: id, revision: route.model.executionRevision)
+        _ = c.edit { graph in graph.nodes[0].recipeInstallation = pin }
+        let locked = try #require(c.modelSelectionTarget(nodeID: t.nodeID))
+        #expect(!c.canChooseInstallation(t))
+        #expect(!c.canChooseInstallation(locked))
+        #expect(c.graph?.nodes.first?.recipeInstallation == pin)
+        try await c.close()
+        try await store.close()
+    }
+
     @Test func r5DevPreflightBeforeInstallationLookup() async throws {
         try await checkImageSupply(operation: WorkflowModelRoutes.fluxDev, modelRevision: FluxDevRegistration.revision,
                                    offered: FluxDevRegistration.offered)

@@ -317,8 +317,8 @@ extension WorkflowCanvasView {
               let definition = controller.registry.definition(for: node, tools: controller.tools),
               let kind = definition.modelKind,
               controller.modelSelection(for: node)?.blocker != nil,
-              let target = controller.modelSelectionTarget(nodeID: id), target.canChangeModel,
-              controller.allowsSelection(target) else { return }
+              let target = controller.modelSelectionTarget(nodeID: id),
+              controller.canChooseInstallation(target) else { return }
         inspectNode(id)
         onAdditionalModel(kind)
     }

@@ -285,22 +285,25 @@ struct WorkflowHostView: View {
     }
     private func chooseModel(controller: WorkflowController, kind: WorkflowModelKind) {
         // Capture synchronously, before either the task or the native panel suspends.
-        guard let target = controller.modelSelectionTarget(), target.kind == kind else { return }
+        guard let target = controller.modelSelectionTarget(), target.kind == kind,
+              controller.canChooseInstallation(target) else { return }
+        let pinned = target.canChangeModel ? nil : target.previousIdentity
         if let library {
             let owner = model.projectSession
             let token = UUID()
-            library.presentSelection(generation: token) { id in
+            library.presentSelection(generation: token, identity: pinned, allowsReselectingCurrent: pinned != nil) { id in
                 do {
                     guard model.projectSession === owner else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
-                        guard library.ownsSelection(token) else { throw CancellationError() }
+                        guard library.ownsSelection(token), controller.canChooseInstallation(target) else { throw CancellationError() }
                         guard model.projectSession === owner else { throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                         try owner.checkWorkflowModelSelection(target: target, controller: controller)
                         try target.validateSelection(choice.id)
                         guard choice.kind == kind else { throw DIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     }
-                    guard library.ownsSelection(token), model.projectSession === owner else { return }
+                    guard library.ownsSelection(token), model.projectSession === owner,
+                          controller.canChooseInstallation(target) else { return }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     guard choice.kind == kind else { throw DIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     controller.bindModel(choice.id, to: target)
@@ -312,9 +315,10 @@ struct WorkflowHostView: View {
             let targetName = controller.graph?.nodes.first { $0.id == target.nodeID }.map { WorkflowHumanPresentation.name($0, in: controller.graph?.nodes ?? []) } ?? library.managementText("unknown", "未知")
             let targetTitle = (model.manifest?.name ?? WorkbenchBuildInfo.displayName) + " · " + ([controller.rootGraph?.name, controller.bodyPath.isEmpty ? nil : controller.graph?.name].compactMap { $0 }.joined(separator: " / ")) + " · " + targetName
             library.captureSelectionPresentation(targetTitle) {
-                guard model.projectSession === owner else { return false }
+                guard model.projectSession === owner, controller.canChooseInstallation(target) else { return false }
                 do { try owner.checkWorkflowModelSelection(target: target, controller: controller); return true } catch { return false }
             }
+            if pinned != nil { return }
             library.configurationSelectionAction = { item in
                 guard library.ownsSelection(token) else { return }
                 do {
@@ -329,6 +333,7 @@ struct WorkflowHostView: View {
             }
             return
         }
+        guard pinned == nil else { return }
         Task {
             if kind == .pitch {
                 guard model.projectSession.workflow === controller, controller.isCurrent(target) else { return }
