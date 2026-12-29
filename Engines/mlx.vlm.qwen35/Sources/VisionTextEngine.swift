@@ -35,7 +35,7 @@ public actor VisionTextEngine: ModelEngine {
     let configuration: QwenVLMConfiguration
     private let observer: @Sendable (MLXLifecycleEvent) async -> Void
     private var container: ModelContainer?
-    private var snapshot: QwenVLMInputSnapshot?
+    private var snapshot: VisionInputSnapshot?
     private var lease: UUID?
     private var runID: UUID?
     private var previousCacheLimit: Int?
@@ -152,7 +152,7 @@ public actor VisionTextEngine: ModelEngine {
         var outcome: Result<InferenceResult, Error>
         do {
             try Task.checkCancellation()
-            let frozen = try QwenVLMInputSnapshot.freeze(input, in: configuration.artifactDirectory,
+            let frozen = try VisionInputSnapshot.freeze(input, in: configuration.artifactDirectory,
                                                          modelDirectory: inventory.directory)
             snapshot = frozen
             var decodedClips = [DecodedVideo]()
@@ -482,7 +482,7 @@ public actor VisionTextEngine: ModelEngine {
 
     /// Decode every requested timestamp from the frozen MP4. Upstream `.url` silently
     /// skips failed frames and includes the endpoint, so it is never used here.
-    private func decodeVideo(_ reference: TextVideoReference, source: QwenVLMInputSnapshot.Source,
+    private func decodeVideo(_ reference: TextVideoReference, source: VisionInputSnapshot.Source,
                              maximumFrames: Int) async throws -> DecodedVideo {
         let asset = AVURLAsset(url: source.privateURL)
         let duration = try await asset.load(.duration)

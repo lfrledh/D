@@ -235,7 +235,7 @@ struct QwenVLMContractTests {
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let request = TextRequest(prompt: "clip", video: TextVideoReference(
             url: source, byteCount: UInt64(bytes.count), contentSHA256: digest, durationSeconds: 1))
-        let snapshot = try QwenVLMInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
+        let snapshot = try VisionInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
         defer { try? snapshot.removePrivateFiles() }
         #expect(try Data(contentsOf: snapshot.video!.privateURL) == bytes)
         try snapshot.verifyOriginals()
@@ -261,7 +261,7 @@ struct QwenVLMContractTests {
         let request = TextRequest(prompt: "clip", video: TextVideoReference(
             url: source, byteCount: UInt64(bytes.count), contentSHA256: wrongDigest, durationSeconds: 1))
         #expect(throws: (any Error).self) {
-            try QwenVLMInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
+            try VisionInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
         }
         #expect(try Data(contentsOf: source) == bytes)
         #expect(try FileManager.default.contentsOfDirectory(atPath: artifacts.path).isEmpty)
@@ -312,7 +312,7 @@ struct QwenVLMContractTests {
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let request = TextRequest(prompt: "clip", video: TextVideoReference(
             url: source, byteCount: UInt64(bytes.count), contentSHA256: digest, durationSeconds: 1))
-        let snapshot = try QwenVLMInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
+        let snapshot = try VisionInputSnapshot.freeze(request, in: artifacts, modelDirectory: model)
         let unknown = snapshot.directory.appendingPathComponent("unowned")
         try Data("keep".utf8).write(to: unknown)
         #expect(throws: (any Error).self) { try snapshot.removePrivateFiles() }

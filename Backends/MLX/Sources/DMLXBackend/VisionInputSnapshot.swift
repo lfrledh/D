@@ -1,4 +1,3 @@
-import DMLXBackend
 import DCore
 import CryptoKit
 import Darwin
@@ -8,12 +7,12 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Owns private input snapshots until execute has drained and release has completed.
-struct QwenVLMInputSnapshot: Sendable {
-    struct Source: Sendable {
+package struct VisionInputSnapshot: Sendable {
+    package struct Source: Sendable {
         let original: URL
-        let privateURL: URL
+        package let privateURL: URL
         let byteCount: UInt64
-        let digest: String
+        package let digest: String
         let identity: AudioFileSystem.Identity
     }
 
@@ -34,21 +33,24 @@ struct QwenVLMInputSnapshot: Sendable {
         let identity: AudioFileSystem.Identity
     }
 
-    let directory: URL
+    package let directory: URL
     let directoryOwnership: Ownership
     let ownedFiles: [String: Ownership]
-    let images: [Source]
-    let videos: [Source]
-    var video: Source? { videos.first }
+    package let images: [Source]
+    package let videos: [Source]
+    package var video: Source? { videos.first }
 
-    static func freeze(_ request: TextRequest, in artifactDirectory: URL, modelDirectory: URL) throws -> Self {
+    package static func freeze(_ request: TextRequest, in artifactDirectory: URL, modelDirectory: URL) throws -> Self {
+        try freeze(images: request.allImages, videos: request.allVideos, in: artifactDirectory, modelDirectory: modelDirectory)
+    }
+
+    package static func freeze(images imageReferences: [TextImageReference], videos videoReferences: [TextVideoReference],
+                               in artifactDirectory: URL, modelDirectory: URL) throws -> Self {
         let root = try AudioFileSystem.absoluteLocal(artifactDirectory, label: "VLM snapshot root")
         try AudioFileSystem.validateDirectory(root, label: "VLM snapshot root")
         guard !AudioFileSystem.overlaps(root, modelDirectory) else {
             throw InferenceFailure.invalidRequest("Snapshot root must be separate from model files.")
         }
-        let imageReferences = request.allImages
-        let videoReferences = request.allVideos
         let references = imageReferences.map { ($0.url, $0.byteCount, $0.contentSHA256) }
         let videoItems = videoReferences.map { ($0.url, $0.byteCount, $0.contentSHA256) }
         for (url, _, _) in references + videoItems {
@@ -100,7 +102,7 @@ struct QwenVLMInputSnapshot: Sendable {
         }
     }
 
-    func verifyOriginals() throws {
+    package func verifyOriginals() throws {
         try Self.verify((images + videos).map {
             Proof(original: $0.original, byteCount: $0.byteCount,
                   digest: $0.digest, identity: $0.identity)
@@ -120,7 +122,7 @@ struct QwenVLMInputSnapshot: Sendable {
         }
     }
 
-    func removePrivateFiles() throws {
+    package func removePrivateFiles() throws {
         let parent = try AudioFileSystem.openDirectory(directory.deletingLastPathComponent(),
                                                        label: "VLM snapshot parent")
         defer { Darwin.close(parent) }
