@@ -381,6 +381,50 @@ extension QuickGenerationTests {
         try await targetQuick.flush(); try await canvas.close(); try await destination.close()
     }
 
+    @Test func successiveTransfersKeepTheFirstGroupVisibleAndPreserveExplicitDrops() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.setInput("content", value: .data(.text("rain")), draftID: try #require(quick.draft?.id))
+        canvas.addBlankGraph()
+        let draft = try #require(quick.draft)
+        func current() throws -> WorkflowCanvasInsertionTarget { try #require(canvas.canvasInsertionTarget()) }
+        try await canvas.insertQuickSettings(draft, target: current())
+        let initial = try #require(canvas.graph?.layout)
+        try #require(initial.count == 2)
+        try await canvas.insertQuickSettings(draft, target: current())
+        let both = try #require(canvas.graph)
+        try #require(both.layout.count == 4)
+        #expect(Array(both.layout.prefix(2)) == initial)
+        #expect(both.connections.count == 2)
+        for old in initial {
+            for added in both.layout.suffix(2) {
+                #expect(abs(added.x - old.x) >= 240 || abs(added.y - old.y) >= 200)
+            }
+        }
+        try await canvas.insertQuickValue(.text("a value"), target: current())
+        let item = try await store.publishWorkflowAsset(data: Data("art".utf8), mediaType: "text/plain",
+            name: "art", operationID: "d.asset.import")
+        try await canvas.insertQuickResult(item.record.reference, target: current())
+        let layouts = try #require(canvas.graph?.layout)
+        #expect(Set(layouts.map { "\($0.x),\($0.y)" }).count == 6)
+        try await canvas.insertQuickResult(item.record.reference, target: current(), x: 80, y: 100)
+        #expect(canvas.graph?.layout.last?.x == 80)
+        #expect(canvas.graph?.layout.last?.y == 100)
+        var sample = try #require(canvas.graph)
+        let last = try #require(sample.nodes.last)
+        sample.nodes = [last]
+        sample.layout = []
+        func top() -> Double {
+            sample.insertionY(left: -40, right: 200, registry: canvas.registry, tools: [])
+        }
+        #expect(top() == 514) // Older graph without coordinates. Default centre y=130.
+        sample.layout = [.init(nodeID: last.id, x: 500, y: 100, width: 1000, height: 720)]
+        #expect(top() == 844)
+        sample.layout[0].x = 1200
+        #expect(top() == 100)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
     @Test func copiedSettingsAndResultDoNotRunAndStaleTargetRejected() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.setInput("content", value: .data(.text("原文 e\u{301}")), draftID: try #require(quick.draft?.id))

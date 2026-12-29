@@ -52,6 +52,40 @@ public struct WorkflowLayout: Codable, Sendable, Equatable {
         180 + 48 * Double(max(1, inputs) + max(1, outputs))
     }
 }
+extension WorkflowLayout {
+    public static func fallbackPosition(index: Int) -> (x: Double, y: Double) {
+        (170 + Double(index % 4) * 300, 130 + Double(index / 4) * 250)
+    }
+
+    public static let ordinaryWidth = 240.0
+    public static func containerWidth(_ width: Double?) -> Double { min(1200, max(300, width ?? 360)) }
+    public static func containerHeight(_ height: Double?) -> Double { min(1000, max(280, height ?? 360)) }
+}
+
+extension WorkflowGraph {
+    /// Same coordinates as the canvas. x is the title centre, not the left edge.
+    /// Only position the new group. Never normalize the saved layout of an old graph.
+    @MainActor
+    func insertionY(left: Double, right: Double, registry: WorkflowRegistry, tools: [WorkflowToolDefinition]) -> Double {
+        let positions = Dictionary(layout.map { ($0.nodeID, $0) }, uniquingKeysWith: { first, _ in first })
+        var top = 100.0
+        for (index, node) in nodes.enumerated() {
+            let card = positions[node.id]
+            let fallback = WorkflowLayout.fallbackPosition(index: index)
+            let x = card?.x ?? fallback.x
+            let container = WorkflowAssetContainer.isContainer(node.operationID)
+            let width = container ? WorkflowLayout.containerWidth(card?.width) : WorkflowLayout.ordinaryWidth
+            guard x - width / 2 < right + 24, x + width / 2 + 24 > left else { continue }
+            let definition = registry.definition(for: node, tools: tools)
+            let height = container ? WorkflowLayout.containerHeight(card?.height)
+                : WorkflowLayout.cardHeightBudget(inputs: definition?.inputs.count ?? 1,
+                                                  outputs: definition?.outputs.count ?? 1)
+            top = max(top, (card?.y ?? fallback.y) + height + 24)
+        }
+        return top
+    }
+}
+
 public struct WorkflowGraph: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var revision: UUID

@@ -770,11 +770,12 @@ import Observation
             inputs.append((node, port))
         }
         guard try insertFromQuick(target, { graph in
+            let top = graph.insertionY(left: inputs.isEmpty ? 280 : -60, right: 520, registry: registry, tools: tools)
             graph.nodes.append(model)
-            graph.layout.append(.init(nodeID: model.id, x: 400, y: 100))
+            graph.layout.append(.init(nodeID: model.id, x: 400, y: top))
             for (index, input) in inputs.enumerated() {
                 graph.nodes.append(input.0)
-                graph.layout.append(.init(nodeID: input.0.id, x: 60, y: 100 + Double(index) * 180))
+                graph.layout.append(.init(nodeID: input.0.id, x: 60, y: top + Double(index) * 300))
                 graph.connections.append(.init(sourceNode: input.0.id, targetNode: model.id, targetPort: input.1))
             }
         }) else { throw DIssue(code: "workflow.issue.settingsNotInserted") }
@@ -864,15 +865,22 @@ import Observation
         }) else { throw DIssue(errorMessage ?? "Cannot add preview container.", code: errorCode ?? "workflow.validation.previewOperationUnavailable", arguments: errorArguments ?? [:]) }
         selectedNodeID = preview.id
     }
-    public func insertQuickResult(_ reference: WorkflowAssetReference, target: WorkflowCanvasInsertionTarget, x: Double = 80, y: Double = 100, title: String? = nil) async throws {
+    public func insertQuickResult(_ reference: WorkflowAssetReference, target: WorkflowCanvasInsertionTarget,
+                                  x: Double = 80, y: Double? = nil, title: String? = nil) async throws {
         try Task.checkCancellation()
-        guard x.isFinite, y.isFinite, isCurrent(target), let definition = registry.operation("d.asset.reference")?.definition else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
+        guard x.isFinite, y?.isFinite != false, isCurrent(target), let definition = registry.operation("d.asset.reference")?.definition else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
         _ = try await services.store.workflowData(reference)
         try Task.checkCancellation()
         guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.assetReference = reference
         if let title { node.title = title }
-        _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: x, y: y)) }
+        _ = try insertFromQuick(target) { graph in
+            // An in-flight asset read can outlive a drag or resize without a graph revision change.
+            let half = WorkflowLayout.containerWidth(nil) / 2
+            let top = y ?? graph.insertionY(left: x - half, right: x + half, registry: registry, tools: tools)
+            graph.nodes.append(node)
+            graph.layout.append(.init(nodeID: node.id, x: x, y: top))
+        }
         guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue(code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()
@@ -887,7 +895,11 @@ import Observation
         try Task.checkCancellation()
         guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.dataConfiguration = .init(value: value)
-        _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: 80, y: 100)) }
+        _ = try insertFromQuick(target) { graph in
+            let top = graph.insertionY(left: -40, right: 200, registry: registry, tools: tools)
+            graph.nodes.append(node)
+            graph.layout.append(.init(nodeID: node.id, x: 80, y: top))
+        }
         guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw DIssue(code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()

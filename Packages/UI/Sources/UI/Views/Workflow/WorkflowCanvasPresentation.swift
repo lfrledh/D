@@ -616,13 +616,13 @@ enum WorkflowCanvasLayoutPolicy {
     static let libraryWidth: CGFloat = WorkbenchSidebarLayout.trailingWidth
     static let inspectorWidth: CGFloat = WorkbenchSidebarLayout.leadingWidth
     static let canvasMinimumWidth: CGFloat = 360
-    static let nodeWidth: CGFloat = 240
+    static let nodeWidth = CGFloat(WorkflowLayout.ordinaryWidth)
     static func width(_ id: UUID, in graph: WorkflowGraph) -> CGFloat {
         guard let node = graph.nodes.first(where: { $0.id == id }), WorkflowAssetContainer.isContainer(node.operationID) else { return nodeWidth }
-        return CGFloat(min(1200, max(300, graph.layout.first(where: { $0.nodeID == id })?.width ?? 360)))
+        return CGFloat(WorkflowLayout.containerWidth(graph.layout.first(where: { $0.nodeID == id })?.width))
     }
     static func containerHeight(_ id: UUID, in graph: WorkflowGraph) -> CGFloat {
-        CGFloat(min(1000, max(280, graph.layout.first(where: { $0.nodeID == id })?.height ?? 360)))
+        CGFloat(WorkflowLayout.containerHeight(graph.layout.first(where: { $0.nodeID == id })?.height))
     }
     static let zoomRange: ClosedRange<CGFloat> = 0.05...4.0
 
@@ -652,8 +652,8 @@ enum WorkflowCanvasLayoutPolicy {
     }
 
     static func fallbackPosition(index: Int) -> CGPoint {
-        CGPoint(x: 170 + CGFloat(index % 4) * 300,
-                y: 130 + CGFloat(index / 4) * 250)
+        let point = WorkflowLayout.fallbackPosition(index: index)
+        return CGPoint(x: point.x, y: point.y)
     }
 }
 
