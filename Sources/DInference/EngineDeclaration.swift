@@ -41,6 +41,20 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     }
     public struct Display: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
+        public let componentPages: [String: String]?
+
+        /// These are explicit, user-opened pages, never automatic download sources.
+        public static func componentURL(_ raw: String) -> URL? {
+            guard raw.utf8.count <= 512, let url = URL(string: raw),
+                  let host = url.host, ["github.com", "huggingface.co"].contains(host),
+                  raw == "https://" + host + url.path else { return nil }
+            let parts = url.path.dropFirst().components(separatedBy: "/")
+            guard parts.count >= 3, parts.allSatisfy({ part in
+                !part.isEmpty && part != "." && part != ".." &&
+                    part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+            }) else { return nil }
+            return url
+        }
         public let engineLabel, identityLabel, precisionKey, operationTitle: String?
         public let deviceKey: String?
         public let parameterCount: UInt64?
@@ -104,6 +118,20 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public var allowsCommand: Bool { commandLine ?? offered }
     public let verification: [String]
 
+    /// Each component root must own a nonempty, disjoint portion of the signed files.
+    /// The order is the order in which the picker asks for those directories.
+    public var componentDirectories: [String]? {
+        guard localArchive == true, case .array(let source)? = engine.config["componentDirectories"],
+              source.count == 2, case .string(let first) = source[0], case .string(let second) = source[1],
+              first.lowercased() != second.lowercased(), [first, second].allSatisfy({ name in
+                  !name.isEmpty && ![".", ".."].contains(name) && !name.contains("/") &&
+                  files.contains { $0.path.hasPrefix(name + "/") }
+              }),
+              files.allSatisfy({ $0.path.hasPrefix(first + "/") || $0.path.hasPrefix(second + "/") })
+        else { return nil }
+        return [first, second]
+    }
+
     public func validate(engines: [String: Int], keys: Set<String>) throws {
         try requireModel(Self.identifier(id) && Self.identifier(engine.id)
             && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
@@ -111,6 +139,14 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
         if commandOnly == true {
             try requireModel(!offered && allowsCommand, "command-only model cannot be offered")
+        }
+        if engine.config["componentDirectories"] != nil {
+            try requireModel(componentDirectories != nil, "component directories")
+        }
+        if let pages = display.componentPages {
+            try requireModel(componentDirectories.map(Set.init) == Set(pages.keys)
+                && Set(pages.values).count == pages.count
+                && pages.values.allSatisfy { Display.componentURL($0) != nil }, "component pages")
         }
         if localArchive == true {
             try requireModel(revision.utf8.count == 64 && assembly == nil && preparation.isEmpty

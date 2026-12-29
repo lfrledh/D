@@ -5586,6 +5586,8 @@
     "workflow.example.confirmTemplate": "Confirm Template Result",
     "workflow.example.twoInputTemplate": "Two-Input Text Template",
     "modelManagement.local.chooseComponent": "Choose Companion Folder…",
+    "modelManagement.local.primaryPage": "Main files · Download and extract",
+    "modelManagement.local.secondaryPage": "Additional files · Download the weights, configuration, and license",
     "modelManagement.local.componentRequired": "Choose the folder containing the matching weights, configuration, and license.",
     "modelManagement.local.assembleComponents": "The files are in two locations. Select “Copy to Model Library” to use them together.",
     "modelManagement.local.chooseTextEncoder": "Choose Text Encoder Folder…",

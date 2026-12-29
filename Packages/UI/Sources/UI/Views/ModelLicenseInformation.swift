@@ -15,6 +15,7 @@ struct ModelLicenseInformation: View {
     /// Show the exact source of the installed files separately from any
     /// documentation for an upstream family or its code.
     static func sourcePages(for entry: ModelCatalogEntry) -> [URL] {
+        if !entry.componentPages.isEmpty { return entry.componentPages }
         var result: [URL] = []
         for file in entry.files {
             let base = file.source == .githubRaw ? "https://github.com" : "https://huggingface.co"

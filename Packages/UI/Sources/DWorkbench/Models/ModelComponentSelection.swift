@@ -4,16 +4,11 @@ import Foundation
 extension ModelLibrary {
     static func componentNames(_ entry: ModelCatalogEntry) -> (String, String)? {
         guard entry.preparation == .none, !entry.localPreparedOnly,
-              let spec = entry.installationDeclaration, spec.localArchive == true,
-              case .array(let source)? = spec.engine.config["componentDirectories"], source.count == 2,
-              case .string(let first) = source[0], case .string(let second) = source[1],
-              first != second, [first, second].allSatisfy({ name in
-                  !name.isEmpty && ![".", ".."].contains(name) && !name.contains("/") &&
-                  entry.files.contains(where: { $0.path.hasPrefix(name + "/") })
-              }),
-              entry.files.allSatisfy({ $0.path.hasPrefix(first + "/") || $0.path.hasPrefix(second + "/") })
+              let spec = entry.installationDeclaration, let names = spec.componentDirectories,
+              names.count == 2, entry.files.count == spec.files.count,
+              Set(entry.files.map(\.path)) == Set(spec.files.map(\.path))
         else { return nil }
-        return (first, second)
+        return (names[0], names[1])
     }
 
     static func componentSelection(_ entry: ModelCatalogEntry, in directory: ModelDirectory, grant: Data) throws -> ModelLocalFileSelection? {
@@ -65,5 +60,17 @@ extension ModelLibrary {
             item.control?.role == .original && item.control?.fileState == .verified &&
             item.control?.automaticRegistrationRevoked != true && item.deletion == nil
         }
+    }
+}
+
+extension ModelCatalogEntry {
+    public var componentPages: [URL] {
+        guard let names = ModelLibrary.componentNames(self),
+              let pages = installationDeclaration?.display.componentPages, pages.count == 2,
+              let primary = pages[names.0], let secondary = pages[names.1],
+              let first = EngineDeclaration.Display.componentURL(primary),
+              let second = EngineDeclaration.Display.componentURL(secondary),
+              first != second else { return [] }
+        return [first, second]
     }
 }

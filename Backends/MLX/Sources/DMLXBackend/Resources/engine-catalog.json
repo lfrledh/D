@@ -2927,6 +2927,10 @@
       },
       "commandLine": true,
       "display": {
+        "componentPages": {
+          "bank": "https://github.com/yqzhishen/qixuan-diffsinger/releases/tag/v2.7.0",
+          "vocoder": "https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x/tree/95a9d1dcb12906c03edd938d77b9333d6ded7dfb"
+        },
         "family": "DiffSinger",
         "name": "Qixuan 2.7.0 + BigVGAN",
         "precision": "ONNX / FP32",
