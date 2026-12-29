@@ -9,20 +9,34 @@ public enum CompiledEngines {
 
     static func command(for task: EngineTask, modelID: String, catalog: EngineCatalog,
                         factories: [any EngineFactory.Type]) throws -> EngineCommand {
-        let matches = catalog.models.filter { $0.id == modelID }
-        guard matches.count == 1, let spec = matches.first, spec.allowsCommand,
-              spec.tasks.contains(where: { $0.task == task }) else {
+        let (spec, entry) = try commandEntry(modelID: modelID, catalog: catalog, factories: factories)
+        guard spec.tasks.contains(where: { $0.task == task }) else {
             throw InferenceFailure.invalidRequest("Missing or unavailable declaration for " + task.rawValue)
         }
-        let installed = try entries(for: catalog, factories: factories) { id in
-            if id == spec.engine.id { throw InferenceFailure.unknownBackend(id) }
-        }
-        guard let entry = installed.first(where: { $0.registration.id == spec.engine.id }),
-              entry.registration.tasks.contains(task),
+        guard entry.registration.tasks.contains(task),
               let provider = entry.implementation as? any EngineCommandProvider.Type else {
             throw InferenceFailure.unknownBackend(spec.engine.id)
         }
         return provider.command
+    }
+
+    package static func commandEntry(modelID: String) throws -> (EngineDeclaration, Entry) {
+        try commandEntry(modelID: modelID, catalog: SignedEngineIndex.catalog.get(), factories: implementations)
+    }
+
+    static func commandEntry(modelID: String, catalog: EngineCatalog,
+                             factories: [any EngineFactory.Type]) throws -> (EngineDeclaration, Entry) {
+        let matches = catalog.models.filter { $0.id == modelID }
+        guard matches.count == 1, let spec = matches.first, spec.allowsCommand else {
+            throw InferenceFailure.invalidRequest("Missing or unavailable command declaration")
+        }
+        let installed = try entries(for: catalog, factories: factories) { id in
+            if id == spec.engine.id { throw InferenceFailure.unknownBackend(id) }
+        }
+        guard let entry = installed.first(where: { $0.registration.id == spec.engine.id }) else {
+            throw InferenceFailure.unknownBackend(spec.engine.id)
+        }
+        return (spec, entry)
     }
 
     public struct Entry: Sendable {

@@ -82,12 +82,29 @@ struct CompiledRegistrationTests {
         let catalog = try SignedEngineIndex.catalog.get()
         let entries = try CompiledEngines.entries()
         let implementations = entries.map(\.implementation)
+        for id in ["missing"] + catalog.models.filter({ !$0.allowsCommand }).map(\.id) {
+            #expect(throws: InferenceFailure.self) { try CompiledEngines.commandEntry(modelID: id) }
+        }
         for missing in implementations {
             for supplied in [implementations.filter({ $0.engineID != missing.engineID }), implementations + [missing]] {
                 var failures = [String]()
                 let rest = try CompiledEngines.entries(for: catalog, factories: supplied) { failures.append($0) }
                 #expect(failures == [missing.engineID])
                 #expect(rest.map(\.registration) == catalog.engines.filter { $0.id != missing.engineID })
+                for spec in catalog.models where spec.allowsCommand {
+                    if spec.engine.id == missing.engineID {
+                        #expect(throws: InferenceFailure.self) {
+                            try CompiledEngines.commandEntry(modelID: spec.id, catalog: catalog, factories: supplied)
+                        }
+                        continue
+                    }
+                    let (bound, entry) = try CompiledEngines.commandEntry(
+                        modelID: spec.id, catalog: catalog, factories: supplied)
+                    let original = try #require(entries.first { $0.registration.id == spec.engine.id })
+                    #expect(bound == spec)
+                    #expect(entry.registration == original.registration)
+                    #expect(ObjectIdentifier(entry.implementation) == ObjectIdentifier(original.implementation))
+                }
             }
         }
     }
