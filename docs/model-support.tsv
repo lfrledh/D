@@ -30,6 +30,7 @@ ace-step-1.5-xl-sft-f32-no-lm	F32	music.generate	option.noiseStrength	Models/ace
 ace-step-1.5-xl-sft-f32-no-lm	F32	music.generate	option.repaintStrength	Models/ace-step-1.5-xl-sft-f32-no-lm/model.json	Engines/mlx.audio.ace15xl/Sources/ACEEngineDeployment.swift	—	d.music.ace-step-1.5-xl-sft	1	1	-
 ace-step-1.5-xl-sft-f32-no-lm	F32	music.generate	option.startFrame	Models/ace-step-1.5-xl-sft-f32-no-lm/model.json	Engines/mlx.audio.ace15xl/Sources/ACEEngineDeployment.swift	—	d.music.ace-step-1.5-xl-sft	1	1	-
 ace-step-1.5-xl-sft-f32-no-lm	F32	music.generate	option.endFrame	Models/ace-step-1.5-xl-sft-f32-no-lm/model.json	Engines/mlx.audio.ace15xl/Sources/ACEEngineDeployment.swift	—	d.music.ace-step-1.5-xl-sft	1	1	-
+ace-step-1.5-xl-sft-f32-no-lm	F32	music.generate	prepare.mlx.audio.ace15xl.decoder-layers-f32.v1.low	Models/ace-step-1.5-xl-sft-f32-no-lm/model.json	Engines/mlx.audio.ace15xl/Sources/ACEEngineDeployment.swift	—	d.music.ace-step-1.5-xl-sft	1	1	-
 flux2-dev-bf16	BF16	image.generate	execute	Models/flux2-dev-bf16/model.json	Engines/mlx.image.flux2-dev/Sources/DevImageEngineDeployment.swift	—	d.image.flux2-dev	1	1	-
 flux2-dev-bf16	BF16	image.generate	input.prompt	Models/flux2-dev-bf16/model.json	Engines/mlx.image.flux2-dev/Sources/DevImageEngineDeployment.swift	—	d.image.flux2-dev	1	1	-
 flux2-dev-bf16	BF16	image.generate	input.references	Models/flux2-dev-bf16/model.json	Engines/mlx.image.flux2-dev/Sources/DevImageEngineDeployment.swift	—	d.image.flux2-dev	1	1	-
@@ -43,9 +44,9 @@ flux2-dev-bf16	BF16	image.generate	option.seed	Models/flux2-dev-bf16/model.json	
 flux2-dev-bf16	BF16	image.generate	option.executionProfile	Models/flux2-dev-bf16/model.json	Engines/mlx.image.flux2-dev/Sources/DevImageEngineDeployment.swift	—	d.image.flux2-dev	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	execute	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	input.prompt	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-bf16	BF16	image.generate	input.references	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-bf16	BF16	image.generate	input.references	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	memory.full	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-bf16	BF16	image.generate	memory.low	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-bf16	BF16	image.generate	memory.low	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	option.width	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	option.height	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	option.steps	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
@@ -53,13 +54,13 @@ flux2-klein-4b-bf16	BF16	image.generate	option.guidance	Models/flux2-klein-4b-bf
 flux2-klein-4b-bf16	BF16	image.generate	option.seed	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	option.executionProfile	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	executionProfile.scalableKlein4B	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-bf16	BF16	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-bf16	BF16	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	executionProfile.verified512	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	execute	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	input.prompt	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	8-bit	image.generate	input.references	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	input.references	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	memory.full	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	8-bit	image.generate	memory.low	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	memory.low	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	option.width	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	option.height	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	option.steps	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
@@ -67,7 +68,7 @@ flux2-klein-4b-q8	8-bit	image.generate	option.guidance	Models/flux2-klein-4b-q8/
 flux2-klein-4b-q8	8-bit	image.generate	option.seed	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	option.executionProfile	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	executionProfile.scalableKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	8-bit	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	—	d.image.generate	1	1	-
 flux2-klein-4b-q8	8-bit	image.generate	executionProfile.verified512	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	execute	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	input.firstFrame	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
@@ -84,6 +85,8 @@ local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.steps	Models/local-ltx
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.guidance	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.seed	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.stg	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
+local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	profile.ltx-2.3-dev-bf16-full-v1	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
+local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	assembly.localComponentSet	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	execute	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	input.firstFrame	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	input.prompt	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
@@ -99,6 +102,8 @@ local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.steps
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.guidance	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.seed	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.stg	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	profile.ltx-2.3-dev-q8-gemma3-q4-test-v1	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	assembly.localComponentSet	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	execute	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	input.firstFrame	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	input.prompt	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
@@ -114,6 +119,8 @@ ltx-2.5-bf16	BF16	video.generate	option.steps	Models/ltx-2.5-bf16/model.json	Eng
 ltx-2.5-bf16	BF16	video.generate	option.guidance	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	option.seed	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	option.stg	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
+ltx-2.5-bf16	BF16	video.generate	profile.ltx-2.5-dev-bf16-full-v1	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
+ltx-2.5-bf16	BF16	video.generate	assembly.folderWithManifest	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 minimax-h3-fl2va-bf16	BF16	video.generate	execute	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
 minimax-h3-fl2va-bf16	BF16	video.generate	input.firstFrame	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
 minimax-h3-fl2va-bf16	BF16	video.generate	input.lastFrame	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
@@ -128,6 +135,8 @@ minimax-h3-fl2va-bf16	BF16	video.generate	option.frameRateDenominator	Models/min
 minimax-h3-fl2va-bf16	BF16	video.generate	option.steps	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
 minimax-h3-fl2va-bf16	BF16	video.generate	option.guidance	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
 minimax-h3-fl2va-bf16	BF16	video.generate	option.seed	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
+minimax-h3-fl2va-bf16	BF16	video.generate	profile.minimax-h3-fl2va-bf16-full-v1	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
+minimax-h3-fl2va-bf16	BF16	video.generate	assembly.folderWithManifest	Models/minimax-h3-fl2va-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.minimax-h3-fl2va-bf16-full-v1	1	1	-
 mrt2-small-export-v1	export-v1	music.generate	execute	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
 mrt2-small-export-v1	export-v1	music.generate	input.notes	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
 mrt2-small-export-v1	export-v1	music.generate	input.prompt	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
@@ -142,51 +151,55 @@ qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	profile.qixuan-2.7.0-bigvgan-44k
 qwen25-0.5b-q4	4-bit	text.generate	execute	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	input.prompt	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	memory.full	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-0.5b-q4	4-bit	text.generate	memory.low	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	memory.low	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	option.temperature	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	option.topP	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-0.5b-q4	4-bit	text.generate	option.topK	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-0.5b-q4	4-bit	text.generate	option.minP	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-0.5b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-0.5b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	option.topK	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	option.minP	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-0.5b-q4	4-bit	text.generate	profile.qwen2-text	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	execute	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	input.prompt	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	memory.full	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-1.5b-q4	4-bit	text.generate	memory.low	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	memory.low	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	option.temperature	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-1.5b-q4	4-bit	text.generate	option.topP	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-1.5b-q4	4-bit	text.generate	option.topK	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-1.5b-q4	4-bit	text.generate	option.minP	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-1.5b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-1.5b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	option.topK	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	option.minP	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-1.5b-q4	4-bit	text.generate	profile.qwen2-text	Models/qwen25-1.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	execute	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	input.prompt	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	memory.full	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-32b-q4	4-bit	text.generate	memory.low	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	memory.low	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	option.temperature	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-32b-q4	4-bit	text.generate	option.topP	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-32b-q4	4-bit	text.generate	option.topK	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-32b-q4	4-bit	text.generate	option.minP	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-32b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-32b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	option.topK	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	option.minP	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-32b-q4	4-bit	text.generate	profile.qwen2-text	Models/qwen25-32b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	execute	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	input.prompt	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	memory.full	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-7b-q4	4-bit	text.generate	memory.low	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	memory.low	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	option.temperature	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-7b-q4	4-bit	text.generate	option.topP	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-7b-q4	4-bit	text.generate	option.topK	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-7b-q4	4-bit	text.generate	option.minP	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-7b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
-qwen25-7b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	option.topK	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	option.minP	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	—	d.model.language	1	1	-
+qwen25-7b-q4	4-bit	text.generate	profile.qwen2-text	Models/qwen25-7b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	execute	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	input.text	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	memory.full	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
@@ -322,12 +335,13 @@ stable-audio-medium	FP16 / FP32	music.generate	option.strength	Models/stable-aud
 stable-audio-medium	FP16 / FP32	music.generate	option.seed	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-medium	FP16 / FP32	music.generate	option.startFrame	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-medium	FP16 / FP32	music.generate	option.endFrame	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
-stable-audio-medium	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
+stable-audio-medium	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	—	—	0	0	-
+stable-audio-medium	FP16 / FP32	music.generate	profile.medium	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-small-music	FP16 / FP32	music.generate	execute	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	input.prompt	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	input.sourceAudio	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	memory.full	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
-stable-audio-small-music	FP16 / FP32	music.generate	memory.low	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
+stable-audio-small-music	FP16 / FP32	music.generate	memory.low	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	—	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	option.mode	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	mode.generate	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	mode.variation	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
@@ -339,7 +353,8 @@ stable-audio-small-music	FP16 / FP32	music.generate	option.strength	Models/stabl
 stable-audio-small-music	FP16 / FP32	music.generate	option.seed	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	option.startFrame	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-music	FP16 / FP32	music.generate	option.endFrame	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
-stable-audio-small-music	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
+stable-audio-small-music	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	—	—	0	1	-
+stable-audio-small-music	FP16 / FP32	music.generate	profile.sm-music	Models/stable-audio-small-music/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	1	-
 stable-audio-small-sfx	FP16 / FP32	music.generate	execute	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-small-sfx	FP16 / FP32	music.generate	input.prompt	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-small-sfx	FP16 / FP32	music.generate	input.sourceAudio	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
@@ -355,14 +370,15 @@ stable-audio-small-sfx	FP16 / FP32	music.generate	option.strength	Models/stable-
 stable-audio-small-sfx	FP16 / FP32	music.generate	option.seed	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-small-sfx	FP16 / FP32	music.generate	option.startFrame	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-small-sfx	FP16 / FP32	music.generate	option.endFrame	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
-stable-audio-small-sfx	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
+stable-audio-small-sfx	FP16 / FP32	music.generate	option.recordedLoading	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	—	—	0	0	-
+stable-audio-small-sfx	FP16 / FP32	music.generate	profile.sm-sfx	Models/stable-audio-small-sfx/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 swift-f0-0.1.2-cpu-v1	ONNX	audio.pitch	execute	Models/swift-f0-0.1.2-cpu-v1/model.json	Engines/cpu.pitch.swift-f0/Sources/PitchEngineDeployment.swift	—	d.music.pitch	1	1	-
 swift-f0-0.1.2-cpu-v1	ONNX	audio.pitch	input.audio	Models/swift-f0-0.1.2-cpu-v1/model.json	Engines/cpu.pitch.swift-f0/Sources/PitchEngineDeployment.swift	—	d.music.pitch	1	1	-
 swift-f0-0.1.2-cpu-v1	ONNX	audio.pitch	memory.full	Models/swift-f0-0.1.2-cpu-v1/model.json	Engines/cpu.pitch.swift-f0/Sources/PitchEngineDeployment.swift	—	d.music.pitch	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	execute	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	input.prompt	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	memory.full	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
-wan21-t2v-1.3b-bf16	BF16	video.generate	memory.low	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
+wan21-t2v-1.3b-bf16	BF16	video.generate	memory.low	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	—	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.negativePrompt	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.width	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.height	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
@@ -373,6 +389,8 @@ wan21-t2v-1.3b-bf16	BF16	video.generate	option.steps	Models/wan21-t2v-1.3b-bf16/
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.guidance	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.scheduleShift	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.seed	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
+wan21-t2v-1.3b-bf16	BF16	video.generate	profile.wan21-t2v-1.3b-bf16-v1	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
+wan21-t2v-1.3b-bf16	BF16	video.generate	prepare.mlx.video.wan21.original-names-tensor-shards.v1.all	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	—	d.video.generate	1	1	-
 z-image-turbo	BF16 / F32	image.generate	execute	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
 z-image-turbo	BF16 / F32	image.generate	input.prompt	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
 z-image-turbo	BF16 / F32	image.generate	memory.full	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-

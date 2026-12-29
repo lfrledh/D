@@ -103,7 +103,6 @@ struct CLIOptions: Sendable, Codable {
       --audio-edit-start-frame N --audio-edit-end-frame N --audio-strength FLOAT
       --audio-profile sm-music|sm-sfx|medium
       --audio-python PATH --audio-script PATH --audio-vendor PATH --audio-manifest PATH
-                                   Caller explicitly confirms it already has model rights
       --timeout-seconds FLOAT      Audio/video child timeout (default: 600/3600)
       --video-python PATH --video-script PATH [--video-tokenizer MODEL/tokenizer]
       --negative-prompt TEXT       Required explicit video negative condition (may be empty)

@@ -1,4 +1,5 @@
 """A missing declaration must fail even when a registry is regenerated."""
+import json
 import runpy
 import shutil
 import tempfile
@@ -16,6 +17,7 @@ class SupportTests(unittest.TestCase):
             root = Path(tmp)
             for relative in [RULES["FLOOR"], RULES["INDEX"] / "declared-engine-index.json",
                              RULES["INDEX"] / "release-model-catalog.json",
+                             Path("Backends/MLX/Sources/DInferenceCLI/CommandInvocation.swift"),
                              Path("Backends/MLX/Package.swift"), Path("Engines/_host/Registry/EngineIndex.generated.swift")]:
                 (root / relative).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, root / relative)
@@ -26,6 +28,29 @@ class SupportTests(unittest.TestCase):
                     shutil.copyfile(path, target)
             check = RULES["check"]
             check(root)
+            manifest = root / "Backends/MLX/Package.swift"
+            original = manifest.read_text()
+            for edge in ['] + adapters,', '] + engineTargets +', '"DMLXBackend", "DCompiledEngines"']:
+                manifest.write_text(original.replace(edge, "]"))
+                with self.assertRaisesRegex(ValueError, "missing compiled adapters"):
+                    check(root)
+                manifest.write_text(original)
+            index = root / RULES["INDEX"] / "declared-engine-index.json"
+            for field in ["profile", "preparation"]:
+                data = json.loads(index.read_bytes())
+                spec = next(x for x in data["models"] if
+                            (x["engine"]["config"].get("profile") if field == "profile" else x["preparation"]))
+                declaration = root / "Models" / spec["id"] / "model.json"
+                if field == "profile":
+                    spec["engine"]["config"]["profile"] += "-other"
+                else:
+                    spec["preparation"] = []
+                index.write_text(json.dumps(data))
+                declaration.write_text(json.dumps(spec))
+                with self.assertRaisesRegex(ValueError, "missing or changed"):
+                    check(root)
+                for path in [declaration, index]:
+                    shutil.copyfile(ROOT / path.relative_to(root), path)
             model = next(root.glob("Models/*/model.json"))
             model.unlink()
             with self.assertRaises(FileNotFoundError) as failure:

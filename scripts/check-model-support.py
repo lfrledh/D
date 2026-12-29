@@ -13,7 +13,7 @@ FLOOR = Path("docs/model-support.tsv")
 HEADER = ["model", "precision", "task", "feature", "declaration", "implementation", "cli", "ui",
           "offered", "original", "approvalDate"]
 # No automatic update action. Removing a contract row requires a reviewed change.
-KEY_DIGEST = "74092214b11f1b5cf8796f92ae721cc8e520ae2e6e24ad5b3f5bb2a58806b958"
+KEY_DIGEST = "efab89b93c56018f67fb62b0d3291375f5c19801a4d81aea4ace265e1eddb175"
 INDEX = Path("Packages/UI/Sources/DWorkbench/Models/Resources")
 
 
@@ -40,8 +40,33 @@ def features(model, task):
         yield "option." + param["id"]
         for value in param.get("oneOf", []):
             yield param["id"] + "." + str(value)
-    for profile in model["engine"]["config"].get("profiles", []):
+    config = model["engine"]["config"]
+    for profile in config.get("profiles", []):
         yield "profile." + profile
+    if "profile" in config:
+        yield "profile." + config["profile"]
+    if model.get("assembly"):
+        yield "assembly." + model["assembly"]
+    for step in model["preparation"]:
+        yield "prepare.{engine}.{converter}.v{version}.".format(**step) + step.get("residency", "all")
+
+
+def command_for_feature(command, feature, deployment, invocation):
+    """A registered developer command does not expose every App input."""
+    if command != "d-infer --declaration":
+        return command
+    group, _, value = feature.partition(".")
+    if group in ("input", "option"):
+        return command if '"' + value + '"' in invocation else "—"
+    if group == "executionProfile":
+        options = re.search(r"\.image\(profiles:\s*\[([^]]+)\]", deployment)
+        if not options or "." + value not in [x.strip() for x in options[1].split(",")]:
+            return "—"
+    if group in ("prepare", "assembly"):
+        return "—"
+    if group == "memory" and value != "full":
+        return "—"
+    return command
 
 
 def inventory(root):
@@ -51,7 +76,13 @@ def inventory(root):
     release = unique(read(root / INDEX / "release-model-catalog.json")["entries"])
     compiled = (root / "Engines/_host/Registry/EngineIndex.generated.swift").read_text()
     package = (root / "Backends/MLX/Package.swift").read_text()
-    if "engineTargets" not in package or "DCompiledEngines" not in package:
+    invocation = (root / "Backends/MLX/Sources/DInferenceCLI/CommandInvocation.swift").read_text()
+    manifest = re.sub(r"\s+", "", re.sub(r"//[^\n]*", "", package))
+    required = ['.library(name:"DMLXBackend",targets:["DMLXBackend","DCompiledEngines"])',
+                '.target(name:"DCompiledEngines",dependencies:[',
+                ']+adapters,path:"Registry")', ']+engineTargets+componentTests',
+                'letadapters:[Target.Dependency]=engines.map{.target(name:$0.name)}']
+    if not all(edge in manifest for edge in required):
         raise ValueError("missing compiled adapters")
     if release.keys() - models.keys():
         raise ValueError("missing release declaration")
@@ -83,11 +114,11 @@ def inventory(root):
                 raise ValueError("missing task " + key)
             for feature in features(model, task):
                 yield [key, model["display"]["precision"], task["task"], feature, str(path),
-                       str(deployment.relative_to(root)), command, ui, str(int(model["offered"])), str(int(original))]
+                       str(deployment.relative_to(root)), command_for_feature(command, feature, source, invocation), ui, str(int(model["offered"])), str(int(original))]
 
 
 def digest(rows):
-    keys = sorted("\t".join(r[:10]) for r in rows)
+    keys = sorted("\t".join(r) for r in rows)
     return hashlib.sha256("\n".join(keys).encode()).hexdigest()
 
 
@@ -104,7 +135,7 @@ def check(root):
         actual = remaining.pop(old, None)
         if row[-1] != "-":
             when = datetime.date.fromisoformat(row[-1])
-            if when < datetime.date(2026, 12, 29) or actual == row[:-1]:
+            if not datetime.date(2026, 12, 29) <= when <= datetime.date.today() or actual == row[:-1]:
                 raise ValueError("invalid or stale withdrawal " + str(old))
             continue
         if actual != row[:-1]:
