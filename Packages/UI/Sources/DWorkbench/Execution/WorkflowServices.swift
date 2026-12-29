@@ -600,17 +600,49 @@ import Foundation
             throw DIssue(code: "workflow.issue.modelCapabilityMismatch")
         }
     }
-    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
+    private func startInference(_ request: InferenceRequest, binding: WorkflowModelBinding,
+                                pressureRetry: InferencePressureRetry? = nil, preparing: () -> Void = {}) async throws -> InferenceRun {
         try request.validate(); try checkCancellation()
         let run: InferenceRun
         if let pressureRetry { run = try await pressureRetry.start() }
         else { run = try await session.engine.submit(request, backendID: binding.backendID) }
         activeRun = run
         activity.beginRequest(request.id, cancelling: cancelled)
-        if !cancelled, request.input.capability != .textGeneration || pressureRetry != nil {
-            reportProgress(.init("phase.preparing"))
-        }
+        preparing()
         if cancelled || Task.isCancelled { await run.cancel() }
+        return run
+    }
+
+    private func finishInference(_ run: InferenceRun, flush: (RunOutcome) -> Void = { _ in }) async -> RunOutcome {
+        let outcome = await run.outcome()
+        flush(outcome)
+        activeRun = nil
+        await retainExecutionRecord(run)
+        return outcome
+    }
+
+    private func checkedCompletion(_ outcome: RunOutcome, failure: (any Error)?) throws -> InferenceResult {
+        if case .failed(let authoritativeFailure) = outcome {
+            switch authoritativeFailure {
+            case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw authoritativeFailure
+            default: break
+            }
+        }
+        try checkCancellation()
+        if let failure { throw failure }
+        switch outcome {
+        case .completed(let value): return value
+        case .cancelled: throw CancellationError()
+        case .failed(let error): throw error
+        }
+    }
+
+    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
+        let run = try await startInference(request, binding: binding, pressureRetry: pressureRetry) {
+            if !cancelled, request.input.capability != .textGeneration || pressureRetry != nil {
+                reportProgress(.init("phase.preparing"))
+            }
+        }
         let limit = binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
             ? WorkflowTextResponseFile.maximumBytes : 1_048_576
         let collector = WorkflowEventCollector(maximumBytes: limit)
@@ -686,14 +718,13 @@ import Foundation
         activity.observeReasoning(false, requestID: request.id)
         languageReasoningChanged(request.id, false)
         languagePreviewChanged(request.id, text)
-        let outcome = await run.outcome()
-        // Flush sampled audio/image progress only on successful completion.
-        if case .completed = outcome, failure == nil, request.input.capability != .textGeneration,
-           let message = final.progress, message != displayedProgress {
-            reportGeneration(message, requestID: request.id)
+        let outcome = await finishInference(run) { outcome in
+            // Flush sampled audio/image progress only on successful completion.
+            if case .completed = outcome, failure == nil, request.input.capability != .textGeneration,
+               let message = final.progress, message != displayedProgress {
+                reportGeneration(message, requestID: request.id)
+            }
         }
-        activeRun = nil
-        await retainExecutionRecord(run)
         let original: InferenceResult? = if case .completed(let value) = outcome { value } else { nil }
         let duration = collectionStarted.duration(to: .now).components
         let metrics = ["application.stream.deltas": String(final.deltaCount),
@@ -703,19 +734,8 @@ import Foundation
         let measured = InferenceResult(artifacts: original?.artifacts ?? [],
             metadata: (original?.metadata ?? [:]).merging(metrics) { _, measured in measured }, textResponse: original?.textResponse ?? final.partialResponse)
         terminal?(measured, text, outcome, failure, run)
-        if case .failed(let authoritativeFailure) = outcome {
-            switch authoritativeFailure {
-            case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw authoritativeFailure
-            default: break
-            }
-        }
-        try checkCancellation()
-        if let failure { throw failure }
-        switch outcome {
-        case .completed: return (measured, text)
-        case .cancelled: throw CancellationError()
-        case .failed(let error): throw error
-        }
+        _ = try checkedCompletion(outcome, failure: failure)
+        return (measured, text)
     }
     public func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
@@ -1311,11 +1331,7 @@ import Foundation
                     let request = try InferenceRequest.freeze(id: attempt, model: binding.reference, input: frozen,
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
                         loadingSelection: p["loadingStrategy"]?.string == "automatic" ? .automatic : nil)
-                    try checkCancellation()
-                    let run = try await session.engine.submit(request, backendID: binding.backendID)
-                    activeRun = run
-                    activity.beginRequest(request.id, cancelling: cancelled)
-                    if cancelled { await run.cancel() }
+                    let run = try await startInference(request, binding: binding)
                     var streamFailure: Error?
                     do {
                         for try await event in run.events {
@@ -1326,22 +1342,8 @@ import Foundation
                             }
                         }
                     } catch { streamFailure = error; await run.cancel() }
-                    let outcome = await run.outcome(); activeRun = nil
-                    await retainExecutionRecord(run)
-                    if case .failed(let failure) = outcome {
-                        switch failure {
-                        case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw failure
-                        default: break
-                        }
-                    }
-                    try checkCancellation()
-                    if let streamFailure { throw streamFailure }
-                    let result: InferenceResult
-                    switch outcome {
-                    case .completed(let value): result = value
-                    case .cancelled: throw CancellationError()
-                    case .failed(let failure): throw failure
-                    }
+                    let outcome = await finishInference(run)
+                    let result = try checkedCompletion(outcome, failure: streamFailure)
                     guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == "image/png" else {
                         throw DIssue(code: "workflow.issue.incompletePNG")
                     }
