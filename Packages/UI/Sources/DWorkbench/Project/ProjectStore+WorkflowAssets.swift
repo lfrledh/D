@@ -613,7 +613,18 @@ extension ProjectStore {
         let path = try ProjectFiles.declaredArtifact(file, request: request, call: call, root: rootURL)
         let bytes = try ProjectFiles.read(relative: path, in: borrowedRootDescriptor, limit: format.maximumBytes)
         if call.task == .pitch {
-            let source = try request.documentAnalysis(directory: call.outputDirectory)
+            // A workflow analysis can declare its own seed and parameters.
+            // Independent documents still use their stricter, fixed format.
+            var fields = call.parameters
+            if let seed = call.seed { fields["seed"] = .number(Decimal(seed)) }
+            guard request.model.installationID != nil,
+                  let source = request.input.pitchSource,
+                  call.inputs == ["audio": [.analysis(source)]],
+                  route.model.executionRevision == request.model.revision,
+                  DeclaredModel.supplied.contains(route.model),
+                  try route.model.invocation(for: .pitch, inputs: call.inputs, parameters: fields,
+                      method: call.method, outputDirectory: call.outputDirectory) == call
+            else { throw ProjectStoreError.invalidTransition }
             try Self.validatePitchResult(PitchResultFile.decode(bytes), request: source, runID: request.id)
         }
         var metadata = MediaMetadata()
