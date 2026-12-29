@@ -238,7 +238,7 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 |5|Klein Q8|A 快速生成停止重开，C 模板|
 |6|Qwen2.5 1.5B Q4|C 单次、节点、取消、重开|
 |7|Qwen2.5 7B Q4|同上|
-|8|Klein BF16|R 节点分层重跑|
+|8|Klein BF16|S33 旧副本实际运行到节点并冷开，未证明重新计算|
 |9|LTX2.3 Q8 配 Q4|R 快速生成分层播放|
 |10|LTX2.3 BF16|A 参数，未在本包重跑|
 |11|ACE XL F32|R 快速生成分层|
@@ -272,3 +272,9 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - 容器播放，存入项目资产库，从展开视图的歌声详情导出至独立空目录。歌声合成.wav 1,411,244 B，SHA-256 9072d2be7e400e248512e4fb729a01be799bb6aca68fedbddfd6269dfadba2a1 与 MPS 产物相同。实图 voice-{bank,both,target,library,example-out,error-record,tuned,tuned-cpu-out,mps-out,preview,inlibrary,exp5,exported}。
 - Medium 变体运行中点停止，显示正在停止，子进程结束后已停止、已保存，未增加未完成 WAV。另用独立 120 秒配置，需求 14,941,407,396 B 超过 12,884,901,888 B 预算，实际拒绝。证据 med-{stop-running,stopping,stop-result,budget-final}。
 - 正常退出后从同一路径冷开，原六份音频、各自参数、失败与取消记录仍在。歌声与停止前的 Medium 结果均重播，读到位置 53156、42807。图 cold-33、voicereopen、stopcold、stopreplay。tests/native-rc05-586807a7/{voice-final,beforecold,afterreopen}.json 及所列摘要 WAV，后两份逐字节相等。正常退出 QA，未启动桌面包。
+
+### S33 · 旧测试项目
+
+- tests/s33-check-qa19.json 固定 v19 原件 19 份摘要。仅打开 run-20261229-arch-tail/qa/arch586807a7-qa19.dproject 独立副本，2352 实际升 v21。原路径逐文件复核不变。
+- 切换 E04 工作流，直接使用原文件添加 Klein BF16。执行“运行到此节点”，512 × 512，4 步，42，ssdLayered，读到已完成与已保存。正常退出，重新指定同一副本冷开，核存档及 PNG。两条记录各有独立步骤 ID，新记录有新的安装凭据，原参数及输出逐项相同。PNG 摘要 6b2d7216cd828ad951b79a229a68fb2fb643df9274833eb0cf9b3316fd34c9c8。两条都引用同一件作品，允许复用，缺新的执行记录，不据此宣称重新推理。
+- tests/s33-qa19-comparison.json，review/rc05-586807a7-{s33-old,oldchart,original-qa19klein,qa19-added,old-plan,qa19image-run,qa19image-after,qa19-cold}。仅操作测试进程，最后正常退出。
