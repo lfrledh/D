@@ -237,8 +237,8 @@ extension ProjectFiles {
                 throw ProjectStoreError.invalidProject("任务缺少文档。", presentationCode: "project.failure.jobDocumentMissing")
             }
             switch try job.request.documentInput() {
-            case .pitch, .declared:
-                let request = try job.request.documentAnalysis()
+            case .declared: throw ProjectStoreError.invalidTransition
+            case .pitch(let request):
                 guard value.schemaVersion >= 12, let draft = document.audioDraft, document.kind == .audio,
                       request.source.documentID == document.id, request.source.assetID == draft.assetID,
                       request.source.documentRevision <= draft.revision, job.artifactIDs.count <= 1,
@@ -602,8 +602,8 @@ extension ProjectStore {
         let index = try documentIndex(documentID ?? manifest.activeDocumentID)
         let document = manifest.documents[index]
         switch try request.documentInput(directory: (artifactOwner ?? self).artifactDirectory) {
-        case .pitch, .declared:
-            let pitch = try request.documentAnalysis(directory: (artifactOwner ?? self).artifactDirectory)
+        case .declared: throw ProjectStoreError.invalidTransition
+        case .pitch(let pitch):
             guard document.kind == .audio, let draft = document.audioDraft,
                   preparedPitchInputs[request.id] == pitch, pitch.source.documentID == document.id,
                   draft.revision == pitch.source.documentRevision, draft.assetID == pitch.source.assetID else {

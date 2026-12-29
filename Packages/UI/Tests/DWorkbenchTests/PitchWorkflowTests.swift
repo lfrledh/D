@@ -119,6 +119,12 @@ struct PitchWorkflowTests {
             #expect(throws: ProjectStoreError.self) { try dormant.documentAnalysis(directory: owner.artifactDirectory) }
             let unaffiliated = InferenceRequest(id: id, model: pitchModel, input: frozen)
             #expect(throws: ProjectStoreError.self) { try unaffiliated.documentAnalysis() }
+            let old = InferenceRequest(id: id, model: pitchModel, input: .pitch(input))
+            #expect(try old.documentInput() == .pitch(input))
+            #expect(try dormant.documentInput() == .pitch(input))
+            #expect(throws: ProjectStoreError.self) { try dormant.documentInput(directory: owner.artifactDirectory) }
+            #expect(throws: ProjectStoreError.self) { try unaffiliated.documentInput() }
+            #expect(throws: ProjectStoreError.self) { try request.documentInput(directory: root) }
             if shared {
                 await #expect(throws: ProjectStoreError.self) {
                     try await store.enqueue(request: request, documentID: document.id)

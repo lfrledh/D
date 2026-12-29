@@ -20,11 +20,7 @@ extension WorkflowModelBinding {
               projected.modelID == spec.id, projected.task.capability == request.input.capability,
               projected.method == request.explicitLowMemoryMethod, projected.outputDirectory.standardizedFileURL.path == root.standardizedFileURL.path
         else { throw rejected }
-        var fields = projected.parameters
-        if let seed = projected.seed { fields["seed"] = .number(Decimal(seed)) }
-        let call = try spec.invocation(for: projected.task, inputs: projected.inputs, parameters: fields,
-                                      method: projected.method, outputDirectory: root.reservingOutput(for: request.id))
-        guard call.inputs == projected.inputs, call.parameters == projected.parameters, call.seed == projected.seed else { throw rejected }
+        let call = try spec.checkedInvocation(projected, reserving: root.reservingOutput(for: request.id), mismatch: rejected)
         return try InferenceRequest.freeze(id: request.id, model: reference, input: .declared(call),
             memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
     }
