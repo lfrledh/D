@@ -16,15 +16,27 @@ struct TurboFlow {
     }
     let weights: [String: MLXArray]
     let shape: Shape
+    var blocks: Flux2PinnedWeightSelection? = nil
+
+    static func layered(from url: URL, files: Flux2FileSet, shape: Shape) throws -> Self {
+        let source = try Flux2PinnedWeightSelection(snapshot: url, component: .transformer,
+                                                    fileSet: files) { _, type in type == .float32 }
+        let base = try source.load { key in
+            !["layers.", "noise_refiner.", "context_refiner."].contains { key.hasPrefix($0) }
+        }
+        return Self(weights: base, shape: shape, blocks: source)
+    }
     private static let malformed = InferenceFailure.inputIntegrityChanged("Invalid image transformer input or weights")
 
     static func encode(_ prompt: String, from root: URL, files: Flux2FileSet, limit: Int,
-                       dtype: DType) throws -> (Flux2TokenBatch, MLXArray) {
+                       dtype: DType, layered: Bool = false) throws -> (Flux2TokenBatch, MLXArray) {
         let tokenizer = try Flux2QwenTokenizer.load(from: root, maxLengthOverride: limit, fileSet: files)
         let tokens = try tokenizer.encode(prompts: [prompt], maxLength: limit, addGenerationPrompt: true,
                                           enableThinking: true, truncation: false)
         try Task.checkCancellation()
-        let text = try Flux2Qwen3TextEncoder.load(from: root, dtype: dtype, fileSet: files)
+        let text = try layered
+            ? Flux2Qwen3TextEncoder.loadLayered(from: root, dtype: dtype, fileSet: files)
+            : Flux2Qwen3TextEncoder.load(from: root, dtype: dtype, fileSet: files)
         let length = Int(tokens.attentionMask.sum().item(Int32.self))
         guard length > 0 && length <= limit else { throw malformed }
         let hidden = try text.promptEmbeds(inputIds: tokens.inputIds, attentionMask: tokens.attentionMask,
@@ -99,6 +111,14 @@ struct TurboFlow {
 
     private func block(_ x: MLXArray, _ name: String, _ phase: MLXArray, time: MLXArray?) throws -> MLXArray {
         try Task.checkCancellation()
+        if let blocks {
+            let tensors = try blocks.load { $0.hasPrefix(name + ".") }
+            let local = Self(weights: tensors, shape: shape)
+            let y = try local.block(x, name, phase, time: time)
+            MLX.eval(y)
+            try blocks.verifyFileIdentities()
+            return y
+        }
         let n = x.dim(0)
         let d = shape.width
         var a = try norm(x, name + ".attention_norm1")

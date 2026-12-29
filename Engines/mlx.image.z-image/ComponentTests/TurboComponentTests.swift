@@ -2,6 +2,7 @@ import DInference
 import DMLXBackend
 import Flux2
 import Foundation
+import ImageIO
 import MLX
 import Testing
 @testable import DAdapterTurbo
@@ -10,6 +11,16 @@ private final class TestBundle: NSObject {}
 
 @Suite(.serialized)
 struct TurboComponentTests {
+    private func loadMetalLibrary() throws {
+        // SwiftPM's command-line host dlopens the test bundle. Locate its own
+        // compiled Metal resource before creating the first device array.
+        let bundle = Bundle(for: TestBundle.self)
+        let library = try #require(bundle.resourceURL?.appendingPathComponent(
+            "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"))
+        try #require(FileManager.default.isReadableFile(atPath: library.path))
+        try bundle.loadAndReturnError()
+    }
+
     @Test func signedButNotOffered() throws {
         let catalog = try SignedEngineIndex.catalog.get()
         let models = catalog.models.filter { $0.engine.id == TurboEngine.engineID }
@@ -50,6 +61,54 @@ struct TurboComponentTests {
         #expect(try Data(contentsOf: result.url) == png)
     }
 
+    /// Exercise an isolated declaration without changing its shipping offer flag.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_TURBO_WEIGHTS"] != nil))
+    func realGeneration() async throws {
+        try loadMetalLibrary()
+        let env = ProcessInfo.processInfo.environment
+        let source = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_WEIGHTS"]), isDirectory: true)
+        let destination = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_OUTPUT"]), isDirectory: true)
+        let catalog = try SignedEngineIndex.catalog.get()
+        let item = try #require(catalog.models.first(where: { $0.engine.id == TurboEngine.engineID }))
+        let contract = try JSONEncoder().encode(item)
+        var record = try #require(try JSONSerialization.jsonObject(with: contract) as? [String: Any])
+        record["offered"] = true
+        let spec = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: record))
+        let engine = TurboEngine(root: destination)
+        let model = ModelReference(directory: source, revision: spec.executionRevision, installationID: UUID())
+        let requestID = UUID()
+        let call = try spec.invocation(for: .image, inputs: ["prompt": [.text(try #require(env["D_TEST_TURBO_PROMPT"]))]],
+            parameters: ["seed": .number(42), "width": .number(512), "height": .number(512)],
+            method: .layered, outputDirectory: destination)
+        let budget: UInt64 = 12 << 30
+        let request = try InferenceRequest.freeze(id: requestID, model: model, input: .declared(call), memoryBudgetBytes: budget)
+        let snapshot = try await engine.inspect(model, residency: .low, declaration: spec)
+        let job = try EngineJob(request: request, declaration: spec, seal: snapshot.seal)
+        let estimates = try await engine.estimate(job, declaration: spec)
+        let layered = try #require(estimates.first(where: { $0.method == .layered }))
+        try #require(layered.resources.peakBytes <= budget)
+        try #require(try #require(estimates.first(where: { $0.method == nil })).resources.peakBytes > budget)
+        let start = ContinuousClock.now
+        let result: InferenceResult
+        do {
+            result = try await engine.run(job, declaration: spec) { _ in }
+            print("generation", start.duration(to: .now), "peak", Memory.peakMemory)
+            await engine.release()
+        } catch {
+            await engine.release()
+            throw error
+        }
+        let url = try #require(result.artifacts.first?.url)
+        print("artifact", url.lastPathComponent)
+        let data = try Data(contentsOf: url)
+        #expect(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+        let sourceImage = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(sourceImage, 0,
+            [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
+        #expect(image.width == 512 && image.height == 512)
+        #expect(CGImageSourceGetStatusAtIndex(sourceImage, 0) == .statusComplete)
+    }
+
     @Test func scheduleAndMalformedRequests() throws {
         let values = try TurboFlow.sigmas(steps: 9)
         #expect(values.count == 10 && values.first == 1 && values.suffix(2).allSatisfy { $0 == 0 })
@@ -59,13 +118,7 @@ struct TurboComponentTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_TURBO_COMPONENTS"] != nil))
     func components() throws {
         let path = try #require(ProcessInfo.processInfo.environment["D_TEST_TURBO_COMPONENTS"])
-        // SwiftPM's command-line host dlopens the test bundle. Locate its own
-        // compiled Metal resource before creating the first device array.
-        let bundle = Bundle(for: TestBundle.self)
-        let library = try #require(bundle.resourceURL?.appendingPathComponent(
-            "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"))
-        try #require(FileManager.default.isReadableFile(atPath: library.path))
-        try bundle.loadAndReturnError()
+        try loadMetalLibrary()
         let root = URL(fileURLWithPath: path)
         let files = try Flux2FileSet(paths: Set([
             "tokenizer/merges.txt", "tokenizer/vocab.json", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
@@ -90,6 +143,10 @@ struct TurboComponentTests {
         try check("inputIDs", tokens.inputIds, exact: true)
         try check("mask", tokens.attentionMask, exact: true)
         try check("text", text)
+        let (_, stagedText) = try TurboFlow.encode(prompt, from: root, files: files, limit: 64,
+                                                    dtype: .float32, layered: true)
+        try check("text", stagedText)
+        #expect(all(stagedText .== text).item(Bool.self))
         let weights = try loadArrays(url: root.appendingPathComponent("denoiser.safetensors"))
         let flow = TurboFlow(weights: weights, shape: .init(axes: [4, 6, 6], heads: 4, layers: 2, refiners: 1))
         #expect(throws: InferenceFailure.self) {
@@ -100,6 +157,20 @@ struct TurboComponentTests {
         // Feed each component the reference at its input boundary to isolate errors.
         let x = try #require(values["x"])
         try check("denoised", flow.predict(x, text: #require(values["text"]), sigma: sigma[3]))
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let part = "transformer/diffusion_pytorch_model.safetensors"
+        try FileManager.default.createDirectory(at: staging.appendingPathComponent("transformer"),
+                                                 withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try FileManager.default.copyItem(at: root.appendingPathComponent("denoiser.safetensors"),
+                                         to: staging.appendingPathComponent(part))
+        let stream = try TurboFlow.layered(from: staging, files: Flux2FileSet(paths: [part]), shape: flow.shape)
+        let predicted = try stream.predict(x, text: #require(values["text"]), sigma: sigma[3])
+        try check("denoised", predicted)
+        let full = try flow.predict(x, text: #require(values["text"]), sigma: sigma[3])
+        #expect(all(predicted .== full).item(Bool.self))
+        try FileManager.default.removeItem(at: staging.appendingPathComponent(part))
+        #expect(throws: (any Error).self) { try stream.predict(x, text: text, sigma: sigma[3]) }
         let next = try TurboFlow.advance(x, prediction: #require(values["denoised"]), from: sigma[3], to: sigma[4])
         try check("stepped", next)
         let rgb = try TurboFlow.decode(#require(values["stepped"]), from: root, files: files, dtype: .float32)

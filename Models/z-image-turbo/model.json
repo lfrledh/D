@@ -189,11 +189,17 @@
     }
   ],
   "residency": [
-    "full"
+    "full",
+    "low"
   ],
   "memory": {
     "baseBytes": 32848305533,
-    "workspaceBytes": 8589934592
+    "workspaceBytes": 8589934592,
+    "encoderResident": 777917440,
+    "encoderLayer": 201861632,
+    "denoiserResident": 47409408,
+    "denoiserLayer": 723641344,
+    "decoder": 167639366
   },
   "preparation": [],
   "offered": false,

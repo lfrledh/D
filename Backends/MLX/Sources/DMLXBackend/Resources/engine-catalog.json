@@ -6816,13 +6816,19 @@
       "id": "z-image-turbo",
       "memory": {
         "baseBytes": 32848305533,
+        "decoder": 167639366,
+        "denoiserLayer": 723641344,
+        "denoiserResident": 47409408,
+        "encoderLayer": 201861632,
+        "encoderResident": 777917440,
         "workspaceBytes": 8589934592
       },
       "offered": false,
       "preparation": [],
       "repository": "Tongyi-MAI/Z-Image-Turbo",
       "residency": [
-        "full"
+        "full",
+        "low"
       ],
       "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
       "tasks": [

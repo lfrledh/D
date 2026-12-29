@@ -22,7 +22,7 @@ def run(root):
     batch = tokenizer(chat, padding="max_length", truncation=False, max_length=64, return_tensors="pt")
     cfg = Qwen3Config(vocab_size=151936, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
                       num_attention_heads=4, num_key_value_heads=2, head_dim=8, rope_theta=1e6,
-                      max_position_embeddings=4096, use_cache=False)
+                      max_position_embeddings=4096, use_cache=False, tie_word_embeddings=True)
     text = Qwen3Model(cfg).eval()
     root.joinpath("text_encoder").mkdir()
     text.config.to_json_file(root / "text_encoder/config.json", use_diff=False)

@@ -7,7 +7,7 @@ import Flux2
 import Foundation
 import MLX
 
-/// Original precision only. No conversion, offload, or automatic alternative.
+/// Full and layered execution read the same immutable BF16/F32/BF16 components.
 public actor TurboEngine: ModelEngine {
     static let descriptor = BackendDescriptor(id: "mlx.image.z-image", version: "1", capabilities: [.imageGeneration])
     private let root: URL
@@ -22,10 +22,13 @@ public actor TurboEngine: ModelEngine {
                         declaration spec: EngineDeclaration) throws -> EngineInspection {
         try Task.checkCancellation()
         try ImageArtifactTransaction.validateRoot(root, model: model.directory)
-        guard residency == .full, spec.residency == [.full], spec.engine.id == Self.descriptor.id,
+        guard spec.residency.contains(residency), spec.residency == [.full, .low], spec.engine.id == Self.descriptor.id,
               spec.executionRevision == model.revision, spec.files.count == 19,
               spec.engine.config == ["maximumTextTokens": .int(512), "shift": .int(3)],
-              spec.memory == ["baseBytes": 32_848_305_533, "workspaceBytes": 8_589_934_592] else {
+              spec.memory == ["baseBytes": 32_848_305_533, "workspaceBytes": 8_589_934_592,
+                              "encoderResident": 777_917_440, "encoderLayer": 201_861_632,
+                              "denoiserResident": 47_409_408, "denoiserLayer": 723_641_344,
+                              "decoder": 167_639_366] else {
             throw Self.changed
         }
         let seal = try ModelExecutionSeal.capture(model, backend: Self.descriptor, names: spec.files.map(\.path))
@@ -44,7 +47,7 @@ public actor TurboEngine: ModelEngine {
         let seed: UInt64
 
         init(_ input: EngineInvocation) throws {
-            guard input.task == .image, input.residency == .full, input.inputs.count == 1,
+            guard input.task == .image, input.method == nil || input.method == .layered, input.inputs.count == 1,
                   let prompts = input.inputs["prompt"], prompts.count == 1, case .text(let prompt) = prompts[0],
                   let seed = input.seed, input.parameters["guidance"] == .number(0),
                   input.parameters["steps"] == .number(9),
@@ -62,8 +65,14 @@ public actor TurboEngine: ModelEngine {
 
     public func estimate(_ job: EngineJob, declaration spec: EngineDeclaration) throws -> [EngineEstimate] {
         _ = try Settings(job.invocation)
-        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
-        return [.init(method: nil, version: 1, resources: .init(peakBytes: 32_848_305_533 + 8_589_934_592))]
+        guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
+        // Largest live stage, allowing both an input buffer and the MLX array
+        // for the layer being read. Keep the original full workspace allowance.
+        let encoder: UInt64 = 777_917_440 + 2 * 201_861_632
+        let denoiser: UInt64 = 47_409_408 + 2 * 723_641_344
+        let largest = max(encoder, denoiser, 167_639_366)
+        return [.init(method: nil, version: 1, resources: .init(peakBytes: 32_848_305_533 + 8_589_934_592)),
+                .init(method: .layered, version: 1, resources: .init(peakBytes: largest + 8_589_934_592))]
     }
 
     private func verify(_ file: EngineDeclaration.File, in model: URL) throws {
@@ -91,26 +100,34 @@ public actor TurboEngine: ModelEngine {
         }
     }
 
-    private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet) throws -> Data {
-        let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16).1
+    private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet, layered: Bool) throws -> Data {
+        let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16, layered: layered).1
+        if layered { Memory.clearCache() }
         let state = MLXRandom.RandomState(seed: settings.seed)
         var x = MLXRandom.normal([1, 16, settings.height / 8, settings.width / 8], key: state)
         let sigmas = try TurboFlow.sigmas(steps: 9)
         do {
-            var tensors: [String: MLXArray] = [:]
-            for path in files.paths.sorted() where path.hasPrefix("transformer/") && path.hasSuffix(".safetensors") {
-                try Task.checkCancellation()
-                try tensors.merge(MLX.loadArrays(url: source.appendingPathComponent(path))) { _, _ in throw Self.changed }
+            let flow: TurboFlow
+            if layered {
+                flow = try .layered(from: source, files: files, shape: .release)
+            } else {
+                var tensors: [String: MLXArray] = [:]
+                for path in files.paths.sorted() where path.hasPrefix("transformer/") && path.hasSuffix(".safetensors") {
+                    try Task.checkCancellation()
+                    try tensors.merge(MLX.loadArrays(url: source.appendingPathComponent(path))) { _, _ in throw Self.changed }
+                }
+                flow = TurboFlow(weights: tensors, shape: .release)
             }
-            let flow = TurboFlow(weights: tensors, shape: .release)
             for (sigma, next) in zip(sigmas, sigmas.dropFirst()) {
                 try Task.checkCancellation()
                 let prediction = try flow.predict(x, text: text, sigma: sigma)
                 x = TurboFlow.advance(x, prediction: prediction, from: sigma, to: next)
                 MLX.eval(x)
+                try flow.blocks?.verifyFileIdentities()
             }
         }
         try Task.checkCancellation()
+        if layered { Memory.clearCache() }
         let rgb = try TurboFlow.decode(x, from: source, files: files, dtype: .bfloat16)
         guard rgb.shape == [1, 3, settings.height, settings.width], all(isFinite(rgb)).item(Bool.self) else {
             throw Self.changed
@@ -124,7 +141,7 @@ public actor TurboEngine: ModelEngine {
                     emit: @escaping EngineEmitter) async throws -> InferenceResult {
         guard !active, token == nil else { throw InferenceFailure.executionBusy(preparingModel: false) }
         guard spec.offered, job.model.installationID != nil, job.invocation.modelID == spec.id,
-              let plan = try estimate(job, declaration: spec).first,
+              let plan = try estimate(job, declaration: spec).first(where: { $0.method == job.invocation.method }),
               plan.resources.peakBytes <= job.memoryBudgetBytes else { throw Self.changed }
         let settings = try Settings(job.invocation)
         _ = try job.invocation.reservedTaskName(under: root, owner: job.id)
@@ -133,12 +150,19 @@ public actor TurboEngine: ModelEngine {
         let lease = UUID()
         try await MLXExecutionLease.shared.acquire(lease)
         token = lease
-        defer { Stream.gpu.synchronize(); Stream.cpu.synchronize() }
+        Memory.peakMemory = 0
+        let originalLimit = Memory.cacheLimit
+        if job.invocation.method == .layered { Memory.cacheLimit = min(originalLimit, 256 << 20) }
+        defer {
+            Stream.gpu.synchronize()
+            Stream.cpu.synchronize()
+            Memory.cacheLimit = originalLimit
+        }
         for file in spec.files { try verify(file, in: job.model.directory) }
-        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
+        guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
         let files = try Flux2FileSet(paths: Set(spec.files.map(\.path)))
-        let data = try generate(settings, at: job.model.directory, files: files)
-        guard try inspect(job.model, residency: .full, declaration: spec).seal == job.seal else { throw Self.changed }
+        let data = try generate(settings, at: job.model.directory, files: files, layered: job.invocation.method == .layered)
+        guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
         try Task.checkCancellation()
         let transaction = try ImageArtifactTransaction(root: root, requestID: job.id, invocation: job.invocation)
         let artifact = try publications.publish(transaction, data: data, width: settings.width, height: settings.height)
