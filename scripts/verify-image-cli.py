@@ -271,7 +271,7 @@ def main():
             artifact_root = destination / f"{name}-artifacts"
             command = [str(binary)] + options + ["--report", str(report_path)]
             if add_artifacts:
-                command += ["--artifacts", str(artifact_root)]
+                command += ["--artifacts", str(destination) + "/./" + artifact_root.name]
             result, stdout, stderr = run_process(command, destination, name, args.timeout, trigger)
             case = {"name": name, "passed": False, "returnCode": result.get("returnCode")}
             try:

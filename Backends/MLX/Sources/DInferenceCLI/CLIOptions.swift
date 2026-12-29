@@ -291,7 +291,7 @@ struct CLIOptions: Sendable, Codable {
             guard let path = absolute(values["--artifacts"]) else {
                 throw CLIArgumentError("\(capability.rawValue.capitalized) mode requires --artifacts as an absolute task directory.")
             }
-            options.artifacts = path
+            options.artifacts = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
         }
         if capability == .audio { try parseAudio(values, into: &options) }
         if capability == .video { try parseVideo(values, into: &options) }
