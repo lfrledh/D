@@ -38,7 +38,7 @@ final class InstalledScoreTests: XCTestCase {
             tool: { _ in nil }, confirmUnchanged: { try index.confirmUnchanged(cancellable: true) })
         let budget: UInt64 = 8 * 1024 * 1024 * 1024
         let adapter = InstalledScoreEngine(resources, root: tasks)
-        let backend = try NativeEngineHost(implementation: adapter, id: SingingEngine.engineID, directory: tasks,
+        let backend = try NativeEngineHost(implementation: adapter, id: SingingEngine.engineID, directory: tasks, mode: .subprocess,
                                             defaultBudget: budget) { _, _ in throw InferenceFailure.invalidRequest("Unexpected form") }
         let declaration = try XCTUnwrap(backend.declarations.first)
         let destination = tasks.appendingPathComponent((id.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)

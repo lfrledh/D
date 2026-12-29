@@ -88,7 +88,7 @@ extension SingingEngine: EngineFactory {
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {
         guard let resources = context.resources else { return [] }
         let adapter = InstalledScoreEngine(resources, root: context.artifacts)
-        let host = try NativeEngineHost(implementation: adapter, id: engineID, directory: context.artifacts,
+        let host = try NativeEngineHost(implementation: adapter, id: engineID, directory: context.artifacts, mode: .subprocess,
                                         defaultBudget: context.budget) { request, _ in
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
@@ -119,7 +119,7 @@ extension SingingEngine: DocumentCommandProvider {
             vendorDirectory: options.vendor, profileManifest: options.manifest, artifactDirectory: options.output, timeoutSeconds: options.timeout)
         let engine = try SingingEngine(service: SingingBackend(configuration: config), configuration: config,
                                        score: score, invocation: call)
-        let host = try NativeEngineHost(implementation: engine, id: engineID, directory: options.output) { request, _ in
+        let host = try NativeEngineHost(implementation: engine, id: engineID, directory: options.output, mode: .subprocess) { request, _ in
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
         return try (host.scoped(to: options.model.directory, declaration: declaration),

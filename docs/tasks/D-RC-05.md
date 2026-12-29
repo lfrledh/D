@@ -129,3 +129,5 @@ Small Music、Small SFX、Medium 的生成、变体、重绘都由各自声明�
 - 从声明初始旋律建立可编辑列表，歌词与音符随节点冻结，安装为同一已核实根下的 bank 和 vocoder。安装和执行均核对两组内容，准入摘要包括路径、设备、文件实体和变更身份。先排空执行再释放。完整包可选用，分散来源及普通窗口另验。
 - 组合解释器复用已核 ACE、Pitch 和指定 SciPy 输入，运行库输入 6,541 件、576,980,532 B。使用独立封装以隔离原有引擎的权限、搜索路径、依赖和封印。系统未允许普通 XCTest 直接作为继承沙盒的父进程（sing-host1）。隔离签名宿主首次发现缺 torchgen（scorecpu1），补齐后使用 installer6。不降低沙盒、零权重或签名要求。
 - ps2cpu、scorefull2 及 tests/singing/measurements2.json 为隔离签名组件。真声库与声码器组合副本 34 件。默认示例 CPU 29.058 秒、MPS 25.589 秒，换八字词及两个音高 CPU 34.622 秒、MPS 27.147 秒。时间含验签相关文件核验与收尾。声学 ONNX 均 CPU，BigVGAN 均 FP32。44.1 kHz 单声道浮点 WAV 分别 264600、352800 帧，全数值有限，峰值 0.236–0.260。组件未证明普通窗口和听感。scoreui2 42 项通过，ps2cpu 另含 13 项 XCTest 通过、1 项需隔离宿主跳过、29 项 Swift Testing 通过。
+
+- 独立复核命中 ecbb723a 的实际装配缺口。entries-song-pre 的 signedIndexHasOneImplementationPerEntry 抛出 unknownBackend(audio.singing.qixuan)，该次制包在资源阶段终止，未交付。声明、宿主、命令行均改为子进程模式，入口移至引擎目录，按原始字节与签名副本比对。entries-song-post 六项装配、29 项歌声及旋律测试通过。scoreprobe3 在修后的隔离沙盒宿主用 MPS 真实输出通过（23.458 秒）。普通 App 仍需独立走查。

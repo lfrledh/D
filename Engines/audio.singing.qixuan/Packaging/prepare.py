@@ -111,7 +111,10 @@ def prepare(source, extra, output, identity, team):
         core._reject_symlink_ancestors(vendor, "vendor")
         core._validate_tree(vendor, "vendor")
         core._copy_tree(vendor, d / "SingingVendor")
-        for name in ("d_audio_access", "d_audio_contract", "d_singing_app", "d_singing_render",
+        entry = HERE.parent / "Python" / "d_singing_app.py"
+        core._reject_symlink_ancestors(entry.parent, "entry")
+        copy_file(entry, d / "provider" / entry.name)
+        for name in ("d_audio_access", "d_audio_contract", "d_singing_render",
                      "d_singing_prepare", "d_singing_qixuan", "d_singing_timing"):
             core._reject_symlink_ancestors(AUDIO / "Python", name)
             copy_file(AUDIO / "Python" / (name + ".py"), d / "provider" / (name + ".py"))
