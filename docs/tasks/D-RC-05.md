@@ -259,3 +259,9 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 ### S32 · 复查与空间
 
 `logs/s32-serial.log` 逐包对照产物与归档，arm64 主程序、dSYM 一致。`logs/s32-matrix.log`、`tests/model-matrix-586807a7.json` 核签名包内索引及每个在供配置的引擎编号、版本和任务声明，相对 faf89e4c 的 23 项无差异。`review/rc05-586807a7-first.png` 是新 QA 冷开实图。更新入口后，仅退役 faf89e4c 的旧隔离编译缓存，未删回退包、符号、归档和用户资料。`logs/s32-caches-review.log`、`logs/s32-caches-done.log`，快盘可用量 59,970,158,592 → 61,952,512,000 B。
+
+### S33 · 最终普通 QA 的 Medium 容器
+
+- 2026.12.29-2352，生产 586807a7108baf4879dd7553b870fe77c6b12eb3。实际操作仅使用独立 archqav586807a7。没装时运行被阻止，按直接使用原文件从舟选择 6.88 GB 完整包。变体未接声音时提示“先接一段声音”、开始按钮不可用。实图和 AX 在 run-20261229-arch-tail/review，前缀 rc05-586807a7-，后接 medium-plan-missing、medium-verified32、no-sound。
+- 生成 6 秒、8 步、种子 42 的钢琴与弦乐，通过容器保存到项目资产库，重新从资产库加到画布，接入原始音频做强度 0.65 的变体和 2–4 秒重绘。三次运行均已完成、已保存，按播放键读到位置 87024 / 79498 / 81379。事件流 113.854 / 108.359 / 83.038 秒，含读取等成本。实图 med-{gen,var,rep}-{ready,run,after,out} 和 medium-saved-library。
+- tests/native-rc05-586807a7/comparison.json 与按摘要命名的真实结果。项目存档 SHA-256 和每个音频核对通过，三份 WAV 各 2,116,844 字节、44.1 kHz 双声道 Float32，无非有限数。重绘分三个两秒区间与源比较，改变字节数 0、635813、0。未替用户判断听感。
