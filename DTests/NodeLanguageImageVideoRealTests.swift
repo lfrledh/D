@@ -181,7 +181,7 @@ struct NodeLanguageImageVideoRealTests {
                     try #require(record.stepID == candidate.attemptID)
                     try #require(request.id == candidate.attemptID)
                     try #require(request.model == imageReference)
-                    guard case .image(let input) = request.input else {
+                    guard let input = try request.input.frozenImage() else {
                         throw DIssue("E02 candidate did not persist an image request.")
                     }
                     try #require(input.prompt == theme.prompt)
@@ -274,7 +274,7 @@ struct NodeLanguageImageVideoRealTests {
             let derivedRequest = try #require(derivedRecord.request)
             try #require(derivedRequest.id == referenceCandidate.attemptID)
             try #require(derivedRequest.model == imageReference)
-            guard case .image(let derivedInput) = derivedRequest.input else {
+            guard let derivedInput = try derivedRequest.input.frozenImage() else {
                 throw DIssue("Reference result did not persist an image request.")
             }
             let derivedReferences = try derivedInput.resolvedReferences()
@@ -345,7 +345,7 @@ struct NodeLanguageImageVideoRealTests {
             try #require(reopenedRecord.parents.count == 2)
             try #require(Set(reopenedRecord.parents) == expectedParents)
             let reopenedRequest = try #require(reopenedRecord.request)
-            guard case .image(let reopenedInput) = reopenedRequest.input else {
+            guard let reopenedInput = try reopenedRequest.input.frozenImage() else {
                 throw DIssue("Reopened reference result lost its image request.")
             }
             let reopenedReferences = try reopenedInput.resolvedReferences()

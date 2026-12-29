@@ -11,7 +11,7 @@ struct ImageReferenceProjectTests {
             width: 512, height: 512, steps: 4, guidanceScale: 1, seed: 42,
             executionProfile: ImageExecutionCapability.referenceKlein4B.profile, referenceImage: ref)))
     }
-    @Test func copyFreezeCompleteAdoptExportAndReopen() async throws {
+    @Test(arguments: [false, true]) func copyFreezeCompleteAdoptExportAndReopen(declared: Bool) async throws {
         try await withFixture { fixture in
             let store = try await ProjectStore.create(at: fixture.project, name: "参考 🎨")
             let doc = await store.snapshot().activeDocumentID
@@ -30,7 +30,17 @@ struct ImageReferenceProjectTests {
             #expect(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == ref.sha256)
             _ = try await store.setImageReference(nil, documentID: doc)
             // Captured input survives later draft/reference changes; it is not read from current UI.
-            _ = try await store.enqueue(request: request(ref, id: id, fixture: fixture), documentID: doc,
+            let originalRequest = request(ref, id: id, fixture: fixture)
+            let frozen: InferenceRequest
+            if declared, case .image(let image) = originalRequest.input {
+                let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+                let installation = ModelID()
+                let model = ModelReference(directory: fixture.directory, revision: spec.executionRevision, installationID: installation.rawValue)
+                let lease = ModelUsageLease(id: UUID(), modelID: installation, reference: model)
+                let input = try lease.installedImage(image, capability: .scalableKlein4B, spec: spec, directory: store.artifactDirectory)
+                frozen = try .freeze(id: id, model: model, input: input)
+            } else { frozen = originalRequest }
+            _ = try await store.enqueue(request: frozen, documentID: doc,
                                         capturedImageReferenceAssetID: assetID)
             let output = try fixture.publishPNG(jobID: id, size: 512)
             let completed = try await store.complete(id: id, result: .init(artifacts: [.init(url: output, mediaType: "image/png")]))
@@ -49,7 +59,9 @@ struct ImageReferenceProjectTests {
             let reopened = try await ProjectStore.open(at: fixture.project)
             let saved = await reopened.snapshot()
             #expect(saved.documents.first?.adoptedAssetID == resultID)
-            #expect(saved.jobs.first?.request == request(ref, id: id, fixture: fixture))
+            #expect(saved.jobs.first?.request == frozen)
+            guard case .image(let projected) = try frozen.documentInput() else { Issue.record("Expected image"); return }
+            #expect(projected.referenceImage == ref && projected.referenceImages == nil)
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(asset.relativePath)) == original)
             try await reopened.close()
         }

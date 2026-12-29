@@ -1241,6 +1241,7 @@ public final class ProjectSession {
         let savedDraft = imageDraft.enqueue(draft, documentID: documentID, store: store)
         imageDraft.cancelDelay()
         let selectedID = selectedModelID
+        let imageProfile = imageCapability
         let legacyReference = modelLease.map { ModelReference(directory: $0.url) }
         activeJobIDs.insert(id)
         liveStates[id] = .queued
@@ -1273,7 +1274,17 @@ public final class ProjectSession {
                         executionProfile: ImageExecutionCapability.referenceKlein4B.profile, referenceImage: pixels,
                         loadingStrategy: input.loadingStrategy)
                 } else { frozenInput = input }
-                await admit(id: id, model: reference, input: .image(frozenInput),
+                let submission: InferenceInput
+                if let usage = usageLeases[id], let modelLibrary {
+                    let row = try await modelLibrary.catalogEntry(for: usage.modelID)
+                    submission = try usage.installedImage(frozenInput, capability: imageProfile, spec: row.availableDeclaration,
+                        directory: (session.artifactStore ?? store).artifactDirectory)
+                } else {
+                    // A directory-only legacy grant has no installation to impersonate.
+                    submission = try LegacyImageFolder.input(frozenInput)
+                }
+                try Task.checkCancellation()
+                await admit(id: id, model: reference, input: submission,
                             loadingSelection: frozenInput.loadingStrategy == .ssdLayered ? nil : .automatic,
                             documentID: documentID, savedDraft: savedDraft, store: store, session: session,
                             imageReferenceAssetID: referenceID)
@@ -1295,7 +1306,7 @@ public final class ProjectSession {
         guard let store, !isChangingProject, !closePending,
               let asset = manifest?.assets.first(where: { $0.id == assetID }),
               let job = manifest?.jobs.first(where: { $0.id == asset.jobID }),
-              case .image(let image) = job.request.input else { return }
+              case .image(let image)? = try? job.request.documentInput() else { return }
         guard image.steps == imageCapability.steps, image.guidanceScale == imageCapability.guidanceScale else {
             reportIssue(DIssue(code: "state.notice.recipeStepsMismatch", arguments: ["steps": String(image.steps), "guidance": String(image.guidanceScale), "currentSteps": String(imageCapability.steps), "currentGuidance": String(imageCapability.guidanceScale)]))
             return

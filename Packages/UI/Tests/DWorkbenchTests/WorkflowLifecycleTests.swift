@@ -101,8 +101,9 @@ actor WorkflowFixtureEngine: InferenceEngine {
         switch request.input {
         case .text:
             outputs = [.textDelta("清晨的花园 👩🏽‍🎨 e\u{301}")]; result = .init(metadata: ["fixture":"CPU", "stopReason":textStop])
-        case .image(let input):
-            let images = requests.filter { if case .image = $0.input { true } else { false } }
+        case .image, .declared:
+            let input = try #require(try request.input.frozenImage())
+            let images = requests.filter { $0.input.capability == .imageGeneration }
             if failSecondImage && images.count == 2 { throw DIssue("controlled candidate failure") }
             let folder = directory.appendingPathComponent(request.id.uuidString + "-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -727,29 +728,31 @@ extension WorkflowLifecycleTests {
         }
     }
 
-    func imageRepairFixture(count: Int, resolveGate: WorkflowSubmitGate? = nil) async throws -> ImageRepairFixture {
+    func imageRepairFixture(count: Int, installed: Bool = false, resolveGate: WorkflowSubmitGate? = nil) async throws -> ImageRepairFixture {
         let (root, source, engine, original) = try await fixture()
         try await original.close()
         let destination = try await ProjectStore.create(at: root.appendingPathComponent("image-recovery.dproject"), name: "image recovery")
         let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
             validateModel: { _ in }, imageCapability: .scalableKlein4B).borrowed(artifactStore: source)
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+        let testIdentity = installed ? Self.installedImageIdentity : "image:frozen"
         let probe = ImageRepairProbe()
         let service = WorkflowServices(store: destination, session: session,
             installationBookmark: { _ in probe.selected }) { kind, identity in
             probe.resolutions += 1
-            #expect(kind == .image && identity == "image:frozen")
+            #expect(kind == .image && identity == testIdentity)
             if let resolveGate { await resolveGate.wait() }
             guard probe.modelAvailable else { throw DIssue("controlled image model unavailable") }
-            return .init(identity: identity, reference: .init(directory: root, revision: "fixture", installationID: probe.executable),
-                backendID: "fixture.image", installationID: probe.selected,
+            return .init(identity: identity, reference: .init(directory: root, revision: installed ? spec.executionRevision : "fixture", installationID: probe.executable),
+                backendID: installed ? spec.engine.id : "fixture.image", installationID: probe.selected,
                 imageRecipe: .klein(capability: .scalableKlein4B), release: { probe.releases += 1 })
         }
         let c = WorkflowController(services: service); await c.load()
         c.addBlankGraph(name: "Image repair")
         c.addNode(operationID: "d.image.generate")
         let node = try #require(c.selectedNodeID)
-        c.setParameter(nodeID: node, key: "modelID", value: .text("image:frozen"))
+        c.setParameter(nodeID: node, key: "modelID", value: .text(testIdentity))
         c.setParameter(nodeID: node, key: "promptText", value: .text("frozen image prompt"))
         c.setParameter(nodeID: node, key: "count", value: .integer(count))
         return .init(root: root, source: source, destination: destination, engine: engine, controller: c, probe: probe, nodeID: node)
@@ -968,5 +971,11 @@ extension WorkflowLifecycleTests {
         #expect(run.steps[0].node == saved.runs[0].steps[0].node)
         #expect(await engine.requests.isEmpty)
         try await cold.close(); try await store.close()
+    }
+}
+
+extension WorkflowLifecycleTests {
+    static var installedImageIdentity: String {
+        "image:" + DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" }!.workflowRevision
     }
 }

@@ -1,4 +1,5 @@
 """Signed d-engine/1 provider for the pinned CustomVoice recipe."""
+import gc
 import hashlib
 import json
 import os
@@ -115,6 +116,12 @@ def publish(target, raw):
     finally:
         os.close(parent)
     return target / "job/output.wav"
+
+
+def release():
+    # CPU tensors are request-local. Drop reference cycles before the host
+    # publishes its terminal packet; never initialize a device for cleanup.
+    gc.collect()
 
 
 def run(declaration, payload, emit):

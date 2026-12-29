@@ -803,8 +803,7 @@ extension ModelCatalogEntry {
     /// Actual local preparation rechecks its source and write budget.
     public var additionalPreparationBytes: UInt64? {
         if let profile = ModelVideoPreparation.profile(for: self),
-           let marker = try? JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
-               "profile": profile, "modelRevision": revision], options: [.sortedKeys]) {
+           let marker = try? ModelVideoPreparation.marker(profile: profile, revision: revision) {
             let (bytes, overflow) = totalBytes.addingReportingOverflow(UInt64(marker.count))
             return overflow ? nil : bytes
         }

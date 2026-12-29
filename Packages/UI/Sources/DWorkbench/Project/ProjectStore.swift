@@ -193,7 +193,7 @@ extension ProjectFiles {
         }
         for job in value.jobs {
             if job.imageReferenceAssetID != nil {
-                guard case .image = job.request.input else {
+                guard job.request.input.capability == .imageGeneration else {
                     throw ProjectStoreError.invalidProject("非图像任务不能包含参考图来源。", presentationCode: "project.failure.nonImageJobHasReferences")
                 }
             }
@@ -207,7 +207,7 @@ extension ProjectFiles {
             guard let document = value.documents.first(where: { $0.id == job.documentID }) else {
                 throw ProjectStoreError.invalidProject("任务缺少文档。", presentationCode: "project.failure.jobDocumentMissing")
             }
-            switch job.request.input {
+            switch try job.request.documentInput() {
             case .pitch, .declared:
                 let request = try job.request.documentAnalysis()
                 guard value.schemaVersion >= 12, let draft = document.audioDraft, document.kind == .audio,
@@ -401,7 +401,7 @@ extension ProjectFiles {
                 guard asset.jobID != nil, parts.count == 3, parts[0] == "Tasks",
                       taskOwner(parts[1]) == asset.jobID, parts[2] == "image.png",
                       asset.mediaType == "image/png",
-                      asset.jobID.flatMap({ jobs[$0] }).map({ if case .image = $0.request.input { true } else { false } }) == true else {
+                      asset.jobID.flatMap({ jobs[$0] })?.request.input.capability == .imageGeneration else {
                     throw ProjectStoreError.unsafePath(asset.relativePath)
                 }
             }
@@ -572,7 +572,7 @@ extension ProjectStore {
         try request.validate()
         let index = try documentIndex(documentID ?? manifest.activeDocumentID)
         let document = manifest.documents[index]
-        switch request.input {
+        switch try request.documentInput(directory: (artifactOwner ?? self).artifactDirectory) {
         case .pitch, .declared:
             let pitch = try request.documentAnalysis(directory: (artifactOwner ?? self).artifactDirectory)
             guard document.kind == .audio, let draft = document.audioDraft,

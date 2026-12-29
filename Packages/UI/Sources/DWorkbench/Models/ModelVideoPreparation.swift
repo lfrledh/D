@@ -9,6 +9,11 @@ enum ModelVideoPreparation {
         return model.executionNamespace
     }
 
+    static func marker(profile: String, revision: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "profile": profile,
+                                                   "modelRevision": revision], options: [.sortedKeys])
+    }
+
     static func requiredFiles(in directory: ModelDirectory, entry: ModelCatalogEntry) throws -> [ModelFile] {
         guard let profile = profile(for: entry) else { throw ModelLibraryError.invalidCatalog("Unsupported prepared model recipe.", presentationCode: "model.failure.preparedRecipeUnsupported") }
         let marker = "D-VIDEO-PACK.json", data = try directory.read("D-VIDEO-PACK.json", maximum: 65536)
@@ -42,7 +47,6 @@ enum ModelVideoPreparation {
         guard mkdirat(parent.descriptor, stageName, 0o700) == 0 else { throw ModelDirectory.failure("创建执行包暂存目录", presentationCode: "model.fileFailure.createPreparedStaging") }
         let stage = try parent.child(stageName)
         var ownedFiles: [String: ModelFileIdentity] = [:]
-        var published = false
         var completed = false
         do {
             for (index, file) in entry.files.enumerated() {
@@ -65,8 +69,7 @@ enum ModelVideoPreparation {
             guard try stage.entries(expectedPaths: Set(verified.keys)) == verified else {
                 throw ModelLibraryError.integrity("校验后执行包文件已改变；未发布。", presentationCode: "model.failure.preparedFilesChangedAfterValidation")
             }
-            let descriptor = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
-                "profile": profile, "modelRevision": entry.revision], options: [.sortedKeys])
+            let descriptor = try marker(profile: profile, revision: entry.revision)
             try stage.atomicWrite(descriptor, to: "D-VIDEO-PACK.json", replace: false)
             written(UInt64(descriptor.count))
             ownedFiles["D-VIDEO-PACK.json"] = try stage.fileIdentity("D-VIDEO-PACK.json")
@@ -78,27 +81,13 @@ enum ModelVideoPreparation {
             // A complete pack may already be referenced by the caller publication journal.
             // Retain it across later cancellation, journal errors or exclusive rename failure.
             completed = true
-            try source.validateLocation(); try parent.validateLocation(); try stage.validateLocation()
-            try Task.checkCancellation()
-            try beforePublish(stage, publishedFiles)
-            guard DFileIO.publish(parent.descriptor, stageName, parent.descriptor, name) else {
-                throw ModelDirectory.failure("发布执行包", presentationCode: "model.fileFailure.publishPreparedPackage")
-            }
-            published = true
-            guard fsync(parent.descriptor) == 0 else {
-                throw ModelLibraryError.storage("执行包已发布，但目录同步失败；文件保留在 \(parent.url.appendingPathComponent(name).path)。", presentationCode: "model.failure.preparedDirectorySyncFailed", arguments: ["path": String(describing: parent.url.appendingPathComponent(name).path)])
-            }
-            let published = try parent.child(name)
-            guard published.identity.sameNode(stage.identity),
-                  try published.entries(expectedPaths: Set(publishedFiles.keys)) == publishedFiles else {
-                throw ModelLibraryError.integrity("发布后的执行包身份改变；保留文件但拒绝登记。", presentationCode: "model.failure.preparedIdentityChangedAfterPublication")
-            }
-            return published.url
+            return try parent.publishVerifiedPackage(stage, as: name, source: source, original: before, files: publishedFiles,
+                changedCode: "model.failure.preparedIdentityChangedAfterPublication", writeIntent: beforePublish)
         } catch is CancellationError {
-            if !published && !completed { _ = discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) }
+            if !completed { _ = discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) }
             throw CancellationError()
         } catch {
-            if !published && !completed, discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) { throw error }
+            if !completed, discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) { throw error }
             // Unknown/replaced leaves and already published output stay protected.
             throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: DIssue.causeArguments(for: error).merging(["path": stage.url.path]) { _, value in value })
         }

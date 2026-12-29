@@ -686,7 +686,8 @@ extension WorkflowLifecycleTests {
         #expect(c.runs.last?.status == .completed && allocations == 1)
         let requests = await engine.requests
         #expect(requests.count == 2)
-        #expect(requests.allSatisfy { if case .image(let value) = $0.input { value.seed == 42 } else { false } })
+        let frozenSeeds = try requests.map { try $0.input.frozenImage()?.seed }
+        #expect(frozenSeeds.allSatisfy { $0 == 42 })
         #expect(c.graph?.nodes.first?.parameters["seed"] == .text("unfinished"))
         try await c.close(); let saved = try #require(try await store.workflowState().archive); try await store.close()
         let cold = try await ProjectStore.open(at: store.rootURL)

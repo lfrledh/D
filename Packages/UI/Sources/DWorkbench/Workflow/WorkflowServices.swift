@@ -268,16 +268,8 @@ import Foundation
                 throw DIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
-            if let original, case .image(let image) = original.input {
-                let p = node.parameters
-                let budget = try WorkflowLanguageMessageForm.memoryBudgetBytes(p)
-                guard let recipe = binding.imageRecipe, original.memoryBudgetBytes == budget,
-                      original.loadingSelection == (p["loadingStrategy"]?.string == "automatic" ? .automatic : nil),
-                      let prompt = p["promptText"]?.string, let seed = p["seed"]?.string.flatMap(UInt64.init),
-                      try recipe.request(node: node, prompt: prompt, seed: seed,
-                                         references: image.resolvedReferences()) == image else {
-                    throw QuickRecipeFailure.incompleteParameters
-                }
+            if let original, original.input.capability == .imageGeneration {
+                try binding.checkFrozenImage(original, node: node)
             }
             try binding.imageRecipe?.preflight(node: node, hasReference: hasReference)
             if let capability = binding.imageRecipe?.capability, WorkflowModelRoutes.isImage(node.operationID) {
@@ -1315,7 +1307,8 @@ import Foundation
                         autoFit: autoFit, quick: quick)
                     guard let recipe = binding.imageRecipe else { throw DIssue(code: "workflow.issue.imageRecipeMissing") }
                     let input = try recipe.request(node: context.node, prompt: prompt, seed: UInt64(old.seed)!, references: prepared.inputs)
-                    let request = try InferenceRequest.freeze(id: attempt, model: binding.reference, input: .image(input),
+                    let frozen = try binding.imageInput(input, directory: (session.artifactStore ?? store).artifactDirectory)
+                    let request = try InferenceRequest.freeze(id: attempt, model: binding.reference, input: frozen,
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
                         loadingSelection: p["loadingStrategy"]?.string == "automatic" ? .automatic : nil)
                     try checkCancellation()
@@ -1358,7 +1351,7 @@ import Foundation
                         ["backend": binding.backendID, "modelIdentity": binding.identity]) { _, actual in actual }
                     pending[attempt] = Publication(id: UUID(), data: data, mediaType: "image/png", metadata: metadata,
                         parents: parents, request: request,
-                        details: details.merging(ImageReferenceFit.record(prepared.fits)) { _, actual in actual })
+                        details: details.merging(ImageReferenceFit.record(prepared.fits)) { _, actual in actual }, taskName: input.prompt)
                     imageCandidateParents[attempt] = context.stepID
                 }
                 let asset = try await publish(itemContext)

@@ -44,7 +44,7 @@ struct WorkflowMediaStoreTests {
             from: Data(contentsOf: URL(fileURLWithPath: try #require(env["D_TEST_REAL_IMAGE_REQUEST"]))))
         let result = try JSONDecoder().decode(InferenceResult.self,
             from: Data(contentsOf: URL(fileURLWithPath: try #require(env["D_TEST_REAL_IMAGE_RESULT"]))))
-        guard case .image(let image) = request.input else { throw DIssue("Expected the original image request") }
+        guard let image = try request.input.frozenImage() else { throw DIssue("Expected the original image request") }
         try #require(result.artifacts.count == 1)
         let source = try #require(result.artifacts.first)
         try #require(source.mediaType == "image/png")

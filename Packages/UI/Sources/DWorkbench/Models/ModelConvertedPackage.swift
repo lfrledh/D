@@ -8,21 +8,14 @@ import Foundation
 /// execution package. Its trusted inspector owns the format, never the writes.
 enum ModelConvertedPackage {
     static func applies(_ entry: ModelCatalogEntry) -> Bool {
-        entry.installationDeclaration?.preparation.contains { $0.residency == nil } == true
+        ModelPreparationPlan(entry).hasConversion
     }
 
     static func inspector(for entry: ModelCatalogEntry) throws -> any ExecutionPackInspection.Type {
-        let spec = entry.installationDeclaration
-        let steps = spec?.preparation.filter { $0.residency == nil } ?? []
-        guard steps.count == 1, let step = steps.first, step.engine == spec?.engine.id,
-              entry.preparation == .required else {
+        guard entry.preparation == .required else {
             throw ModelLibraryError.invalidCatalog("Invalid package recipe.", presentationCode: "model.failure.preparedLocalRecipeMismatch")
         }
-        let matches = SignedInspections.all.filter { key, implementation in
-            key == step.engine && implementation.engine == key && implementation.converter == step.converter &&
-                implementation.version == step.version
-        }
-        guard matches.count == 1, let inspector = matches.first?.1 as? any ExecutionPackInspection.Type,
+        guard let inspector = try ModelPreparationPlan(entry).inspector(for: nil) as? any ExecutionPackInspection.Type,
               try ModelDirectory.parts(inspector.marker).count == 1,
               inspector.stagePrefix.hasPrefix(".d-"), inspector.stagePrefix.utf8.count <= 219,
               try ModelDirectory.parts(inspector.stagePrefix).count == 1 else {
@@ -89,14 +82,8 @@ enum ModelConvertedPackage {
                 ModelRequiredTree(files: try source.entries(expectedPaths: requiredPaths), directories: [:])
             guard after == before,
                   try stage.entries(expectedPaths: Set(verified.keys)) == verified else { throw ModelLibraryError.integrity("Source or execution package changed during preparation.", presentationCode: "model.failure.preparedFilesChangedBeforePublication") }
-            try source.validateLocation(); try parent.validateLocation(); try stage.validateLocation()
-            try Task.checkCancellation()
-            try beforePublish(stage, verified)
-            guard DFileIO.publish(parent.descriptor, stageName, parent.descriptor, name) else { throw ModelDirectory.failure("Publish execution package", presentationCode: "model.fileFailure.publishPreparedPackage") }
-            guard fsync(parent.descriptor) == 0 else { throw ModelLibraryError.storage("The package was published but sync failed.", presentationCode: "model.failure.preparedDirectorySyncFailed", arguments: ["path": parent.url.appendingPathComponent(name).path]) }
-            let published = try parent.child(name)
-            guard published.identity.sameNode(stage.identity), try published.entries(expectedPaths: Set(verified.keys)) == verified else { throw ModelLibraryError.integrity("发布后身份改变，保留文件但拒绝登记。", presentationCode: "model.failure.publishedIdentityChanged") }
-            return published.url
+            return try parent.publishVerifiedPackage(stage, as: name, source: source, original: before, files: verified,
+                changedCode: "model.failure.publishedIdentityChanged", writeIntent: beforePublish)
         } catch is CancellationError { throw CancellationError() }
         catch {
             if case .resourceCleanupUnconfirmed = error as? InferenceFailure { throw error }

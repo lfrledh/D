@@ -537,7 +537,7 @@ public actor ProjectStore {
               let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
               width > 0, height > 0, width <= 32_768, height <= 32_768,
               width * height <= 100_000_000 else { throw ProjectStoreError.invalidImage(relative) }
-        if case .image(let request) = job.request.input {
+        if case .image(let request) = try job.request.documentInput() {
             guard width == request.width, height == request.height else { throw ProjectStoreError.invalidImage(relative) }
         }
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
