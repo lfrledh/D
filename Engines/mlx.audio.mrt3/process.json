@@ -1,0 +1,27 @@
+{
+  "factory": "AccompanimentEngine",
+  "kind": "accompaniment",
+  "script": "provider/accompany.py",
+  "dependencies": [
+    "provider/d_mrt3_export.py",
+    "provider/d_mrt2_export.py",
+    "provider/d_audio_contract.py",
+    "provider/d_audio_process.py"
+  ],
+  "workspaceBytes": 4294967296,
+  "configuration": {
+    "sampleRate": 48000,
+    "maxSourceSeconds": 120
+  },
+  "input": {
+    "maxPromptBytes": 4096,
+    "maxSeconds": 120,
+    "allowed": {
+      "role": [
+        "bass",
+        "drums",
+        "other"
+      ]
+    }
+  }
+}

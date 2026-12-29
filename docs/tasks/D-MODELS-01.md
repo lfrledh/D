@@ -63,3 +63,8 @@
 - 使用 `8f55c017` 的配置、索引和模板，没有下载七个权重分片。索引记张量字节 32,154,633,936（29.95 GiB），还需激活、缓存和工作空间，不能据此断言分层运行的下限。当前设备 16 GiB，默认进程预算 12 GiB，未启用或替换任何对话型号。
 - `Engines/mlx.text/Comparisons/HyperConnection/` 为独立数值对照，不注册为可执行模型。以 [Transformers 固定源码](https://github.com/huggingface/transformers/blob/6368664fd8ed7853c222ca878bb3210842a905a2/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1511-L1539) 的归一化和四流混合为参照，校验源码、配置与索引摘要，仅读对应两类。运行 `python3.12 compare.py /path/to/modeling_qwen4_moe.py /path/to/config-folder`。固定种子 42，宽度 512、秩 64、四路，输入长度 1/5/17，仿射 4 位组长 64 的两层投影对同一组反量化值，FP32 可选注入。六组最大绝对差 4.17233e-7（atol/rtol 1e-5），原输入残差逐值相同。证据 `q4-fetch.log`、`q4mix1.log`、`q4mix2.log` 两次同值。
 - 未验整层和整网。现有索引能对应末端混合的七个键，逐层的注入投影与上游同名权重对不上，还需要核实布局。未把部分对照当成能生成、能签名或已支持。无公共代码改动。
+
+### 子进程共用装配复验
+
+- 伴奏改由 1.0 已有的签名宿主按 `process.json` 登记，保留专属音轨校验和导出图。系统 Python 缺少 NumPy，改用既有独立引擎目录后 `s20-mrt-unit2/3` 合计 3 项通过。复跑 `m3-host2`，相同首段参考 WAV 1,536,292 B、SHA-256 `2b06dcc5fe814e9f05f467247338bb0893e93b1ab4935c8e0c85847bbe4a65ba` 未变，三段编码 101、116、134 行，各 8 通道，无差异。宿主独立试验，不是应用随包验收。
+- 创作程序的 9 个既有存储标识存回兼容表。资料库无需运行工作流工厂即可解释旧编码。架构检查 `zonos-g1` 检出 DWorkbench 双向引用 2 → 3，`zonos-g2` 恢复到 2，没调高基线。
