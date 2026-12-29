@@ -343,7 +343,8 @@ extension ChatController {
     public func declineMedia(_ shown: ChatMediaGeneration, sessionID: UUID) async throws {
         guard mediaPolicy.begin(shown.sourceAttemptID, session: sessionID, automatic: false) else { return }
         defer { mediaPolicy.finish(shown.sourceAttemptID) }
-        guard let fresh = try await mediaProposal(shown.sourceAttemptID, sessionID: sessionID), fresh == shown,
+        guard let fresh = try await declinableProposal(shown.sourceAttemptID, sessionID: sessionID),
+              fresh == shown, fresh.prompt.utf8.elementsEqual(shown.prompt.utf8),
               !isBusy else { throw DIssue(code: "chat.error.invalidToolRecord") }
         let index = try index(sessionID)
         var row = ChatToolActivity(request: .generate(fresh))

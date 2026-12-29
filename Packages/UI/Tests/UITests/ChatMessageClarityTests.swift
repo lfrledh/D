@@ -1,6 +1,6 @@
 import AppKit
 import DInference
-import DWorkbench
+@testable import DWorkbench
 import SwiftUI
 import Testing
 @testable import UI
@@ -207,6 +207,50 @@ struct ChatMessageClarityTests {
         s.messages = [user, m]; s.attempts = [a]; s.selectedLeafID = m.id
         return (s, m, a)
     }
+    @Test func mediaProposalNoticesRequireValidReceipt() throws {
+        let (_, message, base) = fixture()
+        let offer = ChatMediaOffer(task: .image, operationID: "fixture.image",
+            identity: "image:fixture", installation: ModelID(), function: "propose_image")
+        var node = base.node
+        node.parameters["toolsJSON"] = .text(try ChatMediaOffer.merge([offer], into: "", capacity: 1).0)
+        var a = ChatAttempt(id: base.id, sessionID: base.sessionID,
+            userMessageID: base.userMessageID, assistantMessageID: message.id,
+            node: node, messagesJSON: "[]", inputs: [:], systemPrompt: "", status: .partial)
+        a.mediaOffers = [offer]
+        a.output = .init(projectID: UUID(), assetID: UUID(), kind: .text,
+                         sha256: String(repeating: "a", count: 64))
+        let request = InferenceRequest(id: a.id,
+            model: .init(directory: URL(fileURLWithPath: "/fixture")),
+            input: .text(.init(prompt: "q")))
+        var record = InferenceExecutionRecord(request: request,
+            backend: .init(id: "fixture", version: "1", capabilities: [.textGeneration]),
+            budget: 1024)
+        record.executionStarted = true
+        record.state = .completed
+        a.executionRecords = [record]
+        a.languageEnd = .init(.completed)
+        a.rawText = "raw"
+        for (name, prompt, valid) in [(offer.function, "cloud", true),
+                                      ("lookup", "cloud", false), (offer.function, " ", false)] {
+            a.response = .init(rawText: a.rawText, toolCalls: [
+                .init(id: "call", name: name, arguments: ["prompt": .string(prompt)])
+            ], finishReason: .toolCalls)
+            #expect(a.proposedMediaGeneration == valid)
+            #expect(ChatMessageNotices.keys(attempt: a, edited: false, pendingSave: true).contains("notSaved"))
+            #expect(ChatMessageNotices.finishKey(a) == (valid
+                ? "chat.requestField.response.responseToolCalls" : "chat.finish.toolCalls"))
+            let keys = ChatMessageNotices.keys(attempt: a, edited: false, pendingSave: false)
+            #expect(keys.contains("toolsUnexecuted") == !valid)
+            let empty = keys.contains("emptyBody") ||
+                ChatMessageNotices.answerNotice(a)?.emptyAnswer == true
+            #expect(empty == !valid)
+            #expect(keys.contains("partial") == !valid)
+            #expect(!a.permitsAnswerUse)
+        }
+        #expect(ChatMessageContent.answerText(message: message, attempt: base,
+            selectedAnswer: nil) == "answer")
+    }
+
     @Test(arguments: [ChatAttempt.Status.saving, .partial])
     func stoppedThinkingUsesOneSelectableHostAndNoAnswer(_ state: ChatAttempt.Status) async throws {
         let (_, message, original) = fixture()

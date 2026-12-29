@@ -728,25 +728,20 @@ extension ProjectSession {
         let initial = await library.snapshot()
         guard current() else { return [] }
         let offered = offers(in: initial)
-        guard !offered.isEmpty else { return [] }
-        // Check all copies of a proposed identity. An unmounted sibling can
-        // return during the check, invalidating an implicit unique choice.
-        let identities = Set(offered.map(\.identity))
-        let catalogIDs = Set(initial.catalog.filter { $0.workflowIdentity.map(identities.contains) == true }.map(\.id))
-        func relevant(_ snapshot: ModelLibrarySnapshot) -> Set<ModelID> {
-            Set(snapshot.resources.compactMap { resource in
-                let record = resource.record
-                guard catalogIDs.contains(record.catalogID), record.registrationState == .registered,
-                      record.state == .installed, resource.control.fileState == .verified else { return nil }
-                return record.id
-            })
-        }
-        let ids = relevant(initial)
-        guard ids.isSuperset(of: offered.map(\.installation)) else { return [] }
+        let ids = ChatMediaOffer.refreshIDs(in: initial)
+        guard !ids.isEmpty else { return [] }
+        let keys = Set(initial.catalog.compactMap(\.workflowIdentity))
+        var preferences: [String: ModelID] = [:]
+        for key in keys { preferences[key] = try? bookmarks.installation(for: key) }
+        // Recheck mounted files before treating yesterday's unavailability as final.
         let checked = await library.checkAvailability(ids: ids)
         guard current(), checked.connectedRootID == initial.connectedRootID,
-              relevant(checked) == ids, checked.revision >= modelAvailabilityRevision else { return [] }
-        let matched = offers(in: checked).filter(offered.contains)
+              ChatMediaOffer.refreshIDs(in: checked) == ids,
+              checked.revision >= modelAvailabilityRevision else { return [] }
+        let matched = offers(in: checked).filter { candidate in
+            ids.contains(candidate.installation) && candidate.rechecked(from: initial, prior: offered,
+                preference: preferences[candidate.identity], current: try? bookmarks.installation(for: candidate.identity))
+        }
         guard !matched.isEmpty else { return [] }
         var proofs: [String: WorkflowModelReadiness.Receipt] = [:]
         for option in matched where proofs[option.identity] == nil {
@@ -758,10 +753,13 @@ extension ProjectSession {
         }
         guard current(), !proofs.isEmpty else { return [] }
         let latest = await library.checkAvailability(ids: ids)
-        guard current(), latest.connectedRootID == initial.connectedRootID, relevant(latest) == ids,
+        guard current(), latest.connectedRootID == initial.connectedRootID,
+              ChatMediaOffer.refreshIDs(in: latest) == ids,
               latest.revision >= max(checked.revision, modelAvailabilityRevision) else { return [] }
         return offers(in: latest).filter { offer in
-            matched.contains(offer) && proofs[offer.identity]?.matches(offer.installation, in: latest) == true
+            matched.contains(offer) &&
+            preferences[offer.identity] == (try? bookmarks.installation(for: offer.identity)) &&
+            proofs[offer.identity]?.matches(offer.installation, in: latest) == true
         }
     }
 

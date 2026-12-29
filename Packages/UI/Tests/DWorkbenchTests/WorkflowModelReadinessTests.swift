@@ -37,8 +37,58 @@ private actor ReadinessValidator {
     var pendingCount: Int { pending.count }
 }
 
+private extension ModelLibrary {
+    func simulateOffline(_ id: ModelID) {
+        mutate(id) { $0.record.availability = .unavailable }
+    }
+}
+
 @Suite(.serialized) @MainActor
 struct WorkflowModelReadinessTests {
+    /// With a real manifest, only the isolated registration changes, never the source directory.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_IMAGE_MODEL_DIR"] != nil))
+    func reconnectedMediaMustStillMatchPreference() async throws {
+        try await withColdFixture(indexed: true) { f in
+            let path = try #require(ProcessInfo.processInfo.environment["D_TEST_IMAGE_MODEL_DIR"])
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            let entry = try #require(ModelCatalog.entries().first { $0.id == ModelCatalog.flux2ID })
+            let id = try #require(entry.workflowIdentity)
+            let lib = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("offers"), catalog: [entry])
+            do {
+                let file = try await lib.registerExisting(at: url, catalogID: entry.id)
+                let prefs = WorkflowModelBookmarks(settings: f.settings)
+                try prefs.rememberInstallation(identity: id, id: file)
+                let owner = await ColdFixture(root: f.root, model: url, bytes: Data(), identity: id,
+                    library: lib, settings: f.settings, engine: f.engine, validator: f.validator).owner(at: "media")
+                await owner.enableProjectQuick()
+                let chat = try #require(owner.chat)
+                let sid = try chat.newSession()
+                await lib.simulateOffline(file)
+                let before = await lib.snapshot()
+                try #require(before.runnableResources(identity: id).isEmpty)
+                let offers = await owner.verifiedMediaOffers(sessionID: sid)
+                #expect(offers.map(\.installation) == [file])
+                WorkflowModelReadiness.invalidate(.init(library: ObjectIdentifier(lib), installation: file, identity: id))
+                await lib.simulateOffline(file)
+                await f.validator.arm(fail: false)
+                let pending = Task { await owner.verifiedMediaOffers(sessionID: sid) }
+                let end = ContinuousClock.now + .seconds(8)
+                while !(await f.validator.waiting), ContinuousClock.now < end { await Task.yield() }
+                let reached = await f.validator.waiting
+                do { try prefs.rememberInstallation(identity: id, id: ModelID()) }
+                catch { Issue.record("\(error)") }
+                await f.validator.unblock()
+                let rejected = await pending.value
+                #expect(reached && rejected.isEmpty)
+                #expect(await f.engine.submissions == 0)
+                let after = await lib.snapshot()
+                #expect(after.records.allSatisfy { $0.activeLeaseCount == 0 })
+                #expect(await owner.requestClose())
+            } catch { try? await lib.shutdown(); throw error }
+            try await lib.shutdown()
+        }
+    }
+
     @Test(arguments: [false, true])
     func sameStampDemandNeedsItsOwnValidation(invalidate: Bool) async throws {
         try await withColdFixture(indexed: true) { f in

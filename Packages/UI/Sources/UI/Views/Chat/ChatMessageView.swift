@@ -225,7 +225,9 @@ struct ChatMessageContent: View {
                 }
                 if !presentation.isUnseparatedRaw,
                    let calls = attempt.response?.toolCalls, !calls.isEmpty {
-                    DisclosureGroup(label("toolCalls", "工具调用声明 · 未执行")) {
+                    DisclosureGroup(attempt.proposedMediaGeneration
+                                    ? workflowText(language, "chat.requestField.response.responseToolCalls")
+                                    : label("toolCalls", "工具调用声明 · 未执行")) {
                         ForEach(calls, id: \.id) { call in
                             VStack(alignment: .leading) {
                                 Text(call.name).font(.subheadline.bold())

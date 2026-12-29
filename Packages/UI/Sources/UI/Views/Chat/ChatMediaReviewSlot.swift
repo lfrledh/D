@@ -17,7 +17,8 @@ struct ChatMediaReviewSlot: View {
     @State private var prompt: String?
     @State private var picked: String?
     @State private var unavailable = false
-    @State private var starting = false
+    @State private var confirmation: Task<Void, Never>?
+    @State private var declining = false
 
     private struct Key: Hashable {
         let id: UUID
@@ -79,31 +80,45 @@ struct ChatMediaReviewSlot: View {
                         }
                         .disabled(chat.isCancelling)
                     }
+                } else if activity.status == .cancelled &&
+                            (activity.issue == nil || activity.issueCode == "workflow.stepStatus.cancelled") {
+                    Text(workflowText(language, "chat.status.cancelled")).foregroundStyle(.workbenchDetail)
                 } else if let error = activity.issue {
                     Text(ChatErrorText.display(error, code: activity.issueCode,
                             arguments: activity.issueArguments ?? [:], language: language))
                         .foregroundStyle(.red)
-                } else if activity.status == .cancelled {
-                    Text(workflowText(language, "chat.status.cancelled")).foregroundStyle(.workbenchDetail)
                 }
             } else if key.check, let review, review.job.sourceAttemptID == attemptID {
-                card(review).disabled(starting)
+                if review.options.isEmpty {
+                    Text(workflowText(language, "chat.media.unavailable")).foregroundStyle(.workbenchDetail)
+                    Button(workflowText(language, "chat.media.decline")) { perform(review, decline: true) }
+                        .disabled(confirmation != nil)
+                } else {
+                    card(review).disabled(confirmation != nil)
+                }
+                if confirmation != nil && !declining {
+                    Button(workflowText(language, "chat.stop")) { confirmation?.cancel() }
+                        .disabled(confirmation?.isCancelled == true)
+                }
             } else if key.check && unavailable {
                 Text(workflowText(language, "chat.media.unavailable")).foregroundStyle(.workbenchDetail)
             }
         }
         .task(id: key) {
+            review = nil
+            unavailable = false
             guard key.check else { return }
             do {
-                let value = try await chat.mediaReview(attemptID, sessionID: sessionID)
+                let value = try await chat.mediaReview(attemptID, sessionID: sessionID, forDisplay: true)
                 guard !Task.isCancelled, canReview, key.stamp == chat.mediaPolicy.epoch else { return }
                 unavailable = value == nil
                 review = value
-                if let value, chat.mediaPolicy.automatic(attemptID, session: sessionID) {
+                if let value, !value.options.isEmpty, chat.mediaPolicy.automatic(attemptID, session: sessionID) {
                     perform(value, automatic: true)
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, key.stamp == chat.mediaPolicy.epoch, canReview else { return }
+                unavailable = true
                 issue(error)
             }
         }
@@ -157,19 +172,32 @@ struct ChatMediaReviewSlot: View {
     }
 
     private func perform(_ item: ChatMediaReview, decline: Bool = false, automatic: Bool = false) {
-        guard canReview, !starting, item.sessionID == sessionID, item.job.sourceAttemptID == attemptID else { return }
-        starting = true
-        Task { @MainActor in
-            defer { starting = false }
+        guard canReview, confirmation == nil, item.sessionID == sessionID, item.job.sourceAttemptID == attemptID else { return }
+        declining = decline
+        let stamp = chat.mediaPolicy.epoch
+        let selection = picked
+        let editedPrompt = prompt
+        confirmation = Task { @MainActor in
+            defer { confirmation = nil; declining = false }
+            guard !Task.isCancelled, canReview, stamp == chat.mediaPolicy.epoch else { return }
             do {
                 if decline { try await chat.declineMedia(item.job, sessionID: sessionID) }
                 else {
                     try await chat.confirmMedia(item.job, sessionID: sessionID,
-                        choice: automatic ? nil : picked, prompt: automatic ? nil : prompt, automatic: automatic)
+                        choice: automatic ? nil : selection, prompt: automatic ? nil : editedPrompt, automatic: automatic)
                 }
-                issue(nil)
+                if chat.selectedSession?.id == sessionID { issue(nil) }
             } catch is CancellationError { }
-              catch { issue(error) }
+              catch {
+                guard chat.selectedSession?.id == sessionID, !Task.isCancelled else { return }
+                issue(error)
+                if !decline, canReview, stamp == chat.mediaPolicy.epoch {
+                    let updated = try? await chat.mediaReview(attemptID, sessionID: sessionID, forDisplay: true)
+                    guard !Task.isCancelled, canReview, stamp == chat.mediaPolicy.epoch else { return }
+                    review = updated
+                    unavailable = updated == nil
+                }
+            }
         }
     }
 }

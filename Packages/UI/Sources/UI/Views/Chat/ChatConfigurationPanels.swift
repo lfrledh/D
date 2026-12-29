@@ -392,7 +392,8 @@ struct ChatComparisonPanel: View {
         }
     }
     private func status(_ attempt: ChatAttempt) -> String {
-        return workflowText(language, "chat.status." + attempt.status.rawValue)
+        return workflowText(language, attempt.proposedMediaGeneration
+            ? "chat.requestField.response.responseToolCalls" : "chat.status." + attempt.status.rawValue)
     }
     private func scalar(_ value: WorkflowScalar) -> String {
         switch value {

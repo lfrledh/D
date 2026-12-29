@@ -298,7 +298,7 @@ enum ChatMessageNotices {
     }
 
     static func action(_ attempt: ChatAttempt?, hasNotice: Bool) -> Action {
-        guard hasNotice, let attempt else { return .none }
+        guard let attempt, hasNotice || attempt.proposedMediaGeneration else { return .none }
         let showsIssue = attempt.languageEnd?.interrupted == true ||
             LowMemoryExecutionPresentation.nonExecutionCode(attempt.executionRecords) == nil
         return attempt.status == .failed || (showsIssue && genericFailure(attempt)) ? .failure : .details
@@ -308,12 +308,16 @@ enum ChatMessageNotices {
     /// A model's normal stop marker must not override a later execution failure.
     static func finishKey(_ attempt: ChatAttempt) -> String {
         if let end = attempt.languageEnd, end.interrupted { return end.noticeKey() }
+        if attempt.proposedMediaGeneration { return "chat.requestField.response.responseToolCalls" }
         if let reason = attempt.response?.finishReason { return "chat.finish." + reason.rawValue }
         return "chat.clarity.notRecorded"
     }
 
     static func answerNotice(_ attempt: ChatAttempt) -> PartialOutputPresentation.AnswerNotice? {
         guard attempt.status != .running else { return nil }
+        if attempt.proposedMediaGeneration, attempt.answerBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return nil
+        }
         let terminal = attempt.languageEnd ?? {
             switch attempt.status {
             case .cancelled: return WorkflowLanguageEnd(.stopped)
@@ -364,7 +368,10 @@ enum ChatMessageNotices {
             if revisionOrigin != .edited, presentation.isUnseparatedRaw { result.append(attempt.status == .running ? "preview" : "unparsed") }
             if attempt.status != .running, !showsEmptyNotice, revisionOrigin != .edited, !presentation.isUnseparatedRaw, presentation.text.isEmpty { result.append("emptyBody") }
             if presentation.formatReport?.status == .invalid { result.append("invalidFormat") }
-            if !(attempt.response?.toolCalls.isEmpty ?? true) { result.append("toolsUnexecuted") }
+            if attempt.proposedMediaGeneration {
+                // The review card owns its own execution state, even if no prose preceded the call.
+                result.removeAll { $0 == "partial" || $0 == "emptyBody" }
+            } else if !(attempt.response?.toolCalls.isEmpty ?? true) { result.append("toolsUnexecuted") }
             // A pressure stop publishes the kept text before offering the retry, so
             // only a save that failed may ask the user to save again.
             let waitsForRetry = attempt.status == .saving && attempt.languageEnd?.cause == .pressureStopped

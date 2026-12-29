@@ -171,6 +171,37 @@ extension ChatMediaOffer {
         return tools.maximum ?? 1
     }
 
+    /// Refresh candidates can include an unplugged drive. Returning a file ID here
+    /// never advertises a tool or grants permission to run.
+    @MainActor static func refreshIDs(in snapshot: ModelLibrarySnapshot) -> Set<ModelID> {
+        let catalogs = Set(snapshot.catalog.filter { entry in
+            guard let declaration = entry.availableDeclaration, declaration.commandOnly != true else { return false }
+            return declaration.tasks.contains {
+                [.image, .video, .music, .speech].contains($0.task) && $0.inputs[inputPort($0.task)] != nil
+            }
+        }.map(\.id))
+        return Set(snapshot.resources.compactMap { resource in
+            let record = resource.record
+            guard catalogs.contains(record.catalogID), record.registrationState == .registered,
+                  record.state == .installed, resource.control.fileState == .verified else { return nil }
+            return record.id
+        })
+    }
+
+    /// Do not replace a known eligible offer with the sibling that happened
+    /// to come online during validation. A missing first offer can recover only
+    /// through the same installation and unchanged explicit selection.
+    func rechecked(from initial: ModelLibrarySnapshot, prior: [Self],
+                   preference: ModelID?, current: ModelID?) -> Bool {
+        guard preference == current, current == nil || current == installation else { return false }
+        if let known = prior.first(where: { $0.identity == identity }) {
+            return self == known
+        }
+        return initial.resources.contains {
+            $0.record.id == installation && $0.record.availability != .available
+        }
+    }
+
     @MainActor static func available(in snapshot: ModelLibrarySnapshot,
         selection: (String, WorkflowModelKind) throws -> WorkflowModelBookmarks.Source?
     ) -> [Self] {

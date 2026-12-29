@@ -2,8 +2,14 @@ import Foundation
 import DInference
 
 extension ChatController {
-    /// Re-evaluate the published response and installation, never execute a decoded record.
-    public func mediaReview(_ id: UUID, sessionID: UUID) async throws -> ChatMediaReview? {
+    /// Declining still checks the saved proposal and current leaf, but needs no live installation.
+    func declinableProposal(_ id: UUID, sessionID: UUID) async throws -> ChatMediaGeneration? {
+        try await checkedMediaProposal(id, sessionID: sessionID, provider: nil)?.job
+    }
+
+    private func checkedMediaProposal(_ id: UUID, sessionID: UUID,
+        provider: (@MainActor (UUID) async -> [ChatMediaOffer])?) async throws
+        -> (job: ChatMediaGeneration, offered: [ChatMediaOffer], current: [ChatMediaOffer])? {
         try requireLoaded()
         let owner = state.sessions[try index(sessionID)]
         let epoch = mediaPolicy.epoch
@@ -14,7 +20,7 @@ extension ChatController {
               owner.messages.contains(where: { $0.id == source.assistantMessageID && $0.role == .assistant &&
                 $0.attemptID == id && $0.parentID == source.userMessageID && $0.importedSource == nil }),
               let offer = source.savedMediaProposal, let ref = source.output,
-              ref.projectID == projectIdentity, let provider = mediaOfferProvider,
+              ref.projectID == projectIdentity,
               !(owner.toolActivities ?? []).contains(where: { activity in
                   if case .generate(let request) = activity.request { return request.sourceAttemptID == id }
                   return false
@@ -25,7 +31,9 @@ extension ChatController {
               let record = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).record,
               record.reference == ref, record.stepID == id,
                   record.operationID == source.validationNode.operationID, record.storedRequest?.header.id == id else { return nil }
-        let current = await provider(sessionID)
+        let current: [ChatMediaOffer]
+        if let provider { current = await provider(sessionID) }
+        else { current = [] }
         try Task.checkCancellation()
         try requireLoaded()
         let active = state.sessions[try index(sessionID)]
@@ -33,9 +41,21 @@ extension ChatController {
               state.selectedSessionID == sessionID, !active.archived, active.contextChoices == owner.contextChoices,
               active.selectedLeafID == owner.selectedLeafID, !hasUnsavedResult(id),
               active.attempts.last(where: { $0.id == id }) == source, active.toolActivities == owner.toolActivities,
-              mediaPolicy.enabled, mediaPolicy.epoch == epoch, current.contains(offer.offer) else { return nil }
+              mediaPolicy.enabled, mediaPolicy.epoch == epoch else { return nil }
+        return (offer, source.mediaOffers ?? [], current)
+    }
+
+    /// Re-evaluate the published response and installation, never execute a decoded record.
+    public func mediaReview(_ id: UUID, sessionID: UUID, forDisplay: Bool = false) async throws -> ChatMediaReview? {
+        guard let provider = mediaOfferProvider,
+              let (offer, offered, current) = try await checkedMediaProposal(
+                id, sessionID: sessionID, provider: provider) else { return nil }
+        // Display can still offer dismissal. Never silently choose a different installation.
+        guard current.contains(offer.offer) else {
+            return forDisplay ? .init(sessionID: sessionID, job: offer, options: []) : nil
+        }
         let models = ModelCatalog.publicInventory
-        let options = (source.mediaOffers ?? []).compactMap { media -> ChatMediaReview.Option? in
+        let options = offered.compactMap { media -> ChatMediaReview.Option? in
             guard media.task == offer.offer.task, media.reference == offer.offer.reference,
                   current.contains(media),
                   let entry = models.first(where: { $0.workflowIdentity == media.identity &&

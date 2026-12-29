@@ -418,7 +418,9 @@ extension ChatWorkbenchView {
     }
 
     func ownsGeneration(_ id: UUID) -> Bool {
-        chat.canStopGeneration && (chat.activeSessionID == id || chat.preparingSendSessionID == id)
+        guard chat.canStopGeneration else { return false }
+        if chat.mediaRunID != nil { return chat.activeToolSessionID == id }
+        return chat.activeSessionID == id || chat.preparingSendSessionID == id
     }
 
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
@@ -623,7 +625,8 @@ extension ChatWorkbenchView {
         }
     }
     func status(_ attempt: ChatAttempt) -> String {
-        return workflowText(language, "chat.status." + attempt.status.rawValue)
+        return workflowText(language, attempt.proposedMediaGeneration
+            ? "chat.requestField.response.responseToolCalls" : "chat.status." + attempt.status.rawValue)
     }
     private func attachmentKind(_ kind: WorkflowDataKind) -> String {
         switch kind {

@@ -178,6 +178,21 @@ struct ChatSearchWiringTests {
         let job = try #require(try await chat.mediaProposal(a.id, sessionID: id))
         #expect(job.prompt == "snow cat" && job.references.isEmpty)
         await #expect(throws: DIssue.self) { try await chat.executeTool(.generate(job), sessionID: id) }
+        var release: CheckedContinuation<Void, Never>?
+        chat.mediaOfferProvider = { _ in
+            guard !Task.isCancelled else { return [] }
+            await withCheckedContinuation { release = $0 }
+            return [offer]
+        }
+        let parent = Task { try await chat.confirmMedia(job, sessionID: id) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while release == nil, ContinuousClock.now < deadline { await Task.yield() }
+        #expect(release != nil)
+        parent.cancel()
+        release?.resume()
+        await #expect(throws: CancellationError.self) { _ = try await parent.value }
+        #expect(chat.selectedSession?.toolActivities?.isEmpty != false)
+        #expect(await pictures.requests.isEmpty)
         let replacement = ChatMediaOffer(task: offer.task, operationID: offer.operationID,
             identity: offer.identity, installation: ModelID(), function: offer.function)
         chat.mediaOfferProvider = { _ in [replacement] }
@@ -188,8 +203,14 @@ struct ChatSearchWiringTests {
             await pictures.configure(action: { try await waitForTestCancellation(within: .seconds(30)) })
             let run = Task { try await chat.confirmMedia(job, sessionID: id) }
             try await waitForTestState(.seconds(10)) { await pictures.requests.count == 1 }
+            let current = try #require(chat.stopRequestID)
+            #expect(chat.mediaRunID == current && chat.activeToolSessionID == id)
+            #expect(!chat.requestStop(for: UUID()))
+            #expect(chat.requestStop(for: current))
+            #expect(!chat.requestStop(for: current))
             await chat.cancelTool()
             _ = await run.result
+            #expect(chat.mediaRunID == nil && chat.stopRequestID == nil && !chat.isCancelling)
             #expect(chat.selectedSession?.toolActivities?.last?.status == .cancelled)
             #expect(chat.selectedSession?.toolActivities?.last?.output == nil)
         } else {
@@ -250,7 +271,13 @@ struct ChatSearchWiringTests {
             await chat.waitForCompletion()
             let last = try #require(chat.selectedSession?.attempts.last)
             let skipped = try #require(try await chat.mediaProposal(last.id, sessionID: id))
-            try await chat.declineMedia(skipped, sessionID: id)
+            chat.mediaOfferProvider = { _ in [] }
+            let offline = try #require(try await chat.mediaReview(last.id, sessionID: id, forDisplay: true))
+            #expect(offline.options.isEmpty && offline.job == skipped)
+            #expect(try await chat.mediaReview(last.id, sessionID: id) == nil)
+            await #expect(throws: DIssue.self) { try await chat.confirmMedia(offline.job, sessionID: id) }
+            try await chat.declineMedia(offline.job, sessionID: id)
+            chat.mediaOfferProvider = { _ in [offer] }
             #expect(chat.selectedSession?.toolActivities?.last?.status == .cancelled)
             await #expect(throws: DIssue.self) { try await chat.confirmMedia(skipped, sessionID: id) }
             #expect(await pictures.requests.count == 2)
@@ -295,18 +322,33 @@ struct ChatSearchWiringTests {
                 totalBytes: image.totalBytes, error: nil, directory: nil, activeLeaseCount: 0)
         }
         let a = installed(), b = installed()
-        func choices(_ records: [ModelRecord], _ preference: ModelID?) -> [ChatMediaOffer] {
-            let snapshot = ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [image], records: records,
+        func snapshotOf(_ records: [ModelRecord]) -> ModelLibrarySnapshot {
+            ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [image], records: records,
                 downloadCredentialConnected: false, copyProgress: nil,
                 resources: records.map { .init(record: $0, control: .init(fileState: .verified, origin: .local)) })
+        }
+        func choices(_ records: [ModelRecord], _ preference: ModelID?) -> [ChatMediaOffer] {
+            let snapshot = snapshotOf(records)
+            #expect(ChatMediaOffer.refreshIDs(in: snapshot) == Set(records.map(\.id)))
             return ChatMediaOffer.available(in: snapshot) { _, _ in preference.map(WorkflowModelBookmarks.Source.selected) }
         }
+        var offline = a
+        offline.availability = .unavailable
+        #expect(choices([offline], a.id).isEmpty)
+        #expect(choices([offline, b], a.id).isEmpty)
+        #expect(choices([a], a.id).first?.installation == a.id)
         #expect(choices([], nil).isEmpty)
         #expect(choices([a, b], nil).isEmpty)
         #expect(choices([b], a.id).isEmpty)
         #expect(choices([a, b], b.id).first?.installation == b.id)
         let offer = try #require(choices([a], nil).first)
         #expect(offer.task == .image && offer.installation == a.id)
+        let stale = snapshotOf([offline, b])
+        #expect(offer.rechecked(from: stale, prior: [], preference: a.id, current: a.id))
+        #expect(!offer.rechecked(from: stale, prior: [], preference: b.id, current: a.id))
+        #expect(!offer.rechecked(from: stale, prior: choices([b], nil), preference: nil, current: nil))
+        #expect(!offer.rechecked(from: snapshotOf([b]), prior: [], preference: nil, current: nil))
+        #expect(!offer.rechecked(from: stale, prior: [offer], preference: nil, current: b.id))
         let (frozen, added) = try ChatMediaOffer.merge([offer], into: "", capacity: limit)
         #expect(added == [offer])
         #expect(try WorkflowLanguageMessageForm.tools(frozen) == [offer.definition])
