@@ -252,9 +252,9 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 |19|Qwen3.8 27B Q4|A 声明投影|
 |20|Small Music 既有路径|A 兼容引擎|
 |21|Small Music 节点|C S29，生成、变体和局部重绘，容器实播|
-|22|Medium 节点|C S19，真实生成、变体及重绘|
+|22|Medium 节点|S33 同包三功能、播放、取消、重开|
 |23|Small SFX 节点|C A9，准确来源需访问授权，未实跑|
-|24|歌声节点|C A10/11，CPU、MPS 和普通包改词改音|
+|24|歌声节点|S33 同包改词改音，CPU、MPS、导出和重开|
 
 ### S32 · 复查与空间
 
@@ -265,3 +265,10 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - 2026.12.29-2352，生产 586807a7108baf4879dd7553b870fe77c6b12eb3。实际操作仅使用独立 archqav586807a7。没装时运行被阻止，按直接使用原文件从舟选择 6.88 GB 完整包。变体未接声音时提示“先接一段声音”、开始按钮不可用。实图和 AX 在 run-20261229-arch-tail/review，前缀 rc05-586807a7-，后接 medium-plan-missing、medium-verified32、no-sound。
 - 生成 6 秒、8 步、种子 42 的钢琴与弦乐，通过容器保存到项目资产库，重新从资产库加到画布，接入原始音频做强度 0.65 的变体和 2–4 秒重绘。三次运行均已完成、已保存，按播放键读到位置 87024 / 79498 / 81379。事件流 113.854 / 108.359 / 83.038 秒，含读取等成本。实图 med-{gen,var,rep}-{ready,run,after,out} 和 medium-saved-library。
 - tests/native-rc05-586807a7/comparison.json 与按摘要命名的真实结果。项目存档 SHA-256 和每个音频核对通过，三份 WAV 各 2,116,844 字节、44.1 kHz 双声道 Float32，无非有限数。重绘分三个两秒区间与源比较，改变字节数 0、635813、0。未替用户判断听感。
+
+### S33 · 歌声、停止、失败和冷开
+
+- 同一 2352 普通 QA 从本机分别选声库和声码器，直接使用不可选，明确确认复制到独立测试库。新建歌声示例 CPU 6 秒，换成“春风吹过山间小路”并改音高后分别用 CPU 和 MPS 声码器各生成 8 秒。三条事件时间 29.863 / 35.514 / 31.693 秒。声码器之外不推断设备。44.1 kHz、单声道 Float32。将第二行读音改为 zzzz，提示缺读音，失败记录保留，修正后可运行。
+- 容器播放，存入项目资产库，从展开视图的歌声详情导出至独立空目录。歌声合成.wav 1,411,244 B，SHA-256 9072d2be7e400e248512e4fb729a01be799bb6aca68fedbddfd6269dfadba2a1 与 MPS 产物相同。实图 voice-{bank,both,target,library,example-out,error-record,tuned,tuned-cpu-out,mps-out,preview,inlibrary,exp5,exported}。
+- Medium 变体运行中点停止，显示正在停止，子进程结束后已停止、已保存，未增加未完成 WAV。另用独立 120 秒配置，需求 14,941,407,396 B 超过 12,884,901,888 B 预算，实际拒绝。证据 med-{stop-running,stopping,stop-result,budget-final}。
+- 正常退出后从同一路径冷开，原六份音频、各自参数、失败与取消记录仍在。歌声与停止前的 Medium 结果均重播，读到位置 53156、42807。图 cold-33、voicereopen、stopcold、stopreplay。tests/native-rc05-586807a7/{voice-final,beforecold,afterreopen}.json 及所列摘要 WAV，后两份逐字节相等。正常退出 QA，未启动桌面包。
