@@ -32,6 +32,7 @@ def reference(source):
 
 
 def compare(source, root):
+    mx.set_default_device(mx.cpu)
     expected_hashes = {
         "config.json": "437067504388d4462cf21df0ca2f9efea7109512146956791e0e3feeab4f50db",
         "model.safetensors.index.json": "4bad7e8963ea62c61c6ac3d0d09c8368fbdb61a73e12d995fb76a29ae6b5712d",
@@ -65,7 +66,18 @@ def compare(source, root):
         out_features, in_features = layer.weight.shape
         a = sample(out_features, in_features) / np.float32(in_features ** 0.5)
         weights = mx.quantize(mx.array(a), **q)
-        layer.weight.copy_(torch.from_numpy(np.array(mx.dequantize(*weights, **q))))
+        # Do not feed the implementation's own dequantized result to the reference.
+        words, scales, offsets = map(np.array, weights)
+        if (words.dtype != np.uint32 or words.shape != (out_features, in_features // 8)
+                or scales.shape != offsets.shape or scales.shape != (out_features, in_features // 64)):
+            raise ValueError("Unexpected 4-bit group layout")
+        shifts = 4 * np.arange(8, dtype=np.uint32)
+        codes = ((words[..., None] >> shifts) & 15).astype(np.float32)
+        codes = codes.reshape(out_features, -1, 64)
+        reference_w = (codes * scales[..., None] + offsets[..., None]).reshape(out_features, in_features)
+        np.testing.assert_allclose(np.array(mx.dequantize(*weights, **q)), reference_w,
+                                   atol=1e-5, rtol=1e-5, equal_nan=False)
+        layer.weight.copy_(torch.from_numpy(reference_w))
         return weights
 
     for combine in (False, True):
