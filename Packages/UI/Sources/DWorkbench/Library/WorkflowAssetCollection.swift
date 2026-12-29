@@ -106,10 +106,6 @@ public struct WorkflowAssetCollection: Codable, Sendable, Equatable {
     public init(legacyAssetIDs: Set<UUID>, legacyRuntimeKeys: Set<String>) {
         self.legacyAssetIDs = legacyAssetIDs; self.legacyRuntimeKeys = legacyRuntimeKeys
     }
-    public func contains(asset: ProjectAsset) -> Bool {
-        let key = "asset:" + asset.id.uuidString
-        return !excluded.contains(key) && (legacyAssetIDs.contains(asset.id) || asset.role == .original || included[key] != nil)
-    }
     public func contains(_ source: WorkflowLibrarySource) -> Bool {
         // One exact key per lookup. Runtime keys encode and hash the full source;
         // reuse it only within this call, never as a stale write-validation cache.
@@ -120,18 +116,6 @@ public struct WorkflowAssetCollection: Codable, Sendable, Equatable {
         case .asset(let reference): return legacyAssetIDs.contains(reference.assetID)
         case .runtime: return legacyRuntimeKeys.contains(key)
         }
-    }
-    public mutating func set(_ sources: [WorkflowLibrarySource], collected: Bool) throws {
-        guard sources.count <= 4096, Set(sources.map(\.key)).count == sources.count else {
-            throw DIssue("Invalid asset collection selection.", code: "container.issue.sourceUnavailable")
-        }
-        for source in sources {
-            retained[source.key] = source
-            if let existing = included[source.key], existing != source { throw DIssue("Asset identity changed before collection.", code: "container.issue.sourceUnavailable") }
-            if collected { included[source.key] = source; excluded.remove(source.key) }
-            else { included.removeValue(forKey: source.key); excluded.insert(source.key) }
-        }
-        guard retained.count <= ProjectStorageBudget.assets, included.count + excluded.count <= ProjectStorageBudget.assets else { throw DIssue("Asset collection size limit reached.", code: "container.issue.collectionLimit") }
     }
 }
 
@@ -220,11 +204,4 @@ extension WorkflowLibrarySource {
             return try ref.annotationIdentity(owner: owner, value: ref.resolve(in: runs)).storageKey
         }
     }
-}
-
-/// Transient drag payload. Originals are verified read tokens, never fabricated
-/// published references. They are registered only on the explicit drop command.
-public enum WorkflowLibraryDropItem: Codable, Sendable, Equatable {
-    case source(WorkflowLibrarySource)
-    case original(ProjectReadOnlyAsset)
 }
