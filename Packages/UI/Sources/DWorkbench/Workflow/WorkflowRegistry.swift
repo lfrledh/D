@@ -176,6 +176,41 @@ public struct WorkflowRegistry: Sendable {
     }
 
     public func validate(_ node: WorkflowNode) throws {
+        try validate(node, ordered: WorkflowModelRoutes.acceptsOrderedMessages(node.operationID))
+    }
+
+    // Read-only validators for signed, previously shipped chat declarations.
+    // A project cannot supply a schema or re-enable an unavailable operation.
+    private static let historicalChat = Result<[String: [String: WorkflowRegistry]], Error> {
+        let bundle = Bundle.module
+        guard let url = bundle.url(forResource: "archived-chat-declarations", withExtension: "json")
+        else { return [:] }
+        let specs = try JSONDecoder().decode([EngineDeclaration].self, from: Data(contentsOf: url))
+        var known = [String: [String: WorkflowRegistry]]()
+        for model in specs where model.commandOnly != true {
+            for schema in model.tasks {
+                let route = DeclaredModel(model: model, schema: schema)
+                guard route.chatReady else { continue }
+                guard known[route.id]?[route.identity] == nil else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
+                let op = try route.operation()
+                let readOnly = WorkflowOperation(definition: op.definition, validate: op.validate) { _, _ in
+                    throw DIssue(code: "model.availability.notInThisVersion")
+                }
+                known[route.id, default: [:]][route.identity] = try WorkflowRegistry(operations: [readOnly])
+            }
+        }
+        return known
+    }
+
+    static func validateHistoricalChat(_ node: WorkflowNode) throws {
+        guard let id = node.parameters["modelID"]?.string,
+              let validator = try historicalChat.get()[node.operationID]?[id] else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        try validator.validate(node, ordered: true)
+    }
+
+    private func validate(_ node: WorkflowNode, ordered: Bool) throws {
         guard let operation = operationsByID[node.operationID] else {
             throw DIssue(nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
         }
@@ -211,12 +246,12 @@ public struct WorkflowRegistry: Sendable {
                 if ["d.video.generate", "d.music.generate"].contains(node.operationID), field.id == "loadingStrategy" { continue }
                 if field.id == "memoryStrategySelection",
                    ExternalVideoExecutionProfile.allCases.contains(where: { "d.video." + $0.rawValue == node.operationID }) { continue }
-                if textModel == nil, WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
+                if textModel == nil, ordered,
                    WorkflowLanguageMessageForm.optionalFields.contains(field.id) { continue }
                 throw DIssue(nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
             }
             let orderedMessages = field.id == "messagesJSON" && definition.modelKind == .text &&
-                (textModel?.orderedMessages ?? WorkflowModelRoutes.acceptsOrderedMessages(node.operationID))
+                (textModel?.orderedMessages ?? ordered)
             try Self.validate(value, for: field, nodeID: node.id, orderedMessages: orderedMessages)
         }
         try operation.validate(node)

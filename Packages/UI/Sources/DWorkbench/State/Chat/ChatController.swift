@@ -1152,6 +1152,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try Task.checkCancellation()
         try requireLoaded()
         try Self.requireCurrentSupply(prepared.0)
+        try Self.validateDeclaredMedia(prepared.2, node: prepared.0)
         // A replay uses the immutable attempt, never the currently edited fields.
         guard replayedAttemptID != nil || !hasInvalidParameterText(sessionID: sessionID) else {
             throw DIssue(code: "chat.error.invalidAnswerSettings")

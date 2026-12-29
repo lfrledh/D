@@ -40,6 +40,7 @@ for task in ["text.generate","image.generate","video.generate","music.generate",
     output = {"format":"test"}
     if task == "text.generate":
         inputs = {"prompt":{"required":False},"messages":{"required":False,"maximum":128}}
+        inputs["images"] = {"required":False,"maximum":8}
         if os.environ.get("D_TEST_CHAT_NO_SEED") == "1":
             params.pop("seed")
         params.update(maximumPromptTokens=4096,maximumOutput=128)
@@ -70,6 +71,7 @@ for task in ["text.generate","image.generate","video.generate","music.generate",
 index = root / "UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.json"
 assert index.is_file() and index.resolve().is_relative_to(root.resolve())
 index.write_text(json.dumps(dict(engines=engines,models=rows)))
+index.with_name("archived-chat-declarations.json").write_text(json.dumps([rows[0]]))
 PY
 swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$root/modules" -I "$bin" -F "$bin" \
     "$(dirname "$0")/declared-workbench.swift" "$bin/libDWorkbench.a" "$runtime" \
@@ -77,6 +79,14 @@ swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$root/modules" -I "$bin" -
 for mode in create reopen; do
     HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" "$mode"
 done
+python3 - "$root/UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.json" <<'PYREV'
+import json,sys,pathlib
+p = pathlib.Path(sys.argv[1])
+index = json.loads(p.read_text())
+index['models'][0]['revision'] = 'c4' * 20
+p.write_text(json.dumps(index))
+PYREV
+HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" revised
 # Start a fresh process with no engines or models in this isolated resource.
 printf '{"models":[],"engines":[]}' > "$root/UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.json"
 HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" removed

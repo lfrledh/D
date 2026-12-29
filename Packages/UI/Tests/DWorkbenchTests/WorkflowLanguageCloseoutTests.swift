@@ -6,6 +6,14 @@ import Testing
 
 @Suite("VLM shared form and response closeout")
 struct WorkflowLanguageCloseoutTests {
+    @Test func orderedInputsCountRepeatedImageReferences() throws {
+        let parts = Array(repeating: #"{"type":"image","index":0}"#, count: 9).joined(separator: ",")
+        let messages = #"[{"role":"user","parts":[\#(parts)]}]"#
+        #expect(try WorkflowLanguageMessageForm.imageUses(messages, count: 1) == 9)
+        #expect(throws: DIssue.self) { try WorkflowLanguageMessageForm.imageUses(messages, count: 0) }
+        #expect(throws: DIssue.self) { try WorkflowLanguageMessageForm.imageUses(messages, count: 2) }
+    }
+
     @Test func declaredConversationBindsEachPictureAtItsOrderedPosition() throws {
         let json = """
         {"id":"fixture.ordered","repository":"fixture/ordered","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

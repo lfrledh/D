@@ -66,28 +66,7 @@ enum WorkflowLanguageMessageForm {
     private struct Part: Decodable { let type: String; let text: String?; let index: Int? }
     static func messages(_ json: String, images: [TextImageReference], videos: [TextVideoReference]) throws -> [TextMessage]? {
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let data = Data(json.utf8)
-        var remainingToolBytes = toolByteBudget
-        for object in try objects(data) {
-            try keys(object, allowed: ["role", "parts", "reasoningContent", "toolCalls", "toolCallID"])
-            if let parts = object["parts"] as? [[String: Any]] {
-                for part in parts { try keys(part, allowed: ["type", "text", "index"]) }
-            }
-            if let calls = object["toolCalls"] as? [[String: Any]] {
-                for call in calls { try keys(call, allowed: ["id", "name", "arguments", "validationError"]) }
-            }
-            // Bound embedded tool JSON before decoding recursive TextJSONValue arguments.
-            // Ordinary turns and assistant reasoning are not tool payloads.
-            if data.count > toolByteBudget {
-                if object["role"] as? String == "tool" {
-                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: object).count
-                } else if let calls = object["toolCalls"] as? [Any] {
-                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: calls).count
-                }
-                try checkToolBudget(remainingToolBytes)
-            }
-        }
-        let forms = try JSONDecoder().decode([Message].self, from: data)
+        let forms = try decodeForms(json)
         var usedImages = Set<Int>(), usedVideos = Set<Int>()
         let messages = try forms.map { message in
             let parts = try message.parts.map { part -> TextMessagePart in
@@ -112,6 +91,48 @@ enum WorkflowLanguageMessageForm {
         }
         return messages
     }
+    private static func decodeForms(_ json: String) throws -> [Message] {
+        let data = Data(json.utf8)
+        var remainingToolBytes = toolByteBudget
+        for object in try objects(data) {
+            try keys(object, allowed: ["role", "parts", "reasoningContent", "toolCalls", "toolCallID"])
+            if let parts = object["parts"] as? [[String: Any]] {
+                for part in parts { try keys(part, allowed: ["type", "text", "index"]) }
+            }
+            if let calls = object["toolCalls"] as? [[String: Any]] {
+                for call in calls { try keys(call, allowed: ["id", "name", "arguments", "validationError"]) }
+            }
+            // Bound embedded tool JSON before decoding recursive TextJSONValue arguments.
+            // Ordinary turns and assistant reasoning are not tool payloads.
+            if data.count > toolByteBudget {
+                if object["role"] as? String == "tool" {
+                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: object).count
+                } else if let calls = object["toolCalls"] as? [Any] {
+                    remainingToolBytes -= try JSONSerialization.data(withJSONObject: calls).count
+                }
+                try checkToolBudget(remainingToolBytes)
+            }
+        }
+        return try JSONDecoder().decode([Message].self, from: data)
+    }
+
+    // An archived turn may mention the same attachment index more than once.
+    // Charge each occurrence before reserving the draft or adding any attempts.
+    static func imageUses(_ json: String, count: Int) throws -> Int {
+        var total = 0, used = Set<Int>()
+        for message in try decodeForms(json) {
+            for part in message.parts where part.type == "image" {
+                guard part.text == nil, let i = part.index, (0..<count).contains(i) else {
+                    throw DIssue(code: "workflow.issue.imagePartIndex")
+                }
+                used.insert(i)
+                total += 1
+            }
+        }
+        guard used.count == count else { throw DIssue(code: "workflow.issue.messageUnusedMedia") }
+        return total
+    }
+
     static func tools(_ json: String) throws -> [TextToolDefinition]? {
         try checkToolBudget(toolByteBudget - json.utf8.count)
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

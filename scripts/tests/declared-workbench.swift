@@ -20,6 +20,7 @@ private actor ProbeEngine: ModelEngine {
     var releasedWithPins = 0
     var truncateOutput = false
     func truncate() { truncateOutput = true }
+    var imageHashes: [String] = []
     var wrongSize = false
     func wrongShape() { wrongSize = true }
     var block = false
@@ -64,6 +65,10 @@ private actor ProbeEngine: ModelEngine {
         if call.task == .text {
             if let messages = call.inputs["messages"] {
                 guard case .message(let last)? = messages.last, last.role == .user else { throw Failure("messages") }
+                imageHashes = last.parts.compactMap {
+                    if case .image(let ref) = $0 { return ref.contentSHA256 }
+                    return nil
+                }
             } else { try check(call.inputs["prompt"] == [.text("test")], "prompt") }
             try await emit(.textPartial(raw: "ab", reasoning: "a", text: "b"))
             return .init(textResponse: .init(rawText: "ab", reasoningText: "a", finalText: "b", finishReason: truncateOutput ? .length : .stop))
@@ -115,6 +120,22 @@ private actor ProbeEngine: ModelEngine {
 }
 
 @main private enum Probe {
+    @MainActor private static func verifyPhotos(_ state: ChatState, root: URL, store: ProjectStore) async throws {
+        let refs = try JSONDecoder().decode([WorkflowAssetReference].self, from: Data(contentsOf: root.appendingPathComponent("photos.json")))
+        let matches = state.sessions.filter { $0.draft == "keep" }
+        guard matches.count == 1, let s = matches.first, s.attachments.isEmpty,
+              s.attempts.count == 1, let a = s.attempts.first, a.status == .completed,
+              a.response?.finalText == "b", a.response?.reasoningText == "a",
+              refs.count == 8, Set(refs.map(\.sha256)).count == 8,
+              a.inputs["images"]?.datum?.assetReferences == refs,
+              s.messages.first(where: { $0.id == a.userMessageID })?.attachments.map(\.reference) == refs
+        else { throw Failure("photo draft or order lost") }
+        for ref in refs {
+            let bytes = try await store.workflowData(ref)
+            try check(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == ref.sha256, "missing original photo")
+        }
+    }
+
     static func main() async {
         do { try await test() }
         catch { print("FAIL", error); exit(1) }
@@ -131,6 +152,26 @@ private actor ProbeEngine: ModelEngine {
                 throw Failure("invalid model index accepted")
             } catch is Failure { throw Failure("invalid model index accepted") }
             catch { print("OK index unavailable, history remains readable") }
+            return
+        }
+        if CommandLine.arguments[3] == "revised" {
+            let store = try await ProjectStore.open(at: root.appendingPathComponent("Demo.dproject"))
+            let chat = ChatController(store: store) { throw Failure("entered revised executor") }
+            await chat.load()
+            try await verifyPhotos(chat.state, root: root, store: store)
+            guard let s = chat.state.sessions.first, let a = s.attempts.last,
+                  let old = a.node.parameters["modelID"]?.string,
+                  let route = DeclaredModel.route(a.node.operationID), old != route.identity,
+                  !WorkflowModelRoutes.permitsSelection(operationID: route.id, modelID: old)
+            else { throw Failure("revision not isolated") }
+            try chat.updateDraft("new revision", sessionID: s.id)
+            do { try await chat.send(sessionID: s.id); throw Failure("sent to changed model") }
+            catch let issue as DIssue where issue.code == "model.availability.notInThisVersion" {}
+            do { try await chat.reproduce(a.id, sessionID: s.id); throw Failure("replayed to changed model") }
+            catch let issue as DIssue where issue.code == (a.node.parameters["seed"] == nil ? "chat.error.replayMissingParameters" : "model.availability.notInThisVersion") {}
+            try await chat.flush()
+            try await store.close()
+            print("OK read prior revision, rejected cross-revision execution")
             return
         }
         if CommandLine.arguments[3] == "removed" {
@@ -157,6 +198,28 @@ private actor ProbeEngine: ModelEngine {
                 verified.insert(call.task)
             }
             try check(verified == [.video, .music, .speech], "incomplete archive after removal")
+            let chat = ChatController(store: store) { throw Failure("entered executor") }
+            await chat.load()
+            try await verifyPhotos(chat.state, root: root, store: store)
+            guard let s = chat.state.sessions.first, let a = s.attempts.last, a.response?.finalText == "b",
+                  WorkflowRegistry.standard.operation(a.node.operationID) == nil else { throw Failure("archived answer") }
+            for key in ["maximumPromptTokens", "modelID", "extra"] {
+                var bad = a.node
+                if key == "maximumPromptTokens" { bad.parameters.removeValue(forKey: key) }
+                else { bad.parameters[key] = .text("forged") }
+                try check((try? ChatState.validateNode(bad)) == nil, "accepted bad chat field \(key)")
+            }
+            let fork = try chat.forkSession(s.id)
+            try chat.updateDraft("hold", sessionID: fork)
+            try await chat.flush()
+            let saved = try await store.chatState().sessions.first { $0.id == fork }
+            try check(saved?.draft == "hold" && saved?.attempts.last?.node == a.node, "lost fork")
+            do { try await chat.send(sessionID: fork); throw Failure("sent removed model") }
+            catch let issue as DIssue where issue.code == "model.availability.notInThisVersion" {}
+            do { try await chat.reproduce(a.id, sessionID: s.id); throw Failure("replayed removed model") }
+            catch let issue as DIssue where issue.code == (a.node.parameters["seed"] == nil ? "chat.error.replayMissingParameters" : "model.availability.notInThisVersion") {}
+            try await verifyPhotos(try await store.chatState(), root: root, store: store)
+            print("OK removed chat readable, fork saved, altered and new requests rejected")
             try await store.close()
             print("OK archived video, music and speech without their engines")
             return
@@ -261,6 +324,7 @@ private actor ProbeEngine: ModelEngine {
             if route.task == .pitch { try check(call.seed == 42, "lost pitch seed") }
             if route.ordered {
                 let chat = try await store.chatState()
+                try await verifyPhotos(chat, root: root, store: store)
                 try check(chat.sessions.first?.attempts.last?.response?.finalText == "b", "chat reopen")
             }
             try check(await engine.calls == 0, "reopen must not execute")
@@ -477,6 +541,46 @@ private actor ProbeEngine: ModelEngine {
                 } catch let issue as DIssue where issue.code == "chat.error.replayMissingParameters" {}
             }
             print("OK chat", route.acceptsSeed ? "with seed" : "without seed")
+            do {
+                let sessionID = try chat.newSession(initialDraft: "photos")
+                try chat.selectModelConfiguration(node, sessionID: sessionID)
+                let cg = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                var pictures = [WorkflowAssetReference]()
+                for i in 0..<8 {
+                    cg.setFillColor(CGColor(red: CGFloat(i)/8, green: 0, blue: 1, alpha: 1))
+                    cg.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+                    let data = NSMutableData()
+                    let dst = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+                    CGImageDestinationAddImage(dst, cg.makeImage()!, nil)
+                    try check(CGImageDestinationFinalize(dst), "encode chat picture")
+                    let ref = try await store.importWorkflowPNG(data as Data, name: "image-\(i).png").record.reference
+                    pictures.append(ref)
+                    _ = try await chat.addAttachment(ref, name: "image-\(i).png", sessionID: sessionID)
+                }
+                try await chat.send(sessionID: sessionID)
+                await chat.waitForCompletion()
+                try await chat.flush()
+                guard let sent = chat.selectedSession?.attempts.last, sent.status == .completed else {
+                    throw Failure("photo chat: \(chat.error ?? "")")
+                }
+                try check(sent.inputs["images"]?.datum?.assetReferences == pictures, "photo order")
+                try check(await engine.imageHashes == pictures.map(\.sha256), "engine photo order")
+                let clip = try await store.importWorkflowMediaFile(at: media.appendingPathComponent("synthetic.mp4")).record.reference
+                try chat.updateDraft("keep", sessionID: sessionID)
+                for (ref, code) in [(pictures[0], "media.sources.limit"), (clip, "workflow.issue.videoInputUnsupported")] {
+                    let id = try await chat.addAttachment(ref, name: "extra", sessionID: sessionID)
+                    let old = chat.selectedSession, count = await engine.calls
+                    do { try await chat.send(sessionID: sessionID); throw Failure("accepted " + code) }
+                    catch let issue as DIssue where issue.code == code {}
+                    try check(chat.selectedSession == old && !chat.isRunning, "mutated refused input")
+                    try check(await engine.calls == count, "ran refused input")
+                    try chat.removeAttachment(id, sessionID: sessionID)
+                }
+                try await chat.flush()
+                try JSONEncoder().encode(pictures).write(to: root.appendingPathComponent("photos.json"), options: .withoutOverwriting)
+                print("OK 8 images, rejected historical overflow and video before submit")
+            }
         }
         if route.task == .image {
             await engine.wrongShape()
@@ -491,6 +595,7 @@ private actor ProbeEngine: ModelEngine {
             await service.finish()
         }
         var completed = (route.ordered || route.task == .image ? 3 : 2) + (route.task == .pitch ? 0 : 1)
+        if route.ordered { completed += 1 }
         if route.task == .text {
             await engine.truncate()
             for retry in [false, true] {

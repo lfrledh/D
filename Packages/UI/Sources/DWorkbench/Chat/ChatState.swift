@@ -489,6 +489,10 @@ public struct ChatState: Codable, Sendable, Equatable {
         for excerpt in excerpts { try excerpt.validate() }
     }
     static func validateNode(_ node: WorkflowNode) throws {
+        let changed = DeclaredModel.route(node.operationID).map { $0.identity != node.parameters["modelID"]?.string }
+        if WorkflowRegistry.standard.operation(node.operationID) == nil || changed == true {
+            return try WorkflowRegistry.validateHistoricalChat(node)
+        }
         guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
               node.parameters["modelID"]?.string?.isEmpty == false else { throw DIssue(code: "chat.error.explicitTextModelRequired") }
         try WorkflowRegistry.standard.validate(node)

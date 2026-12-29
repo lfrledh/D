@@ -4,6 +4,27 @@ import Foundation
 import Observation
 
 extension ChatController {
+    /// Check the frozen conversation before taking ownership of the draft.
+    /// Count uses, not distinct files. The engine checks the message parts again.
+    static func validateDeclaredMedia(_ inputs: [String: WorkflowValue], node: WorkflowNode) throws {
+        guard let route = DeclaredModel.route(node.operationID), route.ordered else { return }
+        if inputs["video"] != nil || inputs["videos"] != nil {
+            throw DIssue(nodeID: node.id, port: "video", code: "workflow.issue.videoInputUnsupported")
+        }
+        if let value = inputs["images"] {
+            guard let spec = route.schema.inputs["images"],
+                  let port = route.inputs.first(where: { $0.id == "images" }) else {
+                throw DIssue(nodeID: node.id, port: "images", code: "workflow.issue.imageInputUnsupported")
+            }
+            let refs = try port.resolveAssets(value)
+            let uses = try WorkflowLanguageMessageForm.imageUses(node.parameters["messagesJSON"]?.string ?? "", count: refs.count)
+            guard uses <= (spec.maximum ?? 1) else {
+                throw DIssue(nodeID: node.id, port: "images", code: "media.sources.limit")
+            }
+        }
+        try WorkflowRegistry.standard.validateInputs(inputs, node: node, connectedPorts: Set(inputs.keys))
+    }
+
     func prepared(_ path: [ChatMessage], session: ChatSession, prompt: String, attachments: [ChatAttachment],
                           node source: WorkflowNode, excerpts: [ChatKnowledgeExcerpt], automaticSearch: ChatAutomaticSearch? = nil) async throws -> (WorkflowNode, String, [String: WorkflowValue], [ChatMemoryUse], [ChatContextSummary]) {
         let plan = try contextPlan(session, path: path, prompt: prompt, attachments: attachments, excerpts: excerpts, automaticSearch: automaticSearch, configuration: source)
@@ -60,6 +81,7 @@ extension ChatController {
         }
         let prepared = try await prepared(path, session: captured, prompt: prompt,
             attachments: attachments, node: node, excerpts: excerpts)
+        try Self.validateDeclaredMedia(prepared.2, node: prepared.0)
         let service = try makeServices()
         let result = try await service.previewLanguageTemplate(node: prepared.0, inputs: prepared.2)
         try Task.checkCancellation()
