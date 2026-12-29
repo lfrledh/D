@@ -14,6 +14,24 @@ extension WorkflowServices {
             metadata: asset.metadata, url: url, sourceSHA256: reference.sha256)
     }
 
+    func videoFrame(_ value: WorkflowValue, port: String, node: WorkflowNode,
+                    width: Int, height: Int) async throws -> PreparedVideoFrame {
+        try checkCancellation()
+        let ref = try WorkflowExecution.asset(value, kind: .image, port: port, node: node)
+        let asset = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).asset
+        let bytes = try await store.workflowData(ref)
+        return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, width: width, height: height)
+    }
+
+    func pitchInput(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> PitchAnalysisRequest {
+        try checkCancellation()
+        if let graphID = context.graphID {
+            return try await store.prepareWorkflowPitchInput(reference, graphID: graphID, runID: context.stepID)
+        }
+        return try await store.prepareQuickPitchInput(reference, runID: context.stepID,
+            expectedNode: context.node, expectedInputs: context.inputs)
+    }
+
     public func readData(_ reference: WorkflowAssetReference) async throws -> Data { try await store.workflowData(reference) }
 
     public func readLanguageEnd(_ reference: WorkflowAssetReference) async throws -> WorkflowLanguageEnd? {

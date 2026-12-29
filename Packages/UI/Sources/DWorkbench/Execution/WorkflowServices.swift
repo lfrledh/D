@@ -504,9 +504,17 @@ import Foundation
             throw error
         }
     }
-    func performDeclared(_ route: DeclaredModel, _ context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
+    /// A save retry publishes the frozen bytes without resolving the current selection or running again.
+    private func withBoundCall(_ context: WorkflowExecutionContext,
+        _ run: @MainActor (WorkflowModelBinding) async throws -> WorkflowAssetReference) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context)
+        return try await run(model(for: context))
+    }
+    func performDeclared(_ route: DeclaredModel, _ context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
+        try await withBoundCall(context) { try await runDeclared(route, context, $0) }
+    }
+    private func runDeclared(_ route: DeclaredModel, _ context: WorkflowExecutionContext,
+                             _ binding: WorkflowModelBinding) async throws -> WorkflowAssetReference {
         let owner = session.artifactStore ?? store
         let root = owner.artifactDirectory.reservingOutput(for: context.stepID)
         var frames: [PreparedVideoFrame] = []
@@ -521,15 +529,9 @@ import Foundation
         if route.task == .text {
             return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: call.prompt)
         }
-        return try await performDeclaredMedia(request, route: route, binding: binding, context: context, frames: frames,
-            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] })
-    }
-
-    private func performDeclaredMedia(_ request: InferenceRequest, route: DeclaredModel, binding: WorkflowModelBinding,
-                                     context: WorkflowExecutionContext, frames: [PreparedVideoFrame] = [],
-                                     parents: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
-        try await publishMediaRequest(request, route: route, binding: binding, context: context,
-                                      parents: parents, mediaType: route.task.resultMediaType, frames: frames)
+        return try await publishMediaRequest(request, route: route, binding: binding, context: context,
+            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] },
+            mediaType: route.task.resultMediaType, frames: frames)
     }
 
     /// The first successful transform is the byte source for every save retry.
@@ -751,18 +753,18 @@ import Foundation
         return (measured, text)
     }
     public func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context)
-        if let route = DeclaredModel.route(context.node.operationID) {
-            guard route.task == .text, content == nil, task.isEmpty || context.node.parameters["task"] == .text(task)
-            else { throw InferenceFailure.invalidRequest("Mismatched language inputs") }
-            return try await performDeclared(route, context)
-        }
-        reportProgress(.init("preparingContext"))
-        // Never derive a title from ordered chat history, attachment text or reasoning.
-        let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : (context.graphID == nil ? nil : "")
-        return try await withLanguageRequest(task: task, content: content, context: context, binding: binding) { request in
-            try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
+        try await withBoundCall(context) { binding in
+            if let route = DeclaredModel.route(context.node.operationID) {
+                guard route.task == .text, content == nil, task.isEmpty || context.node.parameters["task"] == .text(task)
+                else { throw InferenceFailure.invalidRequest("Mismatched language inputs") }
+                return try await runDeclared(route, context, binding)
+            }
+            reportProgress(.init("preparingContext"))
+            // Never derive a title from ordered chat history, attachment text or reasoning.
+            let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : (context.graphID == nil ? nil : "")
+            return try await withLanguageRequest(task: task, content: content, context: context, binding: binding) { request in
+                try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
+            }
         }
     }
     /// Shared by Quick, workflow and chat. A retry retains the exact frozen
@@ -976,104 +978,86 @@ import Foundation
         } catch { await binding.release(); throw error }
     }
     public func generateMusic(_ input: AudioRequest, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context)
-        guard input.noteSequence != nil, let capability = session.musicCapability else { throw DIssue(code: "workflow.issue.mrt2RecipeRequired") }
-        try input.validate(); try capability.validateDuration(input.durationSeconds)
-        let call = try binding.noteCall(input, under: (session.artifactStore ?? store).artifactDirectory, owner: context.stepID)
-        return try await generateMedia(call.map(InferenceInput.declared) ?? .audio(input), mediaType: "audio/wav",
-                                       parents: parents, binding: binding, context: context)
+        try await withBoundCall(context) { binding in
+            guard input.noteSequence != nil, let capability = session.musicCapability else { throw DIssue(code: "workflow.issue.mrt2RecipeRequired") }
+            try input.validate(); try capability.validateDuration(input.durationSeconds)
+            let call = try binding.noteCall(input, under: (session.artifactStore ?? store).artifactDirectory, owner: context.stepID)
+            return try await generateMedia(call.map(InferenceInput.declared) ?? .audio(input), mediaType: "audio/wav",
+                                           parents: parents, binding: binding, context: context)
+        }
     }
     public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context)
-        guard binding.operationID == WorkflowModelRoutes.ace else { throw DIssue(code: "workflow.issue.aceNotBound") }
-        let p = context.node.parameters
-        let prompt = try await WorkflowLanguageOperations.text(context.inputs["prompt"], fallback: p["promptText"]?.string ?? "", services: self)
-        let lyrics = try await WorkflowLanguageOperations.text(context.inputs["lyrics"], fallback: p["lyricsText"]?.string ?? "", services: self)
-        func source(_ port: String) async throws -> AudioSourceReference? {
-            guard let value = context.inputs[port] else { return nil }
-            let reference = try WorkflowExecution.asset(value, kind: .audio, port: port, node: context.node)
-            let (url, asset) = try await store.workflowMedia(reference)
-            guard let format = asset.metadata.audio?.format, let sampleRate = Int(exactly: format.sampleRate) else { throw DIssue(code: "workflow.issue.missingAudioSpecification") }
-            return AudioSourceReference(url: url, sha256: reference.sha256, frameCount: format.frameCount,
-                sampleRate: sampleRate, channels: format.channelCount)
+        try await withBoundCall(context) { binding in
+            guard binding.operationID == WorkflowModelRoutes.ace else { throw DIssue(code: "workflow.issue.aceNotBound") }
+            let p = context.node.parameters
+            let prompt = try await WorkflowLanguageOperations.text(context.inputs["prompt"], fallback: p["promptText"]?.string ?? "", services: self)
+            let lyrics = try await WorkflowLanguageOperations.text(context.inputs["lyrics"], fallback: p["lyricsText"]?.string ?? "", services: self)
+            func source(_ port: String) async throws -> AudioSourceReference? {
+                guard let value = context.inputs[port] else { return nil }
+                let reference = try WorkflowExecution.asset(value, kind: .audio, port: port, node: context.node)
+                let (url, asset) = try await store.workflowMedia(reference)
+                guard let format = asset.metadata.audio?.format, let sampleRate = Int(exactly: format.sampleRate) else { throw DIssue(code: "workflow.issue.missingAudioSpecification") }
+                return AudioSourceReference(url: url, sha256: reference.sha256, frameCount: format.frameCount,
+                    sampleRate: sampleRate, channels: format.channelCount)
+            }
+            let reference = try await source("reference"), original = try await source("source")
+            let input = try WorkflowACEOperation.request(node: context.node, prompt: prompt, lyrics: lyrics, reference: reference, source: original)
+            return try await generateMedia(.audio(input), mediaType: "audio/wav",
+                parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }, binding: binding, context: context)
         }
-        let reference = try await source("reference"), original = try await source("source")
-        let input = try WorkflowACEOperation.request(node: context.node, prompt: prompt, lyrics: lyrics, reference: reference, source: original)
-        return try await generateMedia(.audio(input), mediaType: "audio/wav",
-            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }, binding: binding, context: context)
     }
     public func generateVideo(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context), p = context.node.parameters
-        guard let seed = UInt64(p["seed"]?.string ?? "") else { throw DIssue(code: "workflow.issue.invalidT2VRecipe") }
-        let prompt: String
-        if let value = context.inputs["prompt"] {
-            if let text = value.datum?.text { prompt = text }
-            else if let ref = value.datum?.assetReferences.first, ref.kind == .text { prompt = try await readInputText(ref) }
-            else { throw DIssue(code: "workflow.issue.videoPromptType") }
-        } else { prompt = p["promptText"]?.string ?? "" }
-        let input: VideoRequest
-        var frames: [PreparedVideoFrame] = []
-        // infer waits for the runtime outcome (including cancellation/release).
-        defer { for frame in frames { frame.removeIfOwned() } }
-        if let recipe = binding.videoRecipe {
-            guard context.node.operationID == recipe.operationID else {
-                throw DIssue(code: "workflow.issue.videoRecipeMismatch")
+        try await withBoundCall(context) { binding in
+            let p = context.node.parameters
+            guard let seed = UInt64(p["seed"]?.string ?? "") else { throw DIssue(code: "workflow.issue.invalidT2VRecipe") }
+            let prompt: String
+            if let value = context.inputs["prompt"] {
+                if let text = value.datum?.text { prompt = text }
+                else if let ref = value.datum?.assetReferences.first, ref.kind == .text { prompt = try await readInputText(ref) }
+                else { throw DIssue(code: "workflow.issue.videoPromptType") }
+            } else { prompt = p["promptText"]?.string ?? "" }
+            let input: VideoRequest
+            var frames: [PreparedVideoFrame] = []
+            // infer waits for the runtime outcome (including cancellation/release).
+            defer { for frame in frames { frame.removeIfOwned() } }
+            if let recipe = binding.videoRecipe {
+                guard context.node.operationID == recipe.operationID else {
+                    throw DIssue(code: "workflow.issue.videoRecipeMismatch")
+                }
+                let target = try recipe.request(node: context.node, prompt: prompt, seed: seed)
+                for port in ["firstFrame", "lastFrame"] {
+                    guard let value = context.inputs[port] else { continue }
+                    let frame = try await videoFrame(value, port: port, node: context.node, width: target.width, height: target.height)
+                    frames.append(frame)
+                }
+                input = try recipe.request(node: context.node, prompt: prompt, seed: seed,
+                    firstFrame: frames.first { $0.port == "firstFrame" }?.reference,
+                    lastFrame: frames.first { $0.port == "lastFrame" }?.reference)
+            } else {
+                guard context.node.operationID == "d.video.generate", let capability = session.videoCapability else {
+                    throw DIssue(code: "workflow.issue.videoNotPrepared")
+                }
+                input = VideoRequest(prompt: prompt, negativePrompt: p["negativePrompt"]?.string ?? "",
+                width: p["width"]?.integer ?? 256, height: p["height"]?.integer ?? 256, frameCount: p["frameCount"]?.integer ?? 17,
+                frameRate: try WorkflowVideoDraftParameters.frameRate(p), steps: p["steps"]?.integer ?? 4,
+                guidanceScale: Float(p["guidance"]?.decimal ?? 5), scheduleShift: Float(p["scheduleShift"]?.decimal ?? 5),
+                seed: seed, executionProfile: capability.profile,
+                adapterOptions: p["loadingStrategy"]?.string == "ssdLayered" ? .wan(streamWeights: true) : nil)
+                try capability.validate(input)
             }
-            let target = try recipe.request(node: context.node, prompt: prompt, seed: seed)
-            for port in ["firstFrame", "lastFrame"] {
-                guard let value = context.inputs[port] else { continue }
-                let frame = try await videoFrame(value, port: port, node: context.node, width: target.width, height: target.height)
-                frames.append(frame)
-            }
-            input = try recipe.request(node: context.node, prompt: prompt, seed: seed,
-                firstFrame: frames.first { $0.port == "firstFrame" }?.reference,
-                lastFrame: frames.first { $0.port == "lastFrame" }?.reference)
-        } else {
-            guard context.node.operationID == "d.video.generate", let capability = session.videoCapability else {
-                throw DIssue(code: "workflow.issue.videoNotPrepared")
-            }
-            input = VideoRequest(prompt: prompt, negativePrompt: p["negativePrompt"]?.string ?? "",
-            width: p["width"]?.integer ?? 256, height: p["height"]?.integer ?? 256, frameCount: p["frameCount"]?.integer ?? 17,
-            frameRate: try WorkflowVideoDraftParameters.frameRate(p), steps: p["steps"]?.integer ?? 4,
-            guidanceScale: Float(p["guidance"]?.decimal ?? 5), scheduleShift: Float(p["scheduleShift"]?.decimal ?? 5),
-            seed: seed, executionProfile: capability.profile,
-            adapterOptions: p["loadingStrategy"]?.string == "ssdLayered" ? .wan(streamWeights: true) : nil)
-            try capability.validate(input)
+            return try await generateMedia(.video(input), mediaType: "video/mp4", parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] },
+                binding: binding, context: context, frames: frames)
         }
-        return try await generateMedia(.video(input), mediaType: "video/mp4", parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] },
-            binding: binding, context: context, frames: frames)
-    }
-
-    func videoFrame(_ value: WorkflowValue, port: String, node: WorkflowNode,
-                    width: Int, height: Int) async throws -> PreparedVideoFrame {
-        try checkCancellation()
-        let ref = try WorkflowExecution.asset(value, kind: .image, port: port, node: node)
-        let asset = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).asset
-        let bytes = try await store.workflowData(ref)
-        return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, width: width, height: height)
-    }
-
-
-    func pitchInput(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> PitchAnalysisRequest {
-        try checkCancellation()
-        if let graphID = context.graphID {
-            return try await store.prepareWorkflowPitchInput(reference, graphID: graphID, runID: context.stepID)
-        }
-        return try await store.prepareQuickPitchInput(reference, runID: context.stepID,
-            expectedNode: context.node, expectedInputs: context.inputs)
     }
 
     public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
-        if pending[context.stepID] != nil { return try await publish(context) }
-        let binding = try model(for: context)
-        let input = try await pitchInput(reference, context: context)
-        let folder = (session.artifactStore ?? store).artifactDirectory.reservingOutput(for: context.stepID)
-        let analysis = try binding.analysisInput(input, directory: folder)
-        return try await generateMedia(analysis, mediaType: PitchAnalysisResult.mediaType,
-                                       parents: [reference], binding: binding, context: context)
+        try await withBoundCall(context) { binding in
+            let input = try await pitchInput(reference, context: context)
+            let folder = (session.artifactStore ?? store).artifactDirectory.reservingOutput(for: context.stepID)
+            let analysis = try binding.analysisInput(input, directory: folder)
+            return try await generateMedia(analysis, mediaType: PitchAnalysisResult.mediaType,
+                                           parents: [reference], binding: binding, context: context)
+        }
     }
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
                                binding: WorkflowModelBinding, context: WorkflowExecutionContext,
@@ -1088,8 +1072,9 @@ import Foundation
             request = frozen
         }
         if case .declared(let call) = request.input {
-            return try await performDeclaredMedia(request, route: call.outputRoute(), binding: binding,
-                                                  context: context, frames: frames, parents: parents)
+            let route = try call.outputRoute()
+            return try await publishMediaRequest(request, route: route, binding: binding, context: context,
+                                                 parents: parents, mediaType: route.task.resultMediaType, frames: frames)
         }
         return try await publishMediaRequest(request, route: nil, binding: binding, context: context,
                                               parents: parents, mediaType: mediaType, frames: frames)
