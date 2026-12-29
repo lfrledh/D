@@ -1,4 +1,3 @@
-#if DEBUG
 import CoreGraphics
 import CoreImage
 import CoreText
@@ -9,20 +8,22 @@ import Vision
 
 package enum CreativeImage {
     package static let caption = "d.image.addText"
+    package static let layer = "d.image.layer"
     package static let cutout = "d.image.foreground"
     typealias Processor = WorkflowImageProcessor
     typealias Failure = WorkflowImageProcessorError
 
     package static func validate(_ id: String, _ values: [String: WorkflowScalar]) throws {
         switch id {
+        case layer: _ = try Placement(values)
         case caption: _ = try Caption(values)
         case cutout: try Processor.rejectUnknownParameters(values, allowed: [])
         default: throw Failure.unsupportedOperation(id)
         }
     }
 
-    static func process(_ data: Data, _ id: String, _ values: [String: WorkflowScalar],
-                        _ codecs: ImageCodecRegistry) throws -> WorkflowImageProduct {
+    package static func process(_ data: Data, _ id: String, _ values: [String: WorkflowScalar],
+                        _ codecs: ImageCodecRegistry, foregroundData: Data? = nil) throws -> WorkflowImageProduct {
         try Task.checkCancellation()
         try validate(id, values)
         let input = try Processor.decode(data, codecs: codecs)
@@ -31,6 +32,13 @@ package enum CreativeImage {
         var details = Processor.commonDetails(input: input, output: png)
         let output: CGImage
         switch id {
+        case layer:
+            guard let foregroundData else { throw Failure.decodeFailed }
+            let placement = try Placement(values)
+            let overlay = try Processor.decode(foregroundData, codecs: codecs).image
+            try Task.checkCancellation()
+            output = try placement.composite(overlay, onto: input.image)
+            details["processor"] = "CoreImage"
         case caption:
             let spec = try Caption(values)
             output = try spec.draw(over: input.image)
@@ -47,6 +55,44 @@ package enum CreativeImage {
                                           expectedHeight: input.image.height)
         try Task.checkCancellation()
         return Processor.product(bytes, inspection: result, details: details)
+    }
+
+    /// Coordinates locate the overlay center in the upright background,
+    /// measured from the top left. Scale 1 fits inside it without cropping.
+    private struct Placement {
+        let x, y, size, opacity: CGFloat
+
+        init(_ fields: [String: WorkflowScalar]) throws {
+            guard fields.count == 4, let x = fields["x"]?.decimal, let y = fields["y"]?.decimal,
+                  let size = fields["size"]?.decimal, let opacity = fields["opacity"]?.decimal,
+                  (0...1).contains(x), (0...1).contains(y), (0...1).contains(opacity),
+                  size > 0, size <= 4 else {
+                throw Failure.invalidParameters("Invalid image placement.", code: "creative.image.layer")
+            }
+            self.x = x; self.y = y; self.size = size; self.opacity = opacity
+        }
+
+        func composite(_ image: CGImage, onto base: CGImage) throws -> CGImage {
+            let background = CIImage(cgImage: base)
+            let overlay = CIImage(cgImage: image)
+            let canvas = background.extent
+            let rect = overlay.extent
+            let scale = size * min(canvas.width / rect.width, canvas.height / rect.height)
+            guard scale.isFinite, scale > 0 else { throw Failure.invalidDimensions }
+            let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                tx: canvas.width * x - rect.midX * scale, ty: canvas.height * (1 - y) - rect.midY * scale)
+            // Scale source alpha, including a cutout mask. Never paint over
+            // transparent pixels or materialize a raster outside the canvas.
+            let placed = overlay.transformed(by: transform).cropped(to: canvas)
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)
+                ])
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let result = CIContext().createCGImage(placed.composited(over: background),
+                                                         from: canvas, format: .RGBA8, colorSpace: space)
+            else { throw Failure.encodeFailed }
+            return result
+        }
     }
 
     private static func foreground(_ image: CGImage) throws -> CGImage {
@@ -138,4 +184,3 @@ package enum CreativeImage {
         }
     }
 }
-#endif

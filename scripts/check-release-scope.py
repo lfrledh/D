@@ -11,8 +11,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DEBUG_OPERATIONS = {
-    "d.image.addText", "d.image.foreground", "d.audio.transcribe", "d.image.superResolution",
+EXTENSION_PROGRAMS = {
+    "d.image.addText", "d.image.foreground", "d.image.layer", "d.audio.transcribe", "d.image.superResolution",
     "d.video.superResolution", "d.video.trim", "d.video.join", "d.video.score"
 }
 
@@ -33,7 +33,12 @@ def verify(bundle):
     frozen, = resources.rglob("release-model-catalog.json")
     if {m["id"] for m in json.loads(frozen.read_bytes())["entries"]} & models:
         raise ValueError("experimental entry in frozen release catalog")
-    forbidden = set(DEBUG_OPERATIONS)
+    # Only a separate 1.1 test package may expose the creative programs.
+    # A normal 1.0 build retains the previous deny-list, including the new layer node.
+    trial = (info.get("DDeliveryChannel") == "local-preview" and
+             re.fullmatch(r"first-test\.D\.preview\.extqav[0-9a-f]{8}", info.get("CFBundleIdentifier", "")))
+    forbidden = set() if trial else set(EXTENSION_PROGRAMS)
+    found = set()
     for engine in excluded:
         sources = ROOT / "Engines" / engine / "Sources"
         deployment, = sources.glob("*Deployment.swift")
@@ -50,11 +55,14 @@ def verify(bundle):
             binaries.append(binary)
     for path in binaries:
         data = path.read_bytes()
+        found.update(name for name in EXTENSION_PROGRAMS if name.encode() in data)
         hits = [word for word in forbidden if word.encode() in data]
         if hits:
             raise ValueError(f"{path.name}: development operation or type in binary: {hits}")
+    if trial and found != EXTENSION_PROGRAMS:
+        raise ValueError(f"missing extension operations: {sorted(EXTENSION_PROGRAMS - found)}")
     print("Release scope", info["DSourceCommit"], len(binaries), "binaries checked",
-          len(DEBUG_OPERATIONS), "development operations, excluded engines", sorted(excluded))
+          len(found), "extension operations, excluded engines", sorted(excluded))
 
 
 if __name__ == "__main__":

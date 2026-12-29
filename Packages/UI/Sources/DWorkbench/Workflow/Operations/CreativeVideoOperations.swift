@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 @MainActor protocol WorkflowMediaPublishing: WorkflowOperationServices {
@@ -71,4 +70,3 @@ extension CreativeOperations {
             })
     }
 }
-#endif

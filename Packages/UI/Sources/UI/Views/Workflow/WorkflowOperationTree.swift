@@ -67,6 +67,13 @@ struct WorkflowOperationTree: Identifiable {
             guard case .operation(let id,_) = entry.selection, let definition = WorkflowRegistry.standard.operation(id)?.definition else {
                 return [("other-program", workspaceText(language, "otherProgram"))]
             }
+            if let group = CreativeProgramGroup.group(for: id) {
+                switch group {
+                case .image: return [("mode:image", workspaceText(language, "image"))]
+                case .video: return [("mode:video", workspaceText(language, "video"))]
+                case .audio: return [("mode:audio", workspaceText(language, "audio"))]
+                }
+            }
             if WorkflowAssetContainer.isContainer(id) { return [("io", workspaceText(language, "ioPrograms"))] }
             if definition.interaction != .none || id == "d.control.human" { return [("human", workspaceText(language, "humanPrograms"))] }
             if id.hasPrefix("d.control.") { return [("control", workspaceText(language, "controlPrograms"))] }

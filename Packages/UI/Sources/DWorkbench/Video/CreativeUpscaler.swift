@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import CoreImage
 import DInference
@@ -153,4 +152,3 @@ final class CreativeUpscaler {
                      details: product.details)
     }
 }
-#endif

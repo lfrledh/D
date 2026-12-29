@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import CoreImage
 import DInference
@@ -115,4 +114,3 @@ extension CreativeUpscaler {
         guard writer.status == .completed else { throw writer.error ?? Self.invalid }
     }
 }
-#endif

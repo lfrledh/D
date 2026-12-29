@@ -14,5 +14,5 @@ enum WorkflowBuiltins {
         WorkflowImageOperations.imageConvert,
         WorkflowAssetOperations.assetExport, WorkflowAssetOperations.dataExport,
         WorkflowRemoveBlankLines.operation, WorkflowCandidateList.operation, WorkflowACEOperation.operation,
-    ] + WorkflowContainerOperations.operations + WorkflowControlOperations.operations + WorkflowDataOperations.operations + WorkflowLanguageOperations.operations + WorkflowMusicOperations.operations + WorkflowExternalVideoOperations.operations
+    ] + WorkflowContainerOperations.operations + WorkflowControlOperations.operations + WorkflowDataOperations.operations + WorkflowLanguageOperations.operations + WorkflowMusicOperations.operations + WorkflowExternalVideoOperations.operations + CreativeOperations.all
 }

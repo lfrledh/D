@@ -34,6 +34,9 @@ public enum SharedLibraryConcept: Sendable, Hashable {
     }
     public static let operationWireValues: [String: String] = {
         var values = LibraryWireTokens.operations
+        for id in CreativeOperations.groups.keys where values[id] == nil {
+            values[id] = "d.concept.operation." + id
+        }
         for module in CompiledTextRegistration.all where values[module.operation] == nil {
             values[module.operation] = "d.concept.operation." + module.operation
         }

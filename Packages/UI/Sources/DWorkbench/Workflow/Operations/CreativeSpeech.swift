@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import Foundation
 import Speech
@@ -123,4 +122,3 @@ struct CreativeSpeech: Sendable {
         return .init(text: parts.map(\.text).joined(), subtitles: rows.joined(separator: "\n"))
     }
 }
-#endif

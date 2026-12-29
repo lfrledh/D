@@ -44,10 +44,14 @@ struct CreativeWorkflowTests {
         _ = try await store.saveWorkflow(graphs: [graph], runs: [], expectedRevision: revision)
         let c = controller(store)
         await c.load()
-        #expect(!c.registry.definitions.contains { $0.id == node.operationID })
-        let count = c.graph?.nodes.count
+        #expect(c.registry.definitions.contains { $0.id == node.operationID })
+        let before = try #require(c.graph?.nodes)
         c.addNode(operationID: node.operationID)
-        #expect(c.graph?.nodes.count == count)
+        #expect(c.graph?.nodes.count == before.count + 1)
+        #expect(c.graph?.nodes.last?.operationID == node.operationID)
+        try #require(c.canUndo)
+        c.undo()
+        #expect(c.graph?.nodes == before)
         await c.run(target: node.id, only: false)
         let run = try #require(c.runs.last)
         try #require(run.status == .completed, "\(c.errorMessage ?? "missing result")")
@@ -173,6 +177,40 @@ struct CreativeWorkflowTests {
         #expect(try await store.workflowState().archive?.assets.map(\.reference) == [original])
         #expect(try await store.workflowData(original) == input)
         try await store.close()
+    }
+
+    @Test func layeredImagesPreservePlacementAlphaAndBothParents() async throws {
+        var node = try imageTool(CreativeImage.layer)
+        node.parameters = ["x": .decimal(0.25), "y": .decimal(0.25), "size": .decimal(0.5), "opacity": .decimal(0.5)]
+        for invalid in [0.0, -0.1, 4.1, .infinity, .nan] {
+            var fields = node.parameters
+            fields["size"] = .decimal(invalid)
+            #expect(throws: WorkflowImageProcessorError.self) { try CreativeImage.validate(CreativeImage.layer, fields) }
+        }
+        let store = try await Self.makeStore()
+        func input(_ name: String, _ foreground: Bool) async throws -> WorkflowAssetReference {
+            let cg = try WorkflowImageProcessor.render(width: 128, height: 128) { ctx in
+                ctx.clear(CGRect(x: 0, y: 0, width: 128, height: 128))
+                ctx.setFillColor(gray: foreground ? 1 : 0, alpha: 1)
+                ctx.fill(CGRect(x: 0, y: 0, width: foreground ? 64 : 128, height: 128))
+            }
+            let png = try PNGImageCodec().encode(cg, options: .init(quality: nil, background: nil))
+            return try await store.publishWorkflowAsset(data: png, mediaType: "image/png",
+                metadata: .init(width: 128, height: 128), name: name, operationID: "d.asset.reference").record.reference
+        }
+        let bg = try await input("Base", false)
+        let fg = try await input("Overlay", true)
+        let data = try await Self.roundTrip(store: store, node: node, inputs: [("input", bg), ("foreground", fg)])
+        let pixels = try WorkflowImageProcessor.decode(data, codecs: .standard).image
+        try #require(pixels.width == 128 && pixels.height == 128)
+        let bytes = try #require(pixels.dataProvider?.data)
+        defer { withExtendedLifetime(bytes) {} }
+        let raw = try #require(CFDataGetBytePtr(bytes))
+        func value(_ x: Int, _ y: Int) -> UInt8 { raw[y * pixels.bytesPerRow + x * 4] }
+        #expect((185...190).contains(value(16, 24))) // linear light compositing, half white
+        #expect(value(52, 24) == 0) // transparent half of the overlay
+        #expect(value(16, 100) == 0)
+        #expect(value(100, 24) == 0)
     }
 
     @Test func captionRejectsInvalidAttributes() throws {

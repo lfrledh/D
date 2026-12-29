@@ -36,6 +36,16 @@ extension WorkflowCanvasPresentation {
             default: return value
             }
         }
+        switch (fieldID, value) {
+        case ("alignment", "left"): return workflowText(language, "creative.choice.alignment.left")
+        case ("alignment", "center"): return workflowText(language, "creative.choice.alignment.center")
+        case ("alignment", "right"): return workflowText(language, "creative.choice.alignment.right")
+        case ("shortMusic", "once"): return workflowText(language, "creative.choice.shortMusic.once")
+        case ("shortMusic", "loop"): return workflowText(language, "creative.choice.shortMusic.loop")
+        case ("locale", "en-US"): return workflowText(language, "creative.choice.locale.en-US")
+        case ("locale", "zh-CN"): return workflowText(language, "creative.choice.locale.zh-CN")
+        default: break
+        }
         guard fieldID == "loadingStrategy" else { return value }
         if value == "automatic" { return workflowText(language, "memory.automatic") }
         if value == "resident" { return workflowText(language, "memory.resident") }

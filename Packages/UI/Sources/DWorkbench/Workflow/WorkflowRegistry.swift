@@ -44,14 +44,7 @@ public struct WorkflowRegistry: Sendable {
     public static let standard: WorkflowRegistry = {
         do {
             let declared = try DeclaredModel.routes.map { try $0.operation() }
-            // Exercise execution and archived graphs in the backend target only.
-            // No additional catalogue entries or release registrations.
-            #if DEBUG
-            return try WorkflowRegistry(operations: WorkflowBuiltins.operations + declared,
-                                        internalOperations: CreativeOperations.all)
-            #else
             return try WorkflowRegistry(operations: WorkflowBuiltins.operations + declared)
-            #endif
         }
         catch { preconditionFailure("内置工作流注册无效：\(error.localizedDescription)") }
     }()

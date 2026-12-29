@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import DInference
 import Darwin
@@ -291,4 +290,3 @@ final class MediaScratch {
         if originalFolder() { _ = rmdir(url.path) }
     }
 }
-#endif

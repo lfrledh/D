@@ -42,7 +42,9 @@ struct SharedLibraryConceptCompatibilityTests {
         // Captured from the real 2d8 projection before identity changes. Exact
         // result keys include all variants sharing one old purpose condition.
         var expected = try JSONDecoder().decode([String: [String]].self, from: Data(Self.legacy.utf8))
-        for id in ["d.asset.filter", "d.asset.preview"] {
+        for id in ["d.asset.filter", "d.asset.preview", "d.image.addText", "d.image.foreground",
+                   "d.image.superResolution", "d.image.layer", "d.video.trim", "d.video.join", "d.video.score",
+                   "d.video.superResolution", "d.audio.transcribe"] {
             expected["d.concept.operation." + id] = ["operation:" + id]
             #expect(SharedLibraryConcept(wireValue: "d.concept.operation." + id) == .operation(id))
         }
