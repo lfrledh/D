@@ -4,6 +4,29 @@ import DWorkbench
 @testable import UI
 
 @Suite @MainActor struct ModelAcquisitionTests {
+    @Test func declarationTitlesAndStoredGroupPositions() throws {
+        let entries = try ModelCatalog.entries()
+        let languages = ["en", "zh-Hans"].map { UILanguageStore(preferredLanguages: [$0]) }
+        for entry in entries {
+            if let model = ModelAcquisitionInformation.descriptor(entry) {
+                #expect(ModelNodeUILocalization.caption(entry.displayTitle, precision: model.precision) == entry.displayTitle)
+                for language in languages {
+                    #expect(ModelNodeUILocalization.title(model, language: language) == entry.displayTitle, "model \(entry.id)")
+                }
+            }
+        }
+        #expect(ModelNodeCatalog.restoredFamilyPath("models/mode:video/family:h3.c") == "models/mode:video/family:MiniMax H3")
+        #expect(ModelNodeCatalog.restoredFamilyPath("models/mode:video/family:ltx-2-mlx") == "models/mode:video/family:LTX 2.3")
+        #expect(ModelNodeCatalog.restoredFamilyPath("custom/h3.c") == "custom/h3.c")
+        #expect(ModelNodeUILocalization.caption("Example · 8-bit", precision: "8-bit") == "Example · 8-bit")
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            let checking = SidebarModelStatus.label(checking: true, identity: "unavailable", preferred: nil, inventory: nil, language: language)
+            #expect(checking == (locale == "en" ? "Checking" : "正在检查"))
+            #expect(SidebarModelStatus.label(checking: false, identity: "unavailable", preferred: nil, inventory: nil, language: language) == nil)
+        }
+    }
+
     @Test func allModelTitlesResolveForCardsAndAccessibility() {
         for locale in ["en", "zh-Hans"] {
             let language = UILanguageStore(preferredLanguages: [locale])
@@ -69,6 +92,11 @@ import DWorkbench
         #expect(q8.components.first?.license == nil && q8.access == .publicRepository)
         let pitch = try #require(entries.first { $0.id == "swift-f0-0.1.2-cpu-v1" }?.acquisitionDisclosure)
         #expect(pitch.components.first(where: { $0.id == "weights" })?.license == nil && pitch.access == .publicRepository)
+        for entry in entries where entry.acquisitionDisclosure?.components.contains(where: { $0.sources.isEmpty }) == true {
+            let sources = ModelLicenseInformation.sourcePages(for: entry)
+            #expect(sources.contains { $0.path == "/" + entry.repository + "/tree/" + entry.revision })
+            #expect(sources.allSatisfy { $0.scheme == "https" && $0.user == nil && $0.query == nil })
+        }
         let gated = try #require(entries.first { $0.id == "flux2-dev-bf16" }?.acquisitionDisclosure)
         #expect(gated.access == .sourceWebsiteApproval && gated.components.first?.license == "FLUX Non-Commercial License v2")
     }

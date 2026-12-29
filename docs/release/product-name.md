@@ -15,6 +15,13 @@
 | `files.authorization.help` | 重新授权文件位置时，需说明获准访问所选文件的应用。 |
 | `files.issue.authorization` | 单个文件的授权失效后，需说明重新选择文件将向哪个应用恢复访问权。 |
 | `modelAcquisition.responsibility` | 标明 D 与发布模型的第三方各自的角色。 |
+| `modelManagement.catalog.flux2-dev-bf16.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.flux2-klein-4b-bf16.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.mrt2-small-export-v1.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.qwen35-9b-bf16.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.qwen35-9b-q4.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.qwen38-27b-bf16.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
+| `modelManagement.catalog.qwen38-27b-q4.memory` | 运行前由 D 检查本机是否能运行，保留产品名明确检查主体。 |
 | `modelManagement.fileAuthorization` | 模型文件无法访问时，需说明重新选择模型文件夹将向哪个应用授权。 |
 | `modelManagement.local.foreignHelp` | 外库只读引用的历史兼容提示，需明确无法打开含此引用索引的是旧版 D，避免与占用原库的其他应用混淆。 |
 | `modelManagement.tokenMessage` | 下载令牌的权限和隐私说明，明确哪个应用只保存文件授权、按需读取令牌。 |

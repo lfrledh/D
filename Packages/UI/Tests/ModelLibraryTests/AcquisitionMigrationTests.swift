@@ -5,6 +5,30 @@ import Testing
 @testable import DWorkbench
 
 struct AcquisitionMigrationTests {
+    @Test func offlineCommandsAreNotInstallationSourcesAndNamespaceKeepsRecipe() throws {
+        let declarations = try DeclaredModel.catalog.get().models
+        let entries = try ModelCatalog.entries()
+        try ModelLibrary.validateCatalog(entries)
+        for model in declarations where model.commandOnly == true {
+            #expect(model.allowsCommand && !model.offered)
+            #expect(!entries.contains { $0.id == model.id })
+            #expect(!DeclaredModel.routes.contains { $0.model.id == model.id })
+        }
+        for entry in entries where entry.installationDeclaration?.workflowNamespace != nil {
+            let identity = try #require(entry.workflowIdentity)
+            let data = try JSONEncoder().encode(entry)
+            var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let previous = identity.replacingOccurrences(of: entry.id + "@", with: "")
+            #expect(previous != identity)
+            fields["workflowIdentity"] = previous
+            let old = try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: fields))
+            #expect(try ModelLibrary.recipeIdentity(old) == ModelLibrary.recipeIdentity(entry))
+            fields["workflowIdentity"] = "different:" + previous
+            let other = try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: fields))
+            #expect(try ModelLibrary.recipeIdentity(other) != ModelLibrary.recipeIdentity(entry))
+        }
+    }
+
     private actor Offline: ModelRangeTransport {
         var requests = 0
         func download(_ range: ModelByteRange, to descriptor: Int32) async throws {

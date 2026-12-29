@@ -9,12 +9,30 @@ struct ModelLicenseInformation: View {
     @State private var showing = false
 
     private var parts: [ModelAcquisitionDisclosure.Component] {
-        entry.acquisitionDisclosure?.components.filter { !$0.sources.isEmpty } ?? []
+        entry.acquisitionDisclosure?.components ?? []
+    }
+
+    /// Show the exact source of the installed files separately from any
+    /// documentation for an upstream family or its code.
+    static func sourcePages(for entry: ModelCatalogEntry) -> [URL] {
+        var result: [URL] = []
+        for file in entry.files {
+            let base = file.source == .githubRaw ? "https://github.com" : "https://huggingface.co"
+            let repository = file.sourceRepository ?? entry.repository
+            let revision = file.sourceRevision ?? entry.revision
+            let fields = repository.components(separatedBy: "/")
+            guard fields.count == 2, fields.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                  revision.count == 40 && revision.allSatisfy(\.isHexDigit),
+                  let url = URL(string: base)?.appendingPathComponent(repository)
+                    .appendingPathComponent("tree").appendingPathComponent(revision) else { continue }
+            if !result.contains(url) { result.append(url) }
+        }
+        return result
     }
 
     private var heading: String {
         var names = [String]()
-        for name in parts.filter({ $0.scopes.contains("weights") }).compactMap(\.license) where !names.contains(name) { names.append(name) }
+        for name in parts.filter({ $0.scopes.contains("weights") && $0.sources.contains { $0.evidence != "currentOfficialFamilyTerms" } }).compactMap(\.license) where !names.contains(name) { names.append(name) }
         if names.isEmpty { return workflowText(language, "modelAcquisition.noLicense") }
         return workflowText(language, "start.picker.license", arguments: ["license": names.joined(separator: ", ")])
     }
@@ -42,7 +60,11 @@ struct ModelLicenseInformation: View {
         .workbenchSheet(isPresented: $showing, title: workflowText(language, "modelAcquisition.sources"), size: .read) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(parts) { part in
+                    ForEach(Self.sourcePages(for: entry), id: \.self) { url in
+                        Link(workflowText(language, "modelAcquisition.source") + " · " + url.path,
+                             destination: url)
+                    }
+                    ForEach(parts.filter { !$0.sources.isEmpty }) { part in
                         Text(part.scopes.map(scopeName)
                             .joined(separator: " · ")).font(.headline)
                         ForEach(Array(part.sources.enumerated()), id: \.offset) { _, source in
@@ -51,8 +73,7 @@ struct ModelLicenseInformation: View {
                                 .compactMap { $0 }.joined(separator: "\n"))
                         }
                     }
-                    WorkflowTechnicalDetails(value: [entry.repository, entry.revision, entry.provenance]
-                        .compactMap { $0 }.joined(separator: "\n"))
+                    WorkflowTechnicalDetails(value: [entry.repository, entry.revision].joined(separator: "\n"))
                 }.workbenchSheetTextPadding()
             }
         }

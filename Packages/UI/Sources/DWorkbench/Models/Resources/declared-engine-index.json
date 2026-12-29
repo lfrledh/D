@@ -129,7 +129,7 @@
     {
       "display": {
         "engineLabel": "mlx.audio.ace-step-1.5-xl-sft",
-        "family": "ACE-Step",
+        "family": "ACE-Step 1.5",
         "name": "ACE-Step 1.5 XL SFT · F32 / no-LM",
         "precision": "F32",
         "precisionKey": "consistency.model.precision.f32NoLM",
@@ -1206,8 +1206,8 @@
         "distilled": true,
         "engineLabel": "mlx.image.flux2-klein · MLX / fixed Flux2",
         "family": "FLUX.2 Klein",
-        "name": "FLUX.2 Klein 4B · Q8",
-        "precision": "Q8",
+        "name": "FLUX.2 Klein 4B · 8-bit",
+        "precision": "8-bit",
         "precisionKey": "modelNode.owned.c038",
         "purposeKey": "workflow.start.generate",
         "specifications": [
@@ -1475,9 +1475,9 @@
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
-        "family": "ltx-2-mlx",
+        "family": "LTX 2.3",
         "identityLabel": "Lightricks/LTX · dev",
-        "name": "LTX2.3 BF16 Full",
+        "name": "LTX 2.3 dev · BF16",
         "operationTitle": "LTX 2.3 dev · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c222",
@@ -1788,11 +1788,11 @@
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
-        "family": "ltx-2-mlx",
+        "family": "LTX 2.3",
         "identityLabel": "Lightricks/LTX · dev",
-        "name": "LTX2.3 Q8 / Gemma3 Q4",
-        "operationTitle": "LTX 2.3 dev · Q8 / Gemma Q4",
-        "precision": "Q8 / Q4",
+        "name": "LTX 2.3 dev · 8-bit / Gemma 3 4-bit",
+        "operationTitle": "LTX 2.3 dev · 8-bit / Gemma 3 4-bit",
+        "precision": "8-bit / 4-bit",
         "precisionKey": "modelNode.owned.c220",
         "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.detail",
         "specifications": [
@@ -2091,10 +2091,10 @@
       "display": {
         "distilled": false,
         "engineLabel": "ltx-2-mlx · Python MLX",
-        "family": "ltx-2-mlx",
+        "family": "LTX 2.5",
         "identityLabel": "Lightricks/LTX · dev",
-        "name": "LTX-2.5 · BF16",
-        "operationTitle": "LTX-2.5 dev · BF16",
+        "name": "LTX 2.5 dev · BF16",
+        "operationTitle": "LTX 2.5 dev · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c222",
         "purposeKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.detail",
@@ -2368,9 +2368,9 @@
       "display": {
         "distilled": true,
         "engineLabel": "modelNode.owned.c218",
-        "family": "h3.c",
+        "family": "MiniMax H3",
         "identityLabel": "MiniMaxAI/MiniMax-H3 · FL2VA",
-        "name": "MiniMax H3 Base · FL2VA BF16",
+        "name": "MiniMax H3 Base FL2VA · BF16",
         "operationTitle": "MiniMax H3 Base FL2VA · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c221",
@@ -2923,6 +2923,7 @@
         "version": 2
       },
       "commandLine": true,
+      "commandOnly": true,
       "display": {
         "family": "DiffSinger",
         "name": "Qixuan 2.7.0 + BigVGAN",
@@ -4100,7 +4101,7 @@
         "family": "Qwen3.5",
         "name": "Qwen3.5-9B · BF16",
         "parameterCount": 9000000000,
-        "precision": "原始 BF16 · 视觉语言",
+        "precision": "BF16",
         "purposeKey": "workflow.operation.d.model.language.title"
       },
       "engine": {
@@ -4413,7 +4414,7 @@
         "family": "Qwen3.5",
         "name": "Qwen3.5-9B · 4-bit",
         "parameterCount": 9000000000,
-        "precision": "MLX 4-bit · 视觉语言",
+        "precision": "4-bit",
         "purposeKey": "workflow.operation.d.model.language.title"
       },
       "engine": {
@@ -4708,7 +4709,7 @@
         "family": "Qwen3.8",
         "name": "Qwen3.8-27B · BF16",
         "parameterCount": 27000000000,
-        "precision": "原始 BF16 · 视觉语言",
+        "precision": "BF16",
         "purposeKey": "workflow.operation.d.model.language.title"
       },
       "engine": {
@@ -5151,7 +5152,7 @@
         "family": "Qwen3.8",
         "name": "Qwen3.8-27B · 4-bit",
         "parameterCount": 27000000000,
-        "precision": "MLX 4-bit · 视觉语言",
+        "precision": "4-bit",
         "purposeKey": "workflow.operation.d.model.language.title"
       },
       "engine": {
@@ -5529,7 +5530,7 @@
       "commandLine": true,
       "display": {
         "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
-        "family": "Stable Audio",
+        "family": "Stable Audio 3",
         "name": "Stable Audio 3 · Medium",
         "precision": "FP16 / FP32",
         "purposeKey": "modelNode.owned.extra10",
@@ -5755,8 +5756,8 @@
       "commandLine": true,
       "display": {
         "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
-        "family": "Stable Audio",
-        "name": "Stable Audio Small Music",
+        "family": "Stable Audio 3",
+        "name": "Stable Audio 3 · Small Music",
         "precision": "FP16 / FP32",
         "purposeKey": "modelNode.owned.extra8",
         "specifications": [
@@ -6102,7 +6103,7 @@
       "commandLine": true,
       "display": {
         "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
-        "family": "Stable Audio",
+        "family": "Stable Audio 3",
         "name": "Stable Audio 3 · Small SFX",
         "precision": "FP16 / FP32",
         "purposeKey": "modelNode.owned.extra9",

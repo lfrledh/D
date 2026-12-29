@@ -90,7 +90,7 @@ public struct ModelLibraryView: View {
         (model.snapshot?.resources ?? []).filter { resource in
             let record = resource.record
             let search = model.resourceSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-            let matches = search.isEmpty || [model.presentationEntry(for: record)?.title, record.revision, record.directory?.path]
+            let matches = search.isEmpty || [model.presentationEntry(for: record)?.displayTitle, record.revision, record.directory?.path]
                 .compactMap { $0 }.contains { $0.localizedStandardContains(search) }
             let include: Bool
             switch model.resourceFilter {
@@ -109,7 +109,7 @@ public struct ModelLibraryView: View {
     }
     private var downloads: [ModelDownloadTask] {
         (model.snapshot?.downloads ?? []).filter { task in
-            (model.taskSearch.isEmpty || (model.catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID).localizedStandardContains(model.taskSearch)) &&
+            (model.taskSearch.isEmpty || (model.catalog.first { $0.id == task.catalogID }?.displayTitle ?? task.catalogID).localizedStandardContains(model.taskSearch)) &&
             ModelDownloadListFilter.includes(task, filter: model.taskFilter)
         }
     }
@@ -127,7 +127,7 @@ public struct ModelLibraryView: View {
                     .padding(WorkbenchDesign.Space.groupInset)
             }
             .accessibilityIdentifier("model-manager")
-            .onDisappear { model.clearSelectionContext() }
+            .onDisappear { model.clearLocalAdditionNotice(); model.clearSelectionContext() }
         } else {
             management
         }
@@ -205,7 +205,7 @@ public struct ModelLibraryView: View {
         .environment(\.workbenchKeyboardFocusVisible, keyboardNavigation)
         .background(LibraryNavigationObserver { keyboardNavigation = $0 })
         .task { model.loadInventory(); await model.refresh(checkFiles: true) }
-        .onDisappear { importVisible = false; importPresentationID = UUID(); model.clearSelectionContext(); rate = .init() }
+        .onDisappear { importVisible = false; importPresentationID = UUID(); model.clearLocalAdditionNotice(); model.clearSelectionContext(); rate = .init() }
         .onChange(of: model.snapshot?.revision, initial: true) { _, _ in sampleTransfer() }
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
         .task { await model.refreshStorageStatus() }
@@ -343,7 +343,7 @@ public struct ModelLibraryView: View {
 
     private func downloadRow(_ task: ModelDownloadTask) -> some View {
         let entry = downloadEntry(task)
-        let name = entry?.title ?? model.catalog.first(where: { $0.id == task.catalogID })?.title ?? task.catalogID
+        let name = entry?.displayTitle ?? model.catalog.first(where: { $0.id == task.catalogID })?.displayTitle ?? task.catalogID
         let resource = model.currentDownloadResource(for: task)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             HStack(spacing: WorkbenchDesign.Space.gap) {
@@ -884,7 +884,7 @@ public struct ModelLibraryView: View {
         return VStack(alignment: .leading, spacing: 16) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(model.catalog.first(where: { $0.id == task.catalogID })?.title ?? task.catalogID)
+                    Text(model.catalog.first(where: { $0.id == task.catalogID })?.displayTitle ?? task.catalogID)
                     Text(downloadQuestion("message"))
                     if !task.state.isTerminal { Text(text("deleteActiveHelp")) }
                     if canClean || cleanupPartial {
@@ -939,9 +939,9 @@ public struct ModelLibraryView: View {
         return model.snapshot?.downloads.first { $0.resourceID == resource.id && !$0.state.isTerminal }
     }
     private func resourceTitle(_ resource: ModelResource) -> String {
-        let base = model.presentationEntry(for: resource.record)?.title ?? text("recordedResource", "已登记资源")
+        let base = model.presentationEntry(for: resource.record)?.displayTitle ?? text("recordedResource", "已登记资源")
         let peers = (model.snapshot?.resources ?? []).filter {
-            (model.presentationEntry(for: $0.record)?.title ?? text("recordedResource", "已登记资源")) == base
+            (model.presentationEntry(for: $0.record)?.displayTitle ?? text("recordedResource", "已登记资源")) == base
         }.sorted { $0.id.description < $1.id.description }
         guard peers.count > 1, let index = peers.firstIndex(where: { $0.id == resource.id }) else { return base }
         let useName = resource.fileUse == .copy ? text("copyAlias", "副本") : text("local.fileUse." + resource.fileUse.rawValue)
@@ -1016,7 +1016,7 @@ public struct ModelLibraryView: View {
                     $0.control.parentResourceID == resource.id && $0.control.fileState != .deleted
                 }.count ?? 0
                 VStack(alignment: .leading, spacing: 6) {
-                    Text((entry?.title ?? record.catalogID) + " · " + record.revision)
+                    Text((entry?.displayTitle ?? record.catalogID) + " · " + record.revision)
                     Text(resourceLocation(resource))
                     let leases = text("knownLeases") + ": \(record.activeLeaseCount)"
                     let copies = text("preparedChildren") + ": \(children)"

@@ -116,13 +116,13 @@
     }
   ],
   "display": {
-    "name": "LTX-2.5 · BF16",
-    "family": "ltx-2-mlx",
+    "name": "LTX 2.5 dev · BF16",
+    "family": "LTX 2.5",
     "precision": "BF16",
     "purposeKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.detail",
     "engineLabel": "ltx-2-mlx · Python MLX",
     "distilled": false,
-    "operationTitle": "LTX-2.5 dev · BF16",
+    "operationTitle": "LTX 2.5 dev · BF16",
     "identityLabel": "Lightricks/LTX · dev",
     "precisionKey": "modelNode.owned.c222",
     "specifications": [

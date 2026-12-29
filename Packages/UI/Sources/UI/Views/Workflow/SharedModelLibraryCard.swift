@@ -3,6 +3,24 @@ import DInference
 import DWorkbench
 import SwiftUI
 
+
+/// Report inventory facts without granting permission to run. A stale explicit
+/// installation must never be replaced by a different file with the same profile.
+@MainActor
+enum SidebarModelStatus {
+    static func label(checking: Bool, identity: String, preferred: ModelID?,
+                      inventory: ModelLibrarySnapshot?, language: UILanguageStore?) -> String? {
+        if checking { return workflowText(language, "modelManagement.checkingNow") }
+        guard let inventory else { return nil }
+        let matches = inventory.runnableResources(identity: identity)
+        if let preferred {
+            guard matches.contains(where: { $0.record.id == preferred }) else { return nil }
+        } else if matches.count != 1 { return nil }
+        return [workflowText(language, "modelManagement.files.verified"),
+                workflowText(language, "modelManagement.registration.registered")].joined(separator: " · ")
+    }
+}
+
 /// A comparison with the catalog's ordinary execution estimate only. This never
 /// approves a run or withdraws a user's already installed low-memory option.
 struct PickerModelFacts {
@@ -268,7 +286,7 @@ struct SharedModelVariantCard: View {
         let precision = SharedModelLibraryCard.descriptor(entry).map {
             ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
         }
-        let caption = [entry.item.title, precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let caption = ModelNodeUILocalization.caption(entry.item.title, precision: precision)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             if functions.isEmpty {
                 Button(action: info) {

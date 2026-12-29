@@ -75,36 +75,6 @@ public struct SharedLibraryBrowserEntry: Identifiable, Equatable {
     }
 }
 
-/// Observe input modality in the owning window. Never consume the event or
-/// move logical focus when changing only the keyboard indication.
-struct LibraryNavigationObserver: NSViewRepresentable {
-    var update: (Bool) -> Void
-    final class Marker: NSView {
-        var monitor: Any?
-        var update: ((Bool) -> Void)?
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            detach()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
-                guard let self, let window = self.window, event.window === window, !self.isHiddenOrHasHiddenAncestor else { return event }
-                if event.type != .keyDown { self.update?(false) }
-                else if event.keyCode == 48 && event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                    self.update?(true)
-                }
-                return event
-            }
-        }
-        func detach() {
-            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        }
-    }
-    func makeNSView(context: Context) -> Marker { Marker() }
-    func updateNSView(_ nsView: Marker, context: Context) { nsView.update = update }
-    static func dismantleNSView(_ nsView: Marker, coordinator: ()) { nsView.detach(); nsView.update = nil }
-}
-
 public enum SharedLibraryBrowserScope: Hashable {
     case all, assets(WorkflowResourceCategory), kind(SharedLibraryItemKind), tag(UUID), folder(UUID), saved(UUID)
 }
@@ -132,7 +102,7 @@ public final class SharedLibraryBrowserState {
         modelPathMigrated = true
         modelModality = CreatorMode.allCases.first { mode in operationPath.contains { $0.hasSuffix("/mode:" + mode.rawValue) } }
         if let family = operationPath.last(where: { $0.contains("/family:") }) {
-            var position = ScrollPosition(idType: String.self); position.scrollTo(id: family, anchor: .top)
+            var position = ScrollPosition(idType: String.self); position.scrollTo(id: ModelNodeCatalog.restoredFamilyPath(family), anchor: .top)
             navigationScrolls[modelScrollKey] = position
         }
     }
@@ -307,6 +277,7 @@ public struct SharedLibraryBrowser: View {
     private var headerOnly = false
     private var selectingQuickModel = false
     private var pickerInventory: ModelLibrarySnapshot?
+    private var inventoryOwner: ProjectSession?
 
     private var downloadNeeded: (String, String) -> Bool = { _, _ in false }
     private var pickerReason: (SharedLibraryBrowserEntry) -> String? = { _ in nil }
@@ -314,7 +285,7 @@ public struct SharedLibraryBrowser: View {
     private var preferredOperation: String?
     private var acceptsFunction: (String, String) -> Bool = { _, _ in true }
     private var requiresFiles: (String) -> Bool = { _ in false }
-    func quickModelSelection(_ value: Bool, current: String? = nil, inventory: ModelLibrarySnapshot? = nil,
+    func quickModelSelection(_ value: Bool, current: String? = nil, inventory: ModelLibrarySnapshot? = nil, owner: ProjectSession? = nil,
                              reason: @escaping (SharedLibraryBrowserEntry) -> String? = { _ in nil },
                              preferred: String? = nil,
                              download: @escaping (String, String) -> Bool = { _, _ in false },
@@ -323,6 +294,7 @@ public struct SharedLibraryBrowser: View {
         var copy = self
         copy.selectingQuickModel = value
         copy.pickerInventory = inventory
+        copy.inventoryOwner = owner
         if value { copy.pickerReason = reason; copy.downloadNeeded = download; copy.pickerIdentity = current; copy.preferredOperation = preferred; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
         return copy
     }
@@ -901,10 +873,19 @@ public struct SharedLibraryBrowser: View {
            symbolProvider: { CreatorMode(rawValue: $0)?.symbol ?? "square.grid.2x2" },
            measurementScope: "shared-library-model-filter")
     }
+    private func statusLabel(_ entry: SharedLibraryBrowserEntry) -> String {
+        let fallback = readinessName(entry.item.readiness)
+        guard entry.item.kind == .model, case .operation(_, let id?) = entry.selection else { return fallback }
+        let checking = inventoryOwner?.explicitModelChecking.contains(id) == true
+        guard checking || entry.item.readiness == .unknown || entry.item.readiness == .available else { return fallback }
+        return SidebarModelStatus.label(checking: checking, identity: id,
+            preferred: inventoryOwner?.workflowInstallationID(for: id), inventory: pickerInventory,
+            language: language) ?? fallback
+    }
     private func modelCard(_ entry: SharedLibraryBrowserEntry, facts: PickerModelFacts? = nil) -> some View {
         let identity: String? = { if case .operation(_, let id) = entry.selection { return id }; return nil }()
         return SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
-            readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
+            readiness: statusLabel(entry), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
             currentModel: isCurrentChoice(entry), unavailable: pickerReason(entry),
             pickerTitle: useTitle(entry), facts: facts, permitted: isCurrentChoice(entry) && preferredOperation == nil ? [] : modelFunctions(entry),
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
@@ -1484,7 +1465,7 @@ public struct SharedLibraryBrowser: View {
                     Text(word("legacy", "有尚未整合的旧标签")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let footer = SharedLibraryBrowserLogic.rowFooter(entry.item,
-                    readiness: readinessName(entry.item.readiness), kind: kindName(entry.item.kind)) {
+                    readiness: statusLabel(entry), kind: kindName(entry.item.kind)) {
                     Text(footer).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }
                 if let reason = addIssue {
@@ -1706,7 +1687,7 @@ public struct SharedLibraryBrowser: View {
             detailLine(word("kind", "类别"), kindName(entry.item.kind))
             let asset = entry.item.kind == .asset
             if !asset || entry.item.readiness != .unknown {
-                detailLine(word("readiness", "就绪状态"), pickerReason(entry) ?? readinessName(entry.item.readiness))
+                detailLine(word("readiness", "就绪状态"), pickerReason(entry) ?? statusLabel(entry))
             }
             if !asset || entry.item.compatible != nil {
                 detailLine(word("compatibility", "兼容性"), compatibilityName(entry.item.compatible))

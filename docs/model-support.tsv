@@ -55,20 +55,20 @@ flux2-klein-4b-bf16	BF16	image.generate	option.executionProfile	Models/flux2-kle
 flux2-klein-4b-bf16	BF16	image.generate	executionProfile.scalableKlein4B	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 flux2-klein-4b-bf16	BF16	image.generate	executionProfile.verified512	Models/flux2-klein-4b-bf16/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	execute	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	input.prompt	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	input.references	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	memory.full	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	memory.low	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.width	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.height	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.steps	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.guidance	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.seed	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	option.executionProfile	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	executionProfile.scalableKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
-flux2-klein-4b-q8	Q8	image.generate	executionProfile.verified512	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	execute	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	input.prompt	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	input.references	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	memory.full	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	memory.low	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.width	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.height	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.steps	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.guidance	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.seed	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	option.executionProfile	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	executionProfile.scalableKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	executionProfile.referenceKlein4B	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
+flux2-klein-4b-q8	8-bit	image.generate	executionProfile.verified512	Models/flux2-klein-4b-q8/model.json	Engines/mlx.image.flux2-klein/Sources/KleinEngineDeployment.swift	d-infer --declaration	d.image.generate	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	execute	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	input.firstFrame	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	input.prompt	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
@@ -84,21 +84,21 @@ local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.steps	Models/local-ltx
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.guidance	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.seed	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
 local-ltx-2.3-dev-bf16-full-v1	BF16	video.generate	option.stg	Models/local-ltx-2.3-dev-bf16-full-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-bf16-full-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	execute	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	input.firstFrame	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	input.prompt	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	memory.full	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	memory.low	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.negativePrompt	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.width	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.height	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.frameCount	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.frameRate	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.frameRateDenominator	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.steps	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.guidance	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.seed	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
-local-ltx-2.3-dev-q8-gemma3-q4-test-v1	Q8 / Q4	video.generate	option.stg	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	execute	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	input.firstFrame	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	input.prompt	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	memory.full	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	memory.low	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.negativePrompt	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.width	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.height	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.frameCount	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.frameRate	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.frameRateDenominator	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.steps	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.guidance	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.seed	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
+local-ltx-2.3-dev-q8-gemma3-q4-test-v1	8-bit / 4-bit	video.generate	option.stg	Models/local-ltx-2.3-dev-q8-gemma3-q4-test-v1/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	execute	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	input.firstFrame	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
 ltx-2.5-bf16	BF16	video.generate	input.prompt	Models/ltx-2.5-bf16/model.json	Engines/mlx.video.external/Sources/PackVideoEngineDeployment.swift	—	d.video.ltx-2.5-dev-bf16-full-v1	1	1	-
@@ -201,112 +201,112 @@ qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	speaker.sohee	Models/
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	speaker.uncle_fu	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	speaker.vivian	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
 qwen3-tts-12hz-0.6b-customvoice	BF16 / F32	speech.generate	option.seed	Models/qwen3-tts-12hz-0.6b-customvoice/model.json	Engines/torch.speech.qwen3/Sources/SpeechEngineDeployment.swift	—	—	0	0	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	execute	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	input.images	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	input.messages	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	input.prompt	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	input.tools	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	input.videos	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	memory.full	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	memory.low	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumPromptTokens	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumOutput	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.temperature	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.topP	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.topK	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.minP	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.presencePenalty	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.repetitionPenalty	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.thinking	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.thinkingBudget	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.seed	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.chatTemplate	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.minimumPixels	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumPixels	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumVideoFrames	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-bf16	原始 BF16 · 视觉语言	text.generate	option.videoSamplingFPS	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	execute	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	input.images	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	input.messages	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	input.prompt	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	input.tools	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	input.videos	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	memory.full	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	memory.low	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumPromptTokens	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumOutput	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.temperature	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.topP	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.topK	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.minP	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.presencePenalty	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.repetitionPenalty	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.thinking	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.thinkingBudget	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.seed	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.chatTemplate	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.minimumPixels	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumPixels	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumVideoFrames	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen35-9b-q4	MLX 4-bit · 视觉语言	text.generate	option.videoSamplingFPS	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	execute	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	input.images	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	input.messages	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	input.prompt	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	input.tools	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	input.videos	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	memory.full	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	memory.low	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumPromptTokens	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumOutput	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.temperature	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.topP	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.topK	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.minP	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.presencePenalty	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.repetitionPenalty	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.thinking	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.thinkingBudget	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.seed	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.chatTemplate	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.minimumPixels	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumPixels	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.maximumVideoFrames	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.videoSamplingFPS	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.reasoningEffort	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	reasoningEffort.low	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	reasoningEffort.medium	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	reasoningEffort.xhigh	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-bf16	原始 BF16 · 视觉语言	text.generate	option.preserveThinking	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	execute	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	input.images	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	input.messages	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	input.prompt	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	input.tools	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	input.videos	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	memory.full	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	memory.low	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumPromptTokens	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumOutput	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.temperature	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.topP	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.topK	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.minP	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.presencePenalty	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.repetitionPenalty	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.thinking	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.thinkingBudget	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.seed	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.chatTemplate	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.minimumPixels	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumPixels	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.maximumVideoFrames	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.videoSamplingFPS	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.reasoningEffort	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	reasoningEffort.low	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	reasoningEffort.medium	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	reasoningEffort.xhigh	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
-qwen38-27b-q4	MLX 4-bit · 视觉语言	text.generate	option.preserveThinking	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	execute	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	input.images	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	input.messages	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	input.prompt	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	input.tools	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	input.videos	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	memory.full	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	memory.low	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.maximumPromptTokens	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.maximumOutput	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.temperature	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.topP	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.topK	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.minP	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.presencePenalty	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.repetitionPenalty	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.thinking	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.thinkingBudget	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.seed	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.chatTemplate	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.minimumPixels	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.maximumPixels	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.maximumVideoFrames	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-bf16	BF16	text.generate	option.videoSamplingFPS	Models/qwen35-9b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	execute	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	input.images	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	input.messages	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	input.prompt	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	input.tools	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	input.videos	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	memory.full	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	memory.low	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.temperature	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.topP	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.topK	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.minP	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.thinking	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.thinkingBudget	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.seed	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.chatTemplate	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.minimumPixels	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.maximumPixels	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.maximumVideoFrames	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen35-9b-q4	4-bit	text.generate	option.videoSamplingFPS	Models/qwen35-9b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen35-9b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	execute	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	input.images	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	input.messages	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	input.prompt	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	input.tools	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	input.videos	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	memory.full	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	memory.low	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.maximumPromptTokens	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.maximumOutput	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.temperature	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.topP	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.topK	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.minP	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.presencePenalty	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.repetitionPenalty	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.thinking	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.thinkingBudget	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.seed	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.chatTemplate	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.minimumPixels	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.maximumPixels	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.maximumVideoFrames	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.videoSamplingFPS	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.reasoningEffort	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	reasoningEffort.low	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	reasoningEffort.medium	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	reasoningEffort.xhigh	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-bf16	BF16	text.generate	option.preserveThinking	Models/qwen38-27b-bf16/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	execute	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	input.images	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	input.messages	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	input.prompt	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	input.tools	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	input.videos	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	memory.full	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	memory.low	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.maximumPromptTokens	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.maximumOutput	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.temperature	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.topP	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.topK	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.minP	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.presencePenalty	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.repetitionPenalty	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.thinking	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.thinkingBudget	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.seed	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.chatTemplate	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.minimumPixels	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.maximumPixels	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.maximumVideoFrames	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.videoSamplingFPS	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.reasoningEffort	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	reasoningEffort.low	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	reasoningEffort.medium	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	reasoningEffort.xhigh	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
+qwen38-27b-q4	4-bit	text.generate	option.preserveThinking	Models/qwen38-27b-q4/model.json	Engines/mlx.vlm.qwen35/Sources/VisionTextEngineDeployment.swift	—	d.model.qwen38-27b	1	1	-
 stable-audio-medium	FP16 / FP32	music.generate	execute	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-medium	FP16 / FP32	music.generate	input.prompt	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-
 stable-audio-medium	FP16 / FP32	music.generate	input.sourceAudio	Models/stable-audio-medium/model.json	Engines/mlx.audio.sa3/Sources/DiffusionAudioEngineDeployment.swift	d-infer --declaration	—	0	0	-

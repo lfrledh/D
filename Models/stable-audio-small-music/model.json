@@ -26,8 +26,8 @@
     }
   ],
   "display": {
-    "family": "Stable Audio",
-    "name": "Stable Audio Small Music",
+    "family": "Stable Audio 3",
+    "name": "Stable Audio 3 · Small Music",
     "precision": "FP16 / FP32",
     "purposeKey": "modelNode.owned.extra8",
     "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",

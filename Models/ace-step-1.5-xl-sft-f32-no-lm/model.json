@@ -154,7 +154,7 @@
     }
   ],
   "display": {
-    "family": "ACE-Step",
+    "family": "ACE-Step 1.5",
     "name": "ACE-Step 1.5 XL SFT · F32 / no-LM",
     "precision": "F32",
     "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title",

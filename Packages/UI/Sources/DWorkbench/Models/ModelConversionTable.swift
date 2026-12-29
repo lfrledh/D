@@ -102,9 +102,17 @@ extension ModelLibrary {
             let workflowIdentity: String?
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        // Workflow disambiguation does not change an existing on-disk installation.
+        // Only strip a namespace for the exact registered operation and file pins.
+        var recipeChoice = entry.workflowIdentity
+        if let model = entry.installationDeclaration, model.workflowNamespace != nil,
+           let op = entry.workflowProfileID, let route = DeclaredModel.route(op),
+           route.model == model, route.identity == recipeChoice {
+            recipeChoice = route.kind.rawValue + ":" + model.executionRevision
+        }
         let recipe = Recipe(id: entry.id, repository: entry.repository, revision: entry.revision,
                             files: entry.files, preparation: entry.preparation,
-                            workflowProfileID: entry.workflowProfileID, workflowIdentity: entry.workflowIdentity)
+                            workflowProfileID: entry.workflowProfileID, workflowIdentity: recipeChoice)
         return DChecksum.sha256(try encoder.encode(recipe))
     }
 }

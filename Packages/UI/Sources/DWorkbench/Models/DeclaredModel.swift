@@ -53,7 +53,7 @@ struct DeclaredModel: Sendable {
     }, uniquingKeysWith: { $0 && $1 })
     private static let newEntries = Result<[EngineDeclaration], Error> {
         let existing = Set(try FrozenModelCatalog.entries().map(\.id))
-        return try catalog.get().models.filter { !existing.contains($0.id) }
+        return try catalog.get().models.filter { $0.commandOnly != true && !existing.contains($0.id) }
     }
     static let routes: [DeclaredModel] = (try? newEntries.get().flatMap { model in
         model.tasks.map { DeclaredModel(model: model, schema: $0) }

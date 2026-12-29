@@ -10,7 +10,7 @@ extension ModelNodeCatalog {
               })?.definition else { return nil }
         let acceptsLastFrame = schema.inputs["lastFrame"] != nil
         return ModelNodeDescriptor(id: "video.model." + profile.rawValue, modality: .video,
-            title: definition.title, summary: definition.detail,
+            title: spec.display.name, summary: definition.detail,
             modelIdentity: spec.display.identityLabel ?? definition.title,
             revision: profile.modelRevision,
             engine: spec.display.engineLabel ?? definition.title,

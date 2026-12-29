@@ -230,8 +230,8 @@
     }
   ],
   "display": {
-    "name": "MiniMax H3 Base · FL2VA BF16",
-    "family": "h3.c",
+    "name": "MiniMax H3 Base FL2VA · BF16",
+    "family": "MiniMax H3",
     "precision": "BF16",
     "purposeKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.detail",
     "engineLabel": "modelNode.owned.c218",

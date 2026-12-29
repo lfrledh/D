@@ -1598,7 +1598,7 @@ public struct DualWorkbenchView: View {
                 .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
                     inventory: canvasMode == .nodes || modelPickerCategory != nil ? library.snapshot : nil,
-                    reason: pickerReason,
+                    owner: libraryOwner(forCanvas: forCanvas).projectSession, reason: pickerReason,
                     preferred: quick.category == .text && quick.textPresentation == .chat
                         ? chat?.selectedSession?.configuration?.operationID : quick.draft?.node.operationID,
                     download: { op, identity in

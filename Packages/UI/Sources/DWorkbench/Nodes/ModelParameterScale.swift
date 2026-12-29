@@ -43,7 +43,7 @@ public extension ModelNodeCatalog {
 
     fileprivate static let weightSummaries: [String: String] = Dictionary(
         (((try? TextModelProfiles.registered()) ?? []) + ((try? TextModelProfiles.registeredVLM()) ?? [])).map {
-            ($0.repository + "@" + $0.revision, $0.quantizationBits == 0 ? "BF16" : "Q\($0.quantizationBits) · affine")
+            ($0.repository + "@" + $0.revision, $0.quantizationBits == 0 ? "BF16" : "\($0.quantizationBits)-bit · affine")
         }, uniquingKeysWith: { first, _ in first })
     static func parameterScale(modelIdentity: String, revision: String) -> ModelParameterScale? {
         if let node = TextModelProfiles.byRevision[revision], node.profile.repository == modelIdentity { return node.scale }

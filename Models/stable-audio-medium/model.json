@@ -26,7 +26,7 @@
     }
   ],
   "display": {
-    "family": "Stable Audio",
+    "family": "Stable Audio 3",
     "name": "Stable Audio 3 · Medium",
     "precision": "FP16 / FP32",
     "purposeKey": "modelNode.owned.extra10",

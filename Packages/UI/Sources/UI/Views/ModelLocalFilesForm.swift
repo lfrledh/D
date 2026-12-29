@@ -232,7 +232,7 @@ struct ModelLocalFilesForm: View {
                 }.disabled(model.globalOperation != nil)
             }
             if let selection = model.localFileSelection, let entry {
-                Text(entry.title).font(.headline)
+                Text(entry.displayTitle).font(.headline)
                 ModelLicenseInformation(entry: entry)
                 Text(selection.directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                 if selection.splitVideoSource {

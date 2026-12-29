@@ -143,7 +143,7 @@ struct ModelAcquisitionView: View {
     }
 
     private func summary(_ entry: ModelCatalogEntry, selected: Bool) -> some View {
-        ModelSummaryRow(name: entry.title, descriptor: ModelAcquisitionInformation.descriptor(entry),
+        ModelSummaryRow(name: entry.displayTitle, descriptor: ModelAcquisitionInformation.descriptor(entry),
                         fallbackPurpose: workflowText(language, "modelManagement.catalog." + entry.id + ".spec", fallback: entry.modelSpec),
                         bytes: entry.totalBytes, status: summaryStatus(entry), selected: selected)
     }
@@ -154,7 +154,7 @@ struct ModelAcquisitionView: View {
                 WorkbenchSearchField(label: t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).workbenchSheetTextPadding()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in
+                        ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.displayTitle.localizedStandardContains(search)) }) { entry in
                             let checked = selection.contains(entry.id)
                             Toggle(isOn: Binding(get: { selection.contains(entry.id) }, set: {
                                 if $0 { selection.insert(entry.id) } else { selection.remove(entry.id) }
@@ -396,7 +396,7 @@ struct ModelAcquisitionInformation: View {
     var body: some View {
         let disclosure = entry.acquisitionDisclosure ?? .unknown
         VStack(alignment: .leading, spacing: 8) {
-            if showsSummary { Text(entry.title).font(.headline) }
+            if showsSummary { Text(entry.displayTitle).font(.headline) }
             Text(entry.repository).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
             if showsSummary, let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }

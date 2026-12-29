@@ -114,8 +114,8 @@
   ],
   "display": {
     "family": "FLUX.2 Klein",
-    "name": "FLUX.2 Klein 4B · Q8",
-    "precision": "Q8",
+    "name": "FLUX.2 Klein 4B · 8-bit",
+    "precision": "8-bit",
     "purposeKey": "workflow.start.generate",
     "distilled": true,
     "engineLabel": "mlx.image.flux2-klein · MLX / fixed Flux2",

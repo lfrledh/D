@@ -9,6 +9,18 @@ import Foundation
         return workflowText(language, key, fallback: choice.displayName)
     }
 
+    private static let displayNames = Set((try? ModelCatalog.entries())?.map(\.displayTitle) ?? [])
+
+    static func caption(_ name: String, precision: String?) -> String {
+        // The declaration already owns this complete title. A descriptor's
+        // precision can also include long deployment notes meant for Details.
+        if displayNames.contains(name) { return name }
+        guard let precision, !precision.isEmpty else { return name }
+        let parts = precision.components(separatedBy: " · ").first?.components(separatedBy: " / ") ?? []
+        guard !parts.isEmpty, !parts.allSatisfy({ name.localizedCaseInsensitiveContains($0) }) else { return name }
+        return name + " · " + precision
+    }
+
     static let registryBackedIDs = ModelNodeCatalog.registryBackedIDs
     static func isCanonical(_ node: ModelNodeDescriptor) -> Bool { ModelNodeCatalog.entries.first { $0.id == node.id } == node }
     static func usesRegistry(_ node: ModelNodeDescriptor) -> Bool { isCanonical(node) && registryBackedIDs.contains(node.id) }
@@ -32,10 +44,6 @@ import Foundation
     }
     static func title(_ source: ModelNodeDescriptor, language: UILanguageStore?) -> String {
         guard isCanonical(source) else { return source.title }
-        if source.id.hasPrefix("video.model."), usesRegistry(source), source.operations.count == 1,
-           let operation = source.operations.first, let definition = WorkflowRegistry.standard.operation(operation.id)?.definition {
-            return WorkflowCanvasPresentation.operationTitle(definition, language: language)
-        }
         return owned(source.title, language: language, arguments: source.localizationArguments)
     }
 

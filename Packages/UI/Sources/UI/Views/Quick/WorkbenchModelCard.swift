@@ -52,7 +52,7 @@ struct WorkbenchModelCard: View {
         Group {
             if let blockSymbol {
                 let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)
-                let prefix = [name, descriptor?.precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") + " · "
+                let prefix = ModelNodeUILocalization.caption(name, precision: descriptor?.precision) + " · "
                 WorkbenchMenu(function) {
                     WorkbenchMenuAction(workflowText(language, "partial.details") + "…") { details = true }
                     if let change {

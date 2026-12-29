@@ -180,47 +180,11 @@ public final class ModelLibraryModel {
     @ObservationIgnored private let language: UILanguageStore?
     public private(set) var localFileSelection: ModelLocalFileSelection?
     public private(set) var localFileChoices: [ModelLocalFileSelection] = []
-    @ObservationIgnored private var localInspectionID = UUID()
+    @ObservationIgnored private(set) var localInspectionID = UUID()
     private var localInspection: Task<[ModelLocalFileSelection], any Error>?
     var isInspectingLocalFiles: Bool { localInspection != nil }
     // The recovery sheet can inspect several folders during one presentation.
     @ObservationIgnored private var reuseOfferID = UUID()
-    struct LocalCandidateOption: Identifiable {
-        let id: String
-        let title: String
-        let selection: ModelLocalFileSelection
-    }
-    var localCandidateOptions: [LocalCandidateOption] {
-        let grouped = Dictionary(grouping: localFileChoices, by: \.catalogID)
-        return localFileChoices.map { choice in
-            let title = catalog.first { $0.id == choice.catalogID }?.title ?? choice.catalogID
-            if let path = choice.discoveredPath {
-                return LocalCandidateOption(id: choice.catalogID + "/" + path,
-                    title: grouped[choice.catalogID]?.count == 1 ? title : title + " · " + path, selection: choice)
-            }
-            guard choice.isForeignInstallation, let matches = grouped[choice.catalogID], matches.count > 1 else {
-                return LocalCandidateOption(id: choice.catalogID, title: title, selection: choice)
-            }
-            let name = choice.directory.lastPathComponent
-            return LocalCandidateOption(id: localInspectionID.uuidString + "/" + choice.catalogID + "/" + name,
-                title: title + " · " + name, selection: choice)
-        }
-    }
-    /// Keep the complete option list for selection, including collapsed alternatives.
-    static func folderRows(_ options: [LocalCandidateOption]) ->
-        (main: [LocalCandidateOption], others: [LocalCandidateOption]) {
-        let direct = options.filter { $0.selection.supportsOriginal }
-        let keys = Dictionary(grouping: direct, by: { $0.selection.catalogID })
-        var main = direct, others = [LocalCandidateOption]()
-        for option in options where !option.selection.supportsOriginal {
-            let item = option.selection
-            if keys[item.catalogID]?.contains(where: { $0.selection.revision == item.revision }) == true {
-                others.append(option)
-            } else { main.append(option) }
-        }
-        return (main, others)
-    }
-
     var selectedLocalCandidateID: String {
         guard let selected = localFileSelection else { return "" }
         return localCandidateOptions.first {
@@ -502,7 +466,7 @@ public final class ModelLibraryModel {
             guard let task = failedDownload(in: live) else { return nil }
             workspace = "downloads"; selectedTask = task.id
             if !ModelDownloadListFilter.includes(task, filter: taskFilter) { taskFilter = "all" }
-            let title = catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID
+            let title = catalog.first { $0.id == task.catalogID }?.displayTitle ?? task.catalogID
             if !taskSearch.isEmpty && !title.localizedStandardContains(taskSearch) { taskSearch = "" }
             taskListScroll.scrollTo(id: task.id)
             clearError()
@@ -570,6 +534,13 @@ public final class ModelLibraryModel {
     // Store this transient operation notice by key so an already visible result
     // follows language changes without repeating its model operation.
     private var preparationNoticeKey: String?
+    func clearLocalAdditionNotice() {
+        switch preparationNoticeKey {
+        case "modelManagement.local.copied", "modelManagement.local.registered", "modelManagement.local.foreignRegistered":
+            preparationNoticeKey = nil
+        default: break
+        }
+    }
     public var preparationNotice: String? {
         preparationNoticeKey.map { workflowText(language, $0) }
     }
@@ -1289,7 +1260,7 @@ public final class ModelLibraryModel {
         isChoosingLocation = true
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")
-        panel.title = managementText("importPrefix", "添加模型") + ": " + entry.title
+        panel.title = managementText("importPrefix", "添加模型") + ": " + entry.displayTitle
         panel.message = storage == .external
             ? managementText("importExternalMessage", "选择此模型的准确文件夹；校验必要文件并保留原位置。")
             : managementText("importCopyMessage", "选择此模型的准确文件夹；校验后复制到模型库，保留原件。")
@@ -1553,7 +1524,7 @@ extension ModelLibraryModel {
             }
             captureSelectionPresentation(target.title, isCurrent: current)
         } else { presentManagement() }
-        resourceSearch = entry.title; resourceFilter = "all"; selectedResource = resource?.id
+        resourceSearch = entry.displayTitle; resourceFilter = "all"; selectedResource = resource?.id
         acquisitionRequest = nil
     }
     public func presentManagement() {
@@ -1692,7 +1663,7 @@ extension ModelLibraryModel {
             guard lifetime == observationGeneration, nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
             if let task = tasks.first, current.connectedRootID == root, pendingReturns[task.id] == nil {
                 pendingReturns[task.id] = ReturnIntent(root: root, recipe: task.recipeIdentity, minimumRevision: current.revision,
-                    resourceID: resource, target: .init(title: targetTitle ?? entry.title, operationID: operationID,
+                    resourceID: resource, target: .init(title: targetTitle ?? entry.displayTitle, operationID: operationID,
                                                       identity: identity, isCurrent: isCurrent, bind: bind))
             }
             nodePreparations[identity] = .init(entry: entry, resource: resource)

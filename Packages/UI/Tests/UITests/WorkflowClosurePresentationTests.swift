@@ -206,7 +206,7 @@ extension WorkflowClosurePresentationTests {
             for descriptor in ModelNodeCatalog.entries {
                 let fields = ModelSpecificationPresentation(descriptor: descriptor, language: language)
                 #expect(fields.parameterLabel == (locale == "en" ? "Parameter count" : "参数量"))
-                #expect(fields.precisionLabel == (locale == "en" ? "Quantization / precision" : "量化精度"))
+                #expect(fields.precisionLabel == (locale == "en" ? "Precision" : "精度"))
                 #expect(!fields.parameterValue.isEmpty && !fields.precisionValue.isEmpty)
                 #expect(!fields.parameterValue.contains("model.spec.") && !fields.precisionValue.contains("model.spec."))
             }

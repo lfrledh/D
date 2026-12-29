@@ -92,6 +92,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public let offered: Bool
     /// An optional offline developer entry point, independent of App distribution.
     public let commandLine: Bool?
+    /// Offline packages may be pinned by an archive digest. They have no
+    /// App repository, workflow operation, or remote download endpoint.
+    public let commandOnly: Bool?
     public var allowsCommand: Bool { commandLine ?? offered }
     public let verification: [String]
 
@@ -100,6 +103,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
         try requireModel(!repository.isEmpty && Self.pin(revision)
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
+        if commandOnly == true {
+            try requireModel(!offered && allowsCommand, "command-only model cannot be offered")
+        }
         if let workflowNamespace {
             try requireModel(workflowNamespace == id, "workflow namespace must be the declaration id")
         }

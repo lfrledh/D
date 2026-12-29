@@ -142,8 +142,8 @@
     }
   ],
   "display": {
-    "name": "LTX2.3 BF16 Full",
-    "family": "ltx-2-mlx",
+    "name": "LTX 2.3 dev · BF16",
+    "family": "LTX 2.3",
     "precision": "BF16",
     "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.detail",
     "engineLabel": "ltx-2-mlx · Python MLX",

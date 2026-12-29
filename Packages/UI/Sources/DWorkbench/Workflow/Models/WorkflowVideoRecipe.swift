@@ -6,7 +6,7 @@ public struct WorkflowVideoRecipe: Sendable {
     public let profile: ExternalVideoExecutionProfile
     public var operationID: String { "d.video." + profile.rawValue }
     public var displayName: String {
-        DeclaredModel.supplied.first { $0.executionRevision == profile.modelIdentity }?.display.operationTitle ?? operationID
+        DeclaredModel.supplied.first { $0.executionRevision == profile.modelIdentity }?.display.name ?? operationID
     }
     public init(profile: ExternalVideoExecutionProfile) { self.profile = profile }
 

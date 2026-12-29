@@ -1713,7 +1713,7 @@ public final class ProjectSession {
         guard installationSnapshot.records.contains(where: { $0.id == id && $0.registrationState == .registered && $0.state == .installed && $0.availability == .available }) else {
             throw DIssue(code: "state.failure.installationChangedDuringValidation")
         }
-        let choice = WorkflowModelChoice(id: identity, kind: kind, displayName: entry.title)
+        let choice = WorkflowModelChoice(id: identity, kind: kind, displayName: entry.displayTitle)
         // Recheck the caller's captured node/draft before mutating the shared
         // identity-to-copy preference. No suspension follows this validation.
         try validateTarget(choice)
@@ -2469,7 +2469,7 @@ public final class ProjectSession {
             for identity in try WorkflowModelBookmarks(settings: settings).installationIdentities() where !choices.contains(where: { $0.id == identity }) {
                 guard let kind = WorkflowModelKind(rawValue: String(identity.prefix { $0 != ":" })),
                       let entry = catalog.first(where: { identity == kind.rawValue + ":" + $0.revision || identity == $0.workflowIdentity }) else { continue }
-                choices.append(.init(id: identity, kind: kind, displayName: entry.title))
+                choices.append(.init(id: identity, kind: kind, displayName: entry.displayTitle))
             }
             for choice in explicitModelChoices where !choices.contains(where: { $0.id == choice.id }) { choices.append(choice) }
             if let revision = selectedModelRevision, !revision.isEmpty,

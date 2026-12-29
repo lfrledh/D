@@ -59,16 +59,8 @@ struct WorkflowOperationTree: Identifiable {
                 case .video: workspaceText(language, "video")
                 case .audio: workspaceText(language, "audio")
                 }
-                // Group by stable adapter identity, never by translated display text.
-                let families = ["text.generate/1": "Qwen2.5",
-                    WorkflowModelRoutes.qwen35: "Qwen3.5", WorkflowModelRoutes.qwen38: "Qwen3.8",
-                    "verified512/1": "FLUX.2 Klein", "d.image.generate": "FLUX.2 Klein",
-                    WorkflowModelRoutes.fluxDev: "FLUX.2 Dev",
-                    "audio.sa3.diffusion.generate": "Stable Audio 3",
-                    "audio.pitch.analyze": "SwiftF0",
-                    "video.generate/1": "Wan 2.1", WorkflowModelRoutes.ace: "ACE-Step 1.5"]
-                let family = descriptor.operations.first.flatMap { families[$0.id] }
-                    ?? ModelNodeCatalog.declaredFamily(for: descriptor.id, operationID: descriptor.operations.first?.id) ?? descriptor.id
+                let family = ModelNodeCatalog.declaredFamily(for: descriptor.id, operationID: descriptor.operations.first?.id)
+                    ?? entry.item.title
                 return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, family)]
             }
             if entry.item.kind == .tool { return [("custom", workspaceText(language, "custom"))] }

@@ -396,7 +396,10 @@ struct ReleaseModelContractTests {
         #expect(Set(frozen.map(\.id)) == ids)
         let loaded = try ModelCatalog.entries()
         let signed = try DeclaredModel.catalog.get().models
-        let expected = ids.union(signed.map(\.id))
+        let offline = Set(signed.filter { $0.commandOnly == true }.map(\.id))
+        #expect(ids.isDisjoint(with: offline))
+        #expect(signed.filter { offline.contains($0.id) }.allSatisfy { !$0.offered && $0.allowsCommand })
+        let expected = ids.union(signed.map(\.id)).subtracting(offline)
         #expect(loaded.count == expected.count)
         #expect(Set(loaded.map(\.id)) == expected)
     }

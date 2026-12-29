@@ -104,6 +104,10 @@ public struct ModelCatalogEntry: Identifiable, Codable, Sendable, Equatable {
         bindInstallation(in: DeclaredModel.supplied)
     }
 
+    /// Keep the recorded label for history and identity checks. Only an exact
+    /// installed declaration is entitled to supply the current display name.
+    public var displayTitle: String { installationDeclaration?.display.name ?? title }
+
     mutating func bindInstallation(in declarations: [EngineDeclaration]) {
         installationDeclaration = declarations.first {
             $0.id == id && $0.repository == repository && $0.revision == revision

@@ -97,7 +97,7 @@
   "display": {
     "family": "Qwen3.5",
     "name": "Qwen3.5-9B · BF16",
-    "precision": "原始 BF16 · 视觉语言",
+    "precision": "BF16",
     "purposeKey": "workflow.operation.d.model.language.title",
     "engineLabel": "mlx.vlm.qwen35 · MLX LM 3.31.4",
     "parameterCount": 9000000000

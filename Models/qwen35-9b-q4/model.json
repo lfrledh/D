@@ -79,7 +79,7 @@
   "display": {
     "family": "Qwen3.5",
     "name": "Qwen3.5-9B · 4-bit",
-    "precision": "MLX 4-bit · 视觉语言",
+    "precision": "4-bit",
     "purposeKey": "workflow.operation.d.model.language.title",
     "engineLabel": "mlx.vlm.qwen35 · MLX LM 3.31.4",
     "parameterCount": 9000000000

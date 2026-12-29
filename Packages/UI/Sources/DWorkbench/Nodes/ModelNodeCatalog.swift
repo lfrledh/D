@@ -30,6 +30,15 @@ public enum ModelNodeCatalog {
 
     public static func declaredFamily(for id: String, operationID: String? = nil) -> String? {
         if let exact = DeclaredModel.supplied.first(where: { $0.id == id }) { return exact.display.family }
+        if let specific = DeclaredModel.supplied.first(where: {
+            $0.display.specifications?.contains { $0.descriptorID == id } == true
+        }) { return specific.display.family }
+        if let card = entries.first(where: { $0.id == id }) {
+            let candidates = Set(DeclaredModel.supplied.filter {
+                $0.repository == card.modelIdentity && $0.revision == card.revision
+            }.map(\.display.family))
+            if candidates.count == 1 { return candidates.first }
+        }
         guard let operationID, let entries = try? FrozenModelCatalog.entries() else { return nil }
         let ids = Set(entries.filter { $0.workflowProfileID == operationID }.map(\.id))
         let groups = Set(DeclaredModel.supplied.filter { ids.contains($0.id) }.map(\.display.family))
@@ -336,7 +345,7 @@ public enum ModelNodeCatalog {
         ModelNodeDescriptor(
             id: model.id,
             modality: .audio,
-            title: "modelNode.owned.c135",
+            title: model.display.name,
             summary: "modelNode.owned.c136",
             modelIdentity: "\(model.display.engineLabel ?? model.repository) · sha256 \(model.executionRevision)",
             revision: model.executionRevision,
@@ -397,7 +406,7 @@ public enum ModelNodeCatalog {
         return ModelNodeDescriptor(
             id: profile,
             modality: .video,
-            title: model.display.engineLabel ?? model.display.name,
+            title: model.display.name,
             summary: "modelNode.owned.c189",
             modelIdentity: model.repository,
             revision: model.revision,

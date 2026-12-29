@@ -219,6 +219,7 @@
   "preparation": [],
   "offered": false,
   "commandLine": true,
+  "commandOnly": true,
   "verification": [
     "SingingBackendTests",
     "SingingWireTests",
