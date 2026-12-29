@@ -34,10 +34,7 @@ public actor SignedAudioProcess: ModelEngine {
                                workspace: UInt64) throws -> [EngineInstallation] {
         let engine = SignedAudioProcess(context, descriptor: descriptor, layout: layout, input: input,
                           configuration: configuration, workspace: workspace)
-        let host = try NativeEngineHost(implementation: engine, id: descriptor.id, directory: context.artifacts,
-            mode: .subprocess, defaultBudget: context.budget) { request, _ in
-                throw InferenceFailure.unsupportedCapability(request.input.capability)
-            }
+        let host = try context.declaredProcess(engine, id: descriptor.id)
         return [.init(host) { model, spec in
             _ = try await engine.inspect(model, residency: .full, declaration: spec)
             return model

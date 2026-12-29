@@ -88,10 +88,7 @@ extension SingingEngine: EngineFactory {
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {
         guard let resources = context.resources else { return [] }
         let adapter = InstalledScoreEngine(resources, root: context.artifacts)
-        let host = try NativeEngineHost(implementation: adapter, id: engineID, directory: context.artifacts, mode: .subprocess,
-                                        defaultBudget: context.budget) { request, _ in
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
-        }
+        let host = try context.declaredProcess(adapter, id: engineID)
         return [.init(host, capability: .task) { reference, spec in
             guard spec.offered, host.declarations.contains(spec) else { throw InferenceFailure.unknownBackend(engineID) }
             _ = try await adapter.inspect(reference, residency: .full, declaration: spec)
