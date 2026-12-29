@@ -33,7 +33,7 @@ struct WorkflowToolPanel: View {
                     TextField(t("name"), text: $name)
                     if !selectionOnly || boundary != nil {
                         TextField(t("purpose"), text: $purpose)
-                        TextField(t("detail"), text: $detail, axis: .vertical).lineLimit(2...5)
+                        WorkbenchMultilineField(text: $detail, identifier: "workflow-tool-detail", label: t("detail"), lines: 2...5, placeholder: t("detail")).workbenchInputSurface()
                     }
                     if !selectionOnly { graphOptions }
                     boundaryEditor

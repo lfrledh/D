@@ -33,6 +33,7 @@ struct NativeTextEditor: NSViewRepresentable {
     // controller update. This opt-in reads the same live SwiftUI draft at the
     // native update boundary; it introduces no second input or persistence owner.
     var liveValue: Binding<String>? = nil
+    var monospaced: Bool = false
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator()
@@ -53,7 +54,8 @@ struct NativeTextEditor: NSViewRepresentable {
         editor.isRichText = false
         editor.allowsUndo = true
         editor.isSelectable = true
-        editor.font = .preferredFont(forTextStyle: .body)
+        let font = NSFont.preferredFont(forTextStyle: .body)
+        editor.font = monospaced ? .monospacedSystemFont(ofSize: font.pointSize, weight: .regular) : font
         editor.textColor = .labelColor
         editor.backgroundColor = .textBackgroundColor
         editor.textContainerInset = NSSize(width: 6, height: 6)

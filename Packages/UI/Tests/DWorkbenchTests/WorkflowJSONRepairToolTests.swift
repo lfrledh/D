@@ -55,6 +55,8 @@ struct WorkflowJSONRepairToolTests {
         #expect(try enabled(node, other) == nil)
         node.parameters["thinking"] = .text("on")
         #expect(try enabled(node, first) == true)
+        #expect(!WorkflowModelRoutes.needsThinkingReset(node, selection: first))
+        #expect(WorkflowModelRoutes.needsThinkingReset(node, selection: other))
         #expect(throws: (any Error).self) { try enabled(node, other) }
         node.parameters["thinking"] = nil
         try WorkflowRegistry.standard.validate(node)

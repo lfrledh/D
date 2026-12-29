@@ -55,6 +55,11 @@ struct WorkflowToolModelInspector: View {
         }
         .disabled(locked || !row.canChoose || choices.isEmpty)
         if let key = model.selection?.blockerCode { Text(workflowText(language, key)).foregroundStyle(.workbenchDetail) }
+        if WorkflowModelRoutes.needsThinkingReset(row.node, selection: model.identity) {
+            Button(workflowText(language, "workflow.thinking.resetUnsupported")) {
+                controller.editToolModel(row, in: call, at: target, key: "thinking", value: .text("off"))
+            }.disabled(locked)
+        }
         ForEach(definition.fields) { field in
             if ["thinking", "maximumOutputTokens"].contains(field.id),
                WorkflowParameterPresentation.isVisible(field, node: row.node, selection: model.identity) {

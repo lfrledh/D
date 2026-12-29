@@ -1405,11 +1405,9 @@ public struct DualWorkbenchView: View {
             set: { if !$0 { pictureConfirmation = nil } }), title: workflowText(language, "chat.transfer.imageTitle"),
             size: .form) {
             VStack(alignment: .leading, spacing: 10) {
-                TextEditor(text: Binding(get: { pictureConfirmation?.text ?? "" },
-                    set: { pictureConfirmation?.text = $0 }))
+                WorkbenchMultilineField(text: Binding(get: { pictureConfirmation?.text ?? "" },
+                    set: { pictureConfirmation?.text = $0 }), identifier: "chat-transfer-editor", label: workflowText(language, "chat.transfer.imageTitle"))
                     .frame(minHeight: 70, idealHeight: max(70, PicturePrompt.height(pictureConfirmation?.text ?? "") - 206))
-                    .font(.body).accessibilityIdentifier("chat-transfer-editor")
-                    .accessibilityLabel(workflowText(language, "chat.transfer.imageTitle"))
                 Text(workflowText(language, "chat.transfer.trim"))
                 Text(workflowText(language, pictureConfirmation?.temporary == true
                     ? "chat.transfer.persist" : "chat.transfer.draft")).foregroundStyle(.workbenchDetail)

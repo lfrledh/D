@@ -54,8 +54,7 @@ struct ChatMCPPanel: View {
                         DisclosureGroup(workflowText(copyLanguage, "chat.mCPPanel.declaredArgumentsUntrustedServerData")) {
                             Text(selected.inputSchemaJSON).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                         }
-                        TextEditor(text: $arguments).font(.body.monospaced()).frame(minHeight: CGFloat(preferences.textPointSize) * 7, maxHeight: CGFloat(preferences.textPointSize) * 12).workbenchInputSurface()
-                            .accessibilityLabel(workflowText(copyLanguage, "chat.mCPPanel.mCPArgumentsJSON"))
+                        WorkbenchMultilineField(text: $arguments, identifier: "chat-mcp-arguments", label: workflowText(copyLanguage, "chat.mCPPanel.mCPArgumentsJSON"), monospaced: true).frame(minHeight: CGFloat(preferences.textPointSize) * 7, maxHeight: CGFloat(preferences.textPointSize) * 12).workbenchInputSurface()
                         WorkbenchActionRow(workflowText(copyLanguage, "chat.mCPPanel.sendTheseArgumentsAndCallTool"), icon: "play", opens: false) {
                             guard case .connected(let address) = chat.mcpStatus else { return }
                             let request = ChatToolRequest.mcp(endpoint: address, tool: selected.name, argumentsJSON: arguments)

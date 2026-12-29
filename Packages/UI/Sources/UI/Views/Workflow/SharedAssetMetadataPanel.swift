@@ -252,7 +252,7 @@ struct AssetAnnotationEditor: View {
             Text(t("resultName")).font(.subheadline)
             TextField(t("resultName"), text: $name).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("asset-annotation-name").workbenchHelp("ANNOTATION-NAME")
             Text(t("resultNote")).font(.subheadline)
-            TextField(t("resultNote"), text: $note, axis: .vertical).lineLimit(4...10).textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("asset-annotation-note").workbenchHelp("ANNOTATION-NOTE")
+            WorkbenchMultilineField(text: $note, identifier: "asset-annotation-note", label: t("resultNote"), lines: 4...10, placeholder: t("resultNote")).workbenchInputSurface().workbenchHelp("ANNOTATION-NOTE")
             Toggle(t("favorite"), isOn: $favorite)
             Text(metadataText(language, ownershipKey, "", "")).workbenchSheetFont(WorkbenchDesign.Font.caption)
             if let failure { SharedLibraryIssueText(error: failure).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.red).textSelection(.enabled) }

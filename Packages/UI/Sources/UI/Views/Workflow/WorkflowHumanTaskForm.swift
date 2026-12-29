@@ -282,13 +282,12 @@ struct WorkflowHumanTaskForm: View {
     @ViewBuilder private var taskEditor: some View {
         switch task.kind {
         case .editText:
-            TextEditor(text: Binding(
+            WorkbenchMultilineField(text: Binding(
                 get: { state.draft?.text ?? "" },
                 set: { text in save(state.updateDraft(.text(text), taskID: task.id), taskID: task.id) }
-            ))
+            ), identifier: "workflow-human-task-edit-text", label: task.title)
             .frame(minHeight: 110)
             .workbenchInputSurface()
-            .accessibilityIdentifier("workflow-human-task-edit-text")
         case .singleChoice:
             choiceList(multiple: false)
         case .multipleChoice:

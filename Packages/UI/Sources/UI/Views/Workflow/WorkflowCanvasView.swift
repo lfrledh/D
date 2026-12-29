@@ -2687,6 +2687,12 @@ private struct WorkflowNodeInspector: View {
                 let hasReferences = controller.graph?.connections.contains {
                     $0.targetNode == node.id && $0.targetPort == "ref"
                 } == true
+                if WorkflowModelRoutes.needsThinkingReset(node, selection: model.identity), let graphID = controller.graph?.id {
+                    Button(workflowText(languageStore, "workflow.thinking.resetUnsupported")) {
+                        guard controller.graph?.id == graphID, controller.graph?.nodes.contains(node) == true else { return }
+                        controller.setParameter(nodeID: node.id, key: "thinking", value: .text("off"))
+                    }.disabled(readOnly || !controller.canEditCanvas)
+                }
                 let visible = definition.fields.filter {
                     WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
                 }
@@ -3050,34 +3056,13 @@ private struct WorkflowFixedToolSheet: View {
     }
 }
 
-/// A rendered inspector action owns the exact graph revision and node value that produced it.
-/// Re-evaluating the snapshot at invocation prevents an old SwiftUI action from replacing newer edits.
-struct WorkflowVideoPresetAction: Equatable {
-    let graphID: UUID
-    let revision: UUID
-    let node: WorkflowNode
-
-    init?(node: WorkflowNode, graph: WorkflowGraph) {
-        guard node.operationID == "d.video.generate",
-              graph.nodes.first(where: { $0.id == node.id }) == node else { return nil }
-        graphID = graph.id
-        revision = graph.revision
-        self.node = node
-    }
-
-    func replacement(in graph: WorkflowGraph, preset: WorkflowVideoPreset) -> WorkflowNode? {
-        guard graph.id == graphID, graph.revision == revision,
-              graph.nodes.first(where: { $0.id == node.id }) == node else { return nil }
-        return preset.applying(to: node)
-    }
-}
-
 struct WorkflowFieldEditor: View {
     let field: WorkflowFieldDefinition
     let operationID: String
     let nodeID: UUID
     @Binding var pendingTextFocus: UUID?
     @FocusState private var editingText: Bool
+    @State private var request: UUID?
     let timingText: Binding<String?>?
     let modelIdentity: String?
     let value: WorkflowScalar
@@ -3113,14 +3098,13 @@ struct WorkflowFieldEditor: View {
         switch field.kind {
         case .text(let multiline):
             if multiline {
-                TextEditor(text: textBinding)
-                    .focused($editingText)
+                WorkbenchMultilineField(text: textBinding, identifier: "workflow-field-\(field.id)", label: title, focusRequest: request)
+                    .id(nodeID)
                     .onChange(of: pendingTextFocus, initial: true) { _, id in
                         guard id == nodeID, field.id == "text", !readOnly else { return }
-                        editingText = true
+                        request = UUID()
                         pendingTextFocus = nil
                     }
-                    .font(.body)
                     .frame(minHeight: 72)
                     .workbenchInputSurface()
                     .disabled(readOnly)

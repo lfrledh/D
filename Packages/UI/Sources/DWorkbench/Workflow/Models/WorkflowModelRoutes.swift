@@ -44,6 +44,10 @@ public enum WorkflowModelRoutes {
         node.operationID != "d.model.language" || exposesThinking(selection ?? node.parameters["modelID"]?.string)
     }
 
+    public static func needsThinkingReset(_ node: WorkflowNode, selection: String?) -> Bool {
+        node.parameters["thinking"] == .text("on") && !allowsThinkingField(for: node, selection: selection)
+    }
+
     public static func exposesThinking(_ identity: String?) -> Bool {
         guard let identity else { return false }
         let matching = DeclaredModel.supplied.filter {

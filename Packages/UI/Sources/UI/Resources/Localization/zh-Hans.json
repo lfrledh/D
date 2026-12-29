@@ -4072,6 +4072,7 @@
     "workflow.asset.record": "录制原声",
     "canvas.tool.interface": "公开端口",
     "canvas.tool.noInterface": "未声明公开端口",
+    "workflow.thinking.resetUnsupported": "此模型不支持思考，关闭思考",
     "canvas.tool.models": "内部使用的模型",
     "canvas.tool.nodes": "内部节点",
     "canvas.tool.connections": "内部连接",

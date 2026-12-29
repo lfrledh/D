@@ -70,10 +70,11 @@ import SwiftUI
     @ViewBuilder private var editor: some View {
         switch task.kind {
         case .editText:
-            TextEditor(text: Binding(get: { state.draft?.text ?? "" }, set: {
+            WorkbenchMultilineField(text: Binding(get: { state.draft?.text ?? "" }, set: {
                 save(state.updateDraft(.text($0), taskID: task.id))
-            })).frame(minHeight: CGFloat(preferences.textPointSize) * 8)
-                .workbenchInputSurface().accessibilityIdentifier("workflow-human-task-edit-text")
+            }), identifier: "workflow-human-task-edit-text", label: task.title)
+            .frame(minHeight: CGFloat(preferences.textPointSize) * 8)
+                .workbenchInputSurface()
         case .editMusic:
             WorkflowDatumValueEditor(value: Binding(get: { state.draft }, set: {
                 save(state.updateDraft($0, taskID: task.id))
