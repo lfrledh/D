@@ -1,0 +1,27 @@
+{
+  "factory": "NarrationEngine",
+  "kind": "narration",
+  "script": "provider/synthesize.py",
+  "dependencies": [
+    "provider/d_audio_process.py",
+    "provider/d_audio_contract.py",
+    "provider/zonos/__init__.py",
+    "provider/zonos/backbone.py",
+    "provider/zonos/base.py",
+    "provider/zonos/codec.py",
+    "provider/zonos/config.py",
+    "provider/zonos/gdn_kernel.py",
+    "provider/zonos/generation.py",
+    "provider/zonos/model.py",
+    "provider/zonos/textnorm.py",
+    "provider/zonos/weights.py"
+  ],
+  "workspaceBytes": 4294967296,
+  "configuration": {
+    "maxTokens": 2000,
+    "sampleRate": 44100
+  },
+  "input": {
+    "text": true
+  }
+}

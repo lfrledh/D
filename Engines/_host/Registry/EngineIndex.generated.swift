@@ -14,6 +14,7 @@ import DAdapterVisionTextEngine
 #if DEBUG
 import DAdapterAccompanimentEngine
 import DAdapterTurbo
+import DAdapterNarrationEngine
 import DAdapterGemma
 import DAdapterSpeechEngine
 #endif
@@ -37,6 +38,7 @@ extension CompiledEngines {
         factories += [
         AccompanimentEngine.self,
         TurboEngine.self,
+        NarrationEngine.self,
         GemmaEngine.self,
         SpeechEngine.self,
         ]

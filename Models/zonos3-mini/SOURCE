@@ -1,0 +1,5 @@
+https://huggingface.co/mlx-community/ZONOS3-Mini/tree/c3b1320037be83fdbe57586bd6678573de1789f4
+Base: https://huggingface.co/Zyphra/ZONOS3-Mini/tree/d78708d60375ab377501bad854bfe111b0b28d63
+Apache-2.0 as identified by the fixed model card. Original license text in LICENSE.
+34 verified files. Packed experts retain their original Q4_0 and Q8_0 values. The codec uses mixed F16/F32.
+The 27 speaker files are precomputed embeddings. No user voice inputs.

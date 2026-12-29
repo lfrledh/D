@@ -1,0 +1,8 @@
+https://github.com/Neywa-Labs/mlx-audio/tree/4a21a945a85582642401162ce3109033f62f01dc/mlx_audio/tts/models
+MIT. See LICENSE for the original notice. Reviewed MLX library sources only.
+Python/zonos contains the nonstreaming subset of zonos3, base.py and zonos2/textnorm.py from this commit.
+Reapply on upgrade: local relative imports, built-in embeddings only, no optional frontend.npz,
+offline decoding only and reject unfinished delayed rows instead of publishing truncated audio.
+Do not reopen voices.json, config.json or the selected voice embedding after binding.
+Use the request's pinned control bytes. Check substituted paths and digest failures.
+Re-run PythonTests, the three fixed utterances and artifact comparison before replacing this version.

@@ -1,0 +1,10 @@
+{
+  "id": "mlx.speech.zonos3",
+  "developmentOnly": true,
+  "mode": "subprocess",
+  "version": 1,
+  "tasks": [
+    "speech.generate"
+  ],
+  "converters": {}
+}
