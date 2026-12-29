@@ -21,7 +21,7 @@ struct QuickAudioSettings: View {
     var body: some View {
         if let draft = quick.draft, let form = QuickAudioPresentation.form(for: draft), !quick.audioRequiresWorkflow {
             VStack(alignment: .leading, spacing: 0) {
-                if form == .mrt2Text {
+                if form == .timedPrompt {
                     let title = audioText(language, "duration")
                     row(title) {
                         QuickAudioParameterInput(title: title, id: "quick-audio-duration", width: WorkbenchDesign.Control.numberFieldWidth,
@@ -38,7 +38,7 @@ struct QuickAudioSettings: View {
                 QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts, paintsBlock: false) {
                     quick.setAttempts($0, draftID: draft.id)
                 }
-                if form == .aceGenerate {
+                if form == .vocalTrack {
                     separator
                     vocalRow(draft)
                 }
@@ -60,7 +60,7 @@ struct QuickAudioSettings: View {
                 if advanced {
                     separator
                     parameter("seed", draft: draft, title: "seed")
-                    if form == .aceGenerate {
+                    if form == .vocalTrack {
                         ForEach(["steps", "guidance", "bpm", "keyScale", "meter", "loadingStrategy", "memoryBudgetGiB"], id: \.self) { key in
                             separator
                             parameter(key, draft: draft)
@@ -202,7 +202,7 @@ struct QuickAudioPromptFields: View {
             VStack(alignment: .leading, spacing: 0) {
                 editor("promptText", label: CommonText.prompt.text(language),
                     placeholder: audioText(language, "placeholder"), draft: draft)
-                if QuickAudioPresentation.form(for: draft) == .aceGenerate {
+                if QuickAudioPresentation.form(for: draft) == .vocalTrack {
                     if draft.node.parameters["vocal"]?.string == "lyrics" {
                         WorkbenchDivider()
                         let lyrics = audioText(language, "lyrics")
@@ -228,7 +228,7 @@ struct QuickAudioPromptFields: View {
         QuickPromptEditor(value: draft.node.parameters[key]?.string ?? "", id: "quick-audio-" + key,
             label: label, placeholder: placeholder, maxLines: WorkbenchDesign.Audio.promptMaximumLines,
             onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) }, onSubmit: onSubmit,
-            editorCount: QuickAudioPresentation.form(for: draft) == .aceGenerate && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
+            editorCount: QuickAudioPresentation.form(for: draft) == .vocalTrack && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
             .id([draft.id, key])
     }
 }
@@ -241,7 +241,7 @@ struct QuickAudioLanguageField: View {
 
     var body: some View {
         if let draft = quick.draft, !quick.audioRequiresWorkflow,
-           QuickAudioPresentation.form(for: draft) == .aceGenerate,
+           QuickAudioPresentation.form(for: draft) == .vocalTrack,
            draft.node.parameters["vocal"]?.string == "lyrics" {
             let title = audioText(language, "language")
             let palette = preferences.resolvedAppearance.palette(for: scheme)

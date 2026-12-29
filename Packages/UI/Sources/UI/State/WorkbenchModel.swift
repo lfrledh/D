@@ -152,10 +152,6 @@ public final class WorkbenchModel {
     public func renameDocument(id: UUID, name: String) async {
         await projectSession.renameDocument(id: id, name: name)
     }
-    public func switchDocument(to id: UUID) async {
-        guard !isChangingProject, !refuseEditorClose() else { return }
-        _ = await projectSession.selectDocument(id: id)
-    }
     public func showAllArtworks() async { await projectSession.showAllArtworks() }
     public func selectAsset(_ id: UUID?) async { await projectSession.selectAsset(id) }
     public func updateAsset(id: UUID, name: String? = nil, note: String? = nil, isFavorite: Bool? = nil) async {

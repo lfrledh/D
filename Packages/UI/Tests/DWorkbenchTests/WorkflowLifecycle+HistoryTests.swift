@@ -222,7 +222,9 @@ extension WorkflowLifecycleTests {
         #expect(derived.scope?.originCall == .init(address: call.address, stepID: call.step.id))
         #expect(c.presentationRootGraphID(for: derived.id) == original.graph.id)
         c.selectedGraphID = nil
-        #expect(c.revealRunForPresentation(derived.id))
+        c.selectedGraphID = try #require(c.presentationRootGraphID(for: derived.id))
+        c.selectedNodeID = nil
+        #expect(c.selectedNodeIDs.isEmpty && c.selectedNodeID == nil)
         #expect(c.rootGraph?.id == original.graph.id && c.bodyPath.isEmpty)
         #expect(c.runs == [original, derived])
         #expect(c.presentationStep(nodeID: call.step.node.id, runID: derived.id)?.id == derived.steps[0].id)
@@ -249,7 +251,9 @@ extension WorkflowLifecycleTests {
         let active = try #require(c.activePresentationRun)
         #expect(active.graph.id == original.id && active.targetNodeID == original.nodes[1].id)
         #expect(c.canPausePresentation)
-        #expect(c.revealRunForPresentation(active.id))
+        c.selectedGraphID = try #require(c.presentationRootGraphID(for: active.id))
+        c.selectedNodeID = nil
+        #expect(c.selectedNodeIDs.isEmpty && c.selectedNodeID == nil)
         #expect(c.graph?.id == original.id && c.bodyPath.isEmpty)
         c.selectedGraphID = other.id
         await gate.open(); await operation.value

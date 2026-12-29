@@ -1,10 +1,7 @@
 import Foundation
 import DInference
 
-/// A form declared by the existing operation, not a second model catalogue.
-public enum QuickAudioPresentation: Sendable, Equatable {
-    case mrt2Text, aceGenerate
-
+extension QuickAudioPresentation {
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }
@@ -17,7 +14,7 @@ public enum QuickAudioPresentation: Sendable, Equatable {
         // Explicit ports retain their provenance and precedence. The compact form
         // edits parameter text only; never silently discard even an empty condition.
         guard draft.inputs.isEmpty, draft.node.dataConfiguration == nil else { return true }
-        return form == .aceGenerate && draft.node.parameters["mode"]?.string != "generate"
+        return form == .vocalTrack && draft.node.parameters["mode"]?.string != "generate"
     }
     public static func validationIssue(_ draft: QuickDraft) -> DIssue? {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return nil }
@@ -25,7 +22,7 @@ public enum QuickAudioPresentation: Sendable, Equatable {
             return .init("This creation uses advanced audio settings. Continue in the node workflow.", code: "quick.audio.complex")
         }
         switch form(for: draft) {
-        case .mrt2Text:
+        case .timedPrompt:
             if let raw = draft.fieldText["quickDurationSeconds"], frames(seconds: raw) == nil {
                 return .init("Enter 0.04–16 seconds in steps of 0.04 seconds.", code: "quick.audio.durationGrid")
             }
@@ -41,7 +38,7 @@ public enum QuickAudioPresentation: Sendable, Equatable {
             } catch {
                 return .init(error.localizedDescription, code: "quick.audio.descriptionInvalid")
             }
-        case .aceGenerate:
+        case .vocalTrack:
             let p = draft.node.parameters, lyrics = p["lyricsText"]?.string ?? ""
             guard ["instrumental", "lyrics"].contains(p["vocal"]?.string ?? "") else {
                 return .init("Choose Instrumental or With lyrics.", code: "quick.audio.vocalInvalid")

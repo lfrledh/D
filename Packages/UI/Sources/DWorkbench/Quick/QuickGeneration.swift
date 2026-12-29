@@ -150,29 +150,7 @@ import Observation
     public var audioRequiresWorkflow: Bool { draft.map(QuickAudioPresentation.requiresWorkflow) ?? false }
     private var inputValidationIssue: DIssue? { draft.flatMap { Self.validationIssue($0) ?? QuickAudioPresentation.batchIssue($0) } }
     public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false) -> DIssue? {
-        guard let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return DIssue("Unknown operation", code: "quick.failure.unknownOperation") }
-        if let model = draft.node.parameters["modelID"]?.string,
-           !WorkflowModelRoutes.permitsSelection(operationID: draft.node.operationID, modelID: model) {
-            return DIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
-        }
-        if !forCanvas, let issue = QuickAudioPresentation.validationIssue(draft) { return issue }
-        guard (1...8).contains(draft.attempts) else { return DIssue(code: "quick.failure.independentAttemptCountLimit") }
-        for field in definition.fields {
-            guard let raw = draft.fieldText[field.id] else { continue }
-            switch field.kind {
-            case .integer: if Int(raw) == nil { return DIssue(field.title + "需要整数", code: "quick.failure.fieldNeedsInteger", arguments: ["field": field.id]) }
-            case .decimal: if Double(raw)?.isFinite != true { return DIssue(field.title + "需要有效数值", code: "quick.failure.fieldNeedsNumber", arguments: ["field": field.id]) }
-            default: break
-            }
-        }
-        for port in definition.inputs where port.assetListKind != nil {
-            guard let value = draft.inputs[port.id] else { continue }
-            do { _ = try Self.assetItems(from: value, port: port) }
-            catch { return DIssue(port.title + "：" + error.localizedDescription, code: "quick.failure.portInput", arguments: DIssue.causeArguments(for: error).merging(["port": port.id]) { _, value in value }) }
-        }
-        do { try WorkflowRegistry.standard.validateInputs(draft.inputs, node: draft.node, connectedPorts: []) }
-        catch { return DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed") }
-        return nil
+        WorkflowDraftValidation.issue(draft) { forCanvas ? nil : QuickAudioPresentation.validationIssue(draft) }
     }
     public var canStart: Bool {
         allowsSubmission() && isLoaded && !isRunning && !isArchivingDraft && pendingSaveRunID == nil && saveIssue == nil && inputIssue == nil &&
@@ -362,7 +340,7 @@ import Observation
     }
     public func setAudioDurationSeconds(_ text: String, draftID: String) {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }),
-              QuickAudioPresentation.form(for: state.drafts[index]) == .mrt2Text else { return }
+              QuickAudioPresentation.form(for: state.drafts[index]) == .timedPrompt else { return }
         state.drafts[index].fieldText["quickDurationSeconds"] = text
         if let frames = QuickAudioPresentation.frames(seconds: text) {
             state.drafts[index].node.parameters["durationFrames"] = .integer(frames)
@@ -414,7 +392,7 @@ import Observation
             guard assets.allSatisfy({ $0.kind == kind }) else {
                 throw DIssue(port: port.id, code: "quick.failure.savedAssetInputPortMismatch")
             }
-            var items = try Self.assetItems(from: expectedInputs[port.id], port: port)
+            var items = try WorkflowDraftValidation.assetItems(from: expectedInputs[port.id], port: port)
             items += assets.map { WorkflowDataItem(value: .asset($0)) }
             let value: WorkflowValue = .data(.list(element: .asset(kind), items: items))
             _ = try port.resolveAssets(value)
@@ -433,7 +411,7 @@ import Observation
               actual == port, port.assetListKind != nil else {
             throw DIssue(code: "quick.failure.draftOrInputPortChanged")
         }
-        return try Self.assetItems(from: draft.inputs[port.id], port: port)
+        return try WorkflowDraftValidation.assetItems(from: draft.inputs[port.id], port: port)
     }
     /// Clear only the exact input snapshot shown to the user; never repair invalid data on load.
     public func clearInputAssetList(port: WorkflowPortDefinition, draftID: String,
@@ -452,7 +430,7 @@ import Observation
     public func moveInputAsset(_ itemID: String, by offset: Int, port: WorkflowPortDefinition, draftID: String) throws {
         let index = try editableAssetListIndex(port: port, draftID: draftID)
         guard let kind = port.assetListKind, [-1, 1].contains(offset) else { return }
-        var items = try Self.assetItems(from: state.drafts[index].inputs[port.id], port: port)
+        var items = try WorkflowDraftValidation.assetItems(from: state.drafts[index].inputs[port.id], port: port)
         guard let source = items.firstIndex(where: { $0.id == itemID }),
               items.indices.contains(source + offset) else { return }
         items.swapAt(source, source + offset)
@@ -462,7 +440,7 @@ import Observation
     public func removeInputAsset(_ itemID: String, port: WorkflowPortDefinition, draftID: String) throws {
         let index = try editableAssetListIndex(port: port, draftID: draftID)
         guard let kind = port.assetListKind else { return }
-        var items = try Self.assetItems(from: state.drafts[index].inputs[port.id], port: port)
+        var items = try WorkflowDraftValidation.assetItems(from: state.drafts[index].inputs[port.id], port: port)
         guard let source = items.firstIndex(where: { $0.id == itemID }) else { return }
         items.remove(at: source)
         state.drafts[index].inputs[port.id] = items.isEmpty ? nil :
@@ -476,27 +454,6 @@ import Observation
             throw DIssue(code: "quick.failure.draftOrInputPortChanged")
         }
         return index
-    }
-    private static func assetItems(from value: WorkflowValue?, port: WorkflowPortDefinition) throws -> [WorkflowDataItem] {
-        guard let value else { return [] }
-        do { _ = try port.resolveAssets(value) }
-        catch {
-            if case .data(.list(let element, let items)) = value {
-                if items.isEmpty { throw DIssue(port: port.id, code: "quick.failure.orderedAssetListEmpty") }
-                if Set(items.map(\.id)).count != items.count {
-                    throw DIssue(port: port.id, code: "quick.failure.orderedAssetListDuplicateIdentity")
-                }
-                if let kind = port.assetListKind, element != .asset(kind) {
-                    throw DIssue(port: port.id, code: "quick.failure.orderedAssetListPortTypeMismatch")
-                }
-            } else if case .data = value {
-                throw DIssue(port: port.id, code: "quick.failure.savedInputAssetStructureInvalid")
-            }
-            throw error
-        }
-        if case .data(.list(_, let items)) = value { return items }
-        guard let asset = value.asset else { throw DIssue(port: port.id, code: "quick.failure.inputNotAssetList") }
-        return [WorkflowDataItem(id: asset.version.uuidString, value: .asset(asset))]
     }
     // Resolve through this controller's store. A picker preference must not
     // break a tie between two installations on the canvas-to-Quick path.

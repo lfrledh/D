@@ -38,7 +38,7 @@ struct ChatAssistanceControllerTests {
         let original = try #require(chat.selectedSession)
         try chat.updateDraft("Unsent 中文 👩🏽‍🎨", sessionID: id)
         try chat.setAssistanceOptions(.init(title: true), sessionID: id)
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         let session = try #require(chat.selectedSession)
         #expect(session.title == "Generated title")
         #expect(session.draft == "Unsent 中文 👩🏽‍🎨")
@@ -48,7 +48,7 @@ struct ChatAssistanceControllerTests {
         #expect(requests.count == 2 && requests.last?.priority == .background)
         let lastInput = String(describing: requests.last?.input)
         #expect(!lastInput.contains("Unsent"))
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         #expect(await engine.requests.count == 2)
         try await chat.flush(); #expect(try await store.chatState().sessions == chat.state.sessions)
         try await store.close()
@@ -80,7 +80,7 @@ struct ChatAssistanceControllerTests {
         await engine.configure(#"{"title":"Late"}"#, hold: true)
         try chat.runAssistance(sessionID: id); try await waitBackground(engine)
         try chat.rename(id, title: "My title")
-        await engine.release(); await chat.waitForAssistance()
+        await engine.release(); await chat.assistanceTask?.value
         #expect(chat.selectedSession?.title == "My title")
         #expect(chat.selectedSession?.assistanceExecutions?.last?.record.status == .completed)
         // A new source plus revoked consent is stale; completed old source is never re-run.
@@ -90,7 +90,7 @@ struct ChatAssistanceControllerTests {
         await engine.configure(#"{"tags":["late"]}"#, hold: true)
         try chat.runAssistance(sessionID: id); try await waitBackground(engine, count: 2)
         try chat.setAssistanceOptions(.init(), sessionID: id)
-        await engine.release(); await chat.waitForAssistance()
+        await engine.release(); await chat.assistanceTask?.value
         #expect(chat.selectedSession?.contextChoices?.tags.isEmpty != false)
         #expect(chat.selectedSession?.assistanceExecutions?.last?.record.status == .stale)
         #expect(chat.selectedSession?.assistanceExecutions?.last?.record.output != nil)
@@ -102,7 +102,7 @@ struct ChatAssistanceControllerTests {
         await engine.configure(#"{"title":"Late"}"#, hold: true)
         try chat.runAssistance(sessionID: id); try await waitBackground(engine)
         await #expect(throws: (any Error).self) { try await chat.prepareForBackup() }
-        await chat.cancelAll(); await chat.waitForAssistance()
+        await chat.cancelAll(); await chat.assistanceTask?.value
         #expect(!chat.isBusy && chat.selectedSession?.assistanceExecutions?.last?.record.status == .cancelled)
         #expect(chat.selectedSession?.title != "Late")
         try await chat.prepareForBackup(); try await store.close()
@@ -110,18 +110,18 @@ struct ChatAssistanceControllerTests {
     @Test func summaryThresholdOriginalSourceAndMemoryRecordingRemainSeparateFromReads() async throws {
         let (store, engine, chat, id) = try await fixture(); try await send(chat, id)
         try chat.setAssistanceOptions(.init(summary: true, summaryThresholdEstimatedTokens: 100_000), sessionID: id)
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         #expect(await engine.requests.count == 1)
         await engine.configure(#"{"summary":"Source summary"}"#)
         try chat.setAssistanceOptions(.init(summary: true, summaryThresholdEstimatedTokens: 1), sessionID: id)
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         let summary = try #require(chat.selectedSession?.contextSummaries?.last)
         #expect(summary.auxiliaryAttemptID != nil && !summary.enabled)
         #expect(chat.selectedSession?.messages.count == 2)
         await engine.configure(#"{"memory":["The source is local"]}"#)
         let project = try #require(chat.projectIdentity)
         try chat.setAssistanceOptions(.init(memoryMode: .automatic, memoryTarget: .project(project)), sessionID: id)
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         let memory = try #require(chat.state.memoryEntries?.last)
         #expect(memory.acceptance == .accepted && !memory.enabled)
         #expect(chat.selectedSession?.memoryScopes?.isEmpty != false)
@@ -131,7 +131,7 @@ struct ChatAssistanceControllerTests {
         let (store, engine, chat, id) = try await fixture(); try await send(chat, id)
         await engine.configure("not json")
         try chat.setAssistanceOptions(.init(tags: true), sessionID: id)
-        try chat.runAssistance(sessionID: id); await chat.waitForAssistance()
+        try chat.runAssistance(sessionID: id); await chat.assistanceTask?.value
         let failed = try #require(chat.selectedSession?.assistanceExecutions?.last?.record)
         #expect(failed.status == .failed && failed.result == nil && failed.output != nil)
         let scope = ChatMemoryScope.project(try #require(chat.projectIdentity))
@@ -141,7 +141,7 @@ struct ChatAssistanceControllerTests {
         try chat.setAssistanceOptions(.init(memoryMode: .automatic, memoryTarget: scope), sessionID: id)
         try chat.runAssistance(sessionID: id); try await waitBackground(engine, count: 2)
         try await chat.writeMemory(original.forgotten())
-        await engine.release(); await chat.waitForAssistance()
+        await engine.release(); await chat.assistanceTask?.value
         #expect(chat.state.memoryEntries?.count == 2)
         #expect(chat.selectedSession?.assistanceExecutions?.last?.record.status == .failed)
         try await store.close()
@@ -155,7 +155,7 @@ struct ChatAssistanceControllerTests {
         let sidecar = store.rootURL.appendingPathComponent("quick-chat.json")
         let original = try Data(contentsOf: sidecar)
         try (original + Data("\n".utf8)).write(to: sidecar) // This task's controlled external-write fixture only.
-        await engine.release(); await chat.waitForAssistance()
+        await engine.release(); await chat.assistanceTask?.value
         #expect(chat.state.memoryEntries?.count == 1)
         #expect(chat.pendingAssistanceSaveID != nil)
         #expect(chat.selectedSession?.assistanceExecutions?.last?.record.status == .completed)
@@ -181,7 +181,7 @@ struct ChatAssistanceControllerTests {
         let personalSidecar = personalStore.rootURL.appendingPathComponent("quick-chat.json")
         let personalOriginal = try Data(contentsOf: personalSidecar)
         try (personalOriginal + Data("\n".utf8)).write(to: personalSidecar)
-        await engine.release(); await chat.waitForAssistance()
+        await engine.release(); await chat.assistanceTask?.value
         #expect(chat.pendingAssistanceSaveID != nil && !chat.isBusy)
         try await chat.flush() // This is also what the normal debounce may do.
         let persisted = try await store.chatState()
@@ -218,7 +218,7 @@ struct ChatAssistanceControllerTests {
         let sidecar = personalStore.rootURL.appendingPathComponent("quick-chat.json")
         let original = try Data(contentsOf: sidecar)
         try (original + Data("\n".utf8)).write(to: sidecar)
-        await engine.release(); await chat.waitForAssistance(); try await chat.flush()
+        await engine.release(); await chat.assistanceTask?.value; try await chat.flush()
         try original.write(to: sidecar)
         let personalRoot = personalStore.rootURL, projectRoot = store.rootURL
         try await personalStore.close(); try await store.close()
@@ -265,7 +265,7 @@ struct ChatAssistanceControllerTests {
     }
     private func send(_ chat: ChatController, _ id: UUID) async throws {
         try chat.updateDraft("Question", sessionID: id); try await chat.send(sessionID: id)
-        await chat.waitForCompletion(); await chat.waitForAssistance()
+        await chat.waitForCompletion(); await chat.assistanceTask?.value
     }
     private func waitBackground(_ engine: AssistanceFixtureEngine, count: Int = 1) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
