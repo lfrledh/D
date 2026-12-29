@@ -177,5 +177,35 @@ class DiT(unittest.TestCase):
             predict(m, n._to_mx(x), None, 700., 18, n._to_mx(ctx[:, :4]))
 
 
+        from ti2v import guided_step
+        c2 = n._to_mx(torch.cat([ctx, -ctx], 0))
+        for still, length, scale in ((False, 18, 1.5), (True, 20, 3.25)):
+            pair, serial = (v.scheduler.FlowUniPCScheduler(solver_order=2) for _ in range(2))
+            for solver in (pair, serial):
+                solver.set_timesteps(2, shift=5.)
+            a = b = n._to_mx(x)
+            frame = n._to_mx(first) if still else None
+            for bad, k in ((c2[:1], scale), (c2.astype(mx.float32), scale), (c2, float("nan"))):
+                with self.assertRaises(ValueError):
+                    guided_step(m, pair, a, frame, length, bad, guidance=k)
+            self.assertEqual(pair._step_index, 0)
+            for j, t in enumerate(serial.timesteps):
+                old = a
+                a = guided_step(m, pair, a, frame, length, c2, guidance=scale)
+                b, _ = condition(b, frame, t.item(), length)
+                p, q = (predict(m, b, frame, t.item(), length, c2[r:r + 1]) for r in range(2))
+                self.assertGreater(mx.max(mx.abs((p - q)[:, 1:])).item(), 0.)
+                b = serial.step(q + scale * (p - q), t, b)
+                b, _ = condition(b, frame, 0., length)
+                self.assertEqual(pair._step_index, j + 1)
+                self.assertEqual(a.dtype, mx.float32)
+                self.assertFalse(mx.array_equal(old[:, -1:], a[:, -1:]).item())
+                if still:
+                    self.assertTrue(mx.array_equal(a[:, :1], frame).item())
+                n._assert_close(self, a, b, f"paired CFG {still} step={j}")
+            with self.assertRaises(ValueError):
+                guided_step(m, pair, a, frame, length, c2, guidance=scale)
+
+
 if __name__ == "__main__":
     unittest.main()
