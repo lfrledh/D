@@ -180,10 +180,13 @@ public enum WorkflowLanguageExamples {
         var subject = try valueInput("创作主题", value: .text(text("workflow.example.content.cityGardenTheme", "城市公共花园与夜间阅读空间")))
         subject.title = text("workflow.example.language.inputOverallTheme", "输入总体主题")
 
-        let planningTool = try WorkflowJSONRepairTool.make(
+        var planningTool = try WorkflowJSONRepairTool.make(
             schema: .list(.record(themeFields)),
             task: "Create exactly two different visual themes from the supplied content. Each theme has a unique nonempty themeID, a nonempty title, and a detailed image prompt. Use only these three string fields. Return only the JSON array, with no Markdown or explanation.",
             text: text, exampleJSON: #"[{"themeID":"theme-1","title":"Example title A","prompt":"Describe the first distinct image"},{"themeID":"theme-2","title":"Example title B","prompt":"Describe the second distinct image"}]"#, expectedItemCount: 2)
+        planningTool.registration = .init(purpose: planningTool.name,
+            inputLabels: ["content": text("workflow.operation.d.model.language.input.content", "内容")],
+            outputLabels: ["output": text("workflow.operation.d.control.invoke.output.output", "结果")])
         var planner = try node("d.control.invoke", title: text("workflow.example.language.planAllThemes", "一次规划全部主题"))
         planner.control = .invoke(.init(id: planningTool.id, version: planningTool.version, digest: try WorkflowPlanCompiler.digest(planningTool)))
         planner.dataConfiguration = .init(fields: planningTool.graph.interface?.inputs ?? [])
@@ -257,7 +260,10 @@ public enum WorkflowLanguageExamples {
             inputs: [.init("theme", themeSchema)],
             outputs: [.init(name: "output", nodeID: output.id, schema: .record(groupFields))]
         )
-        return .init(name: text("workflow.example.language.generateAndProcessThreeThemeImages", "生成单主题三图并处理成功项"), graph: graph)
+        let name = text("workflow.example.language.generateAndProcessThreeThemeImages", "生成单主题三图并处理成功项")
+        return .init(name: name, graph: graph, registration: .init(purpose: name,
+            inputLabels: ["theme": text("workflow.example.language.toolThemeInput", "工具输入主题")],
+            outputLabels: ["output": text("workflow.operation.d.control.invoke.output.output", "结果")]))
     }
 
     static func imageProcessingBody(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {
@@ -472,7 +478,12 @@ public enum WorkflowLanguageExamples {
             ],
             outputs: [.init(name: "output", nodeID: output.id, schema: .asset(.audio))]
         )
-        return .init(name: text("workflow.example.language.generateMusicFromNotesAndChords", "按真实音符和弦生成音乐"), graph: graph)
+        let name = text("workflow.example.language.generateMusicFromNotesAndChords", "按真实音符和弦生成音乐")
+        return .init(name: name, graph: graph, registration: .init(purpose: name,
+            inputLabels: ["prompt": text("modelNode.owned.c015", "提示词"),
+                              "notes": text("workflow.kind.notes", "音符"),
+                              "chords": text("workflow.kind.chords", "和弦")],
+            outputLabels: ["output": text("workflow.operation.d.control.invoke.output.output", "结果")]))
     }
 
     private static func musicCandidateMapBody(text: (String, String) -> String, tool: WorkflowToolDefinition) throws -> WorkflowGraph {

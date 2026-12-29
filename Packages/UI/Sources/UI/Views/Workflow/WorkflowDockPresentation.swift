@@ -25,6 +25,19 @@ enum WorkflowReviewStatus {
 /// A batch can pause between attempts without leaving any paused run. Keep the
 /// stage owner explicit; multiple paused queues require selection in Records.
 @MainActor enum WorkflowDockRecovery {
+    /// Scope the label only. Saving and stopping remain project-wide commands.
+    static func lastRun(in runs: [WorkflowRun], root: UUID?, resolve: (UUID) -> UUID?) -> WorkflowRun? {
+        guard let root else { return nil }
+        return runs.last { run in
+            run.graph.id == root || (run.scope?.originCall != nil && resolve(run.id) == root)
+        }
+    }
+
+    static func summary(_ run: WorkflowRun?, language: UILanguageStore?) -> String {
+        guard let run else { return workflowText(language, "workflow.dock.neverRun") }
+        return WorkflowReviewStatus.title(run, language: language)
+    }
+
     enum Target: Hashable { case stage(UUID), run(UUID) }
     struct Snapshot: Equatable {
         let context: WorkflowRunTarget.Context

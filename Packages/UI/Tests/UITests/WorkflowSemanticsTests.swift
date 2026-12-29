@@ -6,6 +6,20 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct WorkflowSemanticsTests {
+    @Test func runSummaryDoesNotLeakAcrossIdenticallyNamedCanvases() {
+        let first = WorkflowGraph(name: "same")
+        let second = WorkflowGraph(name: "same")
+        let other = WorkflowRun(graph: second, targetNodeID: UUID(), status: .completed)
+        let previous = WorkflowRun(graph: first, targetNodeID: UUID(), status: .completed)
+        let newest = WorkflowRun(graph: first, targetNodeID: UUID(), status: .failed)
+        let empty = WorkflowDockRecovery.lastRun(in: [other], root: first.id) { _ in nil }
+        #expect(empty == nil)
+        #expect(WorkflowDockRecovery.summary(empty, language: UILanguageStore(preferredLanguages: ["en"])) == "Not run yet")
+        #expect(WorkflowDockRecovery.summary(empty, language: UILanguageStore(preferredLanguages: ["zh-Hans"])) == "还没有运行过")
+        let picked = WorkflowDockRecovery.lastRun(in: [previous, newest, other], root: first.id) { _ in nil }
+        #expect(picked == newest)
+    }
+
     @Test func fullOutputIdentitySurvivesSameNameAndCollidingUUIDPrefixes() throws {
         let a = WorkflowNode(operationID: "d.text.input", title: "Same"), b = WorkflowNode(operationID: "d.text.input", title: "Same")
         let graph = WorkflowGraph(nodes: [a, b])

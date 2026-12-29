@@ -4511,6 +4511,7 @@
     "workflow.dock.running": "正在运行",
     "workflow.dock.cancelling": "正在停止",
     "workflow.dock.paused": "已暂停",
+    "workflow.dock.neverRun": "还没有运行过",
     "workflow.dock.waiting": "等待确认",
     "workflow.dock.reviewAssets": "处理待选资产",
     "workflow.dock.reviewHuman": "查看人工步骤",

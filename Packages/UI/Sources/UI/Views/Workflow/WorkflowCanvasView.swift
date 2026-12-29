@@ -1620,21 +1620,35 @@ public struct WorkflowCanvasView: View {
         return controller.progressPresentation.map { workflowProgressText($0, language: languageStore) }
             ?? (controller.progressMessage.isEmpty ? fallback : workflowRecoveryProgressText(controller.progressMessage, language: languageStore))
     }
+    private var currentDockRun: WorkflowRun? {
+        WorkflowDockRecovery.lastRun(in: controller.runs, root: controller.rootGraph?.id) {
+            controller.presentationRootGraphID(for: $0)
+        }
+    }
+    private func belongsToPage(_ id: UUID) -> Bool {
+        guard let graph = controller.rootGraph else { return false }
+        return controller.presentationRootGraphID(for: id) == graph.id
+    }
+    private var runningHere: Bool {
+        controller.isRunning && controller.activePresentationRun.map { belongsToPage($0.id) } == true
+    }
     private func dockSummary(pendingCount: Int) -> String {
-        if controller.isRunning { return runningSummary(fallback: dockText("running")) }
+        if runningHere { return runningSummary(fallback: dockText("running")) }
         if controller.hasPendingSaves { return controller.hasSaveFailure ? workflowText(languageStore, "workflow.save.failed") : dockText("savePending") }
-        let pausedQueues = WorkflowDockRecovery.pausedQueues(controller)
+        let pausedQueues = WorkflowDockRecovery.pausedQueues(controller).filter { stage in
+            stage.attempts.contains { belongsToPage($0.runID) }
+        }
         if let stage = pausedQueues.first {
             return dockText("paused") + " · " + (pausedQueues.count == 1 ? WorkflowHumanPresentation.stage(stage, language: languageStore) : String(pausedQueues.count))
         }
         if pendingCount > 0 { return dockText("waiting") + " · \(pendingCount)" }
-        if let run = recoveryRun, run.planCheckpoint?.state == .paused { return dockText("paused") + " · " + run.graph.name }
+        if let run = recoveryRun, belongsToPage(run.id), run.planCheckpoint?.state == .paused { return dockText("paused") + " · " + run.graph.name }
         if reviewedRun != nil { return workflowText(languageStore, "close04.run.allReviewed") }
+        return WorkflowDockRecovery.summary(currentDockRun, language: languageStore)
+    }
+    private var targetSummary: String {
         guard let target = validRunTarget else {
             return workflowText(languageStore, controller.graph?.nodes.isEmpty == false ? "workflow.start.choose" : "workflow.start.empty")
-        }
-        if let progress = controller.progressPresentation, progress.code == "runSaved" {
-            return workflowProgressText(progress, language: languageStore)
         }
         if runRange == 0 {
             let name = WorkflowHumanPresentation.name(target, in: controller.graph?.nodes ?? [], language: languageStore)
@@ -1663,7 +1677,7 @@ public struct WorkflowCanvasView: View {
         let minimumScale = min(1, WorkbenchDesign.Font.body / CGFloat(displayPreferences.textPointSize))
         return HStack(spacing: WorkbenchDesign.Space.compactInset) {
             Text(summary).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).lineLimit(1)
-                .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : summary)
+                .help(runningHere && controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : summary + " · " + targetSummary)
                 .padding(.trailing, WorkbenchDesign.Space.iconLabelGap).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
             dockMainAction(firstPending: pending.first)
@@ -1961,11 +1975,13 @@ public struct WorkflowCanvasView: View {
             if controller.isSaving {
                 ProgressView().controlSize(.small)
                 Text(workflowText(languageStore, "workflow.status.savingNow"))
-            } else if controller.isRunning {
+            } else if runningHere {
                 ProgressView().controlSize(.small)
                 Text(runningSummary(fallback: workflowText(languageStore, "workflow.status.runningNow")))
                     .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : "")
-            } else if !controller.progressMessage.isEmpty || controller.progressPresentation != nil {
+            } else if controller.progressPresentation?.code == "runSaved" {
+                Text(WorkflowDockRecovery.summary(currentDockRun, language: languageStore)).foregroundStyle(.workbenchDetail)
+            } else if !controller.isRunning && (!controller.progressMessage.isEmpty || controller.progressPresentation != nil) {
                 Text(controller.progressPresentation.map { workflowProgressText($0, language: languageStore) } ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).foregroundStyle(.workbenchDetail)
             }
             Spacer()
@@ -2843,7 +2859,7 @@ private struct WorkflowNodeInspector: View {
                 }
                 if step.status != .waiting {
                 WorkflowStepValues(title: workflowText(languageStore, "workflow.port.outputs"),
-                                   values: step.outputs, operationID: node.operationID, portsAreInputs: false,
+                                   values: step.outputs, portOwner: step.node, portsAreInputs: false,
                                    controller: controller, onReturnText: onReturnText,
                                    allowsReturn: !readOnly, metadata: metadata,
                                    resultScope: resultRunID.flatMap { run in controller.projectID.map { project in
@@ -2863,7 +2879,7 @@ private struct WorkflowNodeInspector: View {
                 DisclosureGroup(workflowText(languageStore, "workspace.recordedDetails")) {
                 WorkflowStepValues(
                                    title: workflowText(languageStore, "workflow.execution.inputSnapshot"),
-                                   values: step.inputs, operationID: node.operationID, portsAreInputs: true,
+                                   values: step.inputs, portOwner: step.node, portsAreInputs: true,
                                    controller: controller, onReturnText: onReturnText,
                                    allowsReturn: false, metadata: metadata)
                     Text(String(describing: step.node.parameters)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
@@ -2905,7 +2921,7 @@ private struct WorkflowNodeInspector: View {
                                     pendingCall = .init(address: call.address, stepID: call.step.id)
                                 }.disabled(readOnly)
                             }
-                            WorkflowStepValues(title: workflowText(languageStore, "workflow.port.outputs"), values: call.step.outputs, operationID: call.step.node.operationID, portsAreInputs: false, controller: controller, onReturnText: onReturnText, allowsReturn: !readOnly, metadata: metadata)
+                            WorkflowStepValues(title: workflowText(languageStore, "workflow.port.outputs"), values: call.step.outputs, portOwner: call.step.node, portsAreInputs: false, controller: controller, onReturnText: onReturnText, allowsReturn: !readOnly, metadata: metadata)
                             if call.step.id != controller.presentationStep(nodeID: node.id, runID: resultRunID)?.id, call.step.status == .waiting {
                                 if let task = call.step.humanTask {
                                     WorkflowHumanTaskForm(task: task, onSaveDraft: { controller.editHumanDraft(stepID: call.id, value: $0) },
@@ -3172,195 +3188,6 @@ struct WorkflowFieldEditor: View {
     private var flagBinding: Binding<Bool> {
         Binding(get: { value.flag ?? false }, set: { onChange(.flag($0)) })
     }
-}
-
-private struct WorkflowConnectionInspection: View {
-    let controller: WorkflowController
-    let connection: WorkflowConnection
-    @Environment(\.dLanguageStore) private var language
-    var body: some View {
-        DisclosureGroup(workflowText(language, "workflow.connection.inspect")) {
-            if let value = WorkflowConnectionPresentation.configuredValue(source: controller.graph?.nodes.first {
-                $0.id == connection.sourceNode
-            }) {
-                WorkflowStepValues(title: workflowText(language, "workflow.connection.configured"),
-                    values: [connection.targetPort: value], operationID: "", portsAreInputs: true,
-                    controller: controller, onReturnText: { _ in }, allowsReturn: false)
-            }
-            let snapshots = WorkflowConnectionPresentation.snapshots(connection, graphID: controller.graph?.id ?? UUID(), runs: controller.history(for: connection.targetNode))
-            Text(workflowText(language, "workflow.connection.history"))
-                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-            if snapshots.isEmpty {
-                Text(workflowText(language, "workflow.connection.noData"))
-                    .workbenchSheetFont(WorkbenchDesign.Font.caption)
-            }
-            ForEach(snapshots.reversed()) { snapshot in
-                DisclosureGroup(WorkflowHumanPresentation.run(snapshot.run, in: controller.runs, stages: controller.batchStages, language: language) + " · " + WorkflowHumanPresentation.call(snapshot.call, in: WorkflowWorkspacePanels.records(in: snapshot.run), language: language)) {
-                    WorkflowTechnicalDetails(value: snapshot.runID.uuidString + "\n" + snapshot.stepID.uuidString + "\n" + snapshot.revision.uuidString + "\n" + String(describing: snapshot.address))
-                    WorkflowStepValues(title: snapshot.call.step.node.title, values: [connection.targetPort: snapshot.value],
-                        operationID: snapshot.operationID, portsAreInputs: true, controller: controller,
-                        onReturnText: { _ in }, allowsReturn: false)
-                }
-            }
-        }.accessibilityIdentifier("workflow-connection-inspect-" + connection.id.uuidString)
-    }
-}
-
-private struct WorkflowCanvasConnectionInspector: View {
-    let controller: WorkflowController
-    let connection: WorkflowConnection
-    let onClose: () -> Void
-    @Environment(\.dLanguageStore) private var language
-
-    var body: some View {
-        WorkbenchScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button(workflowText(language, "baseline02.ui.label.back"), systemImage: "chevron.left") { onClose() }
-                    Text(workflowText(language, "canvas.connection.title", fallback: "连接"))
-                        .font(.title3.weight(.semibold))
-                    Spacer()
-                }
-                if let source = controller.graph?.nodes.first(where: { $0.id == connection.sourceNode }),
-                   let target = controller.graph?.nodes.first(where: { $0.id == connection.targetNode }) {
-                    let sourceDefinition = controller.registry.definition(for: source, tools: controller.tools)
-                    let targetDefinition = controller.registry.definition(for: target, tools: controller.tools)
-                    let sourceName = WorkflowNodeIdentity.resolve(node: source, definition: sourceDefinition,
-                        modelChoices: controller.modelChoices, assets: controller.availableAssets,
-                        tools: controller.tools, language: language).title
-                    let targetName = WorkflowNodeIdentity.resolve(node: target, definition: targetDefinition,
-                        modelChoices: controller.modelChoices, assets: controller.availableAssets,
-                        tools: controller.tools, language: language).title
-                    let sourceTitle = WorkflowCanvasPresentation.portTitle(operationID: source.operationID, portID: connection.sourcePort, fallback: sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort })?.title ?? connection.sourcePort, input: false, language: language)
-                    Text(sourceName + " · " + sourceTitle)
-                    Image(systemName: "arrow.down").foregroundStyle(.workbenchDetail)
-                    Text(targetName + " · " + WorkflowCanvasPresentation.portTitle(operationID: target.operationID, portID: connection.targetPort, fallback: targetDefinition?.inputs.first(where: { $0.id == connection.targetPort })?.title ?? connection.targetPort, input: true, language: language))
-                    if let port = sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort }) {
-                        Text(WorkflowCanvasPresentation.portDetail(port, language: language))
-                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                    }
-                    if let step = controller.latestStep(for: source.id),
-                       let value = step.outputs[connection.sourcePort] {
-                        Text(controller.presentationStatus(for: source.id).map {
-                            $0.comparison == .matching ? workflowText(language, "canvas.connection.saved")
-                                : WorkflowOutputComparisonText.title($0.comparison, language: language)
-                        } ?? workflowText(language, "canvas.connection.saved"))
-                            .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                        WorkflowStepValues(title: sourceTitle,
-                            values: [connection.sourcePort: value], operationID: source.operationID,
-                            portsAreInputs: false, controller: controller,
-                            onReturnText: { _ in }, allowsReturn: false)
-                    } else {
-                        Text(workflowText(language, "canvas.connection.notRun", fallback: "未运行：没有已保存的来源输出"))
-                            .foregroundStyle(.workbenchDetail)
-                    }
-                }
-                Button(workflowText(language, "workflow.action.disconnect"),
-                       systemImage: "link.badge.minus", role: .destructive) {
-                    controller.disconnect(connection.id)
-                    onClose()
-                }
-                .disabled(!controller.canEditCanvas)
-                .accessibilityIdentifier("canvas-disconnect-" + connection.id.uuidString)
-                WorkflowConnectionInspection(controller: controller, connection: connection)
-            }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .workbenchPanel(cornerRadius: 12)
-        .accessibilityIdentifier("canvas-connection-inspector")
-    }
-}
-
-private struct WorkflowStepValues: View {
-    let title: String
-    let values: [String: WorkflowValue]
-    let operationID: String
-    let portsAreInputs: Bool
-    let controller: WorkflowController
-    let onReturnText: (WorkflowAssetReference) -> Void
-    let allowsReturn: Bool
-    var metadata: SharedLibraryStore? = nil
-    var resultScope: SharedLibraryQueryScope? = nil
-    var displayTitles: [String: String] = [:]
-    var scopeDescription: String? = nil
-    @State private var resultQuery = WorkflowResultQueryState()
-    @State private var annotationRequest: AssetAnnotationRequest?
-    private var references: [WorkflowAssetReference] {
-        var seen = Set<WorkflowAssetReference>()
-        return values.keys.sorted().flatMap { values[$0].map(savedAssets) ?? [] }.filter { seen.insert($0).inserted }
-    }
-    private var resultIdentity: WorkflowResultQueryState.Identity { .init(controller: controller, references: references) }
-    private func matches(_ reference: WorkflowAssetReference) -> Bool { portsAreInputs || resultQuery.matches(reference, store: metadata) }
-    private func visible(_ value: WorkflowValue) -> Bool {
-        portsAreInputs || resultQuery.keepsVisible(value, store: metadata)
-    }
-    @Environment(\.dLanguageStore) private var languageStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold))
-            if !portsAreInputs, let metadata, !references.isEmpty {
-                WorkflowResultQueryControls(state: resultQuery, store: metadata, scope: resultScope, scopeDescription: scopeDescription).workbenchHelp("RESULT-FILTER")
-            }
-            if values.isEmpty {
-                Text(workflowText(languageStore, "workflow.value.none"))
-                    .foregroundStyle(.workbenchDetail)
-            }
-            ForEach(values.keys.sorted(), id: \.self) { port in
-                if let value = values[port], visible(value) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(displayTitles[port] ?? WorkflowCanvasPresentation.portTitle(
-                            operationID: operationID,
-                            portID: port,
-                            fallback: port,
-                            input: portsAreInputs,
-                            language: languageStore
-                        )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                        switch value {
-                        case .asset(let reference):
-                            WorkflowAssetPreview(controller: controller, reference: reference)
-                            WorkflowAssetIdentity(reference: reference)
-                            if reference.kind == .text && allowsReturn {
-                                Button(workflowText(languageStore, "workflow.action.returnToText"),
-                                       systemImage: "arrowshape.turn.up.backward") {
-                                    onReturnText(reference)
-                                }
-                            }
-                        case .collection(let candidates):
-                            ForEach(candidates.filter { $0.asset.map(matches) ?? true }) { candidate in
-                                WorkflowCandidatePreview(controller: controller, candidate: candidate,
-                                                         selected: false, onSelect: nil)
-                            }
-                        case .data(let value):
-                            WorkflowDatumSnapshotView(value: value)
-                        case .receipt(let receipt):
-                            Text(receipt.names.joined(separator: "、"))
-                            WorkflowTechnicalDetails(value: receipt.hashes.joined(separator: "\n"))
-                        }
-                        ForEach(savedAssets(value).filter(matches), id: \.self) { reference in
-                            WorkflowAssetOrganization(controller: controller, reference: reference, metadata: metadata,
-                                onQuery: portsAreInputs ? nil : { properties in resultQuery.query.properties = .merging(resultQuery.query.properties, properties) },
-                                onEdit: { request in var captured = request; captured.context = scopeDescription; annotationRequest = captured })
-                        }
-                    }
-                    .padding(8)
-                    .foregroundStyle(.workbenchPrimary)
-                    .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-        }
-        .task(id: resultIdentity) {
-            guard !portsAreInputs, metadata != nil, !references.isEmpty else { return }
-            await resultQuery.load(identity: resultIdentity) { try await controller.services.store.libraryMetadataSnapshots() }
-        }
-        .onDisappear { resultQuery.invalidate() }
-        .workbenchSheet(item: $annotationRequest, title: workflowText(languageStore, "childPanel.name.metadata"), size: .form) { request in
-            AssetAnnotationEditor(snapshot: request.snapshot, context: request.context, validate: request.validate, save: request.save) { annotationRequest = nil }
-        }
-    }
-    private func savedAssets(_ value: WorkflowValue) -> [WorkflowAssetReference] {
-        WorkflowResultQueryState.references(in: value)
-    }
-
 }
 
 /// One preview owns one reader, full reference and request generation. Both
@@ -3793,7 +3620,7 @@ private struct WorkflowMetadataRow: View {
     }
 }
 
-private struct WorkflowAssetIdentity: View {
+struct WorkflowAssetIdentity: View {
     let reference: WorkflowAssetReference
     @Environment(\.dLanguageStore) private var languageStore
     var body: some View {

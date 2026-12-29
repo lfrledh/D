@@ -4511,6 +4511,7 @@
     "workflow.dock.running": "Running",
     "workflow.dock.cancelling": "Stopping",
     "workflow.dock.paused": "Paused",
+    "workflow.dock.neverRun": "Not run yet",
     "workflow.dock.waiting": "Awaiting confirmation",
     "workflow.dock.reviewAssets": "Review Assets",
     "workflow.dock.reviewHuman": "Review Human Steps",

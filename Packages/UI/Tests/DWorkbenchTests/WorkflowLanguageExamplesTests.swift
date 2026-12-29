@@ -11,6 +11,15 @@ struct WorkflowLanguageExamplesTests {
             _ = try WorkflowPlanCompiler().compile(bundle.graph, tools: bundle.tools)
             #expect(bundle.graph.name.hasPrefix("EN:"))
             #expect(bundle.tools.allSatisfy { $0.name.hasPrefix("EN:") })
+            for tool in bundle.tools {
+                let registration = try #require(tool.registration)
+                let interface = try #require(tool.graph.interface)
+                try registration.validate(interface: interface)
+                #expect(Set(registration.inputLabels.keys) == Set(interface.inputs.map(\.name)))
+                #expect(Set(registration.outputLabels.keys) == Set(interface.outputs.map(\.name)))
+                #expect(registration.inputLabels.values.allSatisfy { $0.hasPrefix("EN:") })
+                #expect(registration.outputLabels.values.allSatisfy { $0.hasPrefix("EN:") })
+            }
             #expect(allNodes(in: bundle).allSatisfy { $0.title.hasPrefix("EN:") })
             // A saved title is data; decoding or creating another language never rewrites it.
             var saved = bundle.graph; saved.name = "我的自定义名称"
