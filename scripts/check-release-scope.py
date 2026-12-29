@@ -37,6 +37,22 @@ def verify(bundle):
     # A normal 1.0 build retains the previous deny-list, including the new layer node.
     trial = (info.get("DDeliveryChannel") == "local-preview" and
              re.fullmatch(r"first-test\.D\.preview\.extqav[0-9a-f]{8}", info.get("CFBundleIdentifier", "")))
+    if trial and not info["CFBundleIdentifier"].endswith(info["DSourceCommit"][:8]):
+        raise ValueError("extension preview identity does not match source")
+    selected = set()
+    for model in index["models"]:
+        if "extensionTrial" not in model:
+            continue
+        engine = model["engine"]["id"]
+        if (engine not in excluded or model["extensionTrial"] is not True or model.get("offered") is not False
+                or model.get("commandOnly") or model.get("preparation") != []
+                or not any(e["id"] == engine and e.get("mode") == "native" for e in index["engines"])):
+            raise ValueError("ineligible native trial declaration")
+        if trial:
+            selected.add(engine)
+    if trial and not selected:
+        raise ValueError("no selected extension engine")
+    required, compiled = set(), set()
     forbidden = set() if trial else set(EXTENSION_PROGRAMS)
     found = set()
     for engine in excluded:
@@ -44,7 +60,10 @@ def verify(bundle):
         deployment, = sources.glob("*Deployment.swift")
         source = deployment.read_text()
         name, = re.findall(r"^extension (\w+): EngineFactory \{", source, re.M)
-        forbidden.update([name, "DAdapter" + deployment.name[:-len("Deployment.swift")]])
+        if engine in selected:
+            required.add(name)
+        else:
+            forbidden.update([name, "DAdapter" + deployment.name[:-len("Deployment.swift")]])
         directories = set(re.findall(r'(?:\.init|EnginePackageLayout)\(\s*directory:\s*"([^"]+\.dengine)"', source))
         recipe = sources.parent / "process.json"
         if recipe.exists() or recipe.is_symlink():
@@ -61,14 +80,17 @@ def verify(bundle):
             binaries.append(binary)
     for path in binaries:
         data = path.read_bytes()
+        compiled.update(name for name in required if name.encode() in data)
         found.update(name for name in EXTENSION_PROGRAMS if name.encode() in data)
         hits = [word for word in forbidden if word.encode() in data]
         if hits:
             raise ValueError(f"{path.name}: development operation or type in binary: {hits}")
+    if compiled != required:
+        raise ValueError(f"missing selected trial factories: {sorted(required - compiled)}")
     if trial and found != EXTENSION_PROGRAMS:
         raise ValueError(f"missing extension operations: {sorted(EXTENSION_PROGRAMS - found)}")
     print("Release scope", info["DSourceCommit"], len(binaries), "binaries checked",
-          len(found), "extension operations, excluded engines", sorted(excluded))
+          len(found), "extension operations, trial engines", sorted(selected), "excluded engines", sorted(excluded - selected))
 
 
 if __name__ == "__main__":

@@ -2009,6 +2009,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
                "-onlyUsePackageVersionsFromResolvedFile", "-xcconfig", str(xcconfig)]
     if release:
         command.append("ARCHS=arm64")
+        if channel == "preview" and cfg["bundleID"] == "first-test.D.preview.extqav" + identity["production"][:8]:
+            command.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) D_EXTENSION_QA")
     command += ["-archivePath", str(archive), "archive"] if archive else ["build"]
     report = {"mode": "prepared-resources", "preparedResources": str(resources), **identity, "resourceManifestSHA256": resource_digest,
               "channel": channel, "productName": product, "displayName": info["CFBundleDisplayName"],
@@ -2110,6 +2112,16 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
             if _check_candidate_payload(core, staged_app, release, product) != native:
                 raise BuildError("copied Release Mach-O inventory differs")
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged_app)], check=True)
+            if release and channel == "preview" and cfg["bundleID"].startswith("first-test.D.preview.extqav"):
+                # Compare both immutable source indexes before publishing this isolated QA package.
+                for catalog_path in ("Backends/MLX/Sources/DMLXBackend/Resources/engine-catalog.json",
+                                     "Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json"):
+                    source_index = root / catalog_path
+                    indexes = list((staged_app / "Contents/Resources").rglob(source_index.name))
+                    if len(indexes) != 1 or _sha256(indexes[0]) != _sha256(source_index):
+                        raise BuildError("extension catalog differs from source")
+                subprocess.run([sys.executable, "-B", str(root / "scripts/check-release-scope.py"),
+                                str(staged_app)], cwd=root, check=True)
             if ((staged_app / "Contents/Info.plist").read_bytes() != built_info
                     or (built / "Contents/Info.plist").read_bytes() != built_info
                     or _sha256(_candidate_executable(staged_app, product)) != executable_digest):

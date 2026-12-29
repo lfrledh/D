@@ -12,6 +12,32 @@ GATE = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-engine-ca
 
 
 
+class TrialRegistrationTests(unittest.TestCase):
+    def test_qa_only_sees_eligible_native_factories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            engines = []
+            for name in ["Open", "Other"]:
+                directory = root / "Engines" / name / "Sources"
+                directory.mkdir(parents=True)
+                (directory / (name + "Deployment.swift")).write_text(
+                    "extension " + name + "Factory: EngineFactory {\n}")
+                engines.append(dict(id=name, mode="native", developmentOnly=True))
+            model = dict(engine={"id": "Open"}, extensionTrial=True, offered=False, preparation=[])
+            def project(record):
+                return GATE["factory_source"](root, dict(engines=engines, models=[record]))
+            generated = project(model)
+            self.assertIn("#elseif D_EXTENSION_QA\nimport DAdapterOpen\n#endif", generated)
+            self.assertIn("#elseif D_EXTENSION_QA\n        factories += [\n        OpenFactory.self,\n        ]", generated)
+            for invalid in (dict(offered=True), dict(commandOnly=True), dict(preparation=[{}]),
+                            dict(extensionTrial=False)):
+                with self.assertRaisesRegex(ValueError, "trial"):
+                    project({**model, **invalid})
+            engines[0]["mode"] = "subprocess"
+            with self.assertRaisesRegex(ValueError, "trial"):
+                project(model)
+
+
 class ProcessBindingTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

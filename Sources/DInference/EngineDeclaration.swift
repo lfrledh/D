@@ -95,7 +95,17 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public let preparedOutputBytes: UInt64?
     public let preparation: [Preparation]
     public var requiresAssembly: Bool { assembly != nil || preparation.contains { $0.residency == nil } }
-    public let offered: Bool
+    public private(set) var offered: Bool
+    /// Only considered for a separately identified, compiled-in extension QA build.
+    public let extensionTrial: Bool?
+
+    #if DEBUG || D_EXTENSION_QA
+    func enablingTrial() -> EngineDeclaration {
+        var copy = self
+        if extensionTrial == true && commandOnly != true { copy.offered = true }
+        return copy
+    }
+    #endif
     /// An optional offline developer entry point, independent of App distribution.
     public let commandLine: Bool?
     /// Offline packages may be pinned by an archive digest. They have no

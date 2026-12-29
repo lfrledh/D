@@ -1,4 +1,4 @@
-import DInference
+@testable import DInference
 import DRuntime
 import Foundation
 import Testing
@@ -107,6 +107,36 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    #if DEBUG
+    @Test func extensionBuildExposesOnlySelectedDeclarationsWithoutMutatingSource() throws {
+        let native = try JSONDecoder().decode(EngineRegistration.self, from: Data(#"""
+            {"id":"probe","version":2,"developmentOnly":true,"mode":"native","tasks":["image.generate"],"converters":{}}
+            """#.utf8))
+        let candidate = try definition(.image, model: "sample", engine: "probe") {
+            $0.replacingOccurrences(of: #""offered":true"#, with: #""offered":false,"extensionTrial":true"#)
+        }
+        let sibling = try definition(.image, model: "other", engine: "probe") {
+            $0.replacingOccurrences(of: #""offered":true"#, with: #""offered":false"#)
+                .replacingOccurrences(of: revision, with: String(repeating: "c", count: 40))
+        }
+        let original = try EngineCatalog(engines: [native], models: [candidate, sibling], languageKeys: keys)
+        let shipped = original.projection(includingDevelopment: false)
+        #expect(shipped.models.isEmpty && shipped.engines.isEmpty)
+        let selected = original.forExtensionTrial
+        #expect(selected.models.map(\.id) == ["sample"])
+        #expect(selected.models.first?.offered == true)
+        #expect(selected.engines == [native])
+        #expect(original.models == [candidate, sibling])
+        #expect(!candidate.offered && !sibling.offered)
+        let invalid = try definition(.image, model: "bad", engine: "probe") {
+            $0.replacingOccurrences(of: #""offered":true"#, with: #""offered":true,"extensionTrial":true"#)
+        }
+        #expect(throws: (any Error).self) {
+            try EngineCatalog(engines: [native], models: [invalid], languageKeys: keys)
+        }
+    }
+    #endif
+
     @Test func invalidPreparationBudgetsAndLayoutsFailBeforeAdmission() throws {
         func validate(_ metadata: String) throws {
             let model = try definition(.image, model: "example", engine: "engine") { raw in

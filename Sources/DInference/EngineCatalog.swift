@@ -37,8 +37,24 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
                      models: models.filter { !excluded.contains($0.engine.id) })
     }
 
+    #if DEBUG || D_EXTENSION_QA
+    // Keep unaccepted siblings invisible even if a different model from the
+    // same adapter is being exercised. Do not change the signed source data.
+    var forExtensionTrial: Self {
+        let allowed = Set(engines.filter { $0.developmentOnly == true && $0.mode == .native }.map(\.id))
+        let trials = models.filter { $0.extensionTrial == true && !$0.offered && $0.commandOnly != true
+            && allowed.contains($0.engine.id) && $0.preparation.isEmpty }
+        let selected = Set(trials.map(\.engine.id))
+        let release = projection(includingDevelopment: false)
+        return .init(engines: engines.filter { $0.developmentOnly != true || selected.contains($0.id) },
+                     models: release.models + trials.map { $0.enablingTrial() })
+    }
+    #endif
+
     public var forCurrentBuild: Self {
-        #if DEBUG
+        #if D_EXTENSION_QA && !DEBUG
+        forExtensionTrial
+        #elseif DEBUG
         self
         #else
         projection(includingDevelopment: false)
@@ -69,6 +85,9 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
             try spec.validate(engines: versions, keys: languageKeys)
             let internalEngine = implementations[spec.engine.id]?.developmentOnly == true
             try requireModel(!internalEngine || !spec.offered, "development-only engine cannot be offered")
+            try requireModel(spec.extensionTrial == nil || (spec.extensionTrial == true && internalEngine &&
+                implementations[spec.engine.id]?.mode == .native && spec.commandOnly != true &&
+                spec.preparation.isEmpty), "ineligible native engine trial")
             try requireModel(internalEngine || !spec.preparation.contains {
                 implementations[$0.engine]?.developmentOnly == true
             }, "shipping model depends on a development converter")

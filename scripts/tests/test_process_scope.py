@@ -10,6 +10,64 @@ SCOPE = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-release-
 
 
 class ProcessScopeTests(unittest.TestCase):
+    def test_isolated_trial_stays_at_pinned_source_and_requires_its_own_factory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            contents = root / "Contents"
+            resources = contents / "Resources"
+            resources.mkdir(parents=True)
+            (contents / "MacOS").mkdir()
+            binary = contents / "MacOS/App"
+            programs = " ".join(sorted(SCOPE["EXTENSION_PROGRAMS"]))
+            index = dict(engines=[], models=[])
+            for name in ["One", "Two"]:
+                engine = name.lower()
+                place = root / "Engines" / engine / "Sources"
+                place.mkdir(parents=True)
+                (place / (name + "Deployment.swift")).write_text(
+                    "extension " + name + "Factory: EngineFactory {\n}")
+                index["engines"].append(dict(id=engine, developmentOnly=True, mode="native"))
+            index["models"].append(dict(id="enabled", engine=dict(id="one"),
+                extensionTrial=True, offered=False, preparation=[]))
+            index["models"].append(dict(id="hidden", engine=dict(id="two"), offered=False))
+            for resource in ["engine-catalog.json", "declared-engine-index.json"]:
+                (resources / resource).write_text(json.dumps(index))
+            (resources / "release-model-catalog.json").write_text('{"entries":[]}')
+            info = dict(DBuildConfiguration="Release", CFBundleExecutable="App",
+                        DSourceCommit="abcde123" * 5, DDeliveryChannel="local-preview",
+                        CFBundleIdentifier="first-test.D.preview.extqavabcde123")
+            plist = contents / "Info.plist"
+            plist.write_bytes(plistlib.dumps(info))
+            verify = SCOPE["verify"]
+            old = verify.__globals__["ROOT"]
+            try:
+                verify.__globals__["ROOT"] = root
+                for name in ["engine-catalog.json", "declared-engine-index.json"]:
+                    (resources / name).write_text(json.dumps({**index, "models": []}))
+                with self.assertRaisesRegex(ValueError, "no selected"):
+                    verify(root)
+                for name in ["engine-catalog.json", "declared-engine-index.json"]:
+                    (resources / name).write_text(json.dumps(index))
+                binary.write_text(programs)
+                with self.assertRaisesRegex(ValueError, "missing selected trial"):
+                    verify(root)
+                binary.write_text(programs + " OneFactory")
+                verify(root)
+                binary.write_text(programs + " OneFactory TwoFactory")
+                with self.assertRaisesRegex(ValueError, "TwoFactory"):
+                    verify(root)
+                binary.write_text("OneFactory")
+                info.update(CFBundleIdentifier="first-test.D.preview.extqav00000000")
+                plist.write_bytes(plistlib.dumps(info))
+                with self.assertRaisesRegex(ValueError, "source"):
+                    verify(root)
+                info.update(CFBundleIdentifier="first-test.D.preview.other")
+                plist.write_bytes(plistlib.dumps(info))
+                with self.assertRaisesRegex(ValueError, "OneFactory"):
+                    verify(root)
+            finally:
+                verify.__globals__["ROOT"] = old
+
     def test_unrequested_resources(self):
         for generated in (True, False):
             with self.subTest(process=generated), tempfile.TemporaryDirectory() as folder:
