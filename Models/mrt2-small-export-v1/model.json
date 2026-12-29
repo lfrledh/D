@@ -122,5 +122,6 @@
   "id": "mrt2-small-export-v1",
   "repository": "google/magenta-realtime-2",
   "revision": "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
+  "supportsScoring": true,
   "offered": true
 }

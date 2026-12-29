@@ -1176,6 +1176,24 @@ import Observation
     public func disconnect(_ connectionID: UUID) { edit { $0.connections.removeAll { $0.id == connectionID } } }
     public func undo() { guard canUndo, let value = undoStack.popLast() else { return }; redoStack.append(editSnapshot); applyHistory(value) }
     public func redo() { guard canRedo, let value = redoStack.popLast() else { return }; undoStack.append(editSnapshot); applyHistory(value) }
+    public func addCombination(_ choice: WorkflowCombination) {
+        guard canEditCanvas, choice.supported(in: registry) else { return }
+        do {
+            let usable = modelChoices.filter { option in
+                guard [.image, .video, .music].contains(option.kind), let operation = WorkflowModelRoutes.operation(for: option),
+                      let definition = registry.operation(operation)?.definition else { return false }
+                var probe = definition.makeNode()
+                probe.parameters["modelID"] = .text(option.id)
+                guard let selected = modelSelection(for: probe) else { return false }
+                return selected.blocker == nil && selected.installation != nil
+            }
+            let next = try choice.graph(in: registry, choices: usable, text: creationText)
+            undoStack.append(editSnapshot); redoStack = []
+            graphs.append(next); selectedGraphID = next.id; selectedNodeID = next.nodes.first?.id
+        } catch {
+            reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed"))
+        }
+    }
     public func canAddExample(_ name: String) -> Bool {
         guard canEditCanvas else { return false }
         switch name {

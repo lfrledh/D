@@ -353,6 +353,10 @@ private struct WorkbenchCommands: Commands {
                             Divider()
                             Text(label("workflow.start.advanced"))
                         }
+                        if i == canvas.combinationStart {
+                            Divider()
+                            Text(label("workflow.combination.group"))
+                        }
                         button(command, title: "")
                     }
                 }

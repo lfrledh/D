@@ -469,12 +469,17 @@ struct WorkflowStatusBadge: View {
 }
 
 @MainActor @WorkbenchMenuBuilder
-private func workflowTemplateMenu(_ entries: [WorkbenchGenerationCommand], language: UILanguageStore?) -> WorkbenchMenuRows {
+private func workflowTemplateMenu(_ commands: WorkbenchCanvasCommands, language: UILanguageStore?) -> WorkbenchMenuRows {
+    let entries = commands.templates
     WorkbenchMenuText(workflowText(language, "workflow.start.common"))
     WorkbenchMenuForEach(Array(entries.indices), id: \.self) { i in
         if i == 4 {
             WorkbenchMenuDivider()
             WorkbenchMenuText(workflowText(language, "workflow.start.advanced"))
+        }
+        if i == commands.combinationStart {
+            WorkbenchMenuDivider()
+            WorkbenchMenuText(workflowText(language, "workflow.combination.group"))
         }
         let item = entries[i]
         WorkbenchMenuAction(item.title, action: item.action).disabled(!item.isEnabled)
@@ -503,7 +508,7 @@ private func workflowTemplateMenu(_ entries: [WorkbenchGenerationCommand], langu
                 if let blank = commands.workflow.first {
                     Button(title("workflow.start.blank"), action: blank.action).disabled(!blank.isEnabled)
                 }
-                WorkbenchMenu(title("workflow.start.more")) { workflowTemplateMenu(commands.templates, language: language) }
+                WorkbenchMenu(title("workflow.start.more")) { workflowTemplateMenu(commands, language: language) }
             }.buttonStyle(.link)
         }
     }
@@ -783,7 +788,7 @@ struct WorkbenchWorkflowNavigation: View {
                 WorkbenchMenuDivider()
                 if let new = commands.workflow.first { WorkbenchMenuAction(new.title, action: new.action).disabled(!new.isEnabled) }
                 WorkbenchSubmenu(consistencyText(languageStore, "menu.flow.templates")) {
-                    workflowTemplateMenu(commands.templates, language: languageStore)
+                    workflowTemplateMenu(commands, language: languageStore)
                 }
                 WorkbenchMenuDivider()
                 WorkbenchMenuForEach(Array(commands.workflow.dropFirst().indices), id: \.self) { i in

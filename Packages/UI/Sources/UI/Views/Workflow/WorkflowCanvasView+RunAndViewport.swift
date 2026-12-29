@@ -183,6 +183,12 @@ extension WorkflowCanvasView {
                 enabled: controller.canAddLanguageExample(example)) { controller.addLanguageExample(example) })
         }
         commands.templates.append(template(.template))
+        for combination in WorkflowCombination.allCases where combination.supported(in: controller.registry) {
+            if commands.combinationStart == nil { commands.combinationStart = commands.templates.count }
+            commands.templates.append(action(combination.titleKey, enabled: controller.canEditCanvas) {
+                controller.addCombination(combination)
+            })
+        }
         return commands
     }
     func userChangedZoom() {

@@ -305,6 +305,7 @@
   "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
   "commandLine": true,
   "offered": true,
+  "supportsScoring": true,
   "manualLowMemoryMethod": "layered",
   "workflowNamespace": "stable-audio-small-music"
 }

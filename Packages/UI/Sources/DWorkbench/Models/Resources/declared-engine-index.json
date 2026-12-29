@@ -366,6 +366,7 @@
         "low"
       ],
       "revision": "d06de46b4622f781cf07f4a013a67d591ca52819",
+      "supportsScoring": true,
       "tasks": [
         {
           "conditions": [
@@ -3204,6 +3205,7 @@
         "full"
       ],
       "revision": "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
+      "supportsScoring": true,
       "tasks": [
         {
           "inputs": {
@@ -6029,6 +6031,7 @@
         "full"
       ],
       "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+      "supportsScoring": true,
       "tasks": [
         {
           "conditions": [
@@ -6338,6 +6341,7 @@
         "low"
       ],
       "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+      "supportsScoring": true,
       "tasks": [
         {
           "conditions": [

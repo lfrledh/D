@@ -468,5 +468,6 @@
   "id": "ace-step-1.5-xl-sft-f32-no-lm",
   "repository": "ACE-Step/acestep-v15-xl-sft",
   "revision": "d06de46b4622f781cf07f4a013a67d591ca52819",
+  "supportsScoring": true,
   "offered": true
 }

@@ -69,6 +69,8 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     /// Optional manual method. Absence preserves the earlier editor and automatic admission.
     /// Nodes with inline note editing start with a signed, editable example.
     public let initialMelody: MelodyGrid?
+    /// A prompt-only background music task, suitable for automatic composition templates.
+    public let supportsScoring: Bool?
     /// An offline archive is verified by digest, never treated as a Git revision.
     public let localArchive: Bool?
     public let manualLowMemoryMethod: LowMemoryMethod?
@@ -125,6 +127,10 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         if localArchive == true {
             try requireModel(revision.utf8.count == 64 && assembly == nil && preparation.isEmpty
                 && files.allSatisfy { $0.digestAlgorithm != .gitBlobSHA1 }, "local archive")
+        }
+        if supportsScoring == true {
+            try requireModel(tasks.contains { $0.task == .music && $0.inputs["prompt"] != nil &&
+                $0.inputs.allSatisfy { $0.key == "prompt" || !$0.value.required } }, "background music inputs")
         }
         if let initialMelody {
             try requireModel(!initialMelody.rows.isEmpty && initialMelody.rows.count <= 4096
