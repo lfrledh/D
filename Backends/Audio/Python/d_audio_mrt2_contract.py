@@ -16,6 +16,8 @@ from typing import Any, Callable, Iterable, Iterator
 import uuid
 
 from d_audio_contract import (
+    float32_wave_payload,
+    wave_chunks,
     ContractError,
     checked_absolute_path,
     decode_strict_json,
@@ -528,40 +530,20 @@ def encode_float32_wave(samples: Iterable[float], frame_count: int) -> bytes:
     payload_values = array("f", values)
     if sys.byteorder != "little":
         payload_values.byteswap()
-    payload = payload_values.tobytes()
-    fmt = struct.pack(
-        "<HHIIHH",
-        3,
-        CHANNELS,
-        SAMPLE_RATE,
-        SAMPLE_RATE * CHANNELS * 4,
-        CHANNELS * 4,
-        32,
-    )
-    riff_size = 4 + 8 + len(fmt) + 8 + len(payload)
-    if riff_size > 0xFFFFFFFF:
-        raise ContractError("output exceeds RIFF limit", "output")
-    return (
-        b"RIFF"
-        + struct.pack("<I", riff_size)
-        + b"WAVEfmt "
-        + struct.pack("<I", len(fmt))
-        + fmt
-        + b"data"
-        + struct.pack("<I", len(payload))
-        + payload
-    )
+    return float32_wave_payload(payload_values.tobytes(), CHANNELS, SAMPLE_RATE)
 
 
 def validate_float32_wave(raw: bytes, *, expected_frames: int) -> str:
     expected_size = 44 + expected_frames * CHANNELS * 4
-    if len(raw) != expected_size or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+    if len(raw) != expected_size:
         raise ContractError("output WAV container/frame validation failed", "output")
-    if struct.unpack_from("<I", raw, 4)[0] + 8 != len(raw):
-        raise ContractError("output WAV RIFF length mismatch", "output")
-    if raw[12:16] != b"fmt " or struct.unpack_from("<I", raw, 16)[0] != 16:
+    try:
+        fmt, data = wave_chunks(raw)
+    except ContractError as exc:
+        raise ContractError(f"output WAV structure is invalid: {exc}", "output") from exc
+    if len(fmt) != 16 or raw[12:16] != b"fmt ":
         raise ContractError("output WAV must have a canonical fmt chunk", "output")
-    tag, channels, rate, byte_rate, align, bits = struct.unpack_from("<HHIIHH", raw, 20)
+    tag, channels, rate, byte_rate, align, bits = struct.unpack("<HHIIHH", fmt)
     if (tag, channels, rate, byte_rate, align, bits) != (
         3,
         CHANNELS,
@@ -571,9 +553,9 @@ def validate_float32_wave(raw: bytes, *, expected_frames: int) -> str:
         32,
     ):
         raise ContractError("output WAV must be stereo 48000 Hz IEEE float32", "output")
-    if raw[36:40] != b"data" or struct.unpack_from("<I", raw, 40)[0] != len(raw) - 44:
+    if raw[36:40] != b"data" or len(data) != len(raw) - 44:
         raise ContractError("output WAV data length mismatch", "output")
-    for (sample,) in struct.iter_unpack("<f", raw[44:]):
+    for (sample,) in struct.iter_unpack("<f", data):
         if not math.isfinite(sample):
             raise ContractError("output WAV contains NaN/Infinity", "output")
     return hashlib.sha256(raw).hexdigest()

@@ -27,15 +27,14 @@ package enum ImagePNG {
                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
             throw InferenceFailure.backendFailed("Could not create the generated image.")
         }
-        let data = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+        let result: Data
+        do {
+            result = try DImageEncoding.encode(image, type: UTType.png.identifier)
+        } catch DImageEncoding.Failure.destination {
             throw InferenceFailure.backendFailed("Could not create a PNG encoder.")
-        }
-        CGImageDestinationAddImage(writer, image, nil)
-        guard CGImageDestinationFinalize(writer) else {
+        } catch {
             throw InferenceFailure.backendFailed("PNG encoding failed.")
         }
-        let result = data as Data
         try validate(result, width: width, height: height)
         return result
     }

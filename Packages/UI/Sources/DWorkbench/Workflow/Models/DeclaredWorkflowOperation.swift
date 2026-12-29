@@ -52,8 +52,14 @@ extension DeclaredModel {
             guard let host = services as? WorkflowServices else {
                 throw InferenceFailure.unknownBackend(model.engine.id)
             }
-            return .outputs(["output": .asset(try await host.performDeclared(self, context))])
+            return .outputs(try await outputs(host.performDeclared(self, context), host: host))
         }
+    }
+
+    /// Both initial execution and a save-only retry must retain interrupted text as partial.
+    @MainActor func outputs(_ ref: WorkflowAssetReference, host: WorkflowServices) async throws -> [String: WorkflowValue] {
+        if task == .text { try await WorkflowLanguageOperations.requireCompleted(ref, services: host) }
+        return ["output": .asset(ref)]
     }
 
     func parameters(_ node: WorkflowNode) throws -> [String: EngineScalar] {
@@ -91,6 +97,11 @@ extension DeclaredModel {
             let text = port.kinds.contains(.text) ? node.parameters[task == .text ? "task" : port.id]?.string : nil
             if let input = context.inputs[port.id] {
                 guard text?.isEmpty != false else { throw InferenceFailure.invalidRequest("Multiple text sources") }
+                if port.kinds.contains(.text), case .data(.text(let literal)) = input {
+                    try WorkflowDatum.text(literal).validate()
+                    values[port.id] = [.text(literal)]
+                    continue
+                }
                 for ref in try port.resolveAssets(input) {
                     if ref.kind == .text {
                         let answer = try await host.readInputText(ref)
@@ -126,7 +137,8 @@ extension DeclaredModel {
         }
         let invocation = try model.invocation(for: task, inputs: values, parameters: parameters(node), outputDirectory: directory)
         return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,
-                                input: .declared(invocation), loadingSelection: .automatic)
+                                input: .declared(invocation), priority: task == .text ? host.languagePriority : nil,
+                                loadingSelection: .automatic)
     }
 }
 

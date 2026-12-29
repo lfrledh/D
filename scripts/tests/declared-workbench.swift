@@ -16,6 +16,8 @@ private actor ProbeEngine: ModelEngine {
     let media: URL
     var calls = 0
     var releasing = 0
+    var truncateOutput = false
+    func truncate() { truncateOutput = true }
     var wrongSize = false
     func wrongShape() { wrongSize = true }
     var block = false
@@ -51,7 +53,7 @@ private actor ProbeEngine: ModelEngine {
                 guard case .message(let last)? = messages.last, last.role == .user else { throw Failure("messages") }
             } else { try check(call.inputs["prompt"] == [.text("test")], "prompt") }
             try await emit(.textPartial(raw: "ab", reasoning: "a", text: "b"))
-            return .init(textResponse: .init(rawText: "ab", reasoningText: "a", finalText: "b", finishReason: .stop))
+            return .init(textResponse: .init(rawText: "ab", reasoningText: "a", finalText: "b", finishReason: truncateOutput ? .length : .stop))
         }
         let path: String
         switch call.task {
@@ -225,10 +227,27 @@ private actor ProbeEngine: ModelEngine {
         let graph = WorkflowGraph(nodes: [node])
         _ = try await store.saveWorkflow(graphs: archive.graphs + [graph], runs: archive.runs, expectedRevision: archive.revision)
         let execution = service()
+        if route.ordered { try execution.useBackgroundLanguageAdmission() }
         try execution.beginPlan()
         do {
             let step = UUID()
-            let call = WorkflowExecutionContext(node: node, stepID: step, inputs: inputs, graphID: graph.id)
+            var call = WorkflowExecutionContext(node: node, stepID: step, inputs: inputs, graphID: graph.id)
+            if route.task == .text {
+                let wired: [String: WorkflowValue] = ["prompt": .data(.text("test"))]
+                let binding = WorkflowModelBinding(identity: route.identity, reference: reference,
+                    backendID: spec.engine.id, installationID: id, operationID: route.id, release: {})
+                let directory = store.artifactDirectory.appendingPathComponent(step.uuidString)
+                do {
+                    _ = try await route.request(.init(node: node, stepID: step, inputs: wired), binding: binding,
+                                                host: execution, directory: directory)
+                    throw Failure("literal and connected text both accepted")
+                } catch InferenceFailure.invalidRequest {}
+                var connected = node
+                connected.parameters["task"] = .text("")
+                call = .init(node: connected, stepID: step, inputs: wired, graphID: graph.id)
+                let planned = try await route.request(call, binding: binding, host: execution, directory: directory)
+                try check(planned.priority == (route.ordered ? .background : nil), "lost admission priority")
+            }
             if route.task == .image {
                 execution.publicationCheckpoint = { stage in
                     if case .assetDurable = stage { throw ProjectStoreError.io("fixture") }
@@ -295,7 +314,36 @@ private actor ProbeEngine: ModelEngine {
             try check(!service.hasPendingPublication(stepID: step), "invalid output offered for retry")
             await service.finish()
         }
-        let completed = route.ordered || route.task == .image ? 3 : 2
+        var completed = route.ordered || route.task == .image ? 3 : 2
+        if route.task == .text {
+            await engine.truncate()
+            for retry in [false, true] {
+                let owner = service()
+                try owner.beginPlan()
+                let call = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: inputs)
+                do {
+                    if retry {
+                        owner.publicationCheckpoint = { stage in
+                            if case .assetDurable = stage { throw ProjectStoreError.io("fixture") }
+                        }
+                        do { _ = try await owner.executeCall(call); throw Failure("missing save failure") }
+                        catch is WorkflowSaveFailure {}
+                        owner.publicationCheckpoint = nil
+                        _ = try await owner.retryQuickPublications(call)
+                    } else {
+                        _ = try await owner.executeCall(call)
+                    }
+                    throw Failure("accepted truncated output")
+                } catch let failure as WorkflowOutputValidationFailure {
+                    try check(failure.end.cause == .length, "lost interruption")
+                    let saved = try await store.workflowLanguageContent(failure.raw)
+                    try check(saved.response?.finalText == "b" && saved.end?.cause == .length, "lost partial")
+                }
+                await owner.finish()
+                completed += 1
+                try check(await engine.calls == completed, "save retry repeated inference")
+            }
+        }
         try check(await engine.calls == completed, "duplicate or missing execution")
         await engine.slow()
         quick.start()

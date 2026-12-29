@@ -8,47 +8,36 @@ enum ACEInputValidation {
         try ACERequest.validateReference(reference)
         let data = try AudioFileSystem.readRegularFile(
             reference.url, label: "ACE input WAV", maximumBytes: 512 * 1024 * 1024).0
-        guard data.count >= 44, data.prefix(4) == Data("RIFF".utf8),
-              data[8..<12] == Data("WAVE".utf8),
-              UInt64(u32(data, 4)) + 8 == data.count else {
+        guard data.count >= 44 else {
             throw InferenceFailure.invalidRequest("ACE input is not a complete RIFF/WAV file.")
         }
-        var offset = 12
-        var format: (Int, Int, Int, Int, Int, Int)?
-        var pcm: Range<Int>?
-        while offset < data.count {
-            guard offset + 8 <= data.count else { throw InferenceFailure.invalidRequest("Truncated ACE WAV chunk.") }
-            let length = Int(u32(data, offset + 4)), body = offset + 8
-            guard length <= data.count - body else { throw InferenceFailure.invalidRequest("Invalid ACE WAV chunk length.") }
-            if data[offset..<(offset + 4)] == Data("fmt ".utf8) {
-                guard format == nil, length >= 16 else { throw InferenceFailure.invalidRequest("Duplicate ACE WAV format.") }
-                format = (Int(u16(data, body)), Int(u16(data, body + 2)), Int(u32(data, body + 4)),
-                          Int(u32(data, body + 8)), Int(u16(data, body + 12)), Int(u16(data, body + 14)))
-            } else if data[offset..<(offset + 4)] == Data("data".utf8) {
-                guard pcm == nil else { throw InferenceFailure.invalidRequest("Duplicate ACE WAV audio data.") }
-                pcm = body..<(body + length)
+        let layout: DWaveLayout
+        do {
+            layout = try DWaveLayout.inspect(data)
+        } catch let issue as DWaveLayout.Invalid {
+            switch issue {
+            case .container: throw InferenceFailure.invalidRequest("ACE input is not a complete RIFF/WAV file.")
+            case .chunkHeader: throw InferenceFailure.invalidRequest("Truncated ACE WAV chunk.")
+            case .body: throw InferenceFailure.invalidRequest("Invalid ACE WAV chunk length.")
+            case .format: throw InferenceFailure.invalidRequest("Duplicate ACE WAV format.")
+            case .duplicateData: throw InferenceFailure.invalidRequest("Duplicate ACE WAV audio data.")
+            case .padding: throw InferenceFailure.invalidRequest("Truncated ACE WAV padding.")
+            case .missing: throw InferenceFailure.invalidRequest("ACE WAV format or frame count disagrees with the frozen reference.")
             }
-            offset = body + length + (length & 1)
-            guard offset <= data.count else { throw InferenceFailure.invalidRequest("Truncated ACE WAV padding.") }
         }
-        guard offset == data.count, let format, let pcm,
-              format.1 == 2, format.2 == 48_000,
-              ((format.0 == 3 && format.5 == 32)
-               || (format.0 == 1 && [16, 24, 32].contains(format.5))),
-              format.4 == 2 * format.5 / 8,
-              format.3 == 48_000 * format.4,
-              pcm.count.isMultiple(of: format.4),
-              Int64(pcm.count / format.4) == reference.frameCount else {
+        let pcm = layout.pcm, format = layout.format
+        guard Int(format.channels) == 2, Int(format.rate) == 48_000,
+              ((Int(format.code) == 3 && Int(format.bits) == 32)
+               || (Int(format.code) == 1 && [16, 24, 32].contains(Int(format.bits)))),
+              Int(format.align) == 2 * Int(format.bits) / 8,
+              Int(format.byteRate) == 48_000 * Int(format.align),
+              pcm.count.isMultiple(of: Int(format.align)),
+              Int64(pcm.count / Int(format.align)) == reference.frameCount else {
             throw InferenceFailure.invalidRequest("ACE WAV format or frame count disagrees with the frozen reference.")
         }
-        if format.0 == 3 {
-            var index = pcm.lowerBound
-            while index < pcm.upperBound {
-                let sample = Float(bitPattern: u32(data, index))
-                guard sample.isFinite, sample >= -1, sample <= 1 else {
-                    throw InferenceFailure.invalidRequest("ACE WAV contains a nonfinite or out-of-range sample.")
-                }
-                index += 4
+        if format.code == 3 {
+            guard let peak = layout.finitePeak(in: data), peak <= 1 else {
+                throw InferenceFailure.invalidRequest("ACE WAV contains a nonfinite or out-of-range sample.")
             }
         }
         let digest = DChecksum.sha256(data)
@@ -58,12 +47,6 @@ enum ACEInputValidation {
         return data
     }
 
-    private static func u16(_ data: Data, _ p: Int) -> UInt16 {
-        UInt16(data[p]) | UInt16(data[p+1]) << 8
-    }
-    private static func u32(_ data: Data, _ p: Int) -> UInt32 {
-        UInt32(data[p]) | UInt32(data[p+1]) << 8 | UInt32(data[p+2]) << 16 | UInt32(data[p+3]) << 24
-    }
 }
 
 struct ACEMetadataExpectation: Sendable {

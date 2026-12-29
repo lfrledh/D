@@ -169,39 +169,22 @@ package enum AudioWAV {
     private static func parse(_ data: Data, outputOnly: Bool,
                               expectedSampleRate: Int = 44_100, expectedChannels: Int = 2,
                               requireNonzero: Bool = false) throws -> Parsed {
-        guard data.count >= 12, data.prefix(4) == Data("RIFF".utf8),
-              data[8..<12] == Data("WAVE".utf8),
-              UInt64(u32(data, 4)) + 8 == UInt64(data.count) else {
-            throw InferenceFailure.backendFailed("Invalid or truncated RIFF/WAVE container.")
-        }
-        var offset = 12
-        var format: (code: UInt16, channels: UInt16, rate: UInt32, byteRate: UInt32,
-                     align: UInt16, bits: UInt16)?
-        var pcmRange: Range<Int>?
-        while offset < data.count {
-            guard offset + 8 <= data.count else { throw InferenceFailure.backendFailed("Truncated WAV chunk header.") }
-            let id = data[offset..<(offset + 4)]
-            let length = Int(u32(data, offset + 4))
-            let body = offset + 8
-            guard length >= 0, body <= data.count, length <= data.count - body else {
-                throw InferenceFailure.backendFailed("WAV chunk length exceeds the container.")
+        let layout: DWaveLayout
+        do {
+            layout = try DWaveLayout.inspect(data)
+        } catch let issue as DWaveLayout.Invalid {
+            switch issue {
+            case .container: throw InferenceFailure.backendFailed("Invalid or truncated RIFF/WAVE container.")
+            case .chunkHeader: throw InferenceFailure.backendFailed("Truncated WAV chunk header.")
+            case .body: throw InferenceFailure.backendFailed("WAV chunk length exceeds the container.")
+            case .format: throw InferenceFailure.backendFailed("Missing or duplicate WAV format chunk.")
+            case .duplicateData: throw InferenceFailure.backendFailed("Duplicate WAV data chunk.")
+            case .padding: throw InferenceFailure.backendFailed("Truncated WAV chunk padding.")
+            case .missing: throw InferenceFailure.backendFailed("WAV must contain one \(expectedChannels)-channel \(expectedSampleRate) Hz PCM stream.")
             }
-            if id == Data("fmt ".utf8) {
-                guard format == nil, length >= 16 else {
-                    throw InferenceFailure.backendFailed("Missing or duplicate WAV format chunk.")
-                }
-                format = (u16(data, body), u16(data, body + 2), u32(data, body + 4),
-                          u32(data, body + 8), u16(data, body + 12), u16(data, body + 14))
-            } else if id == Data("data".utf8) {
-                guard pcmRange == nil else { throw InferenceFailure.backendFailed("Duplicate WAV data chunk.") }
-                pcmRange = body..<(body + length)
-            }
-            let padded = length + (length & 1)
-            guard padded <= data.count - body else { throw InferenceFailure.backendFailed("Truncated WAV chunk padding.") }
-            offset = body + padded
         }
-        guard offset == data.count, let format, let pcmRange,
-              format.channels == expectedChannels, format.rate == expectedSampleRate else {
+        let pcmRange = layout.pcm, format = layout.format
+        guard format.channels > 0, format.channels == expectedChannels, format.rate == expectedSampleRate else {
             throw InferenceFailure.backendFailed("WAV must contain one \(expectedChannels)-channel \(expectedSampleRate) Hz PCM stream.")
         }
         let bytesPerSample = Int(format.bits / 8)
@@ -214,17 +197,10 @@ package enum AudioWAV {
         let encoding: String
         if format.code == 3, format.bits == 32 {
             encoding = "float32"
-            var sample = pcmRange.lowerBound
-            var hasNonzero = false
-            while sample < pcmRange.upperBound {
-                let value = Float(bitPattern: u32(data, sample))
-                guard value.isFinite else {
-                    throw InferenceFailure.backendFailed("WAV contains a nonfinite float32 sample.")
-                }
-                hasNonzero = hasNonzero || value != 0
-                sample += 4
+            guard let peak = layout.finitePeak(in: data) else {
+                throw InferenceFailure.backendFailed("WAV contains a nonfinite float32 sample.")
             }
-            guard !requireNonzero || hasNonzero else {
+            guard !requireNonzero || peak > 0 else {
                 throw InferenceFailure.backendFailed("Generated WAV is entirely silent.")
             }
         } else if !outputOnly, format.code == 1, [16, 24, 32].contains(Int(format.bits)) {
@@ -237,12 +213,4 @@ package enum AudioWAV {
     }
 
 
-    private static func u16(_ data: Data, _ offset: Int) -> UInt16 {
-        UInt16(data[offset]) | UInt16(data[offset + 1]) << 8
-    }
-
-    private static func u32(_ data: Data, _ offset: Int) -> UInt32 {
-        UInt32(data[offset]) | UInt32(data[offset + 1]) << 8
-            | UInt32(data[offset + 2]) << 16 | UInt32(data[offset + 3]) << 24
-    }
 }

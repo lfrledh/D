@@ -179,10 +179,8 @@ public enum AudioMediaInspector {
         let dataBytes = UInt32(dataBytes64)
         let sampleRate = UInt32(roundedRate)
         let channels = UInt16(format.channelCount)
-        let blockAlign = UInt16(format.channelCount * 4)
-        let byteRate = sampleRate * UInt32(blockAlign)
-        let header = wavHeader(dataBytes: dataBytes, sampleRate: sampleRate, channels: channels,
-                               byteRate: byteRate, blockAlign: blockAlign)
+        guard let header = DWaveEncoding.float32.header(dataBytes: dataBytes, sampleRate: sampleRate,
+                                                       channels: channels) else { throw AudioMediaError.limitExceeded }
         try header.withUnsafeBytes { try AudioSafeFile.writeAll($0, to: descriptor) }
 
         try AudioSafeFile.withOpen(source, maximumBytes: AudioLimits.maximumBytes) { _, _ in
@@ -269,20 +267,6 @@ public enum AudioMediaInspector {
         }
     }
 
-    private static func wavHeader(dataBytes: UInt32, sampleRate: UInt32, channels: UInt16,
-                                  byteRate: UInt32, blockAlign: UInt16) -> Data {
-        var result = Data("RIFF".utf8)
-        func append<T: FixedWidthInteger>(_ value: T) {
-            var little = value.littleEndian
-            Swift.withUnsafeBytes(of: &little) { result.append(contentsOf: $0) }
-        }
-        append(UInt32(36) + dataBytes)
-        result.append(Data("WAVEfmt ".utf8))
-        append(UInt32(16)); append(UInt16(3)); append(channels); append(sampleRate)
-        append(byteRate); append(blockAlign); append(UInt16(32))
-        result.append(Data("data".utf8)); append(dataBytes)
-        return result
-    }
 }
 
 private struct AudioFileIdentity: Equatable {
@@ -339,7 +323,7 @@ private enum AudioSafeFile {
         guard signature.count >= 4 else { throw AudioMediaError.invalidMedia("文件头不完整", presentationCode: "media.audio.invalidMedia.fileHeaderIncomplete") }
         if signature.count >= 12, Array(signature[0..<4]) == Array("RIFF".utf8),
            Array(signature[8..<12]) == Array("WAVE".utf8) {
-            return try wavLayout(descriptor, byteCount: byteCount, header: signature)
+            return try wavLayout(descriptor, byteCount: byteCount)
         }
         if Array(signature[0..<4]) == Array("caff".utf8) {
             return try cafLayout(descriptor, byteCount: byteCount)
@@ -347,54 +331,46 @@ private enum AudioSafeFile {
         throw AudioMediaError.unsupportedFormat
     }
 
-    private static func wavLayout(_ descriptor: Int32, byteCount: Int,
-                                  header: [UInt8]) throws -> AudioContainerLayout {
-        guard byteCount >= 12, Int(little32(header, 4)) + 8 == byteCount else {
-            throw AudioMediaError.invalidMedia("RIFF 声明长度与文件长度不一致", presentationCode: "media.audio.invalidMedia.riffLengthMismatch")
-        }
-        var offset = 12
-        var format: (Double, Int, Int, Bool, Int)?
-        var dataBytes: Int?
-        while offset < byteCount {
-            guard byteCount - offset >= 8 else { throw AudioMediaError.invalidMedia("WAV 数据块头被截断", presentationCode: "media.audio.invalidMedia.wavBoxHeaderTruncated") }
-            let chunk = try readExact(descriptor, offset: offset, count: 8)
-            let size = Int(little32(chunk, 4))
-            let payload = offset + 8
-            guard size <= byteCount - payload else { throw AudioMediaError.invalidMedia("WAV 数据块被截断", presentationCode: "media.audio.invalidMedia.wavBoxTruncated") }
-            let type = String(bytes: chunk[0..<4], encoding: .ascii)
-            if type == "fmt " {
-                guard format == nil, size >= 16 else { throw AudioMediaError.invalidMedia("WAV fmt 数据块无效", presentationCode: "media.audio.invalidMedia.wavFormatBoxInvalid") }
-                let bytes = try readExact(descriptor, offset: payload, count: min(size, 40))
-                var tag = little16(bytes, 0)
-                let channels = Int(little16(bytes, 2))
-                let rate = little32(bytes, 4)
-                let byteRate = little32(bytes, 8)
-                let blockAlign = Int(little16(bytes, 12))
-                let bits = Int(little16(bytes, 14))
-                if tag == 0xfffe {
-                    guard size >= 40, bytes.count >= 40 else { throw AudioMediaError.invalidMedia("WAV extensible fmt 被截断", presentationCode: "media.audio.invalidMedia.wavExtensibleFormatTruncated") }
-                    tag = little16(bytes, 24)
-                }
-                guard tag == 1 || tag == 3, channels > 0, rate > 0, bits > 0,
-                      blockAlign == channels * ((bits + 7) / 8),
-                      UInt64(byteRate) == UInt64(rate) * UInt64(blockAlign) else {
-                    throw AudioMediaError.unsupportedFormat
-                }
-                format = (Double(rate), channels, bits, tag == 3, blockAlign)
-            } else if type == "data" {
-                guard dataBytes == nil else { throw AudioMediaError.invalidMedia("WAV 包含多个 PCM data 数据块", presentationCode: "media.audio.invalidMedia.wavHasMultipleDataBoxes") }
-                dataBytes = size
+    private static func wavLayout(_ descriptor: Int32, byteCount: Int) throws -> AudioContainerLayout {
+        func validate(_ format: DWaveLayout.Format) throws {
+            var tag = format.code
+            if tag == 0xfffe {
+                guard let extended = format.extendedCode else { throw AudioMediaError.invalidMedia("WAV extensible fmt 被截断", presentationCode: "media.audio.invalidMedia.wavExtensibleFormatTruncated") }
+                tag = extended
             }
-            let padding = size & 1
-            guard payload + size + padding <= byteCount else { throw AudioMediaError.invalidMedia("WAV 数据块填充被截断", presentationCode: "media.audio.invalidMedia.wavPaddingTruncated") }
-            offset = payload + size + padding
+            let channels = Int(format.channels), bits = Int(format.bits), align = Int(format.align)
+            guard tag == 1 || tag == 3, channels > 0, format.rate > 0, bits > 0,
+                  align == channels * ((bits + 7) / 8),
+                  UInt64(format.byteRate) == UInt64(format.rate) * UInt64(align) else {
+                throw AudioMediaError.unsupportedFormat
+            }
         }
-        guard offset == byteCount, let format, let dataBytes, dataBytes > 0,
-              dataBytes % format.4 == 0 else { throw AudioMediaError.invalidMedia("WAV PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.wavPCMFrameAlignmentInvalid") }
-        return .init(container: .wav, sampleRate: format.0, channelCount: format.1,
-                     frameCount: Int64(dataBytes / format.4), bitDepth: format.2,
-                     floatingPoint: format.3, audioDataOffset: 0,
-                     bytesPerFrame: format.4, bigEndian: false)
+        let layout: DWaveLayout
+        do {
+            layout = try DWaveLayout.inspect(count: byteCount, validate: validate) { offset, count in
+                try readExact(descriptor, offset: offset, count: count)
+            }
+        } catch let issue as DWaveLayout.Invalid {
+            switch issue {
+            case .container: throw AudioMediaError.invalidMedia("RIFF 声明长度与文件长度不一致", presentationCode: "media.audio.invalidMedia.riffLengthMismatch")
+            case .chunkHeader: throw AudioMediaError.invalidMedia("WAV 数据块头被截断", presentationCode: "media.audio.invalidMedia.wavBoxHeaderTruncated")
+            case .body: throw AudioMediaError.invalidMedia("WAV 数据块被截断", presentationCode: "media.audio.invalidMedia.wavBoxTruncated")
+            case .format: throw AudioMediaError.invalidMedia("WAV fmt 数据块无效", presentationCode: "media.audio.invalidMedia.wavFormatBoxInvalid")
+            case .duplicateData: throw AudioMediaError.invalidMedia("WAV 包含多个 PCM data 数据块", presentationCode: "media.audio.invalidMedia.wavHasMultipleDataBoxes")
+            case .padding: throw AudioMediaError.invalidMedia("WAV 数据块填充被截断", presentationCode: "media.audio.invalidMedia.wavPaddingTruncated")
+            case .missing: throw AudioMediaError.invalidMedia("WAV PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.wavPCMFrameAlignmentInvalid")
+            }
+        }
+        let format = layout.format
+        let tag = format.code == 0xfffe ? format.extendedCode : format.code
+        let channels = Int(format.channels), bits = Int(format.bits), align = Int(format.align)
+        guard !layout.pcm.isEmpty, layout.pcm.count.isMultiple(of: align) else {
+            throw AudioMediaError.invalidMedia("WAV PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.wavPCMFrameAlignmentInvalid")
+        }
+        return .init(container: .wav, sampleRate: Double(format.rate), channelCount: channels,
+                     frameCount: Int64(layout.pcm.count / align), bitDepth: bits,
+                     floatingPoint: tag == 3, audioDataOffset: 0,
+                     bytesPerFrame: align, bigEndian: false)
     }
 
     private static func cafLayout(_ descriptor: Int32, byteCount: Int) throws -> AudioContainerLayout {
@@ -502,13 +478,6 @@ private enum AudioSafeFile {
         return AudioCaptureFingerprint(info)
     }
 
-    private static func little16(_ bytes: [UInt8], _ offset: Int) -> UInt16 {
-        UInt16(bytes[offset]) | UInt16(bytes[offset + 1]) << 8
-    }
-    private static func little32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
-        UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8 |
-            UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
-    }
     private static func big32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
         UInt32(bytes[offset]) << 24 | UInt32(bytes[offset + 1]) << 16 |
             UInt32(bytes[offset + 2]) << 8 | UInt32(bytes[offset + 3])

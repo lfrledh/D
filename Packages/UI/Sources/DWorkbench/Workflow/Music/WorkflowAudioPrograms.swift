@@ -107,8 +107,8 @@ public enum WorkflowAudioPrograms {
         }
 
         let rate = UInt32(outputRate)
-        var result = wavHeader(dataBytes: UInt32(payload.count), sampleRate: rate,
-                               channels: UInt16(outputChannels))
+        guard var result = DWaveEncoding.float32.header(dataBytes: UInt32(payload.count), sampleRate: rate,
+                                                        channels: UInt16(outputChannels)) else { throw AudioMediaError.limitExceeded }
         result.reserveCapacity(44 + payload.count)
         let cancellationStride = 64 * 1_024
         var offset = 0
@@ -362,22 +362,6 @@ public enum WorkflowAudioPrograms {
         return Int(byteCount)
     }
 
-    private static func wavHeader(dataBytes: UInt32, sampleRate: UInt32,
-                                  channels: UInt16) -> Data {
-        let blockAlign = channels * 4
-        let byteRate = sampleRate * UInt32(blockAlign)
-        var result = Data("RIFF".utf8)
-        func append<T: FixedWidthInteger>(_ value: T) {
-            var little = value.littleEndian
-            withUnsafeBytes(of: &little) { result.append(contentsOf: $0) }
-        }
-        append(UInt32(36) + dataBytes)
-        result.append(Data("WAVEfmt ".utf8))
-        append(UInt32(16)); append(UInt16(3)); append(channels); append(sampleRate)
-        append(byteRate); append(blockAlign); append(UInt16(32))
-        result.append(Data("data".utf8)); append(dataBytes)
-        return result
-    }
 }
 
 private struct WorkflowAudioConversionInput {

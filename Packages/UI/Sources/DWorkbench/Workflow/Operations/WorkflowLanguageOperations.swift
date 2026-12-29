@@ -215,13 +215,21 @@ enum WorkflowLanguageOperations {
             return .outputs(try await outputs(raw: raw, node: context.node, services: services))
         })
     }
-    @MainActor static func outputs(raw: WorkflowAssetReference, node: WorkflowNode,
-                                   services: any WorkflowOperationServices) async throws -> [String: WorkflowValue] {
+    @MainActor static func requireCompleted(_ raw: WorkflowAssetReference,
+                                            services: any WorkflowOperationServices) async throws {
         do {
             let end = try await services.readLanguageEnd(raw)
             if let end, end.interrupted {
                 throw WorkflowOutputValidationFailure(raw: raw, reason: end.diagnostic ?? end.cause.rawValue, end: end)
             }
+        } catch let failure as WorkflowOutputValidationFailure { throw failure }
+        catch { throw WorkflowOutputValidationFailure(raw: raw, reason: error.localizedDescription,
+                                                      end: .init(.invalidOutput, diagnostic: error.localizedDescription)) }
+    }
+    @MainActor static func outputs(raw: WorkflowAssetReference, node: WorkflowNode,
+                                   services: any WorkflowOperationServices) async throws -> [String: WorkflowValue] {
+        do {
+            try await requireCompleted(raw, services: services)
             let response = try await services.readLanguageResponse(raw)
             let output: WorkflowDatum
             if node.parameters["outputMode"]?.string == "response" {

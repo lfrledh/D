@@ -1,3 +1,4 @@
+import DCore
 import DInference
 import Foundation
 
@@ -23,23 +24,13 @@ public enum PitchNotePreview {
 
         let outputFrameCount = result.sampleCount * 3
         let dataByteCount = outputFrameCount * 2
-        var wave = Data(count: 44 + dataByteCount)
-
+        guard let size = UInt32(exactly: dataByteCount),
+              let header = DWaveEncoding.pcm16.header(dataBytes: size, sampleRate: 48_000, channels: 1) else {
+            throw InferenceFailure.invalidRequest("WAV output is too large.", presentationCode: "workflow.validation.wavOutputSize")
+        }
+        var wave = Data(count: header.count + dataByteCount)
         try wave.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) throws in
-            writeASCII("RIFF", at: 0, to: bytes)
-            writeLittleEndian(UInt32(36 + dataByteCount), at: 4, to: bytes)
-            writeASCII("WAVE", at: 8, to: bytes)
-            writeASCII("fmt ", at: 12, to: bytes)
-            writeLittleEndian(UInt32(16), at: 16, to: bytes)
-            writeLittleEndian(UInt16(1), at: 20, to: bytes)
-            writeLittleEndian(UInt16(1), at: 22, to: bytes)
-            writeLittleEndian(UInt32(48_000), at: 24, to: bytes)
-            writeLittleEndian(UInt32(96_000), at: 28, to: bytes)
-            writeLittleEndian(UInt16(2), at: 32, to: bytes)
-            writeLittleEndian(UInt16(16), at: 34, to: bytes)
-            writeASCII("data", at: 36, to: bytes)
-            writeLittleEndian(UInt32(dataByteCount), at: 40, to: bytes)
-
+            header.copyBytes(to: bytes)
             var noteIndex = 0
             for outputFrame in 0..<outputFrameCount {
                 if outputFrame & 4_095 == 0 {
@@ -80,24 +71,10 @@ public enum PitchNotePreview {
         return Int16(value.rounded(.toNearestOrAwayFromZero))
     }
 
-    private static func writeASCII(_ value: String, at offset: Int,
-                                   to bytes: UnsafeMutableRawBufferPointer) {
-        for (index, byte) in value.utf8.enumerated() {
-            bytes[offset + index] = byte
-        }
-    }
-
     private static func writeLittleEndian(_ value: UInt16, at offset: Int,
                                           to bytes: UnsafeMutableRawBufferPointer) {
         bytes[offset] = UInt8(truncatingIfNeeded: value)
         bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
     }
 
-    private static func writeLittleEndian(_ value: UInt32, at offset: Int,
-                                          to bytes: UnsafeMutableRawBufferPointer) {
-        bytes[offset] = UInt8(truncatingIfNeeded: value)
-        bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
-        bytes[offset + 2] = UInt8(truncatingIfNeeded: value >> 16)
-        bytes[offset + 3] = UInt8(truncatingIfNeeded: value >> 24)
-    }
 }

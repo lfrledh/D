@@ -503,6 +503,33 @@ class ReleaseResourceTests(unittest.TestCase):
             with self.assertRaises(mod.BuildError):
                 stage(dict(original, sourcePatches=[{"path": test["path"]}]))
 
+    def test_one_consumer_cannot_bundle_a_stale_shared_provider(self):
+        mod = _load_coordinator(TARGET, "shared_providers")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = root / "Backends/Audio/Python/d_audio_contract.py"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"current")
+            key = "provider/d_audio_contract.py"
+            required = {k: {"required": [key]} for k in ("first", "second")}
+            engines = {k: {"files": [{"path": key, "sha256": hashlib.sha256(b"current").hexdigest()}]}
+                       for k in required}
+            manifest = {"engines": engines}
+            mod._validate_shared_providers(root, manifest, required)
+            shadow = root / "Engines/sample/Python" / source.name
+            shadow.parent.mkdir(parents=True)
+            shadow.write_bytes(source.read_bytes())
+            with self.assertRaisesRegex(mod.BuildError, "ambiguous"):
+                mod._validate_shared_providers(root, manifest, required)
+            shadow.unlink()
+            source.unlink()
+            with self.assertRaises(mod.BuildError):
+                mod._validate_shared_providers(root, {"engines": {"first": engines["first"]}}, required)
+            source.write_bytes(b"current")
+            engines["second"]["files"][0]["sha256"] = hashlib.sha256(b"previous").hexdigest()
+            with self.assertRaisesRegex(mod.BuildError, "stale in second"):
+                mod._validate_shared_providers(root, manifest, required)
+
     def test_migrated_provider_is_complete_and_belongs_to_one_engine(self):
         mod = _load_coordinator(TARGET, "migrated_engines")
         with tempfile.TemporaryDirectory() as tmp:
@@ -1487,6 +1514,7 @@ D_USES_NON_EXEMPT_ENCRYPTION =
         core = mock.Mock()
         core.ReleaseArchitectures.return_value.universal = []
         core.ReleaseArchitectures.return_value.arm64 = {Path("Contents/MacOS/Studio One")}
+        core.ENGINE_CONTRACTS = {"fixture": {"required": []}}
         core.validate_prepared.return_value = {"engines": {"fixture": {"files": []}}}
         core.inspect_engine.return_value = {"files": []}
         core.check_zero_weights.return_value = {}

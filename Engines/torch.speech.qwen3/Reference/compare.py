@@ -7,6 +7,7 @@ import torch
 from safetensors.torch import load_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Python"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "Backends/Audio/Python"))
 import speech_core as speech
 import speech as provider
 

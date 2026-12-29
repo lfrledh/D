@@ -818,6 +818,15 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         #expect(!service.hasPendingSaves)
         #expect(await engine.calls == 1)
         let ref = try #require(reference)
+        let model = try #require(try DeclaredModel.catalog.get().models.first { m in m.tasks.contains { $0.task == .text } })
+        let route = DeclaredModel(model: model, schema: try #require(model.tasks.first { $0.task == .text }))
+        do {
+            _ = try await route.outputs(ref, host: service)
+            Issue.record("Declared text cannot turn a saved partial into a completed result")
+        } catch let failure as WorkflowOutputValidationFailure {
+            #expect(failure.raw == ref && failure.end.cause == .length)
+        }
+        #expect(await engine.calls == 1)
         #expect(try await store.workflowLanguageContent(ref).response == response)
         #expect((try await store.workflowState().archive?.assets ?? []).count == 1)
         try await store.close()
