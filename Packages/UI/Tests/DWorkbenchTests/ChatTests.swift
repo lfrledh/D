@@ -592,7 +592,7 @@ struct ChatTests {
     }
 
     enum R51Conflict: CaseIterable, Sendable {
-        case singleSession, stayOnA, selectB, editB
+        case singleSession, stayOnA, selectB, editB, savedSelectionB
     }
 
     func exercisePendingRecovery(_ scenario: R51Conflict, owner: ProjectSession?,
@@ -645,22 +645,55 @@ struct ChatTests {
             live.publicationCheckpoint = { try interrupt(url, $0) }
         }
         try await chat.flush()
+        await chat.waitForAdmittedWrites()
+        let initial = try r51DiskChat(sidecar)
+        try #require(initial.selectedSessionID == aID)
+        if scenario == .savedSelectionB {
+            // The answering service is still held by the gate. Let a real
+            // selection autosave win first and verify exactly what it changed.
+            let second = try #require(bID)
+            try chat.selectSession(second)
+            try chat.updateDraft(editedB, sessionID: second)
+            let until = ContinuousClock.now + .seconds(5)
+            while chat.hasUnwrittenChanges && ContinuousClock.now < until {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(!chat.hasUnwrittenChanges)
+        }
         let baseline = try Data(contentsOf: sidecar)
         let disk = try r51DiskChat(sidecar)
-        try #require(disk.selectedSessionID == aID)
+        if scenario == .savedSelectionB {
+            var expected = initial
+            expected.selectedSessionID = bID
+            let selectedIndex = try #require(expected.sessions.firstIndex { $0.id == bID })
+            expected.sessions[selectedIndex].draft = editedB
+            expected.revision += 1
+            try #require(disk == expected)
+        } else {
+            try #require(disk == initial)
+        }
         let running = try #require(disk.sessions.first { $0.id == aID }?.attempts.first)
         try #require(running.output == nil && running.status != .completed)
         let before = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
         if let bID {
-            try #require(disk.sessions.first(where: { $0.id == bID })?.draft == savedB)
+            let persisted = scenario == .savedSelectionB ? editedB : savedB
+            try #require(disk.sessions.first(where: { $0.id == bID })?.draft == persisted)
             if scenario == .selectB || scenario == .editB { try chat.selectSession(bID) }
             if scenario == .editB { try chat.updateDraft(editedB, sessionID: bID) }
         }
-        let selected: UUID? = (scenario == .selectB || scenario == .editB) ? bID : aID
+        let selected: UUID? = (scenario == .selectB || scenario == .editB || scenario == .savedSelectionB) ? bID : aID
         try #require(chat.activeSessionID == aID && chat.state.selectedSessionID == selected)
         try #require(try Data(contentsOf: sidecar) == baseline)
-        await gate.release()
-        await chat.waitForCompletion()
+        // Deliberately exercise the other ordering as well. Pause only the
+        // deferred timer between the in-memory edit and the conflicting
+        // publication. Explicit completion writes still run and must fail.
+        do {
+            let unsaved = scenario == .selectB || scenario == .editB
+            if unsaved { chat.pauseProjectSwitchAutosave() }
+            defer { if unsaved { chat.resumeProjectSwitchAutosave() } }
+            await gate.release()
+            await chat.waitForCompletion()
+        }
 
         let external = try Data(contentsOf: url)
         let manifest = try JSONDecoder().decode(ProjectManifest.self, from: external)
@@ -684,7 +717,8 @@ struct ChatTests {
             try #require(chat.hasUnsavedResult(pending))
             if let bID {
                 let draft = try #require(chat.state.sessions.first { $0.id == bID }?.draft)
-                try #require(draft == (scenario == .editB ? editedB : savedB))
+                let keepsEdit = scenario == .editB || scenario == .savedSelectionB
+                try #require(draft == (keepsEdit ? editedB : savedB))
             }
             try #require(try Data(contentsOf: url) == external)
             try #require(try Data(contentsOf: sidecar) == baseline)
