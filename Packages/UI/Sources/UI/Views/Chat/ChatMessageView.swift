@@ -171,7 +171,16 @@ struct ChatMessageContent: View {
                             Text(workflowText(language, "partial.reasoning")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             copyReasoningButton(reasoning)
                         }
-                        ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
+                        if showDirectAnswer {
+                            // A stopped thought is an unfinished stream. Keep it selectable
+                            // as a single text view instead of rebuilding one host per paragraph.
+                            ChatSelectableText(text: reasoning, pointSize: CGFloat(displayPreferences.textPointSize),
+                                               color: .labelColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("chat-stopped-reasoning")
+                        } else {
+                            ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
+                        }
                     } else {
                         DisclosureGroup(label("reasoning", "思考过程"), isExpanded: $reasoningExpanded) {
                             ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
