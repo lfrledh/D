@@ -19,22 +19,22 @@ public actor SignedAudioProcess: ModelEngine {
     private let configuration: [String: TextJSONValue]
     private let workspace: UInt64
 
-    private init(_ context: EngineLaunch, id: String, layout: EnginePackageLayout,
+    private init(_ context: EngineLaunch, descriptor: BackendDescriptor, layout: EnginePackageLayout,
                  input: Input, configuration: [String: TextJSONValue], workspace: UInt64) {
         self.context = context
         self.layout = layout
-        self.descriptor = .init(id: id, version: "1", capabilities: [.audioGeneration])
+        self.descriptor = descriptor
         self.input = input
         self.configuration = configuration
         self.workspace = workspace
     }
 
-    public static func install(_ context: EngineLaunch, id: String, layout: EnginePackageLayout,
+    public static func install(_ context: EngineLaunch, descriptor: BackendDescriptor, layout: EnginePackageLayout,
                                input: Input, configuration: [String: TextJSONValue],
                                workspace: UInt64) throws -> [EngineInstallation] {
-        let engine = SignedAudioProcess(context, id: id, layout: layout, input: input,
+        let engine = SignedAudioProcess(context, descriptor: descriptor, layout: layout, input: input,
                           configuration: configuration, workspace: workspace)
-        let host = try NativeEngineHost(implementation: engine, id: id, directory: context.artifacts,
+        let host = try NativeEngineHost(implementation: engine, id: descriptor.id, directory: context.artifacts,
             mode: .subprocess, defaultBudget: context.budget) { request, _ in
                 throw InferenceFailure.unsupportedCapability(request.input.capability)
             }

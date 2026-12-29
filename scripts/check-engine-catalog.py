@@ -143,19 +143,21 @@ def process_binding(engine, recipe, models):
                 require(key in parameters and parameters[key].get("type") == "text"
                         and parameters[key].get("oneOf") == values)
     code = f'''import DCore
+import DInference
 import DMLXBackend
 
 public enum {name} {{}}
 
 extension {name}: EngineFactory {{
-    public static let engineID = "{engine['id']}"
+    private static let descriptor = BackendDescriptor(id: "{engine['id']}", version: "1", capabilities: [.audioGeneration])
+    public static var engineID: String {{ descriptor.id }}
     private static let layout = EnginePackageLayout(
         directory: "{name}.dengine", kind: {kind}, script: "{paths[0]}",
         model: "model.json", vendor: "provider", dependencies: {json.dumps(deps)})
     public static var package: EnginePackageLayout? {{ layout }}
 
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {{
-        try SignedAudioProcess.install(context, id: engineID, layout: layout,
+        try SignedAudioProcess.install(context, descriptor: descriptor, layout: layout,
             input: {projection},
             configuration: [{fields}], workspace: {workspace})
     }}
