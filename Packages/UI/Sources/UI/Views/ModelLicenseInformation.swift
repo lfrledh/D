@@ -30,9 +30,19 @@ struct ModelLicenseInformation: View {
         return result
     }
 
-    private var heading: String {
+    static func licenseNames(for entry: ModelCatalogEntry) -> [String] {
         var names = [String]()
-        for name in parts.filter({ $0.scopes.contains("weights") && $0.sources.contains { $0.evidence != "currentOfficialFamilyTerms" } }).compactMap(\.license) where !names.contains(name) { names.append(name) }
+        for part in entry.acquisitionDisclosure?.components ?? [] {
+            guard part.scopes.contains(where: { $0 == "weights" || $0 == "textEncoder" || $0 == "vae" }),
+                  part.sources.contains(where: { $0.evidence != "currentOfficialFamilyTerms" }),
+                  let name = part.license, !names.contains(name) else { continue }
+            names.append(name)
+        }
+        return names
+    }
+
+    private var heading: String {
+        let names = Self.licenseNames(for: entry)
         if names.isEmpty { return workflowText(language, "modelAcquisition.noLicense") }
         return workflowText(language, "start.picker.license", arguments: ["license": names.joined(separator: ", ")])
     }

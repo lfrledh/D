@@ -317,11 +317,14 @@ struct SharedModelVariantCard: View {
             if functions.count > 3 {
                 WorkbenchActionRow(t(expanded ? "fewer" : "more"), icon: expanded ? "chevron.up" : "chevron.down", opens: false) { expanded.toggle() }
             }
-            if prepareTitle != nil {
+            // An available model has no preparation action. Keep its installation
+            // status visible once, independently of that menu.
+            if prepareTitle != nil || (!functions.isEmpty && !readiness.isEmpty) {
                 HStack(spacing: WorkbenchDesign.Space.gap) {
                     Text(readiness).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+                        .accessibilityIdentifier("model-sidebar-status-" + entry.id)
                     Spacer(minLength: 0)
-                    preparationMenu
+                    if prepareTitle != nil { preparationMenu }
                 }.padding(.horizontal, WorkbenchDesign.Space.contentInset)
             }
             if case .unavailable(let reason) = entry.selection { Text(reason).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail) }

@@ -4,6 +4,11 @@ import DWorkbench
 @testable import UI
 
 @Suite @MainActor struct ModelAcquisitionTests {
+    @Test func componentLicenseNamesIncludeModelDependenciesWithoutDuplicates() throws {
+        let entry = try #require(try ModelCatalog.entries().first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
+        #expect(ModelLicenseInformation.licenseNames(for: entry) == ["MIT", "Apache-2.0"])
+    }
+
     @Test func declarationTitlesAndStoredGroupPositions() throws {
         let entries = try ModelCatalog.entries()
         let languages = ["en", "zh-Hans"].map { UILanguageStore(preferredLanguages: [$0]) }

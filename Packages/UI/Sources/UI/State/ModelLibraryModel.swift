@@ -131,6 +131,9 @@ public final class ModelLibraryModel {
     }
     public var isPresented = false {
         didSet {
+            // Pickers and Settings can finish additions after the manager
+            // disappeared. Do not bring their success banner to its next visit.
+            if oldValue != isPresented { clearLocalAdditionNotice() }
             if oldValue && !isPresented {
                 cancelLocalInspection()
                 selectionGeneration = UUID()
