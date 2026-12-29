@@ -168,6 +168,8 @@ public struct ChatSession: Codable, Sendable, Equatable, Identifiable {
     public var draft = ""
     public var attachments: [ChatAttachment] = []
     public var configuration: WorkflowNode?
+    // Only new sessions capture the default. A pre-existing unbound session has no such field.
+    var firstThinkingChoice: ChatThinkingChoice?
     public var systemPrompt = ""
     /// Copied from an applied preset; later preset edits do not change this session.
     public var selectionInstruction: String?
@@ -191,7 +193,7 @@ public struct ChatSession: Codable, Sendable, Equatable, Identifiable {
     public var knowledgeExcerpts: [ChatKnowledgeExcerpt]?
     private enum CodingKeys: String, CodingKey {
         case id, title, archived, selectedLeafID, messages, attempts, draft, attachments, configuration
-        case systemPrompt, selectionInstruction, originSessionID, originLeafID, contextChoices
+        case firstThinkingChoice, systemPrompt, selectionInstruction, originSessionID, originLeafID, contextChoices
         case pendingSpeechDraft, contextSummaries, memoryScopes, webOptions, outputFormat, mcpEndpoint
         case assistanceOptions, assistanceExecutions, importLossNotes, importLossDetails, toolActivities
         case artifacts, knowledgeReranks, knowledgeScope, knowledgeExcerpts

@@ -89,6 +89,7 @@ struct ChatMessageContent: View {
     var thoughtPreview: ChatThoughtPreview? = nil
     let onPreview: (WorkflowAssetReference) -> Void
     var onAdjustLimits: (() -> Void)? = nil
+    var onAnswerDirectly: (() -> Void)? = nil
 
     @State private var reasoningExpanded = false
     @Environment(\.colorScheme) private var colorScheme
@@ -111,16 +112,28 @@ struct ChatMessageContent: View {
         return ChatThoughtPreview.visibleReasoning(attempt?.response?.reasoningText)
     }
 
+    @ViewBuilder private var stoppedActions: some View {
+        Text(workflowText(language, "chat.stoppedBeforeAnswer")).foregroundStyle(.workbenchDetail)
+        if attempt?.directAnswerConfiguration != nil {
+            Button { onAnswerDirectly?() } label: {
+                Text(workflowText(language, "chat.answerDirectly"))
+            }
+                .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(onAnswerDirectly == nil)
+                .accessibilityIdentifier("chat-answer-directly")
+        }
+    }
+
     var primaryText: String { selectedAnswer?.text ?? attempt?.answerBody ?? message.text }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             let notice = selectedAnswer?.revisionID == nil ? attempt.flatMap(ChatMessageNotices.answerNotice) : nil
             let stopped = attempt?.languageEnd?.cause == .stopped || (attempt?.languageEnd == nil && attempt?.status == .cancelled)
-            if stopped, selectedAnswer?.revisionID == nil {
+            let showDirectAnswer = selectedAnswer?.revisionID == nil && attempt?.stoppedBeforeAnswer == true
+            if stopped, selectedAnswer?.revisionID == nil, !showDirectAnswer {
                 Text(workflowText(language, primaryText.isEmpty && recordedReasoning != nil
                     ? "partial.stoppedReasoning" : "partial.stopped")).foregroundStyle(.workbenchDetail)
-            } else if let notice, notice.emptyAnswer {
+            } else if !showDirectAnswer, let notice, notice.emptyAnswer {
                 HStack(alignment: .firstTextBaseline, spacing: WorkbenchDesign.Space.block) {
                     emptyNoticeContent(notice)
                 }
@@ -166,6 +179,12 @@ struct ChatMessageContent: View {
                         }
                     }
                 }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
+            }
+            if showDirectAnswer {
+                ViewThatFits(in: .horizontal) {
+                    HStack { stoppedActions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { stoppedActions }
+                }
             }
             if !stopped, let notice, !notice.emptyAnswer {
                 Text(notice.text(language)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)

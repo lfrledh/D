@@ -13,55 +13,6 @@ enum ChatAssetDropScope {
     }
 }
 
-/// Shared presentation gate for every control that can start model work.
-/// ChatController still performs the final admission check.
-enum ChatRunAdmission {
-    static func allowsReplay(_ session: ChatSession, attempt: ChatAttempt, isRunning: Bool,
-                             hasPendingSave: Bool, hasSaveIssue: Bool) -> Bool {
-        guard let seed = attempt.node.parameters["seed"]?.string, UInt64(seed) != nil else { return false }
-        return !session.archived && session.contextChoices?.deletedAt == nil && !isRunning && !hasPendingSave && !hasSaveIssue &&
-            attempt.sessionID == session.id && attempt.status != .running && attempt.status != .saving
-    }
-
-    static func allows(_ session: ChatSession, isRunning: Bool, hasPendingSave: Bool,
-                       hasSaveIssue: Bool, invalidFields: Set<String>) -> Bool {
-        !session.archived && session.contextChoices?.deletedAt == nil && session.configuration != nil && !isRunning &&
-        !hasPendingSave && !hasSaveIssue &&
-        !invalidFields.contains(where: { $0.hasPrefix(session.id.uuidString + ":") })
-    }
-
-    static func allowsSend(_ session: ChatSession, isRunning: Bool, hasPendingSave: Bool,
-                           hasSaveIssue: Bool, invalidFields: Set<String>) -> Bool {
-        allows(session, isRunning: isRunning, hasPendingSave: hasPendingSave,
-               hasSaveIssue: hasSaveIssue, invalidFields: invalidFields) &&
-        !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
-@MainActor enum ChatNewConversation {
-    /// The usual only-model selection waits until generation ends. Until then,
-    /// carry the generating conversation's model, never its other settings.
-    @discardableResult
-    static func create(in chat: ChatController, title: String, language: UILanguageStore?) throws -> UUID {
-        let source = chat.canStopGeneration ? chat.activeSessionID ?? chat.preparingSendSessionID : nil
-        let node = chat.state.sessions.first { $0.id == source }?.configuration
-        let id = try chat.newSession(title: title)
-        if let node, let identity = node.parameters["modelID"]?.string, !identity.isEmpty,
-           let carried = configuration(operation: node.operationID, identity: identity, language: language) {
-            try chat.selectModelConfiguration(carried, sessionID: id)
-        }
-        return id
-    }
-
-    static func configuration(operation: String, identity: String, language: UILanguageStore?) -> WorkflowNode? {
-        guard let definition = WorkflowRegistry.standard.operation(operation)?.definition else { return nil }
-        var node = definition.makeNode { key, fallback in workflowText(language, key, fallback: fallback) }
-        node.title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
-        node.parameters["modelID"] = .text(identity); node.parameters["outputMode"] = .text("text")
-        return node
-    }
-}
-
 enum ChatPresentationLayout {
     static let sidebarWidth: CGFloat = 260
     static let inspectorWidth: CGFloat = 288
@@ -2548,6 +2499,22 @@ struct ChatWorkbenchView: View {
 
     private func messageCard(_ message: ChatMessage, session: ChatSession,
                              siblings: [ChatMessage], attempt: ChatAttempt?, reusedSearch: ChatReusedSearchSource?, latestAnswer: Bool = false) -> some View {
+        let answerDirectly: (() -> Void)? = {
+            guard attempt?.stoppedBeforeAnswer == true, canRun(session), session.selectedAnswer(messageID: message.id)?.revisionID == nil,
+                  let attempt, let copy = attempt.directAnswerConfiguration else { return nil }
+            let target = ChatMessageCommandTarget(session: session, message: message, attempt: attempt)
+            return {
+                Task {
+                    guard let current = chat.selectedSession, canRun(current),
+                          target.isCurrent(selectedSession: chat.state.selectedSessionID, session: current,
+                              displayedAttempt: chat.transcriptAttempt(message.attemptID, in: current),
+                              requiresUnchangedValue: true) else { return }
+                    await run(sessionID: current.id) {
+                        try await chat.compare(attempt.id, configuration: copy, sessionID: current.id)
+                    }
+                }
+            }
+        }()
         let commands = messageMenuItems(message, session: session, attempt: attempt, siblings: siblings)
         let menu = organizedMessageMenu(commands, user: message.role == .user)
         let selectedAnswer = session.selectedAnswer(messageID: message.id)
@@ -2573,7 +2540,7 @@ struct ChatWorkbenchView: View {
                         advancedModelSettingsExpanded = true
                         limitFocusSessionID = session.id
                         limitFocusRequest = UUID()
-                    })
+                    }, onAnswerDirectly: answerDirectly)
                     .chatMeasured(selectedAnswer?.revisionID != nil
                         ? "adopted-version-\(message.id.uuidString)" : "original-version-\(message.id.uuidString)", probe: layoutProbe)
                     .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).padding(.vertical, WorkbenchDesign.Chat.bubbleVerticalInset)
@@ -3518,7 +3485,7 @@ struct ChatWorkbenchView: View {
               copy.id == node.id, copy.operationID == node.operationID,
               copy.parameters["modelID"] == node.parameters["modelID"] else { return }
         copy.parameters[key] = value
-        perform(sessionID: sessionID) { try chat.updateConfiguration(copy, sessionID: sessionID) }
+        perform(sessionID: sessionID) { try chat.editParameter(key, configuration: copy, sessionID: sessionID) }
         let fieldKey = sessionID.uuidString + ":" + key
         if issues[sessionID] == nil { chat.invalidParameterFields.remove(fieldKey) }
         else { chat.invalidParameterFields.insert(fieldKey) }

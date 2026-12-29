@@ -281,6 +281,7 @@ struct ChatContextPlanTests {
             var item = attempt(for: answer, user: user, status: .partial, response:
                 TextResponse(rawText: "private" + body, reasoningText: "private", finalText: body, finishReason: .incomplete))
             item.languageEnd = .init(.stopped)
+            #expect(item.stoppedBeforeAnswer == body.isEmpty)
             func plan(_ attempt: ChatAttempt, adopted: [UUID: String] = [:]) throws -> String {
                 try ChatContextPlan.build(path: [user, answer], attempts: [attempt], prompt: "next",
                                           attachments: [], system: "", adopted: adopted).messagesJSON

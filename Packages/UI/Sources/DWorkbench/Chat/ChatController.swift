@@ -107,6 +107,7 @@ public enum ChatGenerationPhase: String, Sendable {
         settings?.string(forKey: "D.Chat.NewSessionSystemPrompt.v1") ?? inMemoryDefaultSystemPrompt
     }
     @ObservationIgnored private let settings: UserDefaults?
+    let thinkingPreference: ChatThinkingPreference
     @ObservationIgnored private let personalMemoryProvider: @MainActor () -> ChatController?
     public let ownsPersonalMemory: Bool
     public let isTemporary: Bool
@@ -275,6 +276,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 searchCredential: (@Sendable (ChatSearchProvider) async throws -> String)? = nil,
                 personalMemoryProvider: @escaping @MainActor () -> ChatController? = { nil },
                 makeServices: @escaping @MainActor () throws -> WorkflowServices) {
+        thinkingPreference = ChatThinkingPreference(settings: settings, persist: !isTemporary)
         self.store = store; self.isTemporary = isTemporary; self.settings = isTemporary ? nil : settings; self.webClient = webClient; self.mcpService = mcpService
         self.searchClient = searchClient; self.pageClient = pageClient
         self.pythonClient = pythonClient
@@ -897,6 +899,7 @@ public enum ChatGenerationPhase: String, Sendable {
             throw DIssue("The requested chat session identity already exists.", code: "chat.issue.sessionIdentity")
         }
         var session = ChatSession(id: id, title: title)
+        session.firstThinkingChoice = thinkingPreference.current
         session.systemPrompt = defaultSystemPrompt; session.draft = initialDraft
         var next = state; next.sessions.append(session); next.selectedSessionID = id
         try admit(next)
@@ -1035,12 +1038,6 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     /// An explicit model/settings replacement supersedes only this session's
     /// numeric editor text. Ordinary edits keep partially typed valid numbers.
-    public func selectModelConfiguration(_ node: WorkflowNode, sessionID: UUID) throws {
-        try updateConfiguration(node, sessionID: sessionID)
-        let prefix = sessionID.uuidString + ":"
-        parameterText = parameterText.filter { !$0.key.hasPrefix(prefix) }
-        invalidParameterFields = invalidParameterFields.filter { !$0.hasPrefix(prefix) }
-    }
     public func setSystemPrompt(_ prompt: String, sessionID: UUID) throws {
         try requireLoaded(); guard prompt.utf8.count <= 65_536 else { throw DIssue("系统提示超过64KiB。", code: "chat.error.systemPromptLimit") }
         let i = try index(sessionID)
