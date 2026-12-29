@@ -45,8 +45,7 @@ struct ModelAttachment: Sendable {
     var paths: Set<String> { inspector.leaves }
 
     static func requiresInspection(_ entry: ModelCatalogEntry) -> Bool {
-        let declaration = entry.installationDeclaration ?? LegacyDecoderInventory.normalized(entry)?.installationDeclaration
-        return declaration?.preparation.contains { $0.residency != nil } == true
+        ModelPreparationPlan(entry).hasAttachment
     }
 
     /// Absence of a step is ordinary. A declared but unavailable step is an error.
@@ -57,13 +56,7 @@ struct ModelAttachment: Sendable {
     }
 
     init(_ entry: ModelCatalogEntry) throws {
-        let declaration = entry.installationDeclaration ?? LegacyDecoderInventory.normalized(entry)?.installationDeclaration
-        let steps = declaration?.preparation.filter { $0.residency == .low } ?? []
-        guard steps.count == 1, let step = steps.first, step.engine == declaration?.engine.id else { throw Self.invalid() }
-        let candidates = SignedInspections.all.filter { id, type in
-            id == step.engine && type.engine == id && type.converter == step.converter && type.version == step.version
-        }
-        guard candidates.count == 1, let type = candidates.first?.1 as? any AttachmentInspection.Type else {
+        guard let type = try ModelPreparationPlan(entry).inspector(for: .low) as? any AttachmentInspection.Type else {
             throw ModelLibraryError.unavailable("Installation inspector unavailable.", presentationCode: "model.failure.preparedValidationUnavailable")
         }
         try self.init(entry, inspector: type)

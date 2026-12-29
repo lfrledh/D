@@ -431,7 +431,13 @@ extension ModelLibrary {
         }
     }
     public func canPrepareVideo(_ id: ModelID) throws -> Bool {
-        try stored(id).record.state == .preparationRequired && (ModelVideoPreparation.profile(for: entry(for: id)) != nil || (conversions.converter(for: entry(for: id)) != nil && ModelConvertedPackage.applies(entry(for: id))))
+        guard try stored(id).record.state == .preparationRequired else { return false }
+        let entry = try entry(for: id)
+        switch try ModelPreparationPlan.package(for: entry) {
+        case .assemble: return true
+        case .convert: return conversions.converter(for: entry) != nil
+        case .components, nil: return false
+        }
     }
     /// A separate prepared copy is returned for the existing explicit-model
     /// registration path. Raw download records deliberately remain raw resources.
@@ -461,12 +467,12 @@ extension ModelLibrary {
             var control = ModelResourceControl(fileState: .verified, origin: .prepared)
             control.role = .execution; control.parentResourceID = .init(rawValue: id.rawValue)
             control.requiredPaths = files.keys.sorted(); control.preparationRecipe = original.recipeIdentity
-            let tree = try stage.requiredTree(paths: Set(files.keys))
+            let tree = try stage.publicationTree(matching: files)
             let size = files.values.reduce(UInt64(0)) { $0 + UInt64(max(0, $1.size)) }
             let record = StoredRecord(record: .init(id: publicationID, catalogID: entry.id, revision: entry.revision,
                 storage: managedOutput == nil ? .external : .managed, state: .installed, availability: .available, downloadedBytes: size, totalBytes: size,
                 error: nil, directory: parent.url.appendingPathComponent(name), activeLeaseCount: 0, registrationState: .unregistered),
-                recipeIdentity: original.recipeIdentity, verifiedFiles: tree.files, verifiedDirectories: tree.directories,
+                recipeIdentity: original.recipeIdentity, verifiedFiles: files, verifiedDirectories: tree.directories,
                 verifiedRoot: stage.identity, publicationRoot: stage.identity, control: control)
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             if managedOutput != nil {
@@ -480,8 +486,8 @@ extension ModelLibrary {
         additionBytes = 0
         conversionReservation.remaining = space
         let conversion = Task.detached {
-            if ModelConvertedPackage.applies(entry) {
-                let implementation = try ModelConvertedPackage.inspector(for: entry)
+            switch try ModelPreparationPlan.package(for: entry) {
+            case .convert(let implementation):
                 guard let converter else {
                     throw ModelLibraryError.unavailable("Missing converter.", presentationCode: "model.failure.preparationUnavailable")
                 }
@@ -492,10 +498,12 @@ extension ModelLibrary {
                         try await converter(selected, source, destination)
                         self.conversionReservation.remaining = 0
                     }, beforePublish: writeIntent)
+            case .assemble:
+                return try ModelVideoPreparation.prepare(source: source, entry: entry, parent: parent, name: name, checkpoint: checkpoint,
+                    written: { bytes in self.conversionReservation.didWrite(bytes) }, beforePublish: writeIntent)
+            case .components, nil:
+                throw ModelLibraryError.unavailable("No preparation route.", presentationCode: "model.failure.preparationUnavailable")
             }
-            return try ModelVideoPreparation.prepare(source: source, entry: entry, parent: parent, name: name, checkpoint: checkpoint,
-                written: { bytes in self.conversionReservation.didWrite(bytes) },
-                beforePublish: writeIntent)
         }
         let job = Task { [weak self] in
             try await withTaskCancellationHandler {

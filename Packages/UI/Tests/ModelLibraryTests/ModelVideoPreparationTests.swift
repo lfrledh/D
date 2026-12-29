@@ -122,6 +122,55 @@ struct ModelVideoPreparationTests {
         #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent("D-VIDEO-PACK.json").path))
     }
 
+    @Test func publicationSnapshotCannotRebindReplacedBytes() throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let folder = try ModelDirectory(f.source), pinned = try folder.entries()
+        #expect(try folder.publicationTree(matching: pinned).files == pinned)
+        let path = f.source.appendingPathComponent("config.json")
+        try Data(contentsOf: path).write(to: path, options: .atomic)
+        #expect(throws: ModelLibraryError.self) { try folder.publicationTree(matching: pinned) }
+    }
+
+    @Test func originalReplacedDuringIntentCancelsPublication() throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let source = try ModelDirectory(f.source), parent = try ModelDirectory(f.destination)
+        let raw = entry(f), output = f.destination.appendingPathComponent("reserved")
+        let path = f.source.appendingPathComponent("config.json")
+        #expect(throws: ModelLibraryError.self) {
+            try ModelVideoPreparation.prepare(source: source, entry: raw, parent: parent, name: output.lastPathComponent,
+                beforePublish: { _, _ in try Data("new original".utf8).write(to: path, options: .atomic) })
+        }
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+        #expect(try Data(contentsOf: path) == Data("new original".utf8))
+    }
+
+    @Test(arguments: ["replace-stage", "replace-file"])
+    func intentRaceNeverPublishesSubstitutedFiles(change: String) throws {
+        let fixture = try LibraryFixture(); defer { fixture.clean() }
+        let source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
+        let before = try source.entries(), name = "never-publish"
+        let copy = fixture.root.appendingPathComponent("held-aside")
+        let changed = change == "replace-stage" ? "marker" : "model/config.json"
+        let original = entry(fixture)
+        #expect(throws: (any Error).self) {
+            try ModelVideoPreparation.prepare(source: source, entry: original, parent: parent, name: name,
+                beforePublish: { stage, _ in
+                    if change == "replace-stage" {
+                        try FileManager.default.moveItem(at: stage.url, to: copy)
+                        try FileManager.default.createDirectory(at: stage.url, withIntermediateDirectories: false)
+                    }
+                    try Data("replacement".utf8).write(to: stage.url.appendingPathComponent(changed), options: .atomic)
+                })
+        }
+        #expect(try source.entries() == before)
+        let children = try FileManager.default.contentsOfDirectory(at: parent.url, includingPropertiesForKeys: nil)
+        let retained = try #require(children.first)
+        #expect(children.count == 1)
+        #expect(retained.lastPathComponent.hasPrefix(".d-video-preparing-"))
+        #expect(!FileManager.default.fileExists(atPath: parent.url.appendingPathComponent(name).path))
+        #expect(try Data(contentsOf: retained.appendingPathComponent(changed)) == Data("replacement".utf8))
+    }
+
     @Test(arguments: ["unknown-neighbor", "changed-owned-file"])
     func cancelledPreparationRetainsUnownedOrChangedStage(kind: String) throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
@@ -727,6 +776,35 @@ extension ModelVideoPreparationTests {
 
 
 extension ModelVideoPreparationTests {
+    @Test func replayOfPendingJournalRejectsSubstitutedStage() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = entry(f), blocked = Mutex(false)
+        var owner: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [raw], checkpoint: { point in
+            if point == "prepared.beforeWrite" { blocked.withLock { $0 = true } }
+            if point.hasSuffix("beforeWrite"), blocked.withLock({ $0 }) { throw ModelLibraryError.storage("fixture fault") }
+        })
+        let source = try await owner!.registerExisting(at: f.source, catalogID: raw.id)
+        await #expect(throws: (any Error).self) {
+            _ = try await owner!.prepareAndRegisterVideo(source, in: f.destination) { .init(directory: $0, revision: "fixture-execution") }
+        }
+        let child = try #require(await owner!.snapshot().resources.first { $0.control.parentResourceID?.modelID == source })
+        let output = try #require(child.record.directory)
+        await #expect(throws: (any Error).self) { try await owner!.shutdown() }
+        owner = nil
+        let journal = f.state.appendingPathComponent("prepared-publication.json")
+        let bytes = try Data(contentsOf: journal)
+        let payload = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        let stage = f.destination.appendingPathComponent(try #require(payload["stageLeaf"] as? String))
+        try FileManager.default.moveItem(at: output, to: stage)
+        let path = stage.appendingPathComponent("model/config.json")
+        try Data("do not adopt".utf8).write(to: path, options: .atomic)
+        let cold = try await ModelLibrary(stateDirectory: f.state, catalog: [raw])
+        #expect(await cold.preparedRecoveryIssue != nil)
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+        #expect(try Data(contentsOf: journal) == bytes)
+        #expect(try Data(contentsOf: path) == Data("do not adopt".utf8))
+    }
+
     @Test(arguments: ["beforeWrite", "afterRename"])
     func preparedInventoryPublicationRecoversWithoutShutdownFlush(boundary: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }

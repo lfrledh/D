@@ -1203,7 +1203,8 @@ extension ModelLibrary {
         }
     }
     static func preparedFiles(in directory: ModelDirectory, entry: ModelCatalogEntry) throws -> [ModelFile] {
-        if entry.localPreparedOnly {
+        switch try ModelPreparationPlan.package(for: entry) {
+        case .components:
             let data = try directory.read(ExternalVideoModelManifest.filename, maximum: 65_536)
             let manifest = try JSONDecoder().decode(ExternalVideoModelManifest.self, from: data)
             try manifest.validate()
@@ -1211,9 +1212,13 @@ extension ModelLibrary {
                 throw ModelLibraryError.integrity("Prepared pack differs from the exact local recipe.", presentationCode: "model.failure.preparedLocalRecipeMismatch")
             }
             return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: DChecksum.sha256(data))]
+        case .convert:
+            return try ModelConvertedPackage.requiredFiles(in: directory, entry: entry)
+        case .assemble:
+            return try ModelVideoPreparation.requiredFiles(in: directory, entry: entry)
+        case nil:
+            throw ModelLibraryError.invalidCatalog("Unsupported prepared model recipe.", presentationCode: "model.failure.preparedRecipeUnsupported")
         }
-        if ModelConvertedPackage.applies(entry) { return try ModelConvertedPackage.requiredFiles(in: directory, entry: entry) }
-        return try ModelVideoPreparation.requiredFiles(in: directory, entry: entry)
     }
     private func recordExternalPrepared(_ id: ModelID, entry: ModelCatalogEntry, source: ModelDirectory,
         scope: ModelScopedLocation, tree: ModelRequiredTree, reference: ModelReference) throws {

@@ -636,8 +636,7 @@ public extension ModelLibrary {
             } else {
                 let output: UInt64
                 if let profile = ModelVideoPreparation.profile(for: entry) {
-                    let marker = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "profile": profile,
-                        "modelRevision": entry.revision], options: [.sortedKeys])
+                    let marker = try ModelVideoPreparation.marker(profile: profile, revision: entry.revision)
                     output = try add(rawBytes, UInt64(marker.count))
                 } else if needsPreparation {
                     guard let prepared = entry.pinnedOutputBytes else { return nil }
