@@ -152,6 +152,11 @@ public struct WorkflowRegistry: Sendable {
             , code: "workflow.validation.unsupportedOperationVersion", arguments: ["operationID": String(describing: node.operationID), "savedVersion": String(describing: node.definitionVersion), "currentVersion": String(describing: definition.version)])
         }
 
+        if node.dataConfiguration?.modelEdits != nil {
+            guard case .invoke = node.control else {
+                throw DIssue("Tool reference required.", nodeID: node.id, code: "workflow.validation.invokeOperationMismatch")
+            }
+        }
         let textModel = definition.modelKind == .text ? compiledText(node) : nil
         let fields = Dictionary(uniqueKeysWithValues: definition.fields.map { ($0.id, $0) })
         for key in node.parameters.keys where fields[key] == nil {

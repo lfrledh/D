@@ -2301,7 +2301,8 @@ private struct WorkflowNodeInspector: View {
                     if node.operationID == WorkflowAssetContainer.filterID {
                         filterProperties(node, model: model)
                     } else {
-                    identity(node, model: model)
+                    let inside = WorkflowToolModelInspector.content(for: node, controller: controller)
+                    identity(node, model: model, internalModels: inside)
                     WorkflowRegistrationView(node: node, controller: controller)
                     if node.operationID == "d.video.generate", let graph = controller.graph,
                        let target = WorkflowVideoPresetAction(node: node, graph: graph) {
@@ -2310,7 +2311,8 @@ private struct WorkflowNodeInspector: View {
                     if node.operationID == "d.music.generate" {
                         musicCapabilities
                     }
-                    parameters(node, model: model)
+                    if let inside { WorkflowToolModelInspector(controller: controller, call: node, content: inside, readOnly: readOnly) }
+                    else { parameters(node, model: model) }
                     if WorkflowFormSupport.editsStructuredData(node.operationID) {
                         WorkflowNodeDataEditor(node: Binding(get: { controller.graph?.nodes.first(where: { $0.id == node.id }) ?? node }, set: { edited in
                             controller.setDataConfiguration(nodeID: node.id, value: edited.dataConfiguration)
@@ -2597,13 +2599,13 @@ private struct WorkflowNodeInspector: View {
         }
     }
 
-    private func identity(_ node: WorkflowNode, model: WorkflowInspectorModel) -> some View {
+    private func identity(_ node: WorkflowNode, model: WorkflowInspectorModel, internalModels: WorkflowToolModelInspector.Content? = nil) -> some View {
         WorkflowInspectorSection(workflowText(languageStore, "workflow.section.node")) {
             let resolved = WorkflowNodeIdentity.resolve(node: model.headingNode,
                 definition: controller.registry.definition(for: node, tools: controller.tools),
                 modelChoices: controller.modelChoices, assets: controller.availableAssets,
                 tools: controller.tools, language: languageStore)
-            if let definition = controller.registry.definition(for: node, tools: controller.tools) {
+            if internalModels == nil, let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 let target = definition.modelKind == nil ? nil : controller.modelSelectionTarget(nodeID: node.id)
                 let status = model.selection?.blockerCode.map { workflowText(languageStore, $0) }
                     ?? workbenchModelReadinessText(modelReadiness[model.identity ?? ""] ?? .unknown, language: languageStore)
@@ -2977,7 +2979,6 @@ private struct WorkflowFixedToolSheet: View {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: 15) {
                     Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).workbenchSheetFont(WorkbenchDesign.Font.caption)
-                    WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
                     if let tool {
                         Text(tool.name).font(.headline)
                         WorkflowInspectorSection(workflowText(language, "canvas.tool.interface", fallback: "公开端口")) {
@@ -2993,7 +2994,6 @@ private struct WorkflowFixedToolSheet: View {
                                     .font(.subheadline.weight(.semibold))
                                 ForEach(interface.outputs) { output in
                                     Text((tool.registration?.outputLabels[output.name] ?? output.name) + " · " + WorkflowDatumSnapshotText.schema(output.schema, language: language)).font(.callout)
-                                    WorkflowTechnicalDetails(value: output.nodeID.uuidString + "." + output.port)
                                 }
                             } else {
                                 Text(workflowText(language, "canvas.tool.noInterface", fallback: "未声明公开端口"))
@@ -3009,7 +3009,6 @@ private struct WorkflowFixedToolSheet: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(identity.title).font(.callout.weight(.medium))
                                     Text(identity.detail ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
-                                    WorkflowTechnicalDetails(value: node.operationID + "\n" + node.id.uuidString)
                                     if let definition {
                                         Text(definition.inputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: true, language: language) }.joined(separator: ", ") + " → "
                                             + definition.outputs.map { WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: $0, input: false, language: language) }.joined(separator: ", "))
@@ -3028,7 +3027,9 @@ private struct WorkflowFixedToolSheet: View {
                                     .workbenchSheetFont(WorkbenchDesign.Font.caption).monospaced().textSelection(.enabled)
                             }
                         }
+                        WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest + "\n" + WorkflowToolModelInspector.technicalInformation(tool))
                     } else {
+                        WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
                         Label(workflowText(language, "canvas.tool.unavailable", fallback: "固定工具的版本或摘要不匹配，无法查看或复制。"),
                               systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
@@ -3071,7 +3072,7 @@ struct WorkflowVideoPresetAction: Equatable {
     }
 }
 
-private struct WorkflowFieldEditor: View {
+struct WorkflowFieldEditor: View {
     let field: WorkflowFieldDefinition
     let operationID: String
     let nodeID: UUID
@@ -3865,30 +3866,6 @@ private struct WorkflowRunPlanSheet: View {
         .padding(24)
         .interactiveDismissDisabled(false)
         .accessibilityIdentifier("workflow-run-plan")
-    }
-}
-
-private struct WorkflowInspectorSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    @Environment(\.chatDisplayPreferences) private var preferences
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-            Text(title).font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold))
-                .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.top, WorkbenchDesign.Space.compactInset)
-            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) { content }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
-                .background(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.block),
-                            in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

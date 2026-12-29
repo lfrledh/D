@@ -4,7 +4,7 @@ public struct WorkflowPlanCompiler {
     fileprivate static let maximumNodes = 1_024
     fileprivate static let maximumConnections = 8_192
     fileprivate static let maximumDepth = 16
-    fileprivate static let maximumSteps = 4_096
+    static let maximumSteps = 4_096
 
     private let registry: WorkflowRegistry
 
@@ -158,7 +158,8 @@ private struct CompilerState {
                     throw DIssue("工具递归调用被拒绝：\(tool.name)。", nodeID: node.id, code: "workflow.validation.recursiveToolCallRejected", arguments: ["toolName": String(describing: tool.name)])
                 }
                 let body = try compile(tool.graph, target: nil, only: false, depth: depth + 1, toolStack: toolStack + [key])
-                kind = .invoke(reference: reference, body: body)
+                kind = .invoke(reference: reference, body: try WorkflowToolModelEdit.applying(
+                    node, to: body, registry: registry))
                 stepEffect = .pure
             case nil:
                 guard !Self.structuredControlIDs.contains(node.operationID) else {

@@ -4071,6 +4071,7 @@
     "workflow.asset.record": "Record Original Audio",
     "canvas.tool.interface": "Public Ports",
     "canvas.tool.noInterface": "No public ports declared",
+    "canvas.tool.models": "Models Used Inside",
     "canvas.tool.nodes": "Internal Nodes",
     "canvas.tool.connections": "Internal Connections",
     "canvas.tool.noConnections": "No internal connections",

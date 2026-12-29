@@ -245,6 +245,8 @@ public struct WorkflowDataConfiguration: Codable, Sendable, Equatable {
     public var items: [WorkflowDataItem]
     /// Nil preserves the encoding and behavior of existing typed validation nodes.
     public var validationInputFormat: WorkflowValidationInputFormat?
+    /// Stored on a single call site. Nil leaves legacy tool digests unchanged.
+    var modelEdits: [WorkflowToolModelEdit]?
     public init(value: WorkflowDatum? = nil, schema: WorkflowDataSchema? = nil, fields: [WorkflowRecordField] = [],
                 path: [String] = [], rules: [WorkflowDataRule] = [], items: [WorkflowDataItem] = [],
                 validationInputFormat: WorkflowValidationInputFormat? = nil) {

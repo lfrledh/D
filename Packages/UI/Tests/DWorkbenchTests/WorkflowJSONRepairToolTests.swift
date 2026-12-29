@@ -287,6 +287,53 @@ struct WorkflowJSONRepairToolTests {
         #expect(!services.languageCalls.contains { $0.content == "shape" })
     }
 
+    @Test func editsFollowOnlyOneInvocationAndNeverRewriteAPublishedTool() throws {
+        let tool = try makeTool()
+        let registry = WorkflowRegistry.standard
+        let digest = try WorkflowPlanCompiler.digest(tool)
+        var call = try #require(registry.operation("d.control.invoke")?.definition.makeNode())
+        call.control = .invoke(.init(id: tool.id, version: tool.version, digest: digest))
+        call.dataConfiguration = .init(fields: tool.graph.interface?.inputs ?? [])
+        var other = call
+        other.id = UUID()
+        let rows = try call.toolModels(tools: [tool], registry: registry)
+        #expect(rows.count == 2 && rows[0].id != rows[1].id)
+        let profile = try #require(try TextModelProfiles.registeredVLM().first)
+        let identity = "text:" + profile.revision
+        call.setToolValue(.text(identity), key: "modelID", for: rows[0])
+        call.setToolValue(.text("on"), key: "thinking", for: rows[0])
+        call.setToolValue(.integer(3072), key: "maximumOutputTokens", for: rows[1])
+        var input = try #require(registry.operation("d.value.input")?.definition.makeNode())
+        input.dataConfiguration = .init(value: .text("prompt"))
+        let graph = WorkflowGraph(nodes: [input, call, other],
+            connections: [call, other].map { .init(sourceNode: input.id, targetNode: $0.id, targetPort: "content") })
+        let saved = try JSONDecoder().decode(WorkflowGraph.self, from: JSONEncoder().encode(graph))
+        let plan = try WorkflowPlanCompiler().compile(saved, tools: [tool])
+        let edited = try #require(saved.nodes.first { $0.id == call.id })
+        let projection = try edited.toolModels(tools: [tool], registry: registry)
+        #expect(projection[0].node.parameters["modelID"] == .text(identity))
+        #expect(projection[0].node.parameters["thinking"] == .text("on"))
+        #expect(projection[1].node.parameters["maximumOutputTokens"] == .integer(3072))
+        for step in plan.steps where step.id != input.id {
+            guard case .invoke(_, let body) = step.kind else { Issue.record("Missing compiled tool"); return }
+            var compiled = [WorkflowNode]()
+            _ = WorkflowPlanBinding.mapping(body) { _, node in
+                if registry.definition(for: node)?.modelKind != nil { compiled.append(node) }
+            }
+            #expect(compiled == (step.id == call.id ? projection : rows).map(\.node))
+        }
+        #expect(try WorkflowPlanCompiler.digest(tool) == digest)
+        var corrupt = edited
+        corrupt.setToolValue(.integer(-1), key: "maximumOutputTokens", for: rows[0])
+        #expect(throws: DIssue.self) { try corrupt.toolModels(tools: [tool], registry: registry) }
+        corrupt = edited
+        corrupt.setToolValue(.text("foreign"), key: "messagesJSON", for: rows[1])
+        #expect(throws: DIssue.self) { try corrupt.toolModels(tools: [tool], registry: registry) }
+        corrupt = edited
+        corrupt.dataConfiguration?.modelEdits?.append(.init(path: [.node(UUID())], values: ["thinking": .text("off")]))
+        #expect(throws: DIssue.self) { try corrupt.toolModels(tools: [tool], registry: registry) }
+    }
+
     private func makeTool(maximumRepairs: Int = 2) throws -> WorkflowToolDefinition {
         try WorkflowJSONRepairTool.make(
             schema: .record(fields),
