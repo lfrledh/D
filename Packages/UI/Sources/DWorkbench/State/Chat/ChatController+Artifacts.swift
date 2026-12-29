@@ -4,6 +4,19 @@ import Foundation
 import Observation
 
 extension ChatController {
+    /// Some backends saved the submitted request with the asset, but did not emit an execution receipt.
+    func frozenModelReferences(for attempt: ChatAttempt) async throws -> [ModelReference] {
+        let receipts = (attempt.executionRecords ?? []).map(\.model)
+        guard receipts.isEmpty, let ref = attempt.output else { return receipts }
+        let snapshot = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref)
+        guard let item = snapshot.record, let request = item.storedRequest?.header else { return [] }
+        guard ref.kind == .text, item.stepID == attempt.id, item.operationID == attempt.node.operationID,
+              request.id == attempt.id, request.input.capability == .textGeneration else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        return [request.model]
+    }
+
     /// The caller previews the same bytes before explicitly accepting any reported losses.
     @discardableResult public func importConversation(_ data: Data, title: String,
                                                        allowingLosses: Bool, importID: UUID = UUID(),

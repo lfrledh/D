@@ -58,11 +58,9 @@ struct ChatAssistanceTests {
             try ChatAssistanceOptions(summaryThresholdEstimatedTokens: 0).validate()
         }
         let capability = TextExecutionCapability(maximumPromptTokens: 2_048, maximumOutputTokens: 1_024)
-        try options.validateEnabledBudgets(capability: capability, requestMaximumOutputTokens: 256)
-        try titleOnly.validateEnabledBudgets(capability: capability, requestMaximumOutputTokens: 256)
-        #expect(throws: (any Error).self) {
-            try ChatAssistanceOptions(summary: true).validateEnabledBudgets(
-                capability: capability, requestMaximumOutputTokens: 256)
+        #expect(throws: DIssue.self) {
+            try options.maximumOutputTokens(for: .summary, capability: capability,
+                requestMaximumOutputTokens: 1025)
         }
         #expect(try options.maximumOutputTokens(for: .summary, capability: capability,
             requestMaximumOutputTokens: 512) == 512)

@@ -6011,8 +6011,6 @@
     "chat.error.invalidMemoryProject": "The memory’s project ID is invalid.",
     "chat.error.missingAssistanceMemoryScope": "Enabled memory assistance requires a target scope.",
     "chat.error.assistanceRequestBudgetExceeded": "Assistance output token budget exceeds the selected text request or model capability.",
-    "chat.error.invalidTextOutputLimit": "The selected text request output limit is invalid.",
-    "chat.error.enabledAssistanceBudgetExceeded": "Enabled assistance output token budget exceeds the selected text request or model capability.",
     "chat.error.assistanceRequiredFieldMissing": "Assistance response is missing its required field.",
     "chat.error.assistanceResponseTypeMismatch": "Assistance response type does not match its kind.",
     "chat.error.invalidAssistanceSummary": "Assistance summary is blank or exceeds 65536 UTF-8 bytes.",

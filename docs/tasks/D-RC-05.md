@@ -2,6 +2,19 @@
 
 2026-12-29。按交换仓当前指令逐项接收试用反馈，逐项回读分支。证据根为 D-REL-01/run-20261229-arch-tail/logs。下列受控检查均不代替普通应用试用。
 
+## S37 · 2026.12.30-0328 现行桌面包
+
+产品源码 `c1697bb43eb9593cfee70f194722b8ee7986be69`，资源 `e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2`。桌面「D 最新版」只切换链接，保留 0145 回退。以下路径相对 D-REL-01/run-20261229-arch-tail，每份同目录另有 D.xcarchive 和符号。
+
+| 路径 | 标识 | 主程序 SHA-256 |
+|---|---|---|
+| candidates/clean/c1697bb43eb9593cfee70f194722b8ee7986be69/D.app | first-test.D.preview.rc01cleanvd23dd72b | 35a228b159bff649c9f9ac3e88124db29b1dfc5c7ba66d9a2bbe83006e7e00c9 |
+| candidates/qa/c1697bb43eb9593cfee70f194722b8ee7986be69/D.app | first-test.D.preview.archqavc1697bb4 | 73ec13cc9a1fcc2516361b0fbc5e0490bc18befc463571bc414887af9aa13860 |
+
+- 两次 Release 打包串行独占，包和归档均核签名、arm64、源、资源及 dSYM UUID。tests/desktop-c1697bb4.json、logs/s37-qa.log、s37-clean.log。固定标识包未启动。独立 QA 先冷开，再用还原至原始摘要的专用 v19 副本升级、正常退出、重开，v21 清单稳定，原清单完整备份，另 18 个原文件未变。见 logs/s37-old.log、tests/s37-old-read.json、review/rc05-c1697bb4-*.png。这项未重跑旧项目的推理。
+- logs/whole15.log 全套 2,919 项，2,876 通过，0 失败，43 跳过。tests/model-matrix-c1697bb4.json 按两包内声明摘要核对，实际供应 23 条，任务、修订、参数与 0145 一致。矩阵按历史配置和新增用途分别列项，声明检查不算全部实机。Stable Audio 与歌声实操沿用下文 S33 等具名版本，仍缺 Small SFX 准确源。
+- 退役本轮已替代的 c3c28b15、faf89e4c 隔离 QA 包和归档，符号、验收证据保留，实际可用 53.542 → 59.296 GB。另退役已完成的专用编译缓存，重复 CPU 夹具逐件校验归档，保留现用构建环境、模型与用户资料。两次打包前分别有 61.114 和 60.488 GB。详见 logs/s37-*retired*、tests/s37-fixture-history* 和 s38-fixture-history*。各次读数含同时发生的卷变化。
+
 ## S32 桌面双包 · 2026.12.29-2352
 
 - 生产提交 `586807a7108baf4879dd7553b870fe77c6b12eb3`。引擎资源清单 `e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2`。普通包与归档均为 Release，核签名、沙盒、符号、8 套引擎资源、支持清单和试验隔离。见 logs/s32-qa、s32-clean、publish32 和 tests/desktop-586807a7.json。本次两次打包串行独占。
