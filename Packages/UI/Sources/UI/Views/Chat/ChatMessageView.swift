@@ -166,18 +166,17 @@ struct ChatMessageContent: View {
             }
             if let reasoning = recordedReasoning {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-                    if notice?.emptyAnswer == true {
+                    if notice?.emptyAnswer == true || (stopped && primaryText.isEmpty) {
                         HStack {
                             Text(workflowText(language, "partial.reasoning")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                             copyReasoningButton(reasoning)
                         }
-                        if showDirectAnswer {
+                        if stopped {
                             // A stopped thought is an unfinished stream. Keep it selectable
                             // as a single text view instead of rebuilding one host per paragraph.
                             ChatSelectableText(text: reasoning, pointSize: CGFloat(displayPreferences.textPointSize),
-                                               color: .labelColor)
+                                               color: .labelColor, identifier: "chat-stopped-reasoning")
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("chat-stopped-reasoning")
                         } else {
                             ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
                         }
@@ -274,6 +273,7 @@ struct ChatSelectableText: NSViewRepresentable {
     let pointSize: CGFloat
     let color: NSColor
     var growing = false
+    var identifier: String?
 
     /// One measurement tree for the transient disclosure, independent of the
     /// live selection and of LazyVStack's actual width. TextKit can invalidate
@@ -335,6 +335,7 @@ struct ChatSelectableText: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: NativeText, context: Context) {
+        if view.accessibilityIdentifier() != identifier { view.setAccessibilityIdentifier(identifier) }
         if growing, let storage = view.textStorage, storage.length > 0,
            (text as NSString).length > storage.length,
            (text as NSString).compare(storage.string, options: .literal,

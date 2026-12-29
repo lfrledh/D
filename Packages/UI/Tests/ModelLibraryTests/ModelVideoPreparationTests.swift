@@ -503,7 +503,10 @@ extension ModelVideoPreparationTests {
         #expect(release.filter { !$0.localPreparedOnly }.count == 18)
         let catalog = try ModelCatalog.entries()
         #expect(release.allSatisfy { catalog.contains($0) })
-        let extras = DeclaredModel.supplied.filter { spec in !frozen.contains { $0.id == spec.id } }
+        let extras = DeclaredModel.supplied.filter { spec in spec.commandOnly != true && !frozen.contains { $0.id == spec.id } }
+        for offline in DeclaredModel.supplied where offline.commandOnly == true {
+            #expect(!catalog.contains { $0.id == offline.id } && offline.allowsCommand && !offline.offered)
+        }
         #expect(catalog.filter { !$0.localPreparedOnly }.count == 18 + CompiledTextRegistration.all.count + extras.count)
         #expect(Set(catalog.map(\.id)) == Set(frozen.map(\.id) + extras.map(\.id)))
     }

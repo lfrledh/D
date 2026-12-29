@@ -2,6 +2,13 @@ import DWorkbench
 import Foundation
 
 extension ModelLibraryModel {
+    static func acquisitionResources(_ entry: ModelCatalogEntry, snapshot: ModelLibrarySnapshot?) -> [ModelResource] {
+        (snapshot?.resources ?? []).filter {
+            $0.record.catalogID == entry.id && $0.record.revision == entry.revision && $0.control.role == .original &&
+            ![.deleted, .deleting].contains($0.control.fileState) &&
+            ($0.record.storage == .managed || $0.control.fileState == .verified)
+        }
+    }
     struct LocalCandidateOption: Identifiable {
         let id: String
         let title: String

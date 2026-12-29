@@ -207,7 +207,8 @@ struct ChatMessageClarityTests {
         s.messages = [user, m]; s.attempts = [a]; s.selectedLeafID = m.id
         return (s, m, a)
     }
-    @Test func stoppedThinkingUsesOneSelectableHostAndNoAnswer() async throws {
+    @Test(arguments: [ChatAttempt.Status.saving, .partial])
+    func stoppedThinkingUsesOneSelectableHostAndNoAnswer(_ state: ChatAttempt.Status) async throws {
         let (_, message, original) = fixture()
         var node = original.node
         node.parameters["thinking"] = .text("on")
@@ -215,18 +216,21 @@ struct ChatMessageClarityTests {
             assistantMessageID: message.id, node: node, messagesJSON: "[]", inputs: [:], systemPrompt: "", status: .partial)
         let body = Array(repeating: "A *draft* without an answer.", count: 440).joined(separator: "\n\n")
         attempt.rawText = body
-        attempt.status = .partial
+        attempt.status = state
         attempt.languageEnd = .init(.stopped)
         attempt.response = .init(rawText: body, reasoningText: body, finalText: nil, finishReason: .incomplete)
         let content = ChatMessageContent(message: message, attempt: attempt, onPreview: { _ in })
-        #expect(attempt.stoppedBeforeAnswer && content.primaryText.isEmpty)
+        #expect(attempt.stoppedBeforeAnswer == (state == .partial))
+        #expect(content.primaryText.isEmpty)
         let host = NSHostingView(rootView: ScrollView { content })
         host.frame = .init(x: 0, y: 0, width: 1080, height: 612)
         func native(_ v: NSView) -> [NSTextView] {
             if let text = v as? NSTextView { return [text] }
             return v.subviews.flatMap { native($0) }
         }
-        try await host.waitForTestLayout { native(host).contains { $0.string == body } }
+        try await host.waitForTestLayout {
+            native(host).contains { $0.string == body && $0.accessibilityIdentifier() == "chat-stopped-reasoning" }
+        }
         let matches = native(host).filter { $0.string == body }
         #expect(matches.count == 1 && matches.first?.isSelectable == true)
         #expect(content.attempt?.response?.finalText == nil)

@@ -949,7 +949,7 @@ struct WorkflowGraphInterfaceEditor: View {
                     WorkbenchMenuText(text("workflow.language.control.noPorts", "No output ports available"))
                 } else {
                     WorkbenchMenuForEach(choices) { choice in
-                        WorkbenchMenuAction(choice.nodeTitle + " · " + choice.port) {
+                        WorkbenchMenuAction(choice.nodeTitle + " · " + outputTitle(choice)) {
                             row.wrappedValue.nodeID = choice.nodeID
                             row.wrappedValue.port = choice.port
                         }
@@ -962,12 +962,18 @@ struct WorkflowGraphInterfaceEditor: View {
         .background(.workbenchBlock, in: RoundedRectangle(cornerRadius: 7))
     }
 
+    private func outputTitle(_ choice: WorkflowOutputPortChoice) -> String {
+        guard let node = graph.nodes.first(where: { $0.id == choice.nodeID }),
+              let port = registry.definition(for: node, tools: tools)?.outputs.first(where: { $0.id == choice.port }) else { return choice.port }
+        return WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: false, language: languageStore)
+    }
+
     private func outputSelectionTitle(_ row: WorkflowInterfaceOutputDraft) -> String {
         guard let nodeID = row.nodeID else {
             return text("workflow.language.control.choosePort", "Choose node output")
         }
         if let choice = choices.first(where: { $0.nodeID == nodeID && $0.port == row.port }) {
-            return choice.nodeTitle + " · " + choice.port
+            return choice.nodeTitle + " · " + outputTitle(choice)
         }
         return text("workflow.language.control.missingPort", "Missing node or port") + " · " + row.port
     }

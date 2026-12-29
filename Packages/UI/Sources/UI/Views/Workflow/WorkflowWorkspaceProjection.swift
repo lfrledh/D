@@ -125,7 +125,9 @@ struct WorkflowLibraryValue: Equatable {
                     : output.value.asset != nil ? workspaceText(language, "saved")
                     : workspaceText(language, "runValue")
                 let name = WorkflowHumanPresentation.name(output.call.step.node,in:WorkflowHumanPresentation.nodes(in:run),language:language)
-                let defaultTitle = name + " · " + WorkflowCanvasPresentation.portTitle(operationID:output.call.step.node.operationID,portID:output.port,fallback:output.port,input:false,language:language)
+                let defaultTitle = name + " · " + WorkflowCanvasPresentation.resultTitle(
+                    node: output.call.step.node, definition: controller.registry.definition(for: output.call.step.node, tools: controller.tools),
+                    port: output.port, status: output.call.step.status, language: language)
                 let id = snapshot.annotationIdentity?.storageKey ?? ("run-value:" + instance.uuidString + ":" + output.storageKey)
                 let annotation = library?.metadata.runtimeAnnotations[id]
                 let title = annotation?.name ?? defaultTitle

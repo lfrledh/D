@@ -444,7 +444,7 @@ struct ContainerProjectionIdentity: Equatable {
                         count: rows.count == 1 ? 1 : 2
                     ) : [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)]
                     LazyVGrid(columns: columns, spacing: 8 * scale) {
-                        ForEach(rows) { row($0, tile: compactNode) }
+                        ForEach(rows) { row($0, tile: compactNode, single: rows.count == 1) }
                     }
                 } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
@@ -639,7 +639,7 @@ struct ContainerProjectionIdentity: Equatable {
         }
     }
 
-    private func row(_ item: ContainerItem, tile: Bool = false) -> some View {
+    private func row(_ item: ContainerItem, tile: Bool = false, single: Bool = false) -> some View {
         let shape = WorkbenchControlShape.rounded(6 * scale)
         let bodyLayout = tile ? AnyLayout(VStackLayout(spacing: 5 * scale))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 6 * scale))
@@ -664,7 +664,11 @@ struct ContainerProjectionIdentity: Equatable {
                         // On the canvas the thumbnail moves the card. The hand
                         // remains the asset drag source in both presentations.
                         if tile {
-                            preview.frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
+                            if single && reference.kind == .image {
+                                preview.frame(maxWidth: .infinity, minHeight: 38 * scale)
+                            } else {
+                                preview.frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
+                            }
                             Text(name(item)).fontWeight(currentItem == item.id || selected(item) ? .semibold : .medium)
                                 .lineLimit(1).truncationMode(.tail).help(name(item))
                         } else {

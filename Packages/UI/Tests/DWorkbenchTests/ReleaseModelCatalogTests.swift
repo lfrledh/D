@@ -61,13 +61,19 @@ struct ReleaseModelCatalogTests {
             #expect(entry.preparation == (conditional ? .none : .required))
         }
         for declaration in declarations {
+            if declaration.commandOnly == true {
+                #expect(!released.contains { $0.id == declaration.id } && declaration.allowsCommand && !declaration.offered)
+                continue
+            }
             for task in declaration.tasks {
                 let projection = DeclaredModel(model: declaration, schema: task).entry
                 let installed = try #require(released.first { $0.id == declaration.id })
                 #expect(projection.preparation == installed.preparation)
                 #expect(projection.localPreparedOnly == installed.localPreparedOnly)
                 #expect(projection.revision == declaration.revision)
-                #expect(projection.workflowIdentity?.hasSuffix(":" + declaration.executionRevision) == true)
+                let prefix = WorkflowModelKind(engineTask: task.task).rawValue
+                #expect(projection.workflowIdentity == prefix + ":" + declaration.workflowRevision)
+                #expect(projection.workflowIdentity?.hasSuffix(declaration.executionRevision) == true)
             }
         }
     }
@@ -314,7 +320,10 @@ struct ReleaseModelCatalogTests {
             #expect(module.matches(entry))
         }
         let frozen = try FrozenModelCatalog.entries()
-        let extras = DeclaredModel.supplied.filter { spec in !frozen.contains { $0.id == spec.id } }
+        let extras = DeclaredModel.supplied.filter { spec in spec.commandOnly != true && !frozen.contains { $0.id == spec.id } }
+        for offline in DeclaredModel.supplied where offline.commandOnly == true {
+            #expect(!catalog.contains { $0.id == offline.id } && offline.allowsCommand && !offline.offered)
+        }
         let entries = frozen.filter { entry in !modules.contains { $0.id == entry.id } }
         #expect(catalog.count == 20 + modules.count + extras.count)
         #expect(frozen.allSatisfy { catalog.contains($0) })

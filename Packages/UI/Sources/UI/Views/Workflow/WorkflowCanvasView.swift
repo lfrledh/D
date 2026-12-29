@@ -1283,7 +1283,8 @@ public struct WorkflowCanvasView: View {
                         DisclosureGroup(text("workspace.recordedDetails","当时的输入与参数")) {
                             ForEach(record.step.inputs.keys.sorted(),id:\.self) { port in
                                 if let value=record.step.inputs[port] {
-                                    Button(port,systemImage:"arrow.up.right.square") { openValue(value,.init(address:record.address,stepID:record.id),record.step.node.title+" · "+port, port: port, side: .input) }
+                                    let label = inputTitle(record.step.node, port: port)
+                                    Button(label,systemImage:"arrow.up.right.square") { openValue(value,.init(address:record.address,stepID:record.id),record.step.node.title+" · "+label, port: port, side: .input) }
                                 }
                             }
                             Text(String(describing:record.step.node.parameters)).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
@@ -1455,6 +1456,11 @@ public struct WorkflowCanvasView: View {
     }
     private func setRunRange(_ value:Int) {
         runRange=value;runPreview=nil;workspaceDraft=nil;planInputLabels=[:];runOptions.choices=[:]
+    }
+    private func inputTitle(_ node: WorkflowNode, port: String) -> String {
+        let definition = controller.registry.definition(for: node, tools: controller.tools)
+        return WorkflowCanvasPresentation.portTitle(operationID: node.operationID, portID: port,
+            fallback: definition?.inputs.first { $0.id == port }?.title ?? port, input: true, language: languageStore)
     }
     private var recoveryRuns: [WorkflowRun] {
         controller.runs.reversed().filter { WorkflowCanvasPresentation.canResume($0.status) }
@@ -3727,12 +3733,6 @@ private enum WorkflowExampleChoice: String, CaseIterable, Identifiable {
         case .template: workflowText(language, "workflow.example.twoInputTemplate")
         }
     }
-}
-
-struct WorkflowPendingConnection: Equatable {
-    let nodeID: UUID
-    let port: String
-    var input: Bool = false
 }
 
 /// A small, view-owned target: inspection never changes it, and it is never serialized.

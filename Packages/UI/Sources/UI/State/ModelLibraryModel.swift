@@ -94,13 +94,6 @@ public final class ModelLibraryModel {
             acquisitionRequest = nil; workspace = "downloads"
         }
     }
-    static func acquisitionResources(_ entry: ModelCatalogEntry, snapshot: ModelLibrarySnapshot?) -> [ModelResource] {
-        (snapshot?.resources ?? []).filter {
-            $0.record.catalogID == entry.id && $0.record.revision == entry.revision && $0.control.role == .original &&
-            ![.deleted, .deleting].contains($0.control.fileState) &&
-            ($0.record.storage == .managed || $0.control.fileState == .verified)
-        }
-    }
     func confirmExistingRegistration(requestID: UUID, resource: ModelResource, useTarget: Bool = false) async {
         guard let request = acquisitionRequest, request.id == requestID, acquisitionSubmissionID == nil,
               globalOperation == nil, pendingCatalogIDs.isEmpty else { return }

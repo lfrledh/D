@@ -4,6 +4,12 @@ import Foundation
 import Observation
 import SwiftUI
 
+struct WorkflowPendingConnection: Equatable {
+    let nodeID: UUID
+    let port: String
+    var input: Bool = false
+}
+
 struct WorkflowConnectionInspection: View {
     let controller: WorkflowController
     let connection: WorkflowConnection
@@ -139,13 +145,14 @@ struct WorkflowStepValues: View {
                 Text(workflowText(languageStore, "workflow.value.none"))
                     .foregroundStyle(.workbenchDetail)
             }
+            let titles = displayTitles
             ForEach(values.keys.sorted(), id: \.self) { port in
                 if let value = values[port], visible(value) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(WorkflowCanvasPresentation.portTitle(
                             operationID: portOwner?.operationID ?? "",
                             portID: port,
-                            fallback: displayTitles[port] ?? port,
+                            fallback: titles[port] ?? port,
                             input: portsAreInputs,
                             language: languageStore
                         )).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
