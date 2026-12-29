@@ -8,7 +8,8 @@ import Foundation
     public let store: ProjectStore
     private let session: WorkbenchSession
     var nodeBudgetBytes: UInt64 { session.defaultMemoryBudgetBytes }
-    private let resolveModel: @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding
+    typealias ModelResolver = @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding
+    private let resolveModel: ModelResolver
     private let lookup: (@MainActor (String, String?) -> WorkflowModelResolution)?
     private let defaultIdentity: @MainActor (WorkflowModelKind) -> String
     private let registry: WorkflowRegistry
@@ -388,8 +389,8 @@ import Foundation
         requiresCapturedDestination = false
         confirmedExportStep = nil
     }
-    private func planBinding(_ kind: WorkflowModelKind, _ identity: String) async throws -> WorkflowModelBinding {
-        let binding = try await resolveModel(kind, identity)
+    private func planBinding(_ kind: WorkflowModelKind, _ identity: String, using submitted: ModelResolver? = nil) async throws -> WorkflowModelBinding {
+        let binding = try await (submitted ?? resolveModel)(kind, identity)
         guard let capturedInstallations else { return binding }
         do {
             if let expected = capturedInstallations[identity] {
@@ -445,6 +446,9 @@ import Foundation
     }
     /// Plan Call is the only lazy admission point. A branch/tool does not own a model by itself.
     public func executeCall(_ context: WorkflowExecutionContext) async throws -> WorkflowOperationResult {
+        try await executeCall(context, submittedModel: nil)
+    }
+    func executeCall(_ context: WorkflowExecutionContext, submittedModel: ModelResolver?) async throws -> WorkflowOperationResult {
         admissionStarted = true
         if backgroundLanguageAdmission && !WorkflowModelRoutes.acceptsOrderedMessages(context.node.operationID) {
             throw DIssue("Background language services accept only the declared text operations.", code: "workflow.validation.backgroundTextOperationRequired")
@@ -477,7 +481,7 @@ import Foundation
                 let identity = context.node.parameters["modelID"]?.string ?? ""
                 guard !identity.isEmpty else { throw DIssue(nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
                 try requireSupply(context.node, identity: identity)
-                let binding = try await planBinding(kind, identity)
+                let binding = try await planBinding(kind, identity, using: submittedModel)
                 bindings[context.node.id] = binding
                 guard binding.identity == identity else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
                 try checkCancellation()

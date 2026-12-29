@@ -28,6 +28,40 @@ extension ProjectSession {
             })
     }
 
+    /// Keep the exact selected installation across reentrant preparation and saving.
+    /// A legacy directory may only be used if the grant itself is still identical.
+    func captureChatModel(_ identity: String, store candidate: ProjectStore) async throws -> WorkflowServices.ModelResolver {
+        try rememberCurrentWorkflowModels()
+        let bookmarks = WorkflowModelBookmarks(settings: settings)
+        let source = try await bookmarks.source(identity: identity, kind: .text) {
+            guard let library = self.modelLibrary else { return [] }
+            return await library.snapshot().runnableResources(identity: identity).map { $0.record.id }
+        }
+        guard store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
+        return { [weak self] kind, requested in
+            guard let self, self.store === candidate, let runtime = self.session else {
+                throw DIssue(code: "state.failure.chatProjectClosedOrChanged")
+            }
+            guard kind == .text, requested == identity else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
+            switch source {
+            case .directory:
+                guard try bookmarks.selectedSource(identity: identity, kind: kind) == source else {
+                    throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+                }
+                return try await self.resolveWorkflowModel(kind, identity: identity, session: runtime)
+            case .selected(let id), .unique(let id):
+                guard let library = self.modelLibrary else { throw DIssue(code: "state.failure.modelLibraryUnavailable") }
+                let binding = try await self.resolveInstalledWorkflowModel(
+                    id, kind: kind, identity: identity, session: runtime, library: library)
+                if case .unique = source {
+                    do { try await binding.validateLegacyReference(false) }
+                    catch { await binding.release(); throw error }
+                }
+                return binding
+            }
+        }
+    }
+
     func advanceWorkflowOpening() {
         workflowOpeningID = UUID()
         workflowOpenIssue = nil

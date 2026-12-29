@@ -175,6 +175,12 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public let store: ProjectStore
     @ObservationIgnored let allowsSubmission: @MainActor () -> Bool
+    /// Snapshot the choice before search/preparation and save. Resolve files only at admission.
+    @ObservationIgnored var captureModel: (@MainActor (String) async throws -> WorkflowServices.ModelResolver)?
+    private func capture(_ node: WorkflowNode?) async throws -> WorkflowServices.ModelResolver? {
+        guard let identity = node?.parameters["modelID"]?.string else { return nil }
+        return try await captureModel?(identity)
+    }
     @ObservationIgnored let makeServices: @MainActor () throws -> WorkflowServices
     // Observe the separately owned activity leaf even while services are detached for saving.
     private var executionActivity: WorkflowCallActivityState?
@@ -992,6 +998,9 @@ public enum ChatGenerationPhase: String, Sendable {
         defer { finishInputPreparation() }
         let selectedAtStart = state.selectedSessionID
         if let node = initial.configuration { try Self.requireCurrentSupply(node) }
+        let captured = try await capture(initial.configuration)
+        try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
+        guard state.sessions[try index(sessionID)] == initial else { throw DIssue(code: "chat.error.sessionChangedBeforeRun") }
         let search = try await prepareAutomaticWeb(sessionID: sessionID, selectedAtStart: selectedAtStart)
         try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
         let i = try index(sessionID), session = state.sessions[i]
@@ -1003,7 +1012,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
         try ChatAutomaticWebInput(session).validate(state.sessions[try index(sessionID)])
         let user = ChatMessage(parentID: session.selectedLeafID, role: .user, text: session.draft, attachments: session.attachments, knowledgeExcerpts: session.knowledgeExcerpts)
-        try await launch(sessionID: sessionID, user: user, prepared: prepared,
+        try await launch(sessionID: sessionID, user: user, captured: captured, prepared: prepared,
                          systemPrompt: session.systemPrompt, outputFormat: session.outputFormat, expectedLeafID: session.selectedLeafID, clearDraft: true, automaticSearch: search, preparedSend: true)
     }
     public func regenerate(_ userMessageID: UUID, sessionID: UUID) async throws {
@@ -1026,9 +1035,12 @@ public enum ChatGenerationPhase: String, Sendable {
         try beginInputPreparation(sessionID, frozenComparison: true)
         defer { finishInputPreparation() }
         let selection = state.selectedSessionID
+        let captured = try await capture(node)
+        try validatePreparingSend(sessionID, selectedAtStart: selection)
+        guard state.sessions[try index(sessionID)] == session else { throw DIssue(code: "chat.error.sessionChangedBeforeRun") }
         let prepared = try await prepared(prior, session: session, prompt: user.text, attachments: user.attachments, node: node, excerpts: user.knowledgeExcerpts ?? [])
         try validatePreparingSend(sessionID, selectedAtStart: selection)
-        try await launch(sessionID: sessionID, user: user, prepared: prepared,
+        try await launch(sessionID: sessionID, user: user, captured: captured, prepared: prepared,
                          systemPrompt: session.systemPrompt, outputFormat: session.outputFormat, expectedLeafID: session.selectedLeafID, clearDraft: false, preparedSend: true)
     }
 
@@ -1058,6 +1070,9 @@ public enum ChatGenerationPhase: String, Sendable {
         try beginInputPreparation(sessionID, frozenComparison: true)
         defer { finishInputPreparation() }
         let selection = state.selectedSessionID
+        let captured = try await capture(node)
+        try validatePreparingSend(sessionID, selectedAtStart: selection)
+        guard state.sessions[try index(sessionID)] == session else { throw DIssue(code: "chat.error.sessionChangedBeforeRun") }
         for reference in refs {
             _ = try await store.workflowData(reference)
             try validatePreparingSend(sessionID, selectedAtStart: selection)
@@ -1065,7 +1080,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try validatePreparingSend(sessionID, selectedAtStart: selection)
         try requireLoaded()
         guard state.sessions[try index(sessionID)].selectedLeafID == session.selectedLeafID else { throw CancellationError() }
-        try await launch(sessionID: sessionID, user: user, prepared: (node, original.messagesJSON, original.inputs, original.memoryUses ?? [], []),
+        try await launch(sessionID: sessionID, user: user, captured: captured, prepared: (node, original.messagesJSON, original.inputs, original.memoryUses ?? [], []),
                          systemPrompt: original.systemPrompt, outputFormat: original.outputFormat, expectedLeafID: session.selectedLeafID,
                          clearDraft: false, comparisonSourceAttemptID: attemptID, preparedSend: true)
     }
@@ -1140,7 +1155,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
 
-    private func launch(sessionID: UUID, user: ChatMessage,
+    private func launch(sessionID: UUID, user: ChatMessage, captured: WorkflowServices.ModelResolver? = nil,
                         prepared: (WorkflowNode, String, [String: WorkflowValue], [ChatMemoryUse], [ChatContextSummary]),
                         systemPrompt: String, outputFormat: ChatOutputFormat?, expectedLeafID: UUID?, clearDraft: Bool,
                         replayedAttemptID: UUID? = nil, comparisonSourceAttemptID: UUID? = nil, automaticSearch: ChatAutomaticSearch? = nil, preparedSend: Bool = false) async throws {
@@ -1272,7 +1287,8 @@ public enum ChatGenerationPhase: String, Sendable {
                 } else {
                     try service.beginPlan()
                 }
-                let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
+                let result = try await service.executeCall(
+                    .init(node: prepared.0, stepID: attemptID, inputs: prepared.2), submittedModel: captured)
                 stopRequestID = nil
                 guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw DIssue(code: "chat.error.missingPublishedText") }
                 executionPhase = .saving

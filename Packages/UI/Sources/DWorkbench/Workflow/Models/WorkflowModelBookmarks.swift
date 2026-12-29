@@ -37,6 +37,33 @@ import Foundation
     func installation(for identity: String) throws -> ModelID? {
         try installations()[identity].flatMap { UUID(uuidString: $0) }.map { ModelID(rawValue: $0) }
     }
+    enum Source: Equatable {
+        case selected(ModelID)
+        case directory(Entry)
+        case unique(ModelID)
+    }
+    func selectedSource(identity: String, kind: WorkflowModelKind) throws -> Source? {
+        if let id = try installation(for: identity) { return .selected(id) }
+        if let entry = try entries().first(where: { $0.identity == identity && $0.kind == kind }) {
+            return .directory(entry)
+        }
+        return nil
+    }
+
+    func source(identity: String, kind: WorkflowModelKind,
+                inventory: () async throws -> [ModelID]) async throws -> Source {
+        if let saved = try selectedSource(identity: identity, kind: kind) { return saved }
+        // The UI projection can still be empty on cold open or in a temporary chat.
+        let available = try await inventory()
+        try Task.checkCancellation()
+        guard try selectedSource(identity: identity, kind: kind) == nil else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        guard available.count <= 1 else { throw DIssue(code: "modelManagement.multipleFiles") }
+        guard let id = available.first else { throw DIssue(code: "state.failure.installedModelRequiredForNode") }
+        return .unique(id)
+    }
+
     func rememberInstallation(identity: String, id: ModelID) throws {
         var table = try installations(); table[identity] = id.description
         guard table.count <= 128 else { throw DIssue(code: "workflow.issue.modelRecordCountLimit") }
