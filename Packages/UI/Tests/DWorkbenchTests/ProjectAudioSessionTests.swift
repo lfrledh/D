@@ -429,10 +429,10 @@ struct ProjectAudioSessionTests {
 
         let note = "Cafe\u{301} 🎧"
         #expect(subject.setAudioNoteInput(note, contextID: context, documentID: documentID))
-        #expect(await subject.saveAudioNote(contextID: context, documentID: documentID))
+        #expect(await audio.saveNote(contextID: context, documentID: documentID))
         #expect(subject.setAudioClipInput(name: "片段", range: .init(startFrame: 1, endFrame: 3),
                                           note: "保留", contextID: context, documentID: documentID))
-        #expect(await subject.addAudioClip(contextID: context, documentID: documentID))
+        #expect(await audio.addClip(contextID: context, documentID: documentID))
         let clip = try #require(audio.document?.clips.first)
         #expect(await subject.selectAudioClip(id: clip.id, contextID: context, documentID: documentID))
 
@@ -449,8 +449,10 @@ struct ProjectAudioSessionTests {
         let reopened = try #require(subject.audio)
         let reopenedID = try #require(reopened.documentID)
         #expect(reopened.contextID != context)
-        #expect(await subject.refreshActiveAudioInspection(contextID: reopened.contextID,
-                                                            documentID: reopenedID))
+        try #require(!subject.isChangingProject && !subject.closePending)
+        try #require(subject.audio === reopened)
+        #expect(await reopened.refreshInspection(contextID: reopened.contextID, documentID: reopenedID))
+        #expect(reopened.inspection?.document == reopened.document)
         #expect(reopened.transport.state == .recorded)
         #expect(reopened.document?.note.utf8.elementsEqual(note.utf8) == true)
         #expect(reopened.document?.clips == [clip])
@@ -473,7 +475,7 @@ struct ProjectAudioSessionTests {
         #expect(!composed.utf8.elementsEqual(decomposed.utf8))
 
         #expect(subject.setAudioNoteInput(composed, contextID: context, documentID: documentID))
-        #expect(await subject.saveAudioNote(contextID: context, documentID: documentID))
+        #expect(await audio.saveNote(contextID: context, documentID: documentID))
         let observed = Mutex(false)
         withObservationTracking {
             _ = audio.hasUnsubmittedInput
@@ -483,11 +485,11 @@ struct ProjectAudioSessionTests {
         #expect(subject.setAudioNoteInput(decomposed, contextID: context, documentID: documentID))
         #expect(observed.withLock { $0 })
         #expect(audio.isDirty)
-        let first = Task { await subject.saveAudioNote(contextID: context, documentID: documentID) }
+        let first = Task { await audio.saveNote(contextID: context, documentID: documentID) }
         await Task.yield()
         let newest = decomposed + "!"
         #expect(subject.setAudioNoteInput(newest, contextID: context, documentID: documentID))
-        let second = Task { await subject.saveAudioNote(contextID: context, documentID: documentID) }
+        let second = Task { await audio.saveNote(contextID: context, documentID: documentID) }
         #expect(await first.value)
         #expect(await second.value)
         #expect(audio.document?.revision == 3)
@@ -510,7 +512,7 @@ struct ProjectAudioSessionTests {
 
         #expect(subject.setAudioClipInput(name: "bad", range: .init(startFrame: 0, endFrame: 99),
                                           contextID: context, documentID: documentID))
-        #expect(!(await subject.addAudioClip(contextID: context, documentID: documentID)))
+        #expect(!(await audio.addClip(contextID: context, documentID: documentID)))
         #expect(audio.document == originalDraft)
         #expect(audio.clipNameInput == "bad")
         await subject.selectDocument(id: imageID)
@@ -530,11 +532,11 @@ struct ProjectAudioSessionTests {
             #expect(subject.setAudioClipInput(name: "clip \(index)",
                 range: .init(startFrame: 0, endFrame: 1),
                 contextID: context, documentID: documentID))
-            #expect(await subject.addAudioClip(contextID: context, documentID: documentID))
+            #expect(await audio.addClip(contextID: context, documentID: documentID))
         }
         #expect(subject.setAudioClipInput(name: "overflow", range: .init(startFrame: 0, endFrame: 1),
                                           contextID: context, documentID: documentID))
-        #expect(!(await subject.addAudioClip(contextID: context, documentID: documentID)))
+        #expect(!(await audio.addClip(contextID: context, documentID: documentID)))
         #expect(audio.document?.clips.count == AudioLimits.maximumClips)
         #expect(audio.clipNameInput == "overflow")
         #expect(subject.discardAudioEditorInput(contextID: context, documentID: documentID))
@@ -570,14 +572,14 @@ struct ProjectAudioSessionTests {
 
         let value = "unsaved e\u{301} 🔒"
         #expect(subject.setAudioNoteInput(value, contextID: context, documentID: documentID))
-        #expect(!(await subject.saveAudioNote(contextID: context, documentID: documentID)))
+        #expect(!(await audio.saveNote(contextID: context, documentID: documentID)))
         #expect(audio.document?.revision == 0)
         #expect(audio.noteInput.utf8.elementsEqual(value.utf8))
         #expect(audio.isDirty)
         #expect(try Data(contentsOf: owned) == ownedBytes)
 
         try originalManifestBytes.write(to: manifestURL)
-        #expect(await subject.saveAudioNote(contextID: context, documentID: documentID))
+        #expect(await audio.saveNote(contextID: context, documentID: documentID))
         #expect(audio.document?.note.utf8.elementsEqual(value.utf8) == true)
     }
 
@@ -731,7 +733,7 @@ struct ProjectAudioSessionTests {
         #expect(controller.canEdit)
         #expect(subject.setAudioNoteInput("editable after recovery", contextID: controller.contextID,
                                           documentID: recoveredDocument))
-        #expect(await subject.saveAudioNote(contextID: controller.contextID, documentID: recoveredDocument))
+        #expect(await controller.saveNote(contextID: controller.contextID, documentID: recoveredDocument))
         #expect(controller.document?.note == "editable after recovery")
         #expect(await subject.requestClose())
         await subject.openProject(at: f.project)
@@ -758,10 +760,12 @@ struct ProjectAudioSessionTests {
         #expect(!old.setNoteInput("old", contextID: oldContext, documentID: oldDocument))
         let freshDocument = try #require(fresh.documentID)
         #expect(subject.setAudioNoteInput("new", contextID: fresh.contextID, documentID: freshDocument))
-        #expect(await subject.saveAudioNote(contextID: fresh.contextID, documentID: freshDocument))
+        #expect(await fresh.saveNote(contextID: fresh.contextID, documentID: freshDocument))
         #expect(fresh.document?.note == "new")
-        #expect(await subject.refreshActiveAudioInspection(contextID: fresh.contextID,
-                                                            documentID: freshDocument))
+        try #require(!subject.isChangingProject && !subject.closePending)
+        try #require(subject.audio === fresh)
+        #expect(await fresh.refreshInspection(contextID: fresh.contextID, documentID: freshDocument))
+        #expect(fresh.inspection?.document == fresh.document)
     }
 
     @Test
@@ -787,6 +791,9 @@ struct ProjectAudioSessionTests {
         try await waitUntil { await gate.reached }
         #expect(!subject.setAudioNoteInput("late", contextID: context, documentID: documentID))
         #expect(!controller.setNoteInput("direct late", contextID: context, documentID: documentID))
+        #expect(!(await controller.saveNote(contextID: context, documentID: documentID)))
+        #expect(!(await controller.addClip(contextID: context, documentID: documentID)))
+        #expect(!(await controller.refreshInspection(contextID: context, documentID: documentID)))
         #expect(controller.noteInput.isEmpty)
         await gate.open()
         #expect(await closing.value)

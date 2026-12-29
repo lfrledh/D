@@ -183,12 +183,12 @@ struct AudioWorkbenchAssemblyTests {
         #expect(model.projectSession.setAudioNoteInput(
             firstNote, contextID: contextID, documentID: documentID
         ))
-        #expect(!(await model.projectSession.saveAudioNote(
+        #expect(!(await controller.saveNote(
             contextID: UUID(), documentID: documentID
         )))
         #expect(controller.noteInput == firstNote)
         let firstSave = Task {
-            await model.projectSession.saveAudioNote(
+            await controller.saveNote(
                 contextID: contextID, documentID: documentID
             )
         }
@@ -198,7 +198,7 @@ struct AudioWorkbenchAssemblyTests {
         ))
         _ = await firstSave.value
         #expect(controller.noteInput.utf8.elementsEqual(note.utf8))
-        #expect(await model.projectSession.saveAudioNote(
+        #expect(await controller.saveNote(
             contextID: contextID, documentID: documentID
         ))
         let range = AudioFrameRange(startFrame: 4, endFrame: 20)
@@ -206,9 +206,7 @@ struct AudioWorkbenchAssemblyTests {
         #expect(model.projectSession.setAudioClipInput(
             name: clipName, range: range, contextID: contextID, documentID: documentID
         ))
-        #expect(await model.projectSession.addAudioClip(
-            contextID: contextID, documentID: documentID
-        ))
+        #expect(await controller.saveInputBeforeProjectSwitch())
         let clip = try #require(controller.document?.clips.first)
         #expect(await model.projectSession.selectAudioClip(
             id: clip.id, contextID: contextID, documentID: documentID
@@ -236,9 +234,9 @@ struct AudioWorkbenchAssemblyTests {
         await model.openProject(at: projectURL)
         let reopened = try #require(model.projectSession.audio)
         let reopenedID = try #require(reopened.documentID)
-        #expect(await model.projectSession.refreshActiveAudioInspection(
-            contextID: reopened.contextID, documentID: reopenedID
-        ))
+        try #require(model.projectSession.audio === reopened)
+        #expect(await reopened.refreshInspection(contextID: reopened.contextID, documentID: reopenedID))
+        #expect(reopened.metadata != nil)
         #expect(reopened.document?.note == note)
         #expect(reopened.document?.clips.first?.name == clipName)
         #expect(try Data(contentsOf: source) == sourceBytes)
