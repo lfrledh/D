@@ -2,6 +2,13 @@
 
 2026-12-29。按交换仓当前指令逐项接收试用反馈，逐项回读分支。证据根为 D-REL-01/run-20261229-arch-tail/logs。下列受控检查均不代替普通应用试用。
 
+## S28 桌面双包 · 2026.12.29-2222
+
+- 生产提交 `faf89e4cd7f4937484e4b2ec3c791f1823778301`。资源清单 `e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2`。两包 Release，验证签名、沙盒、宿主、引擎、清单及试验隔离。13 个引擎、25 份声明、23 份提供，历史 20 项中已含 Small Music。
+- 以 D-REL-01/run-20261229-arch-tail 为根。桌面「D 最新版」从 c3c28b15 原子切换到 `candidates/clean/faf89e4cd7f4937484e4b2ec3c791f1823778301/D.app`，标识 `first-test.D.preview.rc01cleanvd23dd72b`，未启动。旧包保留。主程序 SHA-256 `578984c5d58e730e9717b9016e84e8ae4d44648520f9f6efba5d1e90d4f1169f`。
+- 隔离 `candidates/qa/faf89e4cd7f4937484e4b2ec3c791f1823778301/D.app`，标识 `first-test.D.preview.archqavfaf89e4c`。主程序 SHA-256 `e1d09872e3e8edc1b56dda4f201ace88f52fe4e944fd9d7ad34cfdfadfb1b8bf`。冷开生成独立工作区，1280 × 820，正常退出。两份 Archive 在各自同级。证据 logs/s28-qa1.log、logs/s28-clean1.log、tests/desktop-faf89e4c.json、review/rc05-faf89e4c-cold.png。
+- 前一组双包 c3c28b15、1401。b63ae9e3 的 1944 单独测过音频变体、重绘、播放和导出，后续保存修补不在当时的包中。当前产品尚需核实音频输出接入容器后的实播、保存重开及长任务，其余见下表。
+
 | 项 | 代码与证据 | 未验 |
 |---|---|---|
 | T08、T01、T02 | 17068957、0a2ecfd0。t08-before.log 留存 768 和思考设置反例，rc-first2.log 27 项通过 | 原生模板与模型 |
