@@ -847,17 +847,41 @@ struct ProjectSessionTests {
         }, settings: settings, modelLibrary: library)
     }
 
+    private func fixtureSpec() throws -> EngineDeclaration {
+        try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+    }
+
+    // The small file cannot satisfy a signed inventory. Test the persistence
+    // and runtime boundary with its actual lease and a reviewed request schema.
+    private func admitFixture(_ subject: ProjectSession, _ library: ModelLibrary) async throws {
+        let store = try #require(subject.store)
+        let session = try #require(subject.session)
+        let document = try #require(subject.activeDocumentID)
+        let selection = try #require(subject.selectedModelID)
+        let job = UUID()
+        let lease = try await library.acquire(selection)
+        let image = try subject.imageSettings.request(prompt: subject.prompt, seed: 0, capability: subject.imageCapability)
+        let input = try lease.installedImage(image, capability: subject.imageCapability, spec: fixtureSpec(),
+                                             directory: (session.artifactStore ?? store).artifactDirectory)
+        subject.usageLeases[job] = lease
+        subject.activeJobIDs.insert(job)
+        let save = subject.imageDraft.enqueue(subject.draft, documentID: document, store: store)
+        subject.imageDraft.cancelDelay()
+        await subject.admit(id: job, model: lease.reference, input: input, loadingSelection: .automatic,
+                            documentID: document, savedDraft: save, store: store, session: session)
+    }
+
     private func libraryFixture(at folder: URL) async throws -> (ModelLibrary, ModelID, URL) {
         let original = folder.appendingPathComponent("FixtureModel", isDirectory: true)
         let replacement = folder.appendingPathComponent("ReboundModel", isDirectory: true)
         try FileManager.default.createDirectory(at: original, withIntermediateDirectories: false)
         let bytes = Data("CPU lifecycle fixture; never loaded as real weights".utf8)
-        try bytes.write(to: original.appendingPathComponent("model.safetensors"))
+        try bytes.write(to: original.appendingPathComponent("lifecycle-fixture.bin"))
         try FileManager.default.copyItem(at: original, to: replacement)
         let checksum = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let catalog = ModelCatalogEntry(id: "fixture-image", title: "CPU fixture", repository: "fixture/tiny",
-            revision: String(repeating: "a", count: 40),
-            files: [ModelFile(path: "model.safetensors", size: UInt64(bytes.count), sha256: checksum)], imageProfile: .flux2Klein)
+            revision: try fixtureSpec().executionRevision,
+            files: [ModelFile(path: "lifecycle-fixture.bin", size: UInt64(bytes.count), sha256: checksum)], imageProfile: .flux2Klein)
         let library = try await ModelLibrary(stateDirectory: folder.appendingPathComponent("ModelLibraryState"), catalog: [catalog])
         let id = try await library.registerExisting(at: original, catalogID: catalog.id)
         return (library, id, replacement)
@@ -945,14 +969,22 @@ struct ProjectSessionTests {
         subject.prompt = "First pinned task"
         subject.randomSeed = false
         subject.seedText = "0"
+        // Fabricated inventory can never grant execution, even with the right revision.
         await subject.generate()
+        #expect(subject.errorCode == "state.context.jobPreparationFailed")
+        #expect(await backend.requests.isEmpty)
+        #expect(await library.snapshot().records.first?.activeLeaseCount == 0)
+        subject.errorMessage = nil
+        try await admitFixture(subject, library)
         let first = try #require(subject.manifest?.jobs.first)
         #expect(first.request.loadingSelection == .automatic)
         try await waitUntil { await backend.requests.count == 1 }
         subject.prompt = "Second pinned task"
-        await subject.generate()
+        try await admitFixture(subject, library)
         #expect(await library.snapshot().records.first?.activeLeaseCount == 2)
-        #expect(first.request.model.revision == String(repeating: "a", count: 40))
+        let expected = try fixtureSpec()
+        #expect(first.request.model.revision == expected.executionRevision)
+        #expect(first.request.model.installationID == id.rawValue)
         await #expect(throws: ModelLibraryError.self) { try await library.remove(id) }
         await #expect(throws: ModelLibraryError.self) { try await library.unregister(id) }
         await subject.cancel(first.id)
@@ -975,7 +1007,7 @@ struct ProjectSessionTests {
         #expect(subject.selectedModelID == id)
         #expect(subject.modelStatus.contains("移除"))
         #expect(await subject.cancelAndCloseProject())
-        #expect(FileManager.default.fileExists(atPath: replacement.appendingPathComponent("model.safetensors").path))
+        #expect(FileManager.default.fileExists(atPath: replacement.appendingPathComponent("lifecycle-fixture.bin").path))
     }
 
     @Test func admissionPersistenceFailureReleasesModelLibraryLeaseWithoutStartingCompute() async throws {
@@ -990,8 +1022,9 @@ struct ProjectSessionTests {
         subject.prompt = "This request cannot be persisted"
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: project.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: project.path) }
-        await subject.generate()
+        try await admitFixture(subject, library)
         #expect(subject.errorMessage != nil)
+        #expect(subject.errorCode == "state.context.jobSavePreventedGeneration")
         #expect(subject.manifest?.jobs.isEmpty == true)
         #expect(!subject.isBusy)
         #expect(await backend.requests.isEmpty)
@@ -1014,7 +1047,7 @@ struct ProjectSessionTests {
         await subject.createProject(at: project)
         await subject.selectModel(id: firstID)
         subject.prompt = "Owned by the first installation"
-        await subject.generate()
+        try await admitFixture(subject, library)
         try await waitUntil { await backend.requests.count == 1 }
         await subject.selectModel(id: secondID)
         #expect(subject.selectedModelID == secondID)
