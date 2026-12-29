@@ -37,7 +37,9 @@ public enum VideoMediaInspector {
         let format = try DeclaredVideoFormat(call)
         let shape = VideoMediaShape(width: format.width, height: format.height, frameCount: format.frameCount,
                                     frameRate: format.frameRate)
-        try shape.validateImportBudget()
+        // A signed generation has its own rational clock. A 17-frame output
+        // played at 1/8 fps is valid even though imports stop at 120 seconds.
+        try shape.validateGeneratedClock()
         let inspected = try await inspectShape(at: url, expected: shape,
             policy: SoundTrack(requiredAudioSampleRate: format.policy.requiredAudioSampleRate), timeoutSeconds: 60)
         try inspected.validate(matching: format)
@@ -764,6 +766,15 @@ private struct VideoMediaShape: Sendable {
     let height: Int
     let frameCount: Int
     let frameRate: VideoFrameRate
+    func validateGeneratedClock() throws {
+        try frameRate.validate()
+        let (_, overflow) = Int64(frameCount).multipliedReportingOverflow(by: Int64(frameRate.denominator))
+        guard width > 0, height > 0, width <= 8192, height <= 8192,
+              width * height <= 32 * 1_024 * 1_024, (1...7200).contains(frameCount), !overflow,
+              Double(frameRate.numerator) / Double(frameRate.denominator) <= 120 else {
+            throw InferenceFailure.invalidRequest("Invalid generated video clock")
+        }
+    }
     func validateImportBudget() throws {
         try frameRate.validate()
         guard width > 0, height > 0, width <= 8192, height <= 8192,
