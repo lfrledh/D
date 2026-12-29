@@ -10,6 +10,14 @@ private final class GemmaBundle: NSObject {}
 
 @Suite(.serialized)
 struct GemmaComponentTests {
+    static func loadTestLibrary() throws {
+        let bundle = Bundle(for: GemmaBundle.self)
+        let library = try #require(bundle.resourceURL?.appendingPathComponent(
+            "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"))
+        try #require(FileManager.default.isReadableFile(atPath: library.path))
+        try bundle.loadAndReturnError()
+    }
+
     @Test func splitChannelsAndBudget() {
         let parts = ["<|channel>", "<channel|>", "thou", "ght\n", "evidence", "answer"]
         func decode(_ ids: [Int]) -> String { ids.map { parts[$0] }.joined() }
@@ -63,11 +71,7 @@ struct GemmaComponentTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_GEMMA_WEIGHTS"] != nil))
     func realGeneration() async throws {
-        let bundle = Bundle(for: GemmaBundle.self)
-        let library = try #require(bundle.resourceURL?.appendingPathComponent(
-            "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"))
-        try #require(FileManager.default.isReadableFile(atPath: library.path))
-        try bundle.loadAndReturnError()
+        try Self.loadTestLibrary()
         let env = ProcessInfo.processInfo.environment
         let source = URL(fileURLWithPath: try #require(env["D_TEST_GEMMA_WEIGHTS"]), isDirectory: true)
         let dest = URL(fileURLWithPath: try #require(env["D_TEST_GEMMA_OUTPUT"]), isDirectory: true)

@@ -37,7 +37,9 @@
 | gm-rewrite2 原题原种子，开思考 | 2048 / 636 | 162.03 | 7088282853 | 106 正常结束，正文为 We’d love for you to join us at the observatory this Saturday evening. |
 | gm-look 图文 | 512 / 27 | 129.99 | 7625479809 | 106 正常结束。原图 Vendor/flux2-swift/examples/klein4b_i2i_cat.jpg，核对灰猫、黑墨镜与背景 |
 
-没有调整用户默认值。尚缺小尺寸参考数值对照和隔离签名应用全链验证，保持未供应。
+没有调整用户默认值。隔离签名应用全链验证仍缺，保持未供应。
+
+小尺寸文字对照使用 transformers 6368664fd8ed7853c222ca878bb3210842a905a2 的 modeling_gemma4_unified.py。先用 Engines/mlx.vlm.gemma4/Reference/text.py 校验源摘要并生成参考值，再将 D_GEMMA_REFERENCE 指向 tiny.json，执行 GemmaNumericalTests。固定种子 42，两层 FP32、比例旋转频率与掩码由脚本构造。gm-num1 的测试宿主没有加载 Metal 库，复用同引擎已有测试的加载入口后，gm-num2 实测 6 个输入位置及第 7 至 10 个位置的增量 logits 最大绝对差依次为 1.751e−7、2.384e−7、1.118e−7、2.086e−7、2.831e−7，均满足预设绝对和相对容差各 1e−5。包括越过 8 个位置的滑窗。未验证跨层共享、量化误差或视觉算子的一致性。证据 logs/gm-tiny1.log、logs/gm-num2.log、tests/reference-gemma/tiny.json。
 
 ### Magenta RealTime 3 · 离线伴奏
 
