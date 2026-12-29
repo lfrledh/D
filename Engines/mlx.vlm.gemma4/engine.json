@@ -1,0 +1,10 @@
+{
+  "id": "mlx.vlm.gemma4",
+  "developmentOnly": true,
+  "mode": "native",
+  "version": 1,
+  "tasks": [
+    "text.generate"
+  ],
+  "converters": {}
+}

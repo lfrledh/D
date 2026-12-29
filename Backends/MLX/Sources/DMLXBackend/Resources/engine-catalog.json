@@ -109,6 +109,16 @@
     },
     {
       "converters": {},
+      "developmentOnly": true,
+      "id": "mlx.vlm.gemma4",
+      "mode": "native",
+      "tasks": [
+        "text.generate"
+      ],
+      "version": 1
+    },
+    {
+      "converters": {},
       "id": "mlx.vlm.qwen35",
       "mode": "native",
       "tasks": [
@@ -1470,6 +1480,185 @@
       "verification": [
         "D-ARCH-01/S2: signed file list and admission, fixed revision",
         "RELEASE_MODEL_MATRIX.zh-CN.md"
+      ]
+    },
+    {
+      "commandLine": true,
+      "display": {
+        "deviceKey": "modelManagement.catalog.gemma4-12b-it-q4.device",
+        "engineLabel": "mlx.vlm.gemma4",
+        "family": "Gemma 4",
+        "name": "Gemma 4 12B · 4-bit",
+        "parameterCount": 12000000000,
+        "precision": "4-bit",
+        "purposeKey": "modelManagement.catalog.gemma4-12b-it-q4.purpose"
+      },
+      "engine": {
+        "config": {
+          "bits": 4,
+          "groupSize": 64,
+          "layers": 48,
+          "window": 1024
+        },
+        "id": "mlx.vlm.gemma4",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "chat_template.jinja",
+          "sha256": "e61bbfe9a31db79ea1e4e557b046f895ad7899d0",
+          "size": 17466
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "config.json",
+          "sha256": "d70dc3961e79b7bc4f4aef8eb875d67ebd144527",
+          "size": 5415
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "generation_config.json",
+          "sha256": "d09dccf1b9aee197ef72a6e88a1ceff74b842ff3",
+          "size": 260
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "model-00001-of-00002.safetensors",
+          "sha256": "0d58feed0c98a69c07317b4481aeae5ab2785f12a496ea96ab24c4842808de78",
+          "size": 5351756584
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "model-00002-of-00002.safetensors",
+          "sha256": "5b00a1bcb596ce6e827b4cdea6ecf2a0f35bb01306eb87c1ea4b3bcde36c7755",
+          "size": 1389282927
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "model.safetensors.index.json",
+          "sha256": "c50946ccb1c9cbd9c5410164b0e8b7251062ac78",
+          "size": 135329
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "processor_config.json",
+          "sha256": "62a14d5cc4040dc144f6454faa603fc45036a1e0",
+          "size": 868
+        },
+        {
+          "digestAlgorithm": "sha256",
+          "path": "tokenizer.json",
+          "sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+          "size": 32169626
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer_config.json",
+          "sha256": "5c5c5b11eeb9f94ce14c6a7b058745662ae9f68a",
+          "size": 2719
+        }
+      ],
+      "id": "gemma4-12b-it-q4",
+      "memory": {
+        "baseBytes": 6773371194,
+        "globalBytesPerToken": 16384,
+        "slidingBytesPerToken": 327680,
+        "workspaceBytes": 3221225472
+      },
+      "offered": false,
+      "preparation": [],
+      "repository": "mlx-community/gemma-4-12B-it-4bit",
+      "residency": [
+        "full"
+      ],
+      "revision": "73bcf09092aa277861d5a191b989b666f7f32e8f",
+      "tasks": [
+        {
+          "inputs": {
+            "images": {
+              "maximum": 8,
+              "required": false
+            },
+            "messages": {
+              "maximum": 2147483647,
+              "required": false
+            },
+            "prompt": {
+              "required": false
+            }
+          },
+          "output": {
+            "format": "text/plain",
+            "reasoning": true
+          },
+          "parameters": [
+            {
+              "default": 2048,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.model.language.field.maximumPromptTokens",
+              "id": "maximumPromptTokens",
+              "max": 262144,
+              "min": 1,
+              "type": "integer",
+              "unit": "tokens"
+            },
+            {
+              "default": 256,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.model.language.field.maximumOutputTokens",
+              "id": "maximumOutput",
+              "max": 262144,
+              "min": 1,
+              "type": "integer",
+              "unit": "tokens"
+            },
+            {
+              "default": 1,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.model.language.field.temperature",
+              "id": "temperature",
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 0.95,
+              "group": "basic",
+              "helpKey": "workflow.operation.d.model.language.field.topP",
+              "id": "topP",
+              "max": 1,
+              "min": 0,
+              "type": "decimal"
+            },
+            {
+              "default": 64,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.model.language.field.topK",
+              "id": "topK",
+              "max": 262144,
+              "min": 0,
+              "type": "integer"
+            },
+            {
+              "default": false,
+              "group": "advanced",
+              "helpKey": "workflow.operation.d.model.language.field.thinking",
+              "id": "thinking",
+              "type": "boolean"
+            },
+            {
+              "default": 42,
+              "group": "advanced",
+              "helpKey": "chat.requestSection.seed",
+              "id": "seed",
+              "type": "seed"
+            }
+          ],
+          "task": "text.generate"
+        }
+      ],
+      "verification": [
+        "D-MODELS-01. Pinned distribution. Full precision of the supplied 4-bit installation. Acceptance pending."
       ]
     },
     {

@@ -3,6 +3,9 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "workflow.operation.d.model.language.field.topK": "Top K",
+    "modelManagement.catalog.gemma4-12b-it-q4.device": "Apple 芯片 · GPU",
+    "modelManagement.catalog.gemma4-12b-it-q4.purpose": "对话、看图和改写文字",
     "melody.rest": "停顿",
     "melody.removeRest": "移除停顿",
     "melody.pause": "插入停顿",

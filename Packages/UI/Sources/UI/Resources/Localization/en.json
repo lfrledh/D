@@ -3,6 +3,9 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "workflow.operation.d.model.language.field.topK": "Top K",
+    "modelManagement.catalog.gemma4-12b-it-q4.device": "Apple silicon · GPU",
+    "modelManagement.catalog.gemma4-12b-it-q4.purpose": "Chat, discuss images, and rewrite text",
     "melody.rest": "Rest",
     "melody.removeRest": "Remove Rest",
     "melody.pause": "Add Rest",

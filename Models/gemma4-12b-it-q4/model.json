@@ -1,0 +1,179 @@
+{
+  "id": "gemma4-12b-it-q4",
+  "repository": "mlx-community/gemma-4-12B-it-4bit",
+  "revision": "73bcf09092aa277861d5a191b989b666f7f32e8f",
+  "files": [
+    {
+      "path": "chat_template.jinja",
+      "size": 17466,
+      "sha256": "e61bbfe9a31db79ea1e4e557b046f895ad7899d0",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "config.json",
+      "size": 5415,
+      "sha256": "d70dc3961e79b7bc4f4aef8eb875d67ebd144527",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "generation_config.json",
+      "size": 260,
+      "sha256": "d09dccf1b9aee197ef72a6e88a1ceff74b842ff3",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "model-00001-of-00002.safetensors",
+      "size": 5351756584,
+      "sha256": "0d58feed0c98a69c07317b4481aeae5ab2785f12a496ea96ab24c4842808de78",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model-00002-of-00002.safetensors",
+      "size": 1389282927,
+      "sha256": "5b00a1bcb596ce6e827b4cdea6ecf2a0f35bb01306eb87c1ea4b3bcde36c7755",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "size": 135329,
+      "sha256": "c50946ccb1c9cbd9c5410164b0e8b7251062ac78",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "processor_config.json",
+      "size": 868,
+      "sha256": "62a14d5cc4040dc144f6454faa603fc45036a1e0",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 32169626,
+      "sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+      "digestAlgorithm": "sha256"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 2719,
+      "sha256": "5c5c5b11eeb9f94ce14c6a7b058745662ae9f68a",
+      "digestAlgorithm": "gitBlobSHA1"
+    }
+  ],
+  "display": {
+    "family": "Gemma 4",
+    "name": "Gemma 4 12B · 4-bit",
+    "precision": "4-bit",
+    "engineLabel": "mlx.vlm.gemma4",
+    "purposeKey": "modelManagement.catalog.gemma4-12b-it-q4.purpose",
+    "deviceKey": "modelManagement.catalog.gemma4-12b-it-q4.device",
+    "parameterCount": 12000000000
+  },
+  "engine": {
+    "id": "mlx.vlm.gemma4",
+    "minVersion": 1,
+    "config": {
+      "groupSize": 64,
+      "bits": 4,
+      "layers": 48,
+      "window": 1024
+    }
+  },
+  "tasks": [
+    {
+      "task": "text.generate",
+      "inputs": {
+        "prompt": {
+          "required": false
+        },
+        "messages": {
+          "required": false,
+          "maximum": 2147483647
+        },
+        "images": {
+          "required": false,
+          "maximum": 8
+        }
+      },
+      "output": {
+        "format": "text/plain",
+        "reasoning": true
+      },
+      "parameters": [
+        {
+          "id": "maximumPromptTokens",
+          "type": "integer",
+          "default": 2048,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.language.field.maximumPromptTokens",
+          "min": 1,
+          "max": 262144,
+          "unit": "tokens"
+        },
+        {
+          "id": "maximumOutput",
+          "type": "integer",
+          "default": 256,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.maximumOutputTokens",
+          "min": 1,
+          "max": 262144,
+          "unit": "tokens"
+        },
+        {
+          "id": "temperature",
+          "type": "decimal",
+          "default": 1,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.temperature",
+          "min": 0
+        },
+        {
+          "id": "topP",
+          "type": "decimal",
+          "default": 0.95,
+          "group": "basic",
+          "helpKey": "workflow.operation.d.model.language.field.topP",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "topK",
+          "type": "integer",
+          "default": 64,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.language.field.topK",
+          "min": 0,
+          "max": 262144
+        },
+        {
+          "id": "thinking",
+          "type": "boolean",
+          "default": false,
+          "group": "advanced",
+          "helpKey": "workflow.operation.d.model.language.field.thinking"
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "advanced",
+          "helpKey": "chat.requestSection.seed"
+        }
+      ]
+    }
+  ],
+  "residency": [
+    "full"
+  ],
+  "memory": {
+    "baseBytes": 6773371194,
+    "workspaceBytes": 3221225472,
+    "slidingBytesPerToken": 327680,
+    "globalBytesPerToken": 16384
+  },
+  "preparation": [],
+  "offered": false,
+  "verification": [
+    "D-MODELS-01. Pinned distribution. Full precision of the supplied 4-bit installation. Acceptance pending."
+  ],
+  "commandLine": true
+}

@@ -18,3 +18,10 @@
 | mlx-community/Qwen4-35B-A3B-4bit | 8f55c0174eea7d6ee46ccaefdc1b59b219800209 | 10 | 24154447 | 5c8068d9764f6adee881eaf76e8f44d8fa3566f31193a05ce7622f71f851d745 |
 
 证据根 D-REL-01/run-20261229-arch-tail/downloads。download-final.json 摘要 f5352d57a592dc0ff9b74578090d2299b0ed4b191a4b5c57b0760f4151cbd82f。逐文件校验及固定修订见 plan-v2.json、receipts.jsonl、source-manifests，许可原文位置见 source-licenses-v2.json，张量形状、偏移和分片索引见 tensor-final.json，已有视频文件见 wan-local.jsonl。Qwen Image 2.1 使用官方 Turbo 版。没有把其他精度或普通版当作本次输入。
+
+## 扩展线实跑与反例 · 12 月 29 日
+
+- Z-Image-Turbo 在 5f8a2810 用固定夹具核分层选择、数值及坏请求。第一次合成夹具把共享词表写成不共享，按所选分片索引修正输入后通过，参考值与容差未动。日志 z-small1、z-small4。
+- 首次真实运行 cd95ddf8，512×512、9 步、seed 42。约 13 分钟时测试子进程 physical footprint 31.5 GiB，峰值 32.6 GiB，普通堆分配 30.7 GiB。只终止该子进程，未获得图片。见 z-run1、z-run1-memory。相同独立任务用 384 MiB 输入核摘要，逐块 FileHandle 峰值 408191744 B，改为循环使用同一缓冲区后 3080672 B，两个 SHA-256 均为 3201548f7070f0ae5adf2c869b15df99b5f85ca51feda443c1597c130976619a。见 digest-probe1。cd500beb 统一文件核验，保留校验中取消、身份和尾段检查。这个微测未证明真实执行峰值已达标。
+- 384e9f73 抽取图文快照。增加 Gemma 4 12B 4-bit 独立 MLX 适配器，按原模板、抑制项和三种结束标记解析。常驻执行，未提供分层路径，尚不对用户开放。gm-sm1 报可选字段无默认值，改为声明明示默认，gm-sm3 三组 26、5、3（两条真实任务按条件跳过）。小规模数值、实权重质量和普通 App 另验。
+- 先前下载清单外补齐同一 d432ee58 的逐帧编码器与初态，新增 106135848 B。两文件名、SHA-256 在 logs/mrt-steps.log 和 downloads/receipts.jsonl。此前清单的 11 件仍是下载当次快照。未执行仓库附带的脚本。
