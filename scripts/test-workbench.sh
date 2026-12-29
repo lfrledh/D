@@ -69,7 +69,11 @@ LOG="$DEVELOPMENT_ROOT/Logs/workbench-package-tests.log"
 LOGS=("$LOG")
 SELECTION=("$@")
 # Window tests need an active app, so the UI bundle runs in the foreground host below.
-[ $# -gt 0 ] || SELECTION=(--skip '^UITests\.')
+# These suites synchronously hold Vision, media encoders or backup checkpoints
+# while another task has to run to release them. Don't exhaust the cooperative
+# pool with unrelated work. Keep the deadlines and parallel progress tests.
+EXCLUSIVE='^DWorkbenchTests\.(ProjectBackupTests|DocumentTextExtractorTests|VideoMediaInspectorTests|CreativeResolutionTests|CreativeVideoTests|VideoProjectStoreTests|VideoProjectSessionTests|VideoAVMediaInspectorTests|WorkflowExternalVideoServicesTests)(/|$)'
+[ $# -gt 0 ] || SELECTION=(--skip "^UITests\.|$EXCLUSIVE")
 status=0
 swift build --build-tests --package-path "$PROJECT_ROOT/Packages/UI" --scratch-path "$WORKBENCH_CACHE" \
   --force-resolved-versions --skip-update
@@ -80,6 +84,20 @@ if [ "$status" -ne 0 ] && ! grep -qE "^✘ Test |^Test Case .* failed" "$LOG"; t
 fi
 
 if [ $# -eq 0 ]; then
+  ISOLATED="$DEVELOPMENT_ROOT/Logs/workbench-media-backup-tests.log"
+  LOGS+=("$ISOLATED")
+  isolated_status=0
+  swift test --package-path "$PROJECT_ROOT/Packages/UI" --scratch-path "$WORKBENCH_CACHE" \
+    --force-resolved-versions --skip-update --skip-build --no-parallel --filter "$EXCLUSIVE" \
+    2>&1 | tee "$ISOLATED" || isolated_status=$?
+  if [ "$isolated_status" -ne 0 ] && ! grep -qE "^✘ Test |^Test Case .* failed" "$ISOLATED"; then
+    fail "swift test 以 $isolated_status 结束，没有对应的失败记录。日志：$ISOLATED"
+  fi
+  for method in cancellationForwardsToDetachedCopy rotatedRasterPDFKeepsHorizontalWord validSoftwareH264PreservesFractionalRateBytesAndInput; do
+    grep -Fq "◇ Test $method(" "$ISOLATED" || fail "缺少测试 $method"
+    if grep -Fq "◇ Test $method(" "$LOG"; then fail "重复执行 $method"; fi
+  done
+  grep -Fq '◇ Test quickAndServiceShareLiveEventsAcrossPollsAndAttempts(' "$LOG" || fail "缺少进度测试"
   BIN="$(swift build --show-bin-path --package-path "$PROJECT_ROOT/Packages/UI" --scratch-path "$WORKBENCH_CACHE" 2>/dev/null)"
   bash "$PROJECT_ROOT/scripts/tests/test-declared-workbench.sh" "$BIN" "$D_TEST_TEMP_DIR" "$D_GLASS_EVIDENCE_DIR"
   HOST="$D_TEST_TEMP_DIR/foreground-host/D-Tests.app/Contents/MacOS/host"

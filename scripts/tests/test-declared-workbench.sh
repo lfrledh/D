@@ -3,15 +3,27 @@
 set -euo pipefail
 bin="$1"
 temp="$2"
-for object in "$bin/DRuntime.o" "$bin/libDWorkbench.a"; do
-    if [[ ! -f "$object" || "$bin/DInference.o" -nt "$object" ]]; then
+root="$(mktemp -d "$temp/declared.XXXXXXXX")"
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/home" "$root/files" "$root/modules"
+# SwiftPM can revalidate the module without rewriting an unchanged object.
+# Never link a stale runtime to the probe. Build a matching module and object
+# together outside SwiftPM's shared cache if timestamps disagree.
+runtime="$bin/DRuntime.o"
+if [[ -f "$bin/DInference.o" && "$bin/DInference.o" -nt "$runtime" ]]; then
+    sources="$(cd "$(dirname "$0")/../../Sources/DRuntime" && pwd)"
+    runtime="$root/modules/DRuntime.o"
+    swiftc -swift-version 6 -parse-as-library -DDEBUG -DSWIFT_PACKAGE -enable-testing \
+        -module-name DRuntime -I "$bin" -whole-module-optimization \
+        -emit-module -emit-module-path "$root/modules/DRuntime.swiftmodule" \
+        -emit-object "$sources"/*.swift -o "$runtime"
+fi
+for object in "$runtime" "$bin/libDWorkbench.a"; do
+    if [[ ! -f "$bin/DInference.o" || ! -f "$object" || "$bin/DInference.o" -nt "$object" ]]; then
         echo "Build the matching DRuntime and DWorkbench test targets before running this probe." >&2
         exit 1
     fi
 done
-root="$(mktemp -d "$temp/declared.XXXXXXXX")"
-trap 'rm -rf -- "$root"' EXIT
-mkdir -p "$root/home" "$root/files"
 cp -R "$bin/UI_DWorkbench.bundle" "$bin/DPlatform_DLanguageResources.bundle" "$root/"
 python3 -B - "$root" <<'PY'
 import hashlib, json, pathlib, sys, uuid
@@ -54,8 +66,8 @@ index = root / "UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.js
 assert index.is_file() and index.resolve().is_relative_to(root.resolve())
 index.write_text(json.dumps(dict(engines=engines,models=rows)))
 PY
-swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$bin" -F "$bin" \
-    "$(dirname "$0")/declared-workbench.swift" "$bin/libDWorkbench.a" "$bin/DRuntime.o" \
+swiftc -swift-version 6 -parse-as-library -DDEBUG -I "$root/modules" -I "$bin" -F "$bin" \
+    "$(dirname "$0")/declared-workbench.swift" "$bin/libDWorkbench.a" "$runtime" \
     -lz -lc++ -Xlinker -dead_strip -o "$root/Probe"
 for mode in create reopen; do
     HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Probe" "$root" "$3" "$mode"
