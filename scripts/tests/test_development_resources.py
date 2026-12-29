@@ -27,7 +27,8 @@ CONTRACTS = {
     "AudioEngine.dengine": (
         "d-audio-engine", "provider/d_audio_backend.py", "vendor",
         ("python/bin/python3", "provider/d_audio_backend.py", "provider/d_audio_access.py",
-         "provider/d_audio_contract.py", "model-manifests/sm-music.json", "provider/d_audio_sa3.py"),
+         "provider/d_audio_contract.py", "model-manifests/sm-music.json", "model-manifests/sm-sfx.json",
+         "model-manifests/medium.json", "provider/d_audio_sa3.py"),
     ),
     "MRT2MusicEngine.dengine": (
         "d-mrt2-music-engine", "provider/d_audio_mrt2_backend.py", "vendor",
@@ -794,8 +795,10 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertEqual(settings["Release"]["ARCHS"], "arm64")
         self.assertNotIn("ARCHS", settings["Debug"])
         self.assertNotIn("INFOPLIST_KEY_NSHumanReadableCopyright", settings["Release"])
+        identity = self.build._identity_settings(REPOSITORY, "preview")
         with patch.object(subprocess, "check_output", return_value="1798156800"):
-            info = self.build._prepared_info(REPOSITORY / "D/Info.plist", "a" * 40, "b" * 40)
+            info = self.build._prepared_info(REPOSITORY / "D/Info.plist", "a" * 40, "b" * 40,
+                                             settings=identity)
         self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.graphics-design")
         self.assertEqual(info["NSHumanReadableCopyright"], "© 2026 D")
         self.assertNotIn("ITSAppUsesNonExemptEncryption", info)
