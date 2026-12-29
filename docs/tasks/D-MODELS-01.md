@@ -27,13 +27,13 @@
 |---|---|---|---|
 | Z-Image-Turbo | 分层小样 z-small5/6，z-run1-memory 在核对完整输入时停止 | — | 通用模型声明及图像参考。修正读取缓冲后须重验整图和内存，尚无可验成品 |
 | ZONOS3-Mini | 内置音色、缓存及宿主逐字节对照，tests/zonos3/zo-host-live1 | 8.862 / .683 / .748，最高 1.955 | 共用签名进程、目录授权、声明与语言。英语多读、中文尾音仍需核验 |
-| Kandinsky ImageSR Flash | k32-input，真实卷积投影和异常输入 | — | 限隔离实验。未接通整图放大及与系统同一任务的选择 |
-| Unlimited-SVG | s32-project、svg-s33b，部分真实投影 | — | 限隔离实验。缺完整推理和通用矢量资产、清理、导出 |
+| Kandinsky ImageSR Flash | kand40-real，真实首级残差组和下采样 | — | 限隔离实验。未接通整图放大及与系统同一任务的选择 |
+| Unlimited-SVG | svg41-real，整幅分块投影与位置插值 | — | 限隔离实验。缺完整推理和通用矢量资产、清理、导出 |
 | Magenta RealTime 3 | 三个声部，tests/magenta/mrt-real1/N-result.wav | 9.273 / 6.306 / 7.117，最高 2.806 | 共用音频条件请求、签名进程、私有输入清理。仍须完整应用播放和复开 |
 | Gemma 4 12B 4-bit | tests/{gm-real1,gm-rewrite2,gm-look}/result.json | 122.97 / 162.03 / 129.99，最高 7.625 | 共用图文消息、聊天配置与试验投影。原 512 上限改写失败，保留受控对照 |
 | Wan2.2 TI2V 5B | wan38-text 真实双提示词与完整 30 层单步，wan41-vae3 全部解码层和时序缓存 | — | 隔离实验。还没有完整去噪、成片和普通界面 |
-| MOSS-Image-SFT | m32-grid 时间格点与积分 | — | 隔离实验。整塔分层读取与完整图像推理未接入 |
-| Qwen-Image 2.1 Turbo | q32-clock，真实分片头、时间表和步进 | — | 隔离实验。完整编码、带参考图执行仍缺 |
+| MOSS-Image-SFT | m32-grid 与 moss40-real 真实视觉投影 | — | 隔离实验。整塔分层读取与完整图像推理未接入 |
+| Qwen-Image 2.1 Turbo | q32-clock 与 qimage40-real 真实图像输入投影 | — | 隔离实验。完整编码、带参考图执行仍缺 |
 | ACE Music V1 Flash | a32-verify，注入及重复层映射 | — | 隔离实验。缺三组件完整串联与通用署名链接 |
 | Qwen4-35B-A3B 4-bit | 依任务第 2 节只做小模型及估算，见下文 | 不要求 | 隔离实验。没有下载完整权重或改变供应 |
 
@@ -42,6 +42,19 @@
 - 仅扩展线 Engines/mlx.video.wan21/Comparisons/TI2V。复用既有 2.1 卷积、注意力与残差层；2.2 保持上采样通道，逐段解码，完整执行后才替换 32 个缓存。未改 2.1 发布实现、权重或供应。
 - 固定 Wan-Video/Wan2.2 42bf4cfaa384bc21833865abc2f9e6c0e67233dc（Apache-2.0），wan/modules/vae2_2.py 原摘要 eab5ce4aa1ce03af2978f2a8e8364c419f5fbb8535d265ac86b0b02ddcf0c1f6；仅把加载改为 weights_only 和 mmap，摘要与引入前校验见 compare_vae.py。来源与补丁记录在证据根 tests/wan22ref.gYRRqq/wan22/PROVENANCE.json。使用该参考目录的父目录 tests/wan22ref.gYRRqq 为 D_WAN22_REFERENCE，Python 3.12 -IB 执行 compare_vae.py，唯一参数是已核对原始 Wan2.2_VAE.pth，SHA-256 为 20eb789667fa5e60e7516bf509512f6cb61f01b0aa0695eadaea930c13892b36。参考实现、模型均不随包。
 - CPU FP32，种子 42，潜变量 48×5×2×4 → 17 帧 32×64，时间切片 1+4+4+4+4，检查 108 份解码参数和各段缓存。logs/wan41-vae1、2、3（.log）分别为首次对照、截短单槽仍被接收的反例、修正后复验。像素最大绝对误差 9.18e-6，158 份缓存最大 1.183e-4，另外两个首段位置为占位标记。绝对及相对容差各 3e-4。错位、错精度、非有限、错误时间状态及取消后无污染重试通过。第三次热读的对照脚本总长 5.90 秒，MLX 峰值 2,504,985,916 字节，含 Torch 的进程 RSS 峰值 5,662,244,864 字节。未测整条视频的质量与峰值。
+
+### S41 · 四个独立组件
+
+仅测计算和数据布局，未提供新的成品模型。没有改公共代码，未运行模型仓附带程序。证据相对 D-REL-01/run-20261229-arch-tail。耗时为对照脚本整体，包括装入和双方计算。内存分别给进程峰值 RSS 和 MLX 峰值，十进制 MB。
+
+| 对象 | 可复核脚本及 logs/*.log | 实际范围 | 秒；RSS / MLX |
+|---|---|---|---|
+| MOSS | tests/learned40.py moss，moss40-real | video_embedder 有偏置，128 → 3072。最大相对 L2 为 2.23e-5，单通道最大 5.89e-4 | 1.26；456 / 26.1 |
+| Qwen-Image | 同脚本 qwen，qimage40-real | img_in 无偏置，64 → 4096。最大相对 L2 为 6.21e-6，单通道最大 5.66e-4 | 0.82；527 / 34.2 |
+| Kandinsky | tests/down40.py，kand40-real | 实际 VAE 首层、两个残差块、首次向右下补边再降采样。横、竖、奇数边，最大绝对偏差 6.30e-5。错边、错布局均分辨。仅 FP32 计算对照 | 2.37；273 / 20.1 |
+| Unlimited-SVG | tests/svg40.py，svg40-real、svg41-real | 初次缺 PIL，改用现有运行环境 Pillow 12.3.0。三种宽高比例各 16,384 个 patch，对独立 FP64 卷积最大绝对误差 3.02e-14。64 → 128 网格位置插值后 12,582,912 个 BF16 值一致。未把自选垫色和缩放当成上游输入认证 | 3.66；873 / 未采 |
+
+前两项按已核分片头、张量区间、类型、摘要只读。单位阵及种子 42、902、1719，MLX 按 63 行做 FP32 累加后回 BF16，对照 Torch BF16 和 FP64 后回 BF16；整图文推理、分词、编码器、正式速度或品质均未测。保留错误通道、错精度、空输入和单通道误差反例。
 
 ## 扩展线实跑与反例 · 12 月 29 日
 
