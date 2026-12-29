@@ -1,5 +1,4 @@
 #if DEBUG
-import CryptoKit
 import DCore
 import DInference
 import DMLXBackend
@@ -75,31 +74,6 @@ public actor TurboEngine: ModelEngine {
                 .init(method: .layered, version: 1, resources: .init(peakBytes: largest + 8_589_934_592))]
     }
 
-    private func verify(_ file: EngineDeclaration.File, in model: URL) throws {
-        let (fd, identity) = try AudioFileSystem.openRegularFile(model.appendingPathComponent(file.path), label: file.path)
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        guard identity.size == file.size else { throw Self.changed }
-        func check<H: HashFunction>(_ initial: H) throws {
-            var hash = initial
-            var count: UInt64 = 0
-            while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty {
-                try Task.checkCancellation()
-                count += UInt64(data.count)
-                guard count <= file.size else { throw Self.changed }
-                hash.update(data: data)
-            }
-            guard count == file.size, DChecksum.hex(hash.finalize()) == file.sha256 else { throw Self.changed }
-        }
-        if file.digestAlgorithm == .gitBlobSHA1 {
-            var hash = Insecure.SHA1()
-            hash.update(data: Data("blob \(file.size)\0".utf8))
-            try check(hash)
-        } else {
-            try check(SHA256())
-        }
-    }
-
     private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet, layered: Bool) throws -> Data {
         let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16, layered: layered).1
         if layered { Memory.clearCache() }
@@ -158,7 +132,7 @@ public actor TurboEngine: ModelEngine {
             Stream.cpu.synchronize()
             Memory.cacheLimit = originalLimit
         }
-        for file in spec.files { try verify(file, in: job.model.directory) }
+        for file in spec.files { try EngineFileVerifier.verify(file, in: job.model.directory) }
         guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
         let files = try Flux2FileSet(paths: Set(spec.files.map(\.path)))
         let data = try generate(settings, at: job.model.directory, files: files, layered: job.invocation.method == .layered)
