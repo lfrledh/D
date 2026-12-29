@@ -306,7 +306,7 @@ extension WorkflowWorkspacePresentationTests {
             let choice = try #require(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity))
             let definition = try #require(f.controller.registry.operation(operation)?.definition)
             #expect(WorkbenchModelCard.selectedName(definition: definition, modelID: identity,
-                choices: [], language: nil) == (SharedLibraryProjection.descriptor(for: choice).map { ModelNodeUILocalization.display($0, language: nil).title } ?? choice.displayName))
+                choices: [], language: nil) == (ModelDescriptors.descriptor(for: choice).map { ModelNodeUILocalization.display($0, language: nil).title } ?? choice.displayName))
             #expect(WorkbenchModelCard.selectedName(definition: definition, modelID: identity + "unknown",
                 choices: [], language: nil) == nil)
             let noModel = try #require(f.controller.registry.operation("d.text.input")?.definition)

@@ -130,7 +130,7 @@ struct LowMemoryDecisionPanel: View {
         case .videoGeneration: kind = .video
         case .audioPitchAnalysis: kind = .pitch
         }
-        return SharedLibraryProjection.descriptor(for: .init(id: kind.rawValue + ":" + revision,
+        return ModelDescriptors.descriptor(for: .init(id: kind.rawValue + ":" + revision,
             kind: kind, displayName: ""))
     }
     var body: some View {

@@ -5,7 +5,6 @@ import Foundation
     func publishTransform(_ context: WorkflowExecutionContext, parents: [WorkflowAssetReference],
                           perform: () async throws -> TransformedMedia) async throws -> WorkflowAssetReference
 }
-extension WorkflowServices: WorkflowMediaPublishing {}
 
 extension CreativeOperations {
     static func upscale(video: Bool) -> WorkflowOperation {

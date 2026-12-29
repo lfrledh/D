@@ -131,12 +131,6 @@ import Foundation
     private var legacyReferences = [String: [ModelReference]]()
     private let installationBookmark: @MainActor (String) -> ModelID?
     private var pending: [UUID: Publication] = [:]
-    struct PendingChatPublication: Sendable, Equatable {
-        let stepID: UUID
-        let requestID: UUID
-        let assetID: UUID
-        let sha256: String
-    }
 
     /// Read only the original encoded publication. Re-encoding a response can
     /// change its digest. A staged file alone is not proof of publication.

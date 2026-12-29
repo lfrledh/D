@@ -3,7 +3,6 @@ import DInference
 import DWorkbench
 import SwiftUI
 
-
 /// Report inventory facts without granting permission to run. A stale explicit
 /// installation must never be replaced by a different file with the same profile.
 @MainActor
@@ -29,14 +28,6 @@ struct PickerModelFacts {
     let downloading: Int?
     let notDownloaded: Bool
 
-    static func noLocalFiles(catalogID: String?, inventory: ModelLibrarySnapshot?) -> Bool {
-        guard let catalogID, let inventory,
-              inventory.rootURL == nil || inventory.connectedRootID != nil else { return false }
-        // A lost grant, a partial download and an offline original still have records.
-        return !inventory.records.contains { $0.catalogID == catalogID }
-            && !inventory.resources.contains { $0.record.catalogID == catalogID && $0.control.fileState != .deleted }
-            && !inventory.downloads.contains { $0.catalogID == catalogID && $0.state.isActive }
-    }
     let installed: Bool
     let hasFiles: Bool
     var viewOnly: Bool { rank == 3 || downloading != nil }
@@ -72,7 +63,7 @@ struct PickerModelFacts {
         estimate = catalog?.imageProfile?.estimatedPeakBytes ?? (catalog?.workflowProfileID == WorkflowModelRoutes.fluxDev
             ? try? ImageExecutionCapability.flux2Dev.estimatedPeakBytes(width: 512, height: 512) : nil)
         installed = entry.item.readiness == .available
-        notDownloaded = !files && !installed && Self.noLocalFiles(catalogID: catalog?.id, inventory: inventory)
+        notDownloaded = !files && !installed && ModelLibraryModel.noLocalFiles(catalogID: catalog?.id, inventory: inventory)
         hasFiles = files
         downloading = progress
     }

@@ -3908,7 +3908,6 @@
     "consistency.help.WORKSPACE-RESOURCE-DATA.name": "Data resources",
     "consistency.help.WORKSPACE-RESOURCE-DATA.purpose": "Browse this content type while retaining this tab’s query and reading position. Viewing does not adopt or run anything.",
     "consistency.help.WORKSPACE-RESOURCE-DATA.object": "Assets in the current workspace",
-    "workspace.resolvedAtSubmit": "Resolve upstream input at submission",
     "workspace.modelNameUnrecorded": "Model name not recorded",
     "workflow.language.tools.purpose": "Purpose in one sentence (required)",
     "workflow.language.tools.detail": "Description (optional)",

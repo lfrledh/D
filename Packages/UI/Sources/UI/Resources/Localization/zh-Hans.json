@@ -3908,7 +3908,6 @@
     "consistency.help.WORKSPACE-RESOURCE-DATA.name": "数据资产",
     "consistency.help.WORKSPACE-RESOURCE-DATA.purpose": "按此类型查看资产，保留这个标签页的检索与阅读位置；不自动采用或运行。",
     "consistency.help.WORKSPACE-RESOURCE-DATA.object": "当前工作区的资产",
-    "workspace.resolvedAtSubmit": "提交时解析上游输入",
     "workspace.modelNameUnrecorded": "模型名称未记录",
     "workflow.language.tools.purpose": "一句话说明用途（必填）",
     "workflow.language.tools.detail": "详细说明（可选）",

@@ -2,10 +2,6 @@ import DWorkbench
 import Foundation
 import SwiftUI
 
-@MainActor func workspaceText(_ language: UILanguageStore?, _ key: String, _ zh: String = "", _ en: String = "") -> String {
-    metadataText(language, "workspace." + key, zh, en)
-}
-
 public enum WorkflowResourceCategory: String, CaseIterable, Hashable, Sendable {
     case all, image, video, text, audio, data
     static let libraryOrder: [Self] = [.all, .image, .text, .audio, .video, .data]

@@ -82,13 +82,13 @@ extension ProjectStore {
         try commitWorkflow(archive, assets: manifest.assets)
         return value
     }
-    public func quickCollectionReceipts() throws -> [WorkflowController.CollectionReceipt] {
+    public func quickCollectionReceipts() throws -> [WorkflowCollection.CollectionReceipt] {
         let archive = try editableWorkflow()
         guard let collection = archive.assetCollection else { return [] }
         return (archive.quickCollections ?? []).reversed().compactMap { $0.receipt(in: manifest, collection: collection) }
     }
 
-    func quickCollectionReceipt(_ target: WorkflowController.CollectionTarget) throws -> WorkflowController.CollectionReceipt? {
+    func quickCollectionReceipt(_ target: WorkflowCollection.CollectionTarget) throws -> WorkflowCollection.CollectionReceipt? {
         let archive = try editableWorkflow()
         guard let collection = archive.assetCollection,
               let record = archive.quickCollections?.first(where: { $0.target == target }) else { return nil }
@@ -124,7 +124,7 @@ extension ProjectStore {
 
     /// No access to the source project. Check the full local dependency closure,
     /// including each file digest, before finishing a retained operation.
-    func retainedCollectionDestination(_ target: WorkflowController.CollectionTarget) throws -> WorkflowAssetReference {
+    func retainedCollectionDestination(_ target: WorkflowCollection.CollectionTarget) throws -> WorkflowAssetReference {
         let archive = try editableWorkflow()
         guard target.instanceID == manifest.effectiveInstanceID, target.name == manifest.name,
               let item = archive.quickCollections?.first(where: { $0.target == target }), !item.saved,
@@ -150,7 +150,7 @@ extension ProjectStore {
     }
 
     func setAssetCollection(_ sources: [WorkflowLibrarySource], collected: Bool,
-                            expected: WorkflowAssetCollection, collecting target: WorkflowController.CollectionTarget?) throws -> WorkflowAssetCollection {
+                            expected: WorkflowAssetCollection, collecting target: WorkflowCollection.CollectionTarget?) throws -> WorkflowAssetCollection {
         var archive = try editableWorkflow()
         guard archive.assetCollection == expected else { throw DIssue("Asset library changed before saving.", code: "project.failure.assetLibraryChangedBeforeSave") }
         for source in sources {

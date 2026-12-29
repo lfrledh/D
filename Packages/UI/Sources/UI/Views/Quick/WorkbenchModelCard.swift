@@ -12,7 +12,7 @@ struct WorkbenchModelCard: View {
     static func selectedName(definition: WorkflowOperationDefinition, modelID: String?,
                              choices: [WorkflowModelChoice], language: UILanguageStore?) -> String? {
         guard let choice = selectedChoice(definition: definition, modelID: modelID, choices: choices) else { return nil }
-        return SharedLibraryProjection.descriptor(for: choice).map {
+        return ModelDescriptors.descriptor(for: choice).map {
             ModelNodeUILocalization.display($0, language: language).title
         } ?? ModelNodeUILocalization.choiceName(choice, language: language)
     }
@@ -42,7 +42,7 @@ struct WorkbenchModelCard: View {
     private var choice: WorkflowModelChoice? {
         Self.selectedChoice(definition: definition, modelID: modelID, choices: choices)
     }
-    private var descriptor: ModelNodeDescriptor? { choice.flatMap(SharedLibraryProjection.descriptor(for:)).map { ModelNodeUILocalization.display($0, language: language) } }
+    private var descriptor: ModelNodeDescriptor? { choice.flatMap(ModelDescriptors.descriptor(for:)).map { ModelNodeUILocalization.display($0, language: language) } }
     private var name: String {
         guard definition.modelKind != nil else { return consistencyText(language, "copy.noModelNeeded") }
         return descriptor?.title ?? choice.map { ModelNodeUILocalization.choiceName($0, language: language) }

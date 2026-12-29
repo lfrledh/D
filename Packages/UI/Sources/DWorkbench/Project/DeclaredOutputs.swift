@@ -1,12 +1,6 @@
 import DInference
 import Foundation
 
-extension URL {
-    func reservingOutput(for owner: UUID) -> URL {
-        appendingPathComponent((owner.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)
-    }
-}
-
 extension EngineInvocation {
     var prompt: String? {
         if case let .text(value)? = (inputs["prompt"] ?? inputs["text"])?.first { return value }

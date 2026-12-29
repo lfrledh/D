@@ -1125,10 +1125,10 @@ extension ProjectStore {
     /// Owned by one collection operation across actor suspensions. Pin each new
     /// inode until publication or rollback so an inode number cannot be recycled.
     final class CollectionStaging {
-        fileprivate let target: WorkflowController.CollectionTarget
+        fileprivate let target: WorkflowCollection.CollectionTarget
         fileprivate var assets: [WorkflowPublishedAsset] = []
         fileprivate var files: [(id: UUID, name: String, fd: Int32, identity: AssetFileFingerprint, hash: String)] = []
-        fileprivate init(_ target: WorkflowController.CollectionTarget) { self.target = target }
+        fileprivate init(_ target: WorkflowCollection.CollectionTarget) { self.target = target }
         deinit { for file in files { Darwin.close(file.fd) } }
 
         // A surviving identical file must remain reusable after interruption.
@@ -1165,7 +1165,7 @@ extension ProjectStore {
 
     // Reject conflicting identities anywhere in the dependency closure before
     // writing parent one. The copy pass still checks actual bytes and remapping.
-    private func preflightCollection(_ target: WorkflowController.CollectionTarget, origin: WorkflowArchive) throws {
+    private func preflightCollection(_ target: WorkflowCollection.CollectionTarget, origin: WorkflowArchive) throws {
         let local = try editableWorkflow()
         guard local.assetCollection != nil, target.instanceID == manifest.effectiveInstanceID,
               target.name == manifest.name else {
@@ -1197,7 +1197,7 @@ extension ProjectStore {
     }
 
     func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
-                           forChat: Bool = false, collecting target: WorkflowController.CollectionTarget?) async throws -> WorkflowAssetReference {
+                           forChat: Bool = false, collecting target: WorkflowCollection.CollectionTarget?) async throws -> WorkflowAssetReference {
         if source === self { _ = try workflowData(reference); return reference }
         if let target {
             let origin = await source.snapshot()

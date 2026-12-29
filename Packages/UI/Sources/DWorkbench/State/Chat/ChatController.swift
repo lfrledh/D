@@ -506,13 +506,13 @@ public enum ChatGenerationPhase: String, Sendable {
         fileprivate let plan: ProjectBackupPlan
         public let needsReload: Bool
         fileprivate let detachedSnapshot: ChatSession?
-        fileprivate let pendingAnswer: WorkflowServices.PendingChatPublication?
+        fileprivate let pendingAnswer: PendingChatPublication?
         public var isDetached: Bool { plan.detachedFrom != nil }
         public var independentFiles: Bool { plan.files.contains { $0.relativePath == "Recovery/conversation.json" } }
     }
     private let recoveryOwner = UUID()
 
-    private func recoveryPublication(sessionID: UUID) throws -> WorkflowServices.PendingChatPublication? {
+    private func recoveryPublication(sessionID: UUID) throws -> PendingChatPublication? {
         guard let id = pendingSaveAttemptID else {
             try requirePublishedChatResults()
             return nil

@@ -472,7 +472,7 @@ struct WorkflowNodeCard: View {
         guard let definition, definition.modelKind != nil else { return nil }
         let choice = controller.modelChoices.first { $0.id == modelIdentity && $0.kind == definition.modelKind }
             ?? WorkflowModelRoutes.draftChoice(operationID: node.operationID, modelID: modelIdentity)
-        return choice.flatMap(SharedLibraryProjection.descriptor(for:))
+        return choice.flatMap(ModelDescriptors.descriptor(for:))
     }
 
     private var containerCollapsedSummary: String {

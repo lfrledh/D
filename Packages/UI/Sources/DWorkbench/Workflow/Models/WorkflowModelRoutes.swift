@@ -187,7 +187,7 @@ public enum WorkflowModelRoutes {
         + ((try? TextModelProfiles.registeredVLM()) ?? [])
     static let catalogEntries = (try? ModelCatalog.entries()) ?? []
 
-    static func isArchivedMusicOperation(_ id: String) -> Bool {
+    public static func isArchivedMusicOperation(_ id: String) -> Bool {
         [ace, "d.music.generate"].contains(id)
     }
 }
