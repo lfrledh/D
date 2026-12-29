@@ -4,6 +4,7 @@ import SwiftUI
 
 struct WorkflowMelodyEditor: View {
     @Binding var source: String
+    @State private var open = false
     let language: UILanguageStore?
     private var value: MelodyGrid? {
         try? JSONDecoder().decode(MelodyGrid.self, from: Data(source.utf8))
@@ -27,6 +28,10 @@ struct WorkflowMelodyEditor: View {
             write { grid in
                 guard grid.rows.indices.contains(index) else { return }
                 grid.rows[index][keyPath: key] = text
+                if key == \.pinyin {
+                    grid.rows[index].phonemes = nil
+                    grid.rows[index].vowel = nil
+                }
             }
         })
     }
@@ -34,8 +39,15 @@ struct WorkflowMelodyEditor: View {
     var body: some View {
         if let grid = value {
             VStack(alignment: .leading) {
+                Button(workflowText(language, "melody.edit")) { open = true }
+                    .accessibilityIdentifier("melody-editor")
+                    .workbenchSheet(isPresented: $open, title: workflowText(language, "melody.edit"), size: .browse) {
+                        MelodyPhraseSheet(source: $source, language: language)
+                    }
                 TextField(workflowText(language, "quick.audio.lyrics"),
-                    text: Binding(get: { value?.lyrics ?? "" }, set: { text in write { $0.updateLyrics(text) } }))
+                    text: Binding(get: { value?.draftLyrics ?? value?.lyrics ?? "" }, set: { text in
+                        write { $0.assignLyricsKeepingNotes(text) }
+                    }))
                     .accessibilityIdentifier("melody-lyrics")
                 Text(workflowText(language, "melody.tie")).font(.caption).foregroundStyle(.secondary)
                 pause(0)

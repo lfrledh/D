@@ -148,9 +148,18 @@ import Observation
     public var inputIssueCode: String? { inputValidationIssue?.code }
     public var inputIssueArguments: [String: String] { inputValidationIssue?.arguments ?? [:] }
     public var audioRequiresWorkflow: Bool { draft.map(QuickAudioPresentation.requiresWorkflow) ?? false }
+    public var declaredAudioInputPorts: [WorkflowPortDefinition] {
+        guard category == .audio, let draft, let definition,
+              QuickAudioPresentation.isDeclaredMusic(draft.node.operationID),
+              !audioRequiresWorkflow else { return [] }
+        return definition.inputs.filter { port in
+            guard port.kinds.contains(.audio) || port.assetListKind == .audio else { return false }
+            return draft.inputs[port.id] != nil || !DeclaredFieldRules.hides(port.id, on: draft.node)
+        }
+    }
     private var inputValidationIssue: DIssue? { draft.flatMap { Self.validationIssue($0) ?? QuickAudioPresentation.batchIssue($0) } }
-    public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false) -> DIssue? {
-        WorkflowDraftValidation.issue(draft) { forCanvas ? nil : QuickAudioPresentation.validationIssue(draft) }
+    public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false, replay: Bool = false) -> DIssue? {
+        WorkflowDraftValidation.issue(draft) { forCanvas ? nil : QuickAudioPresentation.validationIssue(draft, replay: replay) }
     }
     public var canStart: Bool {
         allowsSubmission() && isLoaded && !isRunning && !isArchivingDraft && pendingSaveRunID == nil && saveIssue == nil && inputIssue == nil &&
@@ -356,7 +365,7 @@ import Observation
         if saveIssue != nil { return .saveIssue }
         if pendingSaveRunID != nil { return .pendingSave }
         guard allowsSubmission(), isLoaded, !isArchivingDraft else { return .workspaceUnavailable }
-        return Self.validationIssue(run.draft) == nil ? nil : .invalidDraft
+        return Self.validationIssue(run.draft, replay: true) == nil ? nil : .invalidDraft
     }
     public func canRetry(_ run: QuickRunRecord) -> Bool { retryUnavailableReason(run) == nil }
     public func setAttempts(_ count: Int, draftID: String) {
@@ -891,7 +900,7 @@ import Observation
     private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil, originalInstallation: UUID? = nil,
                         originals: [ModelReference] = []) {
         guard !attempts.isEmpty else { return }
-        if let issue = attempts.compactMap({ Self.validationIssue($0) }).first { report(issue); return }
+        if let issue = attempts.compactMap({ Self.validationIssue($0, replay: retryOf != nil) }).first { report(issue); return }
         // Freeze once per explicit batch, before the first asynchronous save.
         // Retry never substitutes the current preference for a missing old ID.
         let firstService = Result { try makeServices() }

@@ -132,6 +132,28 @@ extension DeclaredAudioRoutingTests {
         #expect(ref.kind == .audio)
         #expect(run.steps.last?.inputs["input"]?.asset == ref)
         #expect(run.steps.last?.outputs["output"]?.asset == ref)
+        if route.schema.inputs["prompt"] != nil {
+            var node = render
+            node.parameters["prompt"] = .text("")
+            let draft = QuickDraft(id: route.id + "|" + route.identity, node: node,
+                                   inputs: ["prompt": .data(.text("soft piano"))])
+            #expect(QuickAudioPresentation.requiresWorkflow(draft))
+            let old = QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(),
+                installationID: install.rawValue, status: .failed,
+                outputs: [:], candidates: [], issue: "QA")
+            var state = try await store.quickCreationState()
+            state.runs.append(old)
+            try await store.saveQuickCreationState(state, expectedRevision: state.revision)
+            let quick = QuickGenerationController(store: store) { services }
+            await quick.load()
+            try #require(quick.canRetry(old))
+            quick.retryAttempt(old.id)
+            await quick.cancel()
+            let next = try #require(quick.state.runs.last)
+            #expect(next.retryOf == old.id && next.draft == draft)
+            #expect(next.installationID == install.rawValue)
+            try await quick.prepareForTermination()
+        }
         try await c.close()
         try await store.close()
         let cold = try await ProjectStore.open(at: url)

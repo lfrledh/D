@@ -5,6 +5,13 @@ import Testing
 
 @MainActor
 struct CombinationTests {
+    @Test func narrationUsesSupportedSampleLanguageOnly() {
+        let f = WorkflowFieldDefinition("language", "", .choice(["en", "zh"]), .text("en"))
+        #expect(WorkflowCombination.narrationFields([f], code: "zh") == ["language": .text("zh")])
+        #expect(WorkflowCombination.narrationFields([f], code: "fr").isEmpty)
+        #expect(WorkflowCombination.narrationFields([], code: "zh").isEmpty)
+    }
+
     @Test func templatesKeepOneReachableOutputAndReopenWithoutSelectingModels() async throws {
         let store = try await CreativeWorkflowTests.makeStore()
         let controller = CreativeWorkflowTests.controller(store)
@@ -52,7 +59,7 @@ struct CombinationTests {
             case .subtitles:
                 let def = try #require(controller.registry.definition(for: terminal[0]))
                 #expect(Set(def.outputs.map(\.id)) == ["output", "subtitles"])
-            case .narratedClip: Issue.record("Unrequested template")
+            case .narratedClip, .humming: Issue.record("Unrequested template")
             }
             controller.undo()
             #expect(!controller.graphs.contains { $0.id == graph.id })

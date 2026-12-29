@@ -52,7 +52,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
     private var editable: Bool { enabled && visible && quick.isLoaded && !busy }
     private var category: QuickCategory { quick.category }
     private var ports: [WorkflowPortDefinition] {
-        guard category != .audio else { return [] }
+        if category == .audio { return quick.declaredAudioInputPorts }
         return quick.definition?.inputs.filter { $0.assetListKind != nil || !["task", "prompt", "content"].contains($0.id) } ?? []
     }
 
@@ -148,7 +148,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
     }
 
     private func isCurrent(_ draft: QuickDraft) -> Bool {
-        editable && quick.draft == draft && quick.category != .audio
+        editable && quick.draft == draft && (quick.category != .audio || !quick.declaredAudioInputPorts.isEmpty)
     }
 
     private func portTitle(_ port: WorkflowPortDefinition, _ draft: QuickDraft) -> String {

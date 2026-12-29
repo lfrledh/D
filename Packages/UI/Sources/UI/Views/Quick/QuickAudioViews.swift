@@ -19,7 +19,33 @@ struct QuickAudioSettings: View {
     private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
 
     var body: some View {
-        if let draft = quick.draft, let form = QuickAudioPresentation.form(for: draft), !quick.audioRequiresWorkflow {
+        if let draft = quick.draft, let def = quick.definition,
+           QuickAudioPresentation.isDeclaredMusic(draft.node.operationID), !quick.audioRequiresWorkflow {
+            let node = draft.node
+            let fields = def.fields.filter {
+                !["modelID", "prompt"].contains($0.id) && WorkflowParameterPresentation.isVisible($0, node: node)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(fields) { f in
+                    if DeclaredFieldRules.editsMelody(f.id, operation: node.operationID) ||
+                        DeclaredFieldRules.sampleRate(f.id, operation: node.operationID) != nil {
+                        WorkflowFieldEditor(field: f, operationID: node.operationID, nodeID: node.id,
+                            pendingTextFocus: .constant(nil), timingText: nil,
+                            modelIdentity: node.parameters["modelID"]?.string,
+                            value: WorkflowParameterPresentation.value(f, node: node), readOnly: false,
+                            modelName: nil, onChange: {
+                                guard quick.draft?.id == draft.id, quick.draft?.node.id == node.id else { return }
+                                quick.setParameter(f.id, value: $0, draftID: draft.id)
+                            })
+                            .padding(WorkbenchDesign.Space.contentInset)
+                    } else { parameter(f.id, draft: draft) }
+                    separator
+                }
+                QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts, paintsBlock: false) {
+                    quick.setAttempts($0, draftID: draft.id)
+                }
+            }.id(draft.id)
+        } else if let draft = quick.draft, let form = QuickAudioPresentation.form(for: draft), !quick.audioRequiresWorkflow {
             VStack(alignment: .leading, spacing: 0) {
                 if form == .timedPrompt {
                     let title = audioText(language, "duration")
@@ -196,8 +222,12 @@ struct QuickAudioPromptFields: View {
         if let draft = quick.draft, !quick.audioRequiresWorkflow {
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             VStack(alignment: .leading, spacing: 0) {
-                editor("promptText", label: CommonText.prompt.text(language),
-                    placeholder: audioText(language, "placeholder"), draft: draft)
+                let key = QuickAudioPresentation.isDeclaredMusic(draft.node.operationID) ? "prompt" : "promptText"
+                if quick.definition?.fields.contains(where: { $0.id == key }) == true,
+                   !DeclaredFieldRules.hides(key, on: draft.node) {
+                    editor(key, label: CommonText.prompt.text(language),
+                        placeholder: audioText(language, "placeholder"), draft: draft)
+                }
                 if QuickAudioPresentation.form(for: draft) == .vocalTrack {
                     if draft.node.parameters["vocal"]?.string == "lyrics" {
                         WorkbenchDivider()

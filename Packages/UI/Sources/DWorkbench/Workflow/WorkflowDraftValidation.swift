@@ -20,7 +20,7 @@ enum WorkflowDraftValidation {
         if let issue = extra() { return issue }
         guard (1...8).contains(draft.attempts) else { return DIssue(code: "quick.failure.independentAttemptCountLimit") }
         for field in definition.fields {
-            guard let raw = draft.fieldText[field.id] else { continue }
+            guard let raw = draft.fieldText[field.id], !DeclaredFieldRules.hides(field.id, on: draft.node) else { continue }
             switch field.kind {
             case .integer: if Int(raw) == nil { return DIssue(field.title + "需要整数", code: "quick.failure.fieldNeedsInteger", arguments: ["field": field.id]) }
             case .decimal: if Double(raw)?.isFinite != true { return DIssue(field.title + "需要有效数值", code: "quick.failure.fieldNeedsNumber", arguments: ["field": field.id]) }

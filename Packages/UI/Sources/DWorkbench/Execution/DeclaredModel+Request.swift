@@ -20,7 +20,8 @@ extension DeclaredModel {
                  photos: inout [PreparedVisualInput]) async throws -> InferenceRequest {
         let store = host.store
         try check(binding)
-        let node = context.node
+        var node = context.node
+        var melody: WorkflowNoteSequence?
         var values = [String: [EngineInputValue]]()
         guard Set(context.inputs.keys).isSubset(of: inputs.map(\.id)) else {
             throw InferenceFailure.invalidRequest("Unknown port")
@@ -29,6 +30,22 @@ extension DeclaredModel {
             try Task.checkCancellation()
             let text = port.kinds.contains(.text) ? node.parameters[task == .text ? "task" : port.id]?.string : nil
             if let input = context.inputs[port.id] {
+                if acceptsScoreSources && port.id == "pitch" {
+                    if let ref = input.asset, ref.kind == .pitch {
+                        let result = try PitchResultFile.decode(await store.workflowData(ref))
+                        let notes = try PitchInterpretation(result: result).notes
+                        melody = .init(clock: .seconds, notes: notes.enumerated().map { i, n in
+                            .init(id: String(i), pitch: n.midiNote, start: Double(n.startSample) / 16_000,
+                                  end: Double(n.endSample) / 16_000, velocity: 0.65)
+                        }, duration: Double(result.sampleCount) / 16_000)
+                    } else if let datum = input.datum {
+                        try datum.validate()
+                        let parsed = try WorkflowNoteSequence(datum: datum)
+                        for ref in parsed.sources { try await host.verifyAsset(ref) }
+                        melody = parsed
+                    } else { throw DIssue(code: "melody.unreadable") }
+                    continue
+                }
                 guard text?.isEmpty != false else { throw InferenceFailure.invalidRequest("Multiple text sources") }
                 if port.kinds.contains(.text), case .data(.text(let literal)) = input {
                     try WorkflowDatum.text(literal).validate()
@@ -75,6 +92,15 @@ extension DeclaredModel {
                     }
                 }
             } else if let text, !text.isEmpty { values[port.id] = [.text(text)] }
+        }
+        if acceptsScoreSources, melody != nil || values["lyrics"] != nil {
+            try Task.checkCancellation()
+            var lyrics: String?
+            if let input = values.removeValue(forKey: "lyrics") {
+                guard input.count == 1, case .text(let text) = input[0] else { throw DIssue(code: "melody.unreadable") }
+                lyrics = text
+            }
+            try Self.applyScore(&node, melody: melody, lyrics: lyrics)
         }
         let invocation = try invocation(node, inputs: values, directory: directory)
         return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,

@@ -9,6 +9,8 @@ public struct MelodyGrid: Sendable, Codable, Equatable {
         public var seconds: String
         public var pinyin: String
         public var rest: Bool
+        public var phonemes: [String]?
+        public var vowel: Int?
 
         public init(lyric: String, pitch: String = "C4", seconds: String = "0.5", pinyin: String = "", rest: Bool = false) {
             self.lyric = lyric
@@ -28,15 +30,39 @@ public struct MelodyGrid: Sendable, Codable, Equatable {
     }
 
     public var rows: [Row]
+    public var bpm: Int?
+    public var draftLyrics: String?
     public init(rows: [Row]) { self.rows = rows }
     public var lyrics: String { rows.filter { !$0.rest }.map(\.lyric).joined() }
 
+    /// While a duration or note name is being edited, the timeline may not parse.
+    /// Keep the hand-edited notes and rest positions even for an incomplete line.
+    public mutating func assignLyricsKeepingNotes(_ text: String) {
+        guard rows.contains(where: { !$0.rest }) else {
+            updateLyrics(text.filter { $0 == "-" || (!$0.isWhitespace && !$0.isPunctuation) })
+            draftLyrics = text
+            return
+        }
+        draftLyrics = text
+        var letters = text.filter { $0 == "-" || (!$0.isWhitespace && !$0.isPunctuation) }.makeIterator()
+        for i in rows.indices where !rows[i].rest {
+            let value = letters.next().map { String($0) } ?? ""
+            if rows[i].lyric != value {
+                rows[i].lyric = value
+                rows[i].pinyin = ""
+                rows[i].phonemes = nil
+                rows[i].vowel = nil
+            }
+        }
+    }
+
     public mutating func updateLyrics(_ text: String) {
+        draftLyrics = nil
         var characters = text.makeIterator(), next: [Row] = []
         for var row in rows {
             if row.rest { next.append(row); continue }
             guard let c = characters.next() else { continue }
-            if row.lyric != String(c) { row.lyric = String(c); row.pinyin = "" }
+            if row.lyric != String(c) { row.lyric = String(c); row.pinyin = ""; row.phonemes = nil; row.vowel = nil }
             next.append(row)
         }
         var tail = next.endIndex

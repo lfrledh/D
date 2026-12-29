@@ -5,6 +5,41 @@ import Testing
 
 @Suite("Inline melody and offline installation")
 struct WorkflowScoreTests {
+    @Test @MainActor func scoreInputsStayLocalToInvocation() throws {
+        let route = try #require(DeclaredModel.routes.first(where: { $0.acceptsScoreSources && $0.model.offered }))
+        let definition = try #require(WorkflowRegistry.standard.operation(route.id)?.definition)
+        #expect(definition.inputs.contains { $0.id == "lyrics" && $0.kinds.contains(.text) })
+        #expect(definition.inputs.contains { $0.id == "pitch" && $0.kinds.contains(.record) })
+        #expect(QuickAudioPresentation.isDeclaredMusic(route.id))
+        let original = definition.makeNode()
+        var working = original
+        let notes = WorkflowNoteSequence(clock: .seconds, notes: [
+            .init(id: "a", pitch: 60, start: 0, end: 0.75, velocity: 0.6),
+            .init(id: "b", pitch: 62, start: 1, end: 1.5, velocity: 0.6)
+        ], duration: 2)
+        try DeclaredModel.applyScore(&working, melody: notes, lyrics: "风，雨")
+        #expect(working.parameters["notes"] != original.parameters["notes"])
+        let saved = try #require(working.parameters["notes"]?.string)
+        let grid = try JSONDecoder().decode(MelodyGrid.self, from: Data(saved.utf8))
+        #expect(grid.lyrics == "风雨")
+        #expect(grid.rows.map(\.rest) == [false,true,false,true])
+        #expect(grid.rows.compactMap { MelodyGrid.ticks($0.seconds) } == [750000,250000,500000,500000])
+        let unchanged = working
+        #expect(throws: DIssue.self) { try DeclaredModel.applyScore(&working, melody: notes, lyrics: "雨") }
+        #expect(throws: DIssue.self) { try DeclaredModel.applyScore(&working, melody: notes, lyrics: "风-") }
+        var withSilence = notes
+        withSilence.notes.insert(.init(id: "s", pitch: 65, start: 0.75, end: 1, velocity: 0), at: 1)
+        try DeclaredModel.applyScore(&working, melody: withSilence, lyrics: "风，雨")
+        #expect(working == unchanged)
+        var bad = notes
+        bad.notes[0].end = 1.125
+        #expect(throws: DIssue.self) { try DeclaredModel.applyScore(&working, melody: bad, lyrics: "风雨") }
+        bad = notes
+        bad.clock = .quarterNotes
+        #expect(throws: DIssue.self) { try DeclaredModel.applyScore(&working, melody: bad, lyrics: "风雨") }
+        #expect(working == unchanged)
+    }
+
     @Test func scoreInventoryAndSourceIntegrity() throws {
         let inventory = try ModelCatalog.entries()
         let row = try #require(inventory.first { $0.id == "qixuan-2.7.0-bigvgan" })

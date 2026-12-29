@@ -28,7 +28,8 @@ public struct WorkflowInputContract: Sendable {
         }
     }
     private var specializedKind: WorkflowDataKind? {
-        switch (node.operationID, port.id) {
+        if port.id == "pitch", DeclaredModel.route(node.operationID)?.acceptsScoreSources == true { return .notes }
+        return switch (node.operationID, port.id) {
         case ("d.music.align", "input"), ("d.music.keys", "input"), ("d.music.render", "input"), ("d.music.generate", "notes"): .notes
         case ("d.music.chords", "input"), ("d.music.generate", "chords"): .chords
         case ("d.music.align", "tempo"): .tempo
@@ -56,7 +57,11 @@ public struct WorkflowInputContract: Sendable {
         case .data(let datum):
             try datum.validate()
             switch value.asset == nil ? specializedKind : nil {
-            case .notes: _ = try WorkflowNoteSequence(datum: datum)
+            case .notes:
+                let sequence = try WorkflowNoteSequence(datum: datum)
+                if port.id == "pitch", DeclaredModel.route(node.operationID)?.acceptsScoreSources == true {
+                    guard sequence.clock == .seconds, !sequence.notes.isEmpty else { throw DIssue(code: "melody.unreadable") }
+                }
             case .chords: _ = try WorkflowChordTrack(datum: datum)
             case .tempo: _ = try WorkflowTempoMap(datum: datum)
             default: break
@@ -72,6 +77,10 @@ public struct WorkflowInputContract: Sendable {
     public func compatibility(with value: WorkflowValue, decodedAsset: WorkflowDatum? = nil) -> WorkflowInputCompatibilityResult {
         do {
             try validate(value)
+            if port.id == "pitch", value.asset?.kind == .pitch,
+               DeclaredModel.route(node.operationID)?.acceptsScoreSources == true {
+                return .init(status: .unverified, reason: "specialized", converter: nil, reasonCode: "specialized")
+            }
             if specializedKind != nil && value.asset != nil {
                 guard let decodedAsset else { return .init(status: .unverified, reason: "需读取并验证专用数据；文件类型不能证明结构兼容。", converter: nil, reasonCode: "specialized") }
                 switch specializedKind {

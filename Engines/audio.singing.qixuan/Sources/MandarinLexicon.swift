@@ -7,6 +7,8 @@ struct MandarinLexicon {
     let profileID: String
     let profile: SingingModelInventory.Profile
     let revision: String
+    private let initialsAndFinals: Set<String>
+    private let vowelSymbols: Set<String>
     let entries: [String: ([String], Int)]
     init(bank: ModelReference, configuration: SingingBackendConfiguration, profileID: String) throws {
         guard let deployment = SingingBackendConfiguration.profile(for: profileID) else { throw ScoreIssue.dictionary }
@@ -42,11 +44,16 @@ struct MandarinLexicon {
         }
         guard inventory.count == 601 else { throw ScoreIssue.dictionary }
         entries = inventory
+        initialsAndFinals = Set(inventory.values.flatMap { $0.0 })
+        vowelSymbols = vowels
     }
 
     func freeze(_ grid: MelodyGrid, id: UUID, bank: ModelReference, vocoder: ModelReference,
                 budget: UInt64?) throws -> SingingJob {
         guard !grid.rows.isEmpty, grid.rows.count <= 4096 else { throw ScoreIssue.invalid(0) }
+        if grid.draftLyrics != nil {
+            guard (try? MelodyTimeline(grid).canRun) == true else { throw ScoreIssue.invalid(0) }
+        }
         func key(_ index: Int) -> String {
             var bytes = id.uuid
             bytes.14 ^= UInt8(truncatingIfNeeded: index >> 8)
@@ -75,6 +82,9 @@ struct MandarinLexicon {
             let note = key(n + 1)
             notes.append(.init(id: note, startTick: time, endTick: time + duration, midiPitch: pitch))
             time += duration
+            if (row.rest || row.tie) && (row.phonemes != nil || row.vowel != nil) {
+                throw ScoreIssue.invalid(index)
+            }
             if row.tie {
                 guard !text.isEmpty, row.pinyin.isEmpty else { throw ScoreIssue.invalid(index) }
                 refs.append(note)
@@ -88,8 +98,19 @@ struct MandarinLexicon {
                 units.append(.init(unitID: unitID, phonemes: ["SP"]))
                 anchors.append(nil)
             } else {
-                guard row.lyric.count == 1, row.lyric.unicodeScalars.first?.properties.isIdeographic == true,
-                      let (phones, anchor) = entries[MelodyGrid.key(row.reading)] else { throw ScoreIssue.reading(index) }
+                guard row.lyric.count == 1, row.lyric.unicodeScalars.first?.properties.isIdeographic == true
+                else { throw ScoreIssue.reading(index) }
+                let phones: [String], anchor: Int
+                if row.phonemes != nil || row.vowel != nil {
+                    guard let selection = row.phonemes, let indexOfVowel = row.vowel,
+                          selection.indices.contains(indexOfVowel), vowelSymbols.contains(selection[indexOfVowel]),
+                          selection.allSatisfy(initialsAndFinals.contains)
+                    else { throw ScoreIssue.invalid(index) }
+                    (phones, anchor) = (selection, indexOfVowel)
+                } else {
+                    guard let hit = entries[MelodyGrid.key(row.reading)] else { throw ScoreIssue.reading(index) }
+                    (phones, anchor) = hit
+                }
                 units.append(.init(unitID: unitID, phonemes: phones))
                 anchors.append(anchor)
             }

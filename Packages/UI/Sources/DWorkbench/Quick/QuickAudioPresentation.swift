@@ -2,6 +2,11 @@ import Foundation
 import DInference
 
 extension QuickAudioPresentation {
+    public static func isDeclaredMusic(_ operationID: String) -> Bool {
+        guard let route = DeclaredModel.route(operationID) else { return false }
+        return route.task == .music && route.output == .audio && route.model.offered
+    }
+
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }
@@ -29,7 +34,8 @@ extension QuickAudioPresentation {
     public static func requiresWorkflow(_ draft: QuickDraft) -> Bool {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return false }
         if let route = DeclaredModel.route(draft.node.operationID) {
-            return draft.node.dataConfiguration != nil || !Set(draft.inputs.keys).isSubset(of: route.schema.inputs.keys)
+            let editable = route.inputs.filter { $0.kinds.contains(.audio) || $0.assetListKind == .audio }.map(\.id)
+            return draft.node.dataConfiguration != nil || !Set(draft.inputs.keys).isSubset(of: editable)
         }
         guard let form = form(for: draft) else { return true }
         // Explicit ports retain their provenance and precedence. The compact form
@@ -37,10 +43,19 @@ extension QuickAudioPresentation {
         guard draft.inputs.isEmpty, draft.node.dataConfiguration == nil else { return true }
         return form == .vocalTrack && draft.node.parameters["mode"]?.string != "generate"
     }
-    public static func validationIssue(_ draft: QuickDraft) -> DIssue? {
+    public static func validationIssue(_ draft: QuickDraft, replay: Bool = false) -> DIssue? {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return nil }
-        if requiresWorkflow(draft) {
+        // A saved text source may be valid even though the Quick form edits inline text.
+        let frozenInputs = replay && draft.node.dataConfiguration == nil &&
+            DeclaredModel.route(draft.node.operationID).map { Set(draft.inputs.keys).isSubset(of: $0.schema.inputs.keys) } == true
+        if !frozenInputs && requiresWorkflow(draft) {
             return .init("This creation uses advanced audio settings. Continue in the node workflow.", code: "quick.audio.complex")
+        }
+        if DeclaredModel.route(draft.node.operationID)?.acceptsScoreSources == true,
+           draft.inputs["lyrics"] == nil, draft.inputs["pitch"] == nil {
+            guard let raw = draft.node.parameters["notes"]?.string,
+                  let grid = try? JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8)),
+                  (try? MelodyTimeline(grid).canRun) == true else { return .init(code: "melody.unreadable") }
         }
         switch form(for: draft) {
         case .timedPrompt:
@@ -78,16 +93,18 @@ extension QuickAudioPresentation {
         return nil
     }
     public static func batchIssue(_ draft: QuickDraft) -> DIssue? {
-        guard form(for: draft) != nil, draft.attempts > 1,
+        guard form(for: draft) != nil || isDeclaredMusic(draft.node.operationID), draft.attempts > 1,
               let seed = UInt64(draft.node.parameters["seed"]?.string ?? "") else { return nil }
         let (last, overflow) = seed.addingReportingOverflow(UInt64(draft.attempts - 1))
-        if overflow || last > UInt32.max {
+        let limit = DeclaredModel.route(draft.node.operationID)?.schema.parameters
+            .first { $0.id == "seed" && $0.type == .seed }?.max
+        if overflow || Decimal(last) > (limit ?? Decimal(UInt32.max)) {
             return .init("The final attempt exceeds this model's seed range. Reduce the number to generate or the seed.", code: "quick.audio.seedBatch")
         }
         return nil
     }
     public static func hasUnexpectedOutput(_ run: QuickRunRecord) -> Bool {
-        guard form(for: run.draft) != nil else { return false }
+        guard form(for: run.draft) != nil || isDeclaredMusic(run.draft.node.operationID) else { return false }
         func unexpected(_ value: WorkflowValue) -> Bool {
             switch value {
             case .asset(let ref), .data(.asset(let ref)): return ref.kind != .audio

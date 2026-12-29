@@ -396,7 +396,7 @@ extension ProjectSession {
         guard WorkbenchModelAvailability.offers(configurationIdentity: identity) else { return .notOffered }
         guard let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
               definition.quickCategory == category,
-              category != .audio || definition.quickAudio != nil,
+              category != .audio || definition.quickAudio != nil || QuickAudioPresentation.isDeclaredMusic(operationID),
               WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity) != nil else { return .incompatibleOperation }
         // Existing controls can supply text, individual media assets, and declared
         // media lists. Required generic records/collections stay in the workflow.

@@ -3,7 +3,7 @@ import Foundation
 /// Composition templates use normal editable graph records, not a second runner.
 /// Pick an operation with the required ports, never grant access to an installation.
 public enum WorkflowCombination: String, CaseIterable, Sendable {
-    case poster, animatePhoto, narratedClip, subtitles
+    case poster, animatePhoto, narratedClip, subtitles, humming
 
     public var titleKey: String {
         switch self {
@@ -11,6 +11,7 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
         case .animatePhoto: "workflow.combination.animatePhoto"
         case .narratedClip: "workflow.combination.narratedClip"
         case .subtitles: "workflow.combination.subtitles"
+        case .humming: "workflow.combination.humming"
         }
     }
 
@@ -54,13 +55,45 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
         return (available.first { installed.contains($0.id) } ?? available.first)?.id
     }
 
-    private func narrationOperation(_ registry: WorkflowRegistry) -> String? {
-        registry.definitions.first { definition in
+    static func narrationFields(_ fields: [WorkflowFieldDefinition], code: String) -> [String: WorkflowScalar] {
+        guard let field = fields.first(where: { $0.id == "language" }),
+              case .choice(let codes) = field.kind, codes.contains(code) else { return [:] }
+        return [field.id: .text(code)]
+    }
+
+    private func narrationOperation(_ registry: WorkflowRegistry, choices: [WorkflowModelChoice] = []) -> String? {
+        let available = registry.definitions.filter { definition in
             definition.modelKind == .music && DeclaredModel.route(definition.id)?.task == .speech
                 && WorkflowModelRoutes.offersOperation(definition.id)
+                && definition.inputs.allSatisfy { !$0.required || $0.id == "text" }
                 && definition.inputs.contains { $0.id == "text" && $0.kinds.contains(.text) }
                 && definition.outputs.contains { $0.id == "output" && $0.kinds.contains(.audio) }
-        }?.id
+        }
+        let installed = Set(choices.filter { $0.kind == .music }.compactMap(WorkflowModelRoutes.operation(for:)))
+        return (available.first { installed.contains($0.id) } ?? available.first)?.id
+    }
+
+    // Match contracts, not ids. A generator with optional sound references
+    // is not a stem generator and cannot replace one just because it plays audio.
+    private func vocalChain(_ registry: WorkflowRegistry, choices: [WorkflowModelChoice]) -> (String, String)? {
+        let installed = Set(choices.filter { $0.kind == .music }.compactMap(WorkflowModelRoutes.operation(for:)))
+        let pool = registry.definitions.compactMap { op -> DeclaredModel? in
+            guard op.modelKind == .music, WorkflowModelRoutes.offersOperation(op.id),
+                  op.outputs.contains(where: { $0.id == "output" && $0.kinds.contains(.audio) }),
+                  let route = DeclaredModel.route(op.id), route.task == .music else { return nil }
+            return route
+        }
+        func pick(_ eligible: (DeclaredModel) -> Bool) -> String? {
+            let candidates = pool.filter(eligible)
+            return (candidates.first { installed.contains($0.id) } ?? candidates.first)?.id
+        }
+        guard let vocals = pick({ $0.acceptsScoreSources && !$0.inputs.contains(where: { $0.required }) }),
+              let backing = pick({ route in
+                  route.schema.inputs["sourceAudio"]?.required == true &&
+                  route.schema.inputs["prompt"] != nil &&
+                  route.inputs.allSatisfy { !$0.required || $0.id == "sourceAudio" }
+              }) else { return nil }
+        return (vocals, backing)
     }
 
     public func supported(in registry: WorkflowRegistry) -> Bool {
@@ -76,6 +109,7 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
         case .narratedClip:
             return narrationOperation(registry) != nil && videoOperation(registry, choices: []) != nil &&
                 imageOperation(registry, choices: []) != nil && registry.operation("d.video.score") != nil
+        case .humming: return registry.operation("d.music.pitch") != nil && vocalChain(registry, choices: []) != nil
         case .subtitles: return registry.operation("d.audio.transcribe") != nil
         }
     }
@@ -129,6 +163,24 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
             wire(background, layer)
             wire(layer, caption)
             wire(caption, try make(WorkflowAssetContainer.previewID, 6, 0, ["kind": .text("image")]))
+        case .humming:
+            guard let (voiceID, stemID) = vocalChain(registry, choices: choices) else {
+                throw DIssue(code: "model.availability.notInThisVersion")
+            }
+            let take = try make("d.asset.reference", 0)
+            let pitch = try make("d.music.pitch", 1)
+            // A user recording determines the number of lyric slots. Let the author supply the words.
+            let lyrics = try make("d.text.input", 0, 1, ["text": .text("")])
+            let vocal = try make(voiceID, 2)
+            let backing = try make(stemID, 3)
+            wire(take, pitch)
+            wire(pitch, vocal, "pitch")
+            wire(lyrics, vocal, "lyrics")
+            wire(vocal, backing, "sourceAudio")
+            wire(try prompt("workflow.combination.backingPrompt", 2), backing, "prompt")
+            // The backing track has no vocal samples. Keep both stems playable.
+            wire(vocal, try make(WorkflowAssetContainer.previewID, 3, 1, ["kind": .text("audio")]))
+            wire(backing, try make(WorkflowAssetContainer.previewID, 4, 0, ["kind": .text("audio")]))
         case .subtitles:
             // Both the transcript and SRT stay selectable on the same final step.
             let recording = try make("d.asset.reference", 0)
@@ -140,7 +192,10 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
             let video = try make(videoOperation(registry, choices: choices), column)
             wire(try prompt("workflow.combination.motion", 2), video, "prompt")
             let description = try prompt(narrate ? "workflow.combination.narration" : "workflow.combination.music", 1)
-            let audio = try make(narrate ? narrationOperation(registry) : musicOperation(registry, choices: choices), 1, 1)
+            let audioID = narrate ? narrationOperation(registry, choices: choices) : musicOperation(registry, choices: choices)
+            let fields = audioID.flatMap { registry.operation($0)?.definition.fields } ?? []
+            let audio = try make(audioID, 1, 1, narrate ? Self.narrationFields(fields,
+                code: text("workflow.combination.narrationLanguage", "")) : [:])
             let mix = try make("d.video.score", column + 1, 0, ["original": .decimal(0), "volume": .decimal(1)])
             wire(first, video, "firstFrame")
             wire(description, audio, narrate ? "text" : "prompt")

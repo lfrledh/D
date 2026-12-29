@@ -16,7 +16,7 @@ extension DeclaredModel {
     }
 
     var inputs: [WorkflowPortDefinition] {
-        schema.inputs.sorted { $0.key < $1.key }.compactMap { key, port in
+        var ports: [WorkflowPortDefinition] = schema.inputs.sorted { $0.key < $1.key }.compactMap { key, port in
             let kind: WorkflowDataKind
             switch key {
             case "prompt", "lyrics", "text": kind = .text
@@ -36,6 +36,16 @@ extension DeclaredModel {
             return .init(key, key, kinds: multi ? [kind, .list] : [kind],
                          required: port.required && kind != .text, assetListKind: multi ? kind : nil)
         }
+        if acceptsScoreSources {
+            ports.append(.init("pitch", "pitch", kinds: [.pitch, .record], required: false))
+            ports.append(.init("lyrics", "lyrics", kinds: [.text], required: false))
+        }
+        return ports
+    }
+
+    var acceptsScoreSources: Bool {
+        task == .music && model.initialMelody != nil && schema.inputs["notes"] != nil &&
+            schema.inputs["pitch"] == nil && schema.inputs["lyrics"] == nil
     }
 
     func operation() throws -> WorkflowOperation {
@@ -126,12 +136,13 @@ extension DeclaredModel {
             guard let raw = node.parameters["notes"]?.string else { throw DIssue(code: "melody.unreadable") }
             let grid = try JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8))
             guard grid.rows.contains(where: { !$0.rest && !$0.tie }) else { throw DIssue(code: "melody.unreadable") }
-            for row in grid.rows where !row.rest && !row.tie {
+            for row in grid.rows where !row.rest && !row.tie && row.phonemes == nil {
                 guard row.lyric.count == 1, row.lyric.unicodeScalars.first?.properties.isIdeographic == true,
                       !row.reading.isEmpty, MelodyGrid.key(row.reading).utf8.allSatisfy({ (97...122).contains($0) }) else {
                     throw DIssue(code: "melody.reading")
                 }
             }
+            guard try MelodyTimeline(grid).canRun else { throw DIssue(code: "melody.unreadable") }
             values["notes"] = [.text(raw)]
         }
         if ordered, let json = node.parameters["messagesJSON"]?.string, !json.isEmpty {
