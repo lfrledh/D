@@ -116,6 +116,66 @@ class DiT(unittest.TestCase):
             n._assert_close(self, run(mod), expected, f"projected block first={still}",
                             atol=n.BF16_ATOL, rtol=n.BF16_RTOL)
 
+    @torch.no_grad()
+    def test_ti2v_patch_block_head(self):
+        from ti2v import predict
+        nn = torch.nn
+        cfg = n._tiny_model_config()
+        cfg.in_dim = cfg.out_dim = 48
+        cfg.freq_dim = 24
+        cfg.num_layers = 1
+        cfg.cross_attn_norm = True
+        m = v.model.WanModel(cfg)
+        g = torch.Generator().manual_seed(246)
+
+        def sample(*shape):
+            return torch.randint(-3, 4, shape, generator=g).float() / 16
+
+        conv = nn.Conv3d(48, 24, (1, 2, 2), stride=(1, 2, 2))
+        conv.weight.copy_(sample(*conv.weight.shape))
+        conv.bias.copy_(sample(24))
+        m.patch_embedding_proj.weight = n._to_mx(conv.weight.flatten(1).bfloat16())
+        m.patch_embedding_proj.bias = n._to_mx(conv.bias.bfloat16())
+        mlp = nn.Sequential(nn.Linear(24, 24), nn.SiLU(), nn.Linear(24, 24))
+        proj = nn.Linear(24, 144)
+        head = nn.Linear(24, 192)
+        for seed, layer in enumerate((mlp, proj, head), 410):
+            n._fill_parameters(layer, seed, scale=.07)
+        for a, b in [(mlp[0], m.time_embedding_0), (mlp[2], m.time_embedding_1),
+                     (proj, m.time_projection), (head, m.head.head)]:
+            n._copy_linear(a, b)
+        bias = sample(1, 2, 24)
+        m.head.modulation = n._to_mx(bias)
+        block = ref.WanAttentionBlock(dim=24, ffn_dim=48, num_heads=2,
+            window_size=(-1, -1), qk_norm=True, cross_attn_norm=True, eps=1e-6).float().eval()
+        n._fill_parameters(block, 41, scale=.04)
+        n._install_bfloat16_autocast_boundaries(block)
+        n._copy_wan_block(block, m.blocks[0])
+        ft = torch.cat([ref.rope_params(16, 4)] * 3, dim=1)
+        ctx = sample(1, 5, 24).bfloat16()
+        x, first = sample(48, 3, 4, 6), sample(48, 1, 4, 6)
+        for still in (False, True):
+            src = torch.cat((first, x[:, 1:]), 1) if still else x
+            tok = conv(src[None]).flatten(2).transpose(1, 2).bfloat16()
+            ts = torch.full((18,), 700.)
+            if still:
+                ts[:6] = 0.
+            e = mlp(ref.sinusoidal_embedding_1d(24, ts).float())[None]
+            mod = proj(nn.functional.silu(e)).reshape(1, 18, 6, 24)
+            y = block(tok, mod, torch.tensor([18]), torch.tensor([[3, 2, 3]]), ft, ctx, None)
+            z = nn.functional.layer_norm(y.float(), (24,), eps=1e-6)
+            out = head(z * (1 + (bias[:, 1:] + e)) + (bias[:, :1] + e))
+            # Independent spatial rearrangement, [ph,pw,c] -> [c,ph,pw].
+            a = out.reshape(3, 2, 3, 4, 48).permute(0, 4, 3, 1, 2).reshape(3, 192, 2, 3)
+            expected = nn.functional.pixel_shuffle(a, 2).transpose(0, 1)
+            for length in (18, 20):
+                got = predict(m, n._to_mx(x), n._to_mx(first) if still else None,
+                              700., length, n._to_mx(ctx))
+                n._assert_close(self, got, expected, f"48ch still={still} len={length}",
+                                atol=n.BF16_ATOL, rtol=n.BF16_RTOL)
+        with self.assertRaises(ValueError):
+            predict(m, n._to_mx(x), None, 700., 18, n._to_mx(ctx[:, :4]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,3 +20,16 @@ def condition(x, first, t, length):
     if first is not None:
         ts = mx.where(mx.arange(length)[None, :] < per_frame, 0., ts)
     return x, ts
+
+
+def predict(model, latent, first, timestep, length, context):
+    """A single denoising call with embedded text and an optional encoded frame."""
+    if (model.config.in_dim != 48 or model.out_dim != 48 or
+            tuple(model.patch_size) != (1, 2, 2) or type(length) is not int or
+            context.shape != (1, model.text_len, model.dim)):
+        raise ValueError("Wrong TI2V backbone or embedded context")
+    x, clock = condition(latent, first, timestep, length)
+    velocity, = model([x], clock, context, length)
+    if velocity.shape != latent.shape or velocity.dtype != mx.float32:
+        raise ValueError("Unexpected denoiser output")
+    return velocity
