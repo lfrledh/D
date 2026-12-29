@@ -117,11 +117,11 @@ public struct QwenVLMModelInventory: Sendable {
             }
             try validateQuantization(quant)
         }
-        if let fileSet, LocalModelFileSet.catalog[fileSet.revision] != nil {
+        if let fileSet, let declared = try LocalModelFileSet.declaration(fileSet.revision) {
             let quant = config["quantization"] as? [String: Any]
             let bits = try quant.map { try integer($0, "bits") } ?? 0
-            guard let contract = LocalModelFileSet.vlm[fileSet.revision],
-                  contract.size == size, contract.bits == bits else {
+            guard declared.engine.id == VisionTextEngine.id,
+                  declared.engine.config == ["size": .string(size), "bits": .int(Int64(bits))] else {
                 throw InferenceFailure.invalidRequest("VLM configuration differs from its fixed execution profile.")
             }
         }
