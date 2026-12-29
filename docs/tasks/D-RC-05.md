@@ -159,3 +159,8 @@ Small Music、Small SFX、Medium 的生成、变体、重绘都由各自声明�
 - Medium 同一输入，0.65、8 步、42。变体记录 90.379 秒（975d75be15bec677…），重绘 78.900 秒（d17661cf1aec103e…），重绘仍只改中间两秒，播放游标分别 88436→119482、88436→120893。再次提交同参数未多出文件。改强度为 0.6 后执行中按停止，界面先后显示正在停止和已停止，子进程已退出，未把轮询间隔当作停止耗时。
 - 正常退出再启动，2 张图、7 次运行（6 完成、1 取消）、6 个资产均保留。逐个对照运行图和音频摘要，重开播放 76676→106311。系统保存面板导出 2,116,844 字节的 WAV，SHA-256 为 d17661cf1aec103ef92a29b1903f3b6fd560fd00dfa4469abbf4f157980a809b，与重绘文件相同。专属 QA 已退出。原始记录见 `tests/native-rc05-b63ae9e3/{comparisons,before-quit}.json`、`tests/native-rc05.jsonl`、`review/rc05-b63ae9e3-{med-stopped,cold-workflow,cold-med-play}`。未据此判定听感、SFX 或全部容器写入。
 - 保存状态反例见同组 med-save、cancel-pressed、med-stopped。停止和恢复后磁盘记录与内存相同，仍误报未保存，自动工作区画布的手动保存也禁用。修前 `logs/s19b-before.log` 两个断言均失败。控制器仅在检查点投影确有变化时更新运行，避免重复标脏。画布保存命令绑定当前画布所有者并复核切换意图、当前库和控制器。修后 `logs/s19b-after1.log` 停止、恢复、保存中编辑与失败重试两例通过，按钮及切换后的实际行为留待新包复验。
+
+### 前台回归 · 撤销分组
+
+- `whole7` 在 2c6a85b0 的 `completeComposerGrowsFromShortDraftWithoutReplacingInput` 内，AppKit 从插入文本到 `NSUndoManager._prepareEventGrouping` 抛内部异常，测试主线程随后空等。核对路径、父进程和仍未结束的同项后结束专属测试宿主（143）。证据 `tests/whole7-logs/workbench-ui-tests.log`、`tests/whole7-host8772.exception` 和同名采样。先前 whole5 同例通过，此次无法算通过。
+- 测试不再手动结束系统分组，仅对专属模拟输入关闭自动分组并逐次配对，结束后恢复。两档宽度的编辑器、长短稿、撤销和重做断言全部保留。`s20-undo-host1` 同前置场景与本例通过，未动普通输入法、编辑器或 I012。

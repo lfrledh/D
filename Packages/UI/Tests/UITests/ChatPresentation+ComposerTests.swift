@@ -391,14 +391,26 @@ extension ChatPresentationTests {
             #expect(scroll.frame.height >= 25 && scroll.frame.height <= 36)
             #expect(abs(try #require(rectangles["composer-capsule"]).height - 48) < 1)
             window.makeFirstResponder(editor)
-            editor.insertText("Short draft", replacementRange: .init(location: 0, length: editor.string.utf16.count))
+            // Synthetic edits have no key event. Own each group instead of
+            // closing groups that AppKit has scheduled for the end of an event.
+            let undo = try #require(editor.undoManager)
+            try #require(undo.groupingLevel == 0)
+            let groupsByEvent = undo.groupsByEvent
+            undo.groupsByEvent = false
+            defer { undo.groupsByEvent = groupsByEvent }
+            func replaceDraft(_ text: String) {
+                editor.breakUndoCoalescing()
+                undo.beginUndoGrouping()
+                defer { undo.endUndoGrouping() }
+                editor.insertText(text, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+            }
+            replaceDraft("Short draft")
             try await host.waitForTestLayout { editor.string == "Short draft" && scroll.frame.height <= 36 }
             #expect(scroll.frame.height <= 36)
             let shortPlate = try #require(rectangles["composer-capsule"])
             #expect(ChatComposerShape(multiline: false).path(in: shortPlate) == Capsule().path(in: shortPlate))
             let longDraft = String(repeating: "Long draft line\n", count: 40)
-            editor.insertText(longDraft,
-                replacementRange: .init(location: 0, length: editor.string.utf16.count))
+            replaceDraft(longDraft)
             try await host.waitForTestLayout { editor.string == longDraft && scroll.frame.height > 100 }
             #expect(descendants(host).compactMap { $0 as? FileDropTextView }.first === editor)
             let font = try #require(editor.font)
@@ -420,14 +432,7 @@ extension ChatPresentationTests {
                 }
             }
             #expect(editor.frame.height > scroll.contentView.bounds.height + 1)
-            editor.breakUndoCoalescing()
-            let undo = try #require(editor.undoManager)
-            // Each real key press ends its own event group. These edits run without
-            // events, so close the open group here or one Undo would revert them all.
-            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
-            undo.beginUndoGrouping()
-            editor.insertText("", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            replaceDraft("")
             try await host.waitForTestLayout { editor.string.isEmpty && scroll.frame.height <= 36 }
             #expect(scroll.frame.height <= 36)
             #expect(editor.frame.height <= scroll.contentView.bounds.height + 1,
