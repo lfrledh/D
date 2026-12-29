@@ -526,6 +526,29 @@ class ReleaseResourceTests(unittest.TestCase):
             with self.assertRaises(mod.BuildError):
                 check(rows, [])
 
+    def test_release_omits_private_providers_and_rejects_accidental_staging(self):
+        mod = _load_coordinator(TARGET, "release_providers")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name, paths, private in (("stable", ["shared.py", "model.py"], False),
+                                          ("trial", ["shared.py", "trial.py"], True)):
+                engine = root / "Engines" / name
+                (engine / "Python").mkdir(parents=True)
+                (engine / "engine.json").write_text(json.dumps(dict(mode="subprocess", developmentOnly=private)))
+                for path in paths:
+                    (engine / "Python" / path).write_text(path)
+            def check(*names, release=True):
+                files = [dict(path="provider/" + n, sha256=hashlib.sha256(n.encode()).hexdigest()) for n in names]
+                mod._validate_providers(root, {"engines": {"a": {"files": files}}}, release=release)
+            check("shared.py", "model.py")
+            check("shared.py", "model.py", "trial.py", release=False)
+            with self.assertRaises(mod.BuildError):
+                check("shared.py", "model.py", "trial.py")
+            with self.assertRaises(mod.BuildError):
+                check("shared.py", "model.py", release=False)
+            with self.assertRaises(mod.BuildError):
+                check("model.py")
+
     def test_source_paths_require_real_members(self):
         mod = _load_coordinator(TARGET, "source_paths")
         self.assertEqual(mod._nul_paths(b"one\0two\0", "stage"), [b"one", b"two"])

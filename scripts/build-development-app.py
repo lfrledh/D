@@ -1576,12 +1576,15 @@ def _edit_test_imports(root, name, rows, drop):
         row.update(sizeBytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
-def _validate_providers(root: Path, manifest: dict) -> None:
+def _validate_providers(root: Path, manifest: dict, *, release: bool = False) -> None:
     """An older resource set can still be internally consistent but speak a different protocol."""
     packages = [{row["path"]: row["sha256"] for row in engine["files"] if row["path"].startswith("provider/")}
                 for engine in manifest["engines"].values()]
+    excluded = set()
+    required = set()
     for descriptor in (root / "Engines").glob("*/engine.json"):
-        if json.loads(descriptor.read_bytes())["mode"] != "subprocess":
+        engine = json.loads(descriptor.read_bytes())
+        if engine["mode"] != "subprocess":
             continue
         scripts = sorted((descriptor.parent / "Python").glob("*.py"))
         if not scripts:
@@ -1590,8 +1593,16 @@ def _validate_providers(root: Path, manifest: dict) -> None:
         for script in scripts:
             _regular(script, "provider source")
             expected["provider/" + script.name] = _sha256(script)
+        if release and engine.get("developmentOnly") is True:
+            excluded.update(expected)
+            continue
+        required.update(expected)
         if sum(expected.items() <= package.items() for package in packages) != 1:
             raise BuildError(f"prepared provider missing, ambiguous or stale for {descriptor.parent.name}")
+    for package in packages:
+        unexpected = (excluded - required).intersection(package)
+        if unexpected:
+            raise BuildError(f"development-only provider staged for release: {sorted(unexpected)}")
 
 
 def _test_resources(inventory):
@@ -1860,7 +1871,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         original = manifest = core.validate_prepared(resources, inspect_macho=scan)
     except core.ResourceError as exc:
         raise BuildError(str(exc)) from exc
-    _validate_providers(root, manifest)
+    _validate_providers(root, manifest, release=release)
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
     info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"],
