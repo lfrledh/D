@@ -255,3 +255,52 @@ extension WorkflowModelBinding {
                                              parameters: [:], outputDirectory: directory))
     }
 }
+
+extension WorkflowModelBinding {
+    func imageInput(_ image: ImageRequest, directory: URL) throws -> InferenceInput {
+        guard reference.installationID != nil else {
+            guard installationID == nil else { throw InferenceFailure.inputIntegrityChanged("Missing installation") }
+            return try LegacyImageFolder.input(image)
+        }
+        let candidates = DeclaredModel.supplied.filter {
+            $0.offered && $0.commandOnly != true && $0.engine.id == backendID &&
+            $0.executionRevision == reference.revision && $0.tasks.contains { $0.task == .image } &&
+            identity == WorkflowModelKind.image.rawValue + ":" + $0.workflowRevision
+        }
+        guard candidates.count == 1, let spec = candidates.first else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        guard let capability = imageRecipe?.capability else { throw DIssue(code: "workflow.issue.imageRecipeMissing") }
+        let profile = try capability.resolvedCapability(for: image).profile
+        return try .declared(spec.imageInvocation(image, resolved: profile, directory: directory))
+    }
+
+    /// Compare only the original value. Its old output directory is never
+    /// reopened; the new job receives the destination of the current session.
+    func checkFrozenImage(_ original: InferenceRequest, node: WorkflowNode) throws {
+        guard let image = try original.input.frozenImage() else { throw QuickRecipeFailure.incompleteParameters }
+        if case .declared(let call) = original.input {
+            guard try imageInput(image, directory: call.outputDirectory) == original.input else {
+                throw QuickRecipeFailure.incompleteParameters
+            }
+        }
+        let p = node.parameters
+        let budget = try WorkflowLanguageMessageForm.memoryBudgetBytes(p)
+        guard let recipe = imageRecipe, original.memoryBudgetBytes == budget,
+              original.loadingSelection == (p["loadingStrategy"]?.string == "automatic" ? .automatic : nil),
+              let prompt = p["promptText"]?.string, let seed = p["seed"]?.string.flatMap(UInt64.init),
+              try recipe.request(node: node, prompt: prompt, seed: seed,
+                                 references: image.resolvedReferences()) == image else {
+            throw QuickRecipeFailure.incompleteParameters
+        }
+    }
+}
+
+extension InferenceInput {
+    /// Only the profile-backed image recipe has a portable v1 encoding.
+    /// A malformed matching recipe must fail instead of losing its metadata.
+    func portableImageRecipe() throws -> ImageRequest? {
+        if case .declared(let call) = self, call.parameters["executionProfile"] == nil { return nil }
+        return try frozenImage()
+    }
+}

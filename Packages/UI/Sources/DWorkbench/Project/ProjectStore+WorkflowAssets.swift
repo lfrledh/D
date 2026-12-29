@@ -671,7 +671,7 @@ extension ProjectStore {
             // Reference-image requests contain a private normalized-pixel URL; portable recipe retains only source IDs.
             let input: InferenceInput?
             var seed: String?
-            if let request = record.request, case .image(let image) = request.input {
+            if let request = record.request, let image = try request.input.portableImageRecipe() {
                 input = .image(ImageRequest(prompt: "[withheld]", width: image.width, height: image.height,
                     steps: image.steps, guidanceScale: image.guidanceScale, seed: image.seed, executionProfile: image.executionProfile, loadingStrategy: image.loadingStrategy))
                 seed = String(image.seed)

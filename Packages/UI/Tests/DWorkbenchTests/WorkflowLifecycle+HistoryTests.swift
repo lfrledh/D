@@ -365,7 +365,7 @@ extension WorkflowLifecycleTests {
         await recovered.resume(runID: retryID)
         #expect(recovered.errorMessage == nil)
         let request = try #require(await engine.requests.last)
-        if case .image(let input) = request.input { #expect(input.prompt == "studio") }
+        if let input = try request.input.frozenImage() { #expect(input.prompt == "studio") }
         else { Issue.record("expected image retry") }
         let recoveredRun = try #require(recovered.runs.first { $0.id == retryID })
         let retried = try #require(recoveredRun.steps.last?.outputs["output"]?.candidates)
@@ -582,7 +582,7 @@ extension WorkflowLifecycleTests {
         let liveRecord = try #require(try await f.destination.workflowState().archive?.assets.first { $0.reference == ref })
         #expect(liveRecord.parents == [parent] && liveRecord.stepID == pending.attemptID)
         #expect(liveRecord.request == request && liveRecord.operationID == failedRun.draft.node.operationID)
-        if case .image(let input) = request.input { #expect(input.prompt == "Quick frozen parent prompt") }
+        if let input = try request.input.frozenImage() { #expect(input.prompt == "Quick frozen parent prompt") }
         else { Issue.record("Quick did not submit an image request") }
         await quick.retrySave()
         #expect(quick.state.runs.count == 1 && quick.state.runs.last?.candidates == [saved])
@@ -606,14 +606,14 @@ extension WorkflowLifecycleTests {
     }
 
     @Test func r53CollectedRecipeExecutesFrozenImageAndRejectsSwaps() async throws {
-        let f = try await imageRepairFixture(count: 1)
+        let f = try await imageRepairFixture(count: 1, installed: true)
         let c = f.controller
         let selected = ModelID(), executable = UUID()
         f.probe.selected = selected
         f.probe.executable = executable
         let q = QuickGenerationController(store: f.destination) { c.services }
         await q.load()
-        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        q.select(operationID: "d.image.generate", modelID: WorkflowLifecycleTests.installedImageIdentity)
         let id = try #require(q.draft?.id)
         q.setParameter("promptText", value: .text("Bridge, at dusk"), draftID: id)
         q.setParameter("seed", value: .text("730"), draftID: id)
@@ -621,6 +621,15 @@ extension WorkflowLifecycleTests {
         q.start(); await q.waitForCompletion()
         let run = try #require(q.state.runs.last)
         let ref = try #require(run.candidates.first?.asset)
+        let recorded = try #require(await f.engine.requests.first)
+        guard case .declared(let wire) = recorded.input else { Issue.record("Installed image bypassed its schema"); return }
+        #expect(wire.task == .image && wire.modelID == "flux2-klein-4b-q8")
+        #expect(recorded.model.installationID == executable && wire.seed == 730)
+        let mismatched = WorkflowModelBinding(identity: WorkflowLifecycleTests.installedImageIdentity,
+            reference: recorded.model, backendID: "fixture.r51", installationID: selected,
+            imageRecipe: .klein(capability: .scalableKlein4B))
+        let preserved = try #require(try recorded.input.frozenImage())
+        #expect(throws: DIssue.self) { try mismatched.imageInput(preserved, directory: wire.outputDirectory) }
         q.setParameter("promptText", value: .text("Unrelated later draft"), draftID: id)
         try await q.flush()
         await c.initializeAssetCollection()
@@ -1038,7 +1047,7 @@ extension WorkflowLifecycleTests {
         #expect(allocations == 1 && retried.planCheckpoint?.batchSeeds?.singleRun == true)
         let requests = await engine.requests
         #expect(requests.count == 3)
-        let seeds: [UInt64] = requests.compactMap { if case .image(let value) = $0.input { value.seed } else { nil } }
+        let seeds: [UInt64] = try requests.compactMap { try $0.input.frozenImage()?.seed }
         #expect(seeds == [42, 43, 43])
         try await c.close(); let saved = try #require(try await store.workflowState().archive); try await store.close()
         let cold = try await ProjectStore.open(at: store.rootURL)

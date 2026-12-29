@@ -64,3 +64,15 @@ public extension EngineInvocation {
             loadingStrategy: residency == .low ? .ssdLayered : .staged)
     }
 }
+
+public extension InferenceInput {
+    /// Portable recipe for a generated image. No file access or model lookup.
+    func frozenImage() throws -> ImageRequest? {
+        switch self {
+        case .image(let image): return image
+        case .declared(let call) where call.task == .image:
+            return try call.imageArguments(residency: call.residency)
+        default: return nil
+        }
+    }
+}

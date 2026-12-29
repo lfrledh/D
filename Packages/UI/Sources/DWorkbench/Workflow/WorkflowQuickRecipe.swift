@@ -135,7 +135,8 @@ extension WorkflowController {
         }
         let output: WorkflowDataKind
         switch (category, input) {
-        case (.image, .image(let image)):
+        case (.image, _) where input.capability == .imageGeneration:
+            guard let image = try input.frozenImage() else { throw bad }
             guard let item = run.candidates.first(where: { $0.asset == record.reference }),
                   item.attemptID == record.stepID, item.error == nil, UInt64(item.seed) == image.seed,
                   prompt == image.prompt, seed == image.seed, p["randomSeed"]?.flag != true,

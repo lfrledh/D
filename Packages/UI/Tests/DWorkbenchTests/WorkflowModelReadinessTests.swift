@@ -914,8 +914,10 @@ extension WorkflowModelReadinessTests {
             try #require(first != second)
             let library = fixture.library
             let validatedB = ReadinessValidator()
+            let installed = try #require(DeclaredModel.supplied.first { $0.id == other.id })
+            #expect(installed.executionRevision == other.revision)
             let adapter = WorkflowModelAdapter(kind: .image, modelRevision: other.revision,
-                operationID: operation, title: other.title, backendID: "fixture.r51",
+                operationID: operation, title: other.title, backendID: installed.engine.id,
                 imageRecipe: .klein(capability: .scalableKlein4B),
                 validateModel: { url in
                     if url.lastPathComponent == "r51-b" {

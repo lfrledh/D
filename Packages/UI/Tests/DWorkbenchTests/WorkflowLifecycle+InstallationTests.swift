@@ -397,7 +397,7 @@ extension WorkflowLifecycleTests {
         let submitted = await engine.requests
         #expect(submitted.count == 2)
         let last = try #require(submitted.last)
-        guard case .image(let request) = last.input else { Issue.record("Expected image request"); return }
+        guard let request = try last.input.frozenImage() else { Issue.record("Expected image request"); return }
         let references = try request.resolvedReferences()
         #expect(references.map(\.width) == [256, 288])
         #expect(references.map(\.height) == [256, 288])
@@ -753,7 +753,7 @@ extension WorkflowLifecycleTests {
         #expect(coldRecord.request == frozenRequest && coldRecord.stepID == saved.attemptID)
         #expect(frozenRequest.id == saved.attemptID && coldRecord.operationID == step.node.operationID)
         #expect(coldRecord.parents == step.inputs.values.flatMap { $0.datum?.assetReferences ?? [] })
-        guard case .image(let imageRequest) = frozenRequest.input else { throw DIssue("Expected frozen image request") }
+        guard let imageRequest = try frozenRequest.input.frozenImage() else { throw DIssue("Expected frozen image request") }
         #expect(imageRequest.prompt == step.node.parameters["promptText"]?.string)
         #expect(imageRequest.seed == UInt64(pending.seed))
         #expect(imageRequest.width == step.node.parameters["width"]?.integer && imageRequest.height == step.node.parameters["height"]?.integer)
@@ -836,7 +836,7 @@ extension WorkflowLifecycleTests {
         #expect(f.probe.resolutions == 4 && f.probe.releases == 2)
         #expect(await f.engine.requests.count == 3)
         let lastRequest = try #require(await f.engine.requests.last)
-        if case .image(let input) = lastRequest.input { #expect(input.prompt == "frozen image prompt" && input.seed == 44) }
+        if let input = try lastRequest.input.frozenImage() { #expect(input.prompt == "frozen image prompt" && input.seed == 44) }
         else { Issue.record("Expected missing image candidate") }
         await c.resume(runID: run.id)
         #expect(await f.destination.snapshot().assets.count == 3)
@@ -939,7 +939,7 @@ extension WorkflowLifecycleTests {
         #expect(c.runs.count == 2 && c.runs.first == original)
         let requests = await engine.requests
         #expect(requests.count == (random ? 2 : 1))
-        let seeds = requests.compactMap { if case .image(let image) = $0.input { image.seed } else { nil } }
+        let seeds = try requests.compactMap { try $0.input.frozenImage()?.seed }
         #expect(seeds == (random ? [11, 22] : [11]))
         #expect((original.steps.last?.outputs == next.steps.last?.outputs) == !random)
         try await c.close(); try await store.close()

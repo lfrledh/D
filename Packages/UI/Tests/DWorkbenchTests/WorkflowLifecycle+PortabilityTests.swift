@@ -176,7 +176,7 @@ extension WorkflowLifecycleTests {
             let requests = await engine.requests
             #expect(requests.count == (index + 1) * 2)
             for request in requests.suffix(2) {
-                guard case .image(let image) = request.input else { Issue.record("Expected image request"); continue }
+                guard let image = try request.input.frozenImage() else { Issue.record("Expected image request"); continue }
                 #expect(image.loadingStrategy == strategy && image.executionProfile == ImageExecutionCapability.flux2Dev.profile)
                 #expect(image.prompt == "Unchanged full Dev prompt" && image.steps == 50 && image.guidanceScale == 4 && image.seed == 42)
                 #expect(request.model.revision == "dev-fixture" && request.memoryBudgetBytes == 2 * 1_024 * 1_024 * 1_024)
@@ -567,23 +567,24 @@ extension WorkflowLifecycleTests {
     }
 
     @Test func r53CrossProjectRecipeHonorsCollectionAndSaveRetry() async throws {
-        let f = try await imageRepairFixture(count: 1)
+        let f = try await imageRepairFixture(count: 1, installed: true)
         let selected = ModelID(), executable = UUID()
         f.probe.selected = selected; f.probe.executable = executable
         let q = QuickGenerationController(store: f.destination) { f.controller.services }
         await q.load()
-        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        q.select(operationID: "d.image.generate", modelID: WorkflowLifecycleTests.installedImageIdentity)
         let id = try #require(q.draft?.id)
         q.setParameter("promptText", value: .text("Moon garden"), draftID: id)
         q.start(); await q.waitForCompletion(); try await q.flush()
         let run = try #require(q.state.runs.last)
         let ref = try #require(run.candidates.first?.asset)
-        let work = WorkbenchSession(engine: f.engine, backendID: "fixture.image",
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+        let work = WorkbenchSession(engine: f.engine, backendID: spec.engine.id,
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in }, imageCapability: .scalableKlein4B)
         let service = WorkflowServices(store: f.source, session: work, installationBookmark: { _ in selected }) { _, identity in
-            .init(identity: identity, reference: .init(directory: f.root, revision: "fixture", installationID: executable),
-                  backendID: "fixture.image", installationID: selected, imageRecipe: .klein(capability: .scalableKlein4B))
+            .init(identity: identity, reference: .init(directory: f.root, revision: spec.executionRevision, installationID: executable),
+                  backendID: spec.engine.id, installationID: selected, imageRecipe: .klein(capability: .scalableKlein4B))
         }
         let c = WorkflowController(services: service)
         await c.load(); await c.initializeAssetCollection()
