@@ -1,8 +1,8 @@
 {
   "large": {},
   "pairs": {
-    "DWorkbench": 2,
+    "DWorkbench": 1,
     "UI": 3
   },
-  "testOnly": 39
+  "testOnly": 36
 }

@@ -894,8 +894,9 @@ public enum ChatGenerationPhase: String, Sendable {
         // readable, but applying one is a new selection, never a model substitution.
         if let node = preset.configuration {
             guard let id = node.parameters["modelID"]?.string, id.hasPrefix("text:"),
-                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({
-                      $0.offered && $0.factory == .qwenVLM && $0.profile.operationID == node.operationID
+                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({ spec in
+                      spec.offered && spec.profile.operationID == node.operationID &&
+                          TextModelProfiles.vlmSpecifications.contains { $0.profile.revision == spec.profile.revision }
                   }) ?? (CompiledTextRegistration.identity(id).map({
                       $0.offered && $0.orderedMessages && $0.operation == node.operationID
                   }) == true) else {

@@ -116,7 +116,7 @@ struct WorkbenchAddendumTests {
         let services = WorkflowServices(store: store, session: runtime, resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") })
         let controller = WorkflowController(services: services); await controller.load(); controller.addExample("template")
         if layout >= 2, let first = controller.graph?.nodes.first {
-            controller.moveNode(id: first.id, x: -12000, y: 8500)
+            controller.moveNodes([.init(nodeID: first.id, x: -12000, y: 8500)], target: try #require(controller.canvasInsertionTarget()))
             await controller.save()
             await controller.load()
         }
@@ -305,12 +305,12 @@ extension WorkbenchAddendumTests {
         let controller = WorkflowController(services: .init(store: store, session: runtime, resolveText: { throw DIssue("No model") }, resolveImage: { throw DIssue("No model") }))
         await controller.load(); controller.addExample("template")
         var nodes = try #require(controller.graph?.nodes); try #require(nodes.count == 4)
-        func configurePositions() {
+        func configurePositions() throws {
             for (i, node) in nodes.enumerated() {
-                controller.moveNode(id: node.id, x: Double(axis.contains("shrink") && i == 0 ? 2500 : i * 400), y: Double(axis == "up" && i == 0 ? 0 : 500))
+                controller.moveNodes([.init(nodeID: node.id, x: Double(axis.contains("shrink") && i == 0 ? 2500 : i * 400), y: Double(axis == "up" && i == 0 ? 0 : 500))], target: try #require(controller.canvasInsertionTarget()))
             }
         }
-        configurePositions()
+        try configurePositions()
         var before = try #require(controller.graph), moving = nodes[0].id
         let host = NSHostingView(rootView: WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {}, onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in }).testingOverlayState(.init(leading: false, trailing: false)))
         let window = NSWindow(contentRect: .init(x: 0,y: 0,width: 1200,height: 900),styleMask: [.titled],backing: .buffered,defer: false)
@@ -320,7 +320,7 @@ extension WorkbenchAddendumTests {
         let scroll = try #require(probe.enclosingScrollView), clip = scroll.contentView
         if axis == "switch-shrink" {
             let size = scroll.documentView?.frame.size, oldID = before.id
-            controller.addExample("template"); nodes = try #require(controller.graph?.nodes); configurePositions()
+            controller.addExample("template"); nodes = try #require(controller.graph?.nodes); try configurePositions()
             before = try #require(controller.graph); moving = nodes[0].id
             try await settle(host)
             #expect(before.id != oldID && scroll.documentView?.frame.size == size)

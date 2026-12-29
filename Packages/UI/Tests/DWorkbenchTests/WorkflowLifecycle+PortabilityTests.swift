@@ -500,7 +500,7 @@ extension WorkflowLifecycleTests {
             try await waitForRepairGate(gate)
             let protected = try #require(c.rootGraph), frozen = try #require(c.runs.last)
             let slot = kind == "branch" ? "then" : "body"
-            c.moveNode(id: control.id, x: 300, y: 700)
+            c.moveNodes([.init(nodeID: control.id, x: 300, y: 700)], target: try #require(c.canvasInsertionTarget()))
             let copy = try #require(c.rootGraph)
             try #require(copy.id != protected.id && c.canEditCanvas)
             let graphs = c.graphs, canUndo = c.canUndo
@@ -554,7 +554,7 @@ extension WorkflowLifecycleTests {
             let slot = kind == "branch" ? "otherwise" : "body"
             c.openBody(nodeID: control.id, slot: slot)
             let inner = try #require(c.graph?.nodes.first)
-            c.moveNode(id: inner.id, x: 43, y: 87)
+            c.moveNodes([.init(nodeID: inner.id, x: 43, y: 87)], target: try #require(c.canvasInsertionTarget()))
             #expect(c.rootGraph?.id != protected.id && c.graphs.count == graphs.count + 1)
             #expect(c.bodyPath == [.init(nodeID: control.id, slot: slot)])
             #expect(c.graphs.first { $0.id == protected.id } == protected)

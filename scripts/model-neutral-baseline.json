@@ -5,7 +5,6 @@
   "Backends/MLX/Sources/DMLXBackend/VideoConditioning.swift": 2,
   "Packages/UI/Sources/DWorkbench/Audio/AudioCreationDraft.swift": 3,
   "Packages/UI/Sources/DWorkbench/Audio/AudioTypes.swift": 3,
-  "Packages/UI/Sources/DWorkbench/Chat/ChatController.swift": 1,
   "Packages/UI/Sources/DWorkbench/Chat/ChatRequestInspection.swift": 1,
   "Packages/UI/Sources/DWorkbench/Chat/ChatWebPage.swift": 1,
   "Packages/UI/Sources/DWorkbench/Models/FixedTextModel.swift": 1,

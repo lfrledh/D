@@ -139,10 +139,10 @@ extension WorkflowWorkspacePresentationTests {
         try #require(top.operationID == "d.text.confirm")
         let wire = try #require(original.connections.first { $0.sourceNode == a.id && $0.targetNode == b.id })
         for wire in original.connections { controller.disconnect(wire.id) }
-        controller.moveNode(id: a.id, x: 600, y: 450)
-        controller.moveNode(id: b.id, x: 900, y: 450)
+        controller.moveNodes([.init(nodeID: a.id, x: 600, y: 450)], target: try #require(controller.canvasInsertionTarget()))
+        controller.moveNodes([.init(nodeID: b.id, x: 900, y: 450)], target: try #require(controller.canvasInsertionTarget()))
         let uncoveredPosition = CGPoint(x: 650, y: 690)
-        controller.moveNode(id: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)
+        controller.moveNodes([.init(nodeID: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)], target: try #require(controller.canvasInsertionTarget()))
         let camera = WorkflowCanvasViewStateStore()
         camera.capture(zoom: 1, rawVisibleCenter: CGPoint(x: 735, y: 560), selectedNodeID: nil,
             for: .init(projectID: controller.projectID, rootGraphID: original.id, bodyPath: [], instanceID: controller.projectInstanceID))
@@ -185,8 +185,8 @@ extension WorkflowWorkspacePresentationTests {
         try #require(windowHit(start) === output)
         let titlePoint = plate.convert(CGPoint(x: plate.bounds.midX,
             y: WorkbenchDesign.Space.block + WorkflowNodePortLayout.titleHeight / 2), to: nil)
-        controller.moveNode(id: top.id, x: uncoveredPosition.x + start.x - titlePoint.x,
-            y: uncoveredPosition.y - (start.y - titlePoint.y))
+        controller.moveNodes([.init(nodeID: top.id, x: uncoveredPosition.x + start.x - titlePoint.x,
+            y: uncoveredPosition.y - (start.y - titlePoint.y))], target: try #require(controller.canvasInsertionTarget()))
         try await settle()
         let initial = try #require(controller.graph)
         let base = WorkflowGraphGeometry(graph: initial).rawPosition(top.id)
@@ -202,7 +202,7 @@ extension WorkflowWorkspacePresentationTests {
         try #require(WorkflowGraphGeometry(graph: moved).rawPosition(a.id) == CGPoint(x: 600, y: 450) && moved.connections.isEmpty)
         controller.undo()
         try #require(controller.graph == initial)
-        controller.moveNode(id: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)
+        controller.moveNodes([.init(nodeID: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)], target: try #require(controller.canvasInsertionTarget()))
         let uncovered = try #require(controller.graph)
         for reverse in [false, true] {
             try await settle()
@@ -498,7 +498,7 @@ extension WorkflowWorkspacePresentationTests {
         func settle() async throws { try await host.waitForTestLayout() }
         try await settle(); #expect(calls.count == 8)
         calls.removeAll(); seconds = 0
-        for i in 0..<3 { c.moveNode(id: nodes[0].id, x: Double(i * 10 + 100), y: 200); try await settle() }
+        for i in 0..<3 { c.moveNodes([.init(nodeID: nodes[0].id, x: Double(i * 10 + 100), y: 200)], target: try #require(c.canvasInsertionTarget())); try await settle() }
         print("NQ container layout: 8 cards / 3 commits / projections=\(calls.values.reduce(0,+)) / CPU-path-seconds=\(seconds)")
         #expect(calls.isEmpty, "Layout must not rebuild all container content")
         #expect(await f.engine.submissions == 0)

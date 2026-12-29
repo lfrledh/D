@@ -608,7 +608,7 @@ extension WorkflowLifecycleTests {
         let node = try #require(c.selectedNode)
         #expect(node.assetReference == published.record.reference)
         let revision = try #require(c.rootGraph?.revision)
-        c.moveNode(id: node.id, x: -150, y: -120)
+        c.moveNodes([.init(nodeID: node.id, x: -150, y: -120)], target: try #require(c.canvasInsertionTarget()))
         #expect(c.graph?.layout.first?.x == -150)
         #expect(c.graph?.layout.first?.y == -120)
         #expect(c.rootGraph?.revision == revision)
@@ -650,7 +650,7 @@ extension WorkflowLifecycleTests {
         let publish = Task { await c.publishText("nested", origin: "fixture", target: target) }
         try await waitForRepairGate(gate)
         let node = try #require(body.nodes.first)
-        c.moveNode(id: node.id, x: 913, y: 417)
+        c.moveNodes([.init(nodeID: node.id, x: 913, y: 417)], target: try #require(c.canvasInsertionTarget()))
         let before = try #require(c.graph)
         await gate.open(); await publish.value
         #expect(c.errorMessage == nil)

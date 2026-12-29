@@ -1013,13 +1013,6 @@ import Observation
             graph.layout[index].height = min(1000, max(280, height))
         }, changesConfiguration: false)
     }
-    public func moveNode(id: UUID, x: Double, y: Double) {
-        guard canEditCanvas, x.isFinite, y.isFinite else { return }
-        edit({ g in
-            if let i = g.layout.firstIndex(where: { $0.nodeID == id }) { g.layout[i].x = x; g.layout[i].y = y }
-            else { g.layout.append(.init(nodeID: id, x: x, y: y)) }
-        }, changesConfiguration: false)
-    }
     /// One layout gesture creates one undo entry; request revisions and outputs stay unchanged.
     public func moveNodes(_ positions: [WorkflowLayout], target: WorkflowCanvasInsertionTarget) {
         guard isCurrent(target), let graph, !positions.isEmpty,
