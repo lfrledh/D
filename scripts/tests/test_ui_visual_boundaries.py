@@ -13,13 +13,21 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 VIEWS = pathlib.Path("Packages/UI/Sources/UI/Views")
 ROLE_PATHS = (
     VIEWS / "Workflow/WorkflowCanvasView.swift",
+    VIEWS / "Workflow/WorkflowCanvasView+Panels.swift",
+    VIEWS / "Workflow/WorkflowCanvasView+RunAndViewport.swift",
+    VIEWS / "Workflow/WorkflowCanvasPresentation.swift",
     VIEWS / "Workflow/WorkflowWorkspaceRunPlan.swift",
     VIEWS / "Workflow/WorkflowDockPresentation.swift",
 )
 LAYOUT_PATHS = (
     VIEWS / "Workflow/SharedLibraryBrowser.swift",
+    VIEWS / "Workflow/SharedLibraryBrowser+ResultsAndOrganizer.swift",
     VIEWS / "Workflow/SharedLibraryQueryEditor.swift",
     VIEWS / "Chat/ChatWorkbenchView.swift",
+    VIEWS / "Chat/ChatWorkbenchView+Inspector.swift",
+    VIEWS / "Chat/ChatWorkbenchView+Transcript.swift",
+    VIEWS / "Chat/ChatWorkbenchView+Composer.swift",
+    VIEWS / "Chat/ChatWorkbenchView+Interchange.swift",
 )
 ROLE_BYPASS = re.compile(
     r"\.buttonStyle\s*\(\s*\.bordered(?:Prominent)?\s*\)"

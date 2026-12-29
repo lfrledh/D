@@ -1810,10 +1810,7 @@ import Observation
         for (step, owner) in pending {
             let node = step.node
             let ports = Set(step.inputs.map(\.port))
-            if let port = registry.definition(for: node, tools: tools)?.inputs.first(where: { $0.required && !ports.contains($0.id) }) {
-                return DIssue("Missing required connection", nodeID: owner, port: port.id,
-                                     code: "workflow.plan.connectInput")
-            }
+            if let issue = registry.connectionIssue(for: node, present: ports, owner: owner, tools: tools) { return issue }
             switch node.operationID {
             case "d.asset.reference" where node.assetReference == nil:
                 return DIssue("Missing asset", nodeID: owner, code: "workflow.validation.projectAssetNotSelected")

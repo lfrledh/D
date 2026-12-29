@@ -416,6 +416,47 @@ extension WorkflowWorkspacePresentationTests {
         try await f.close()
     }
 
+    @Test func previewBlocksMissingModeInputBeforeStarting() async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(name: "Connections")
+        let routes = DeclaredModel.routes.filter {
+            $0.schema.inputs["sourceAudio"] != nil && $0.schema.parameters.contains(where: { $0.id == "mode" })
+        }
+        try #require(!routes.isEmpty)
+        for route in routes {
+            c.addNode(operationID: route.id)
+            let node = try #require(c.graph?.nodes.last)
+            try #require(node.operationID == route.id)
+            let target = node.id
+            for mode in ["variation", "inpaint"] {
+                c.setParameter(nodeID: target, key: "mode", value: .text(mode))
+                let draft = try WorkflowWorkspaceRunDraft(controller: c, target: target, mode: 0)
+                let issue = await c.previewIssue(in: draft.slice, allowReuse: true)
+                #expect(issue?.nodeID == target)
+                #expect(issue?.port == "sourceAudio")
+                #expect(issue?.code == "workflow.issue.connectSoundFirst")
+            }
+            c.addNode(operationID: route.id)
+            let source = try #require(c.graph?.nodes.last?.id)
+            try #require(source != target)
+            c.connect(source: source, sourcePort: "output", target: target, targetPort: "sourceAudio")
+            for mode in ["variation", "inpaint", "generate"] {
+                c.setParameter(nodeID: target, key: "mode", value: .text(mode))
+                let draft = try WorkflowWorkspaceRunDraft(controller: c, target: target, mode: 0)
+                let issue = await c.previewIssue(in: draft.slice, allowReuse: true)
+                if mode == "generate" {
+                    #expect(issue?.nodeID == target && issue?.port == "sourceAudio")
+                    #expect(issue?.code == "workflow.issue.disconnectSoundFirst")
+                } else {
+                    #expect(issue?.code != "workflow.issue.connectSoundFirst")
+                }
+            }
+        }
+        #expect(c.runs.isEmpty)
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
     @Test func previewRejectsMissingConnectionsAndMissingModelsWithoutStarting() async throws {
         let f = try await RenderingWorkspaceFixture.make(), c = f.controller
         c.addBlankGraph(name: "Preview")

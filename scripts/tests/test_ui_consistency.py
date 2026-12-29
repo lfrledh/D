@@ -10,6 +10,23 @@ SPEC.loader.exec_module(GUARD)
 
 
 class UIConsistencyGuardTests(unittest.TestCase):
+    def test_split_extension_prefix_belongs_to_its_receiver(self):
+        owner = 'public struct Panel: View {\n    func word(_ key: String) -> String { text("library." + key) }\n}'
+        target = 'extension Panel { func show() { word("name") } }'
+        inputs = [("A/Panel.swift", owner), ("A/Panel+List.swift", target),
+                  ("B/Panel+More.swift", target.replace("name", "other")),
+                  ("A/Panel+Actions.swift", 'extension Other { func test() { word("wrong") } }')]
+        keys = {"library.name", "library.other", "library.wrong"}
+        refs, _ = GUARD.consumer_keys(inputs, [], keys)
+        self.assertEqual(refs, {"library.name"})
+        extension = ('public extension Panel: Identifiable { func show() { '
+                     'self.word("name"); obj.word("other"); nested("wrong") } }\n'
+                     'extension Other { func f() { word("other") } }\nfunc free() { word("wrong") }')
+        nested = '    struct N { func nested(_ key: String) -> String { text("library." + key) } }\n'
+        refs, _ = GUARD.consumer_keys([("Panel.swift", owner[:-1] + nested + "}"),
+                                       ("Panel+Use.swift", extension)], [], keys)
+        self.assertEqual(refs, {"library.name"})
+
     def test_name_allowlist_covers_both_languages_and_requires_a_reason(self):
         data = {"en": {"about": "About D", "other": "Open D project", "media": "3D"},
                 "zh-Hans": {"cn": "由D保管", "bad": "D"}}

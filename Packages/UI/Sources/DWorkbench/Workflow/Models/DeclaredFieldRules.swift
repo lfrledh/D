@@ -11,7 +11,7 @@ extension EngineTaskSchema {
 }
 
 public enum DeclaredFieldRules {
-    static func checkConnections(_ node: WorkflowNode, present: Set<String>) throws {
+    static func checkConnections(_ node: WorkflowNode, present: Set<String>) throws(DIssue) {
         guard let route = DeclaredModel.route(node.operationID) else { return }
         for rule in route.schema.activeRules(for: node) {
             if rule.require?.contains("sourceAudio") == true && !present.contains("sourceAudio") {

@@ -127,13 +127,7 @@ extension DeclaredModel {
                         let answer = try await host.readInputText(ref)
                         values[port.id, default: []].append(.text(answer))
                     } else if task == .pitch {
-                        let input: PitchAnalysisRequest
-                        if let graphID = context.graphID {
-                            input = try await store.prepareWorkflowPitchInput(ref, graphID: graphID, runID: context.stepID)
-                        } else {
-                            input = try await store.prepareQuickPitchInput(ref, runID: context.stepID,
-                                expectedNode: context.node, expectedInputs: context.inputs)
-                        }
+                        let input = try await host.pitchInput(ref, context: context)
                         values[port.id] = [.analysis(input)]
                     } else if ref.kind == .audio && ["sourceAudio", "referenceAudio"].contains(port.id) {
                         let (url, asset) = try await store.workflowMedia(ref)
