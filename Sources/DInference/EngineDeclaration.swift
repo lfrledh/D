@@ -43,6 +43,23 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         public let family, name, precision, purposeKey: String
         public let componentPages: [String: String]?
 
+        /// A provider credit is part of the signed display metadata. Never use it
+        /// for downloads, discovery, or automatic network requests.
+        public struct Attribution: Codable, Equatable, Sendable {
+            public let text, url: String
+            public var destination: URL? {
+                guard !text.isEmpty, text.utf8.count <= 128,
+                      text == text.trimmingCharacters(in: .whitespacesAndNewlines),
+                      text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+                      url.utf8.count <= 1024, let parsed = URL(string: url),
+                      parsed.absoluteString == url, parsed.scheme == "https",
+                      let host = parsed.host, !host.isEmpty,
+                      parsed.user == nil, parsed.password == nil else { return nil }
+                return parsed
+            }
+        }
+        public let attribution: Attribution?
+
         /// These are explicit, user-opened pages, never automatic download sources.
         public static func componentURL(_ raw: String) -> URL? {
             guard raw.utf8.count <= 512, let url = URL(string: raw),
@@ -154,6 +171,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         }
         if engine.config["componentDirectories"] != nil {
             try requireModel(componentDirectories != nil, "component directories")
+        }
+        if let credit = display.attribution {
+            try requireModel(credit.destination != nil, "model attribution")
         }
         if let pages = display.componentPages {
             try requireModel(componentDirectories.map(Set.init) == Set(pages.keys)

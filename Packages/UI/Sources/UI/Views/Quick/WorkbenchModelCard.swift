@@ -1,6 +1,20 @@
 import DWorkbench
 import SwiftUI
 
+struct ModelAttributionLink: View {
+    let operationID: String
+    let modelID: String?
+
+    var body: some View {
+        if let credit = WorkflowModelRoutes.attribution(operationID: operationID, modelID: modelID),
+           let url = credit.destination {
+            Link(destination: url) { Text(verbatim: credit.text) }
+                .font(.caption)
+                .help(Text(verbatim: credit.url))
+        }
+    }
+}
+
 /// Facts from the exact selected configuration and registered operation. Merely
 /// reading this card cannot prepare a model, acquire a lease or start a request.
 struct WorkbenchModelCard: View {
@@ -49,6 +63,10 @@ struct WorkbenchModelCard: View {
             ?? consistencyText(language, modelID?.isEmpty == false ? "copy.boundModelUnavailable" : "copy.noModel")
     }
     var body: some View {
+        control
+        ModelAttributionLink(operationID: definition.id, modelID: choice?.id)
+    }
+    private var control: some View {
         Group {
             if let blockSymbol {
                 let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)

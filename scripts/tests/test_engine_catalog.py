@@ -199,6 +199,23 @@ class EngineCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "linked entry point"):
             generate(self.root, catalog)
 
+    def test_user_opened_credit_is_optional_strict_and_https_only(self):
+        payload = GATE["collect"](self.root)
+        display = payload["catalog"]["models"][0]["display"]
+        GATE["validate"](payload, self.compiler)
+        credit = dict(text="Studio", url="https://example.org")
+        display["attribution"] = credit
+        GATE["validate"](payload, self.compiler)
+        for bad in [dict(text=""), dict(text=" "), dict(text="A\nB"), dict(text="A" * 129),
+                    dict(url="https://"), dict(url="http://example.org"), dict(url="file:///tmp/data"),
+                    dict(url="https://a:b@example.org"), dict(url="https://example.org/path with space"),
+                    dict(url="https://example.org/" + "x" * 1024), dict(other=True)]:
+            with self.subTest(bad=bad):
+                display["attribution"] = {**credit, **bad}
+                self.reject(payload)
+        display["attribution"] = dict(text="Studio")
+        self.reject(payload)
+
     def test_real_validator_not_just_json(self):
         payload = GATE["collect"](self.root)
         GATE["validate"](payload, self.compiler)

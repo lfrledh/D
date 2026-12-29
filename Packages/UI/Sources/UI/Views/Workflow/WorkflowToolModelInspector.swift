@@ -54,6 +54,7 @@ struct WorkflowToolModelInspector: View {
             }
         }
         .disabled(locked || !row.canChoose || choices.isEmpty)
+        ModelAttributionLink(operationID: definition.id, modelID: model.identity)
         if let key = model.selection?.blockerCode { Text(workflowText(language, key)).foregroundStyle(.workbenchDetail) }
         if WorkflowModelRoutes.needsThinkingReset(row.node, selection: model.identity) {
             Button(workflowText(language, "workflow.thinking.resetUnsupported")) {

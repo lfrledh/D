@@ -65,8 +65,8 @@ import SwiftUI
         }
         return WorkflowModelKind.allCases.filter { kinds.contains($0) }
     }
-    private func nestedTitle(_ row: WorkflowWorkspaceRunDraft.NestedStep,
-                             definition: WorkflowOperationDefinition, kind: WorkflowModelKind) -> String {
+    private func nestedModel(_ row: WorkflowWorkspaceRunDraft.NestedStep,
+                             definition: WorkflowOperationDefinition, kind: WorkflowModelKind) -> (title: String, id: String?) {
         let choice = row.resolution(in: draft.selections)
         let manual = row.node.parameters["modelID"]?.string ?? ""
         let id = choice != nil ? choice?.identity : (manual.isEmpty
@@ -83,7 +83,8 @@ import SwiftUI
         case nil: status = choice?.isAutomatic == true ? consistencyText(language, "copy.usingDefault") : nil
         }
         let parts = [name, status].compactMap { $0 }
-        return parts.isEmpty ? workflowText(language, "workflow.validation.nodeModelSelectionRequired") : parts.joined(separator: " · ")
+        return (parts.isEmpty ? workflowText(language, "workflow.validation.nodeModelSelectionRequired")
+                               : parts.joined(separator: " · "), id)
     }
     private var missingModels: [UUID] {
         draft.slice.plan.steps.compactMap { step in
@@ -228,7 +229,9 @@ import SwiftUI
                                         Text(workflowText(language, row.context)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
-                                            Text(nestedTitle(row, definition: operation, kind: kind)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                            let selected = nestedModel(row, definition: operation, kind: kind)
+                                            Text(selected.title).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                            ModelAttributionLink(operationID: operation.id, modelID: selected.id)
                                             if missingKind(row.resolution(in: draft.selections)) { addButton(kind) }
                                             if let item = draft.selections.first(where: { $0.path == row.path && $0.nodeID == row.node.id }),
                                                     requiresSelection(item) { chooseNestedButton(item) }

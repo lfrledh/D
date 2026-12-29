@@ -101,6 +101,19 @@ public enum WorkflowModelRoutes {
         return nil
     }
 
+    private static let hasCredits = DeclaredModel.supplied.contains { $0.display.attribution != nil }
+
+    /// Only a single, signed, currently offered configuration may supply a credit.
+    /// A project, draft, or user-chosen name cannot supply an address.
+    public static func attribution(operationID: String, modelID: String?) -> EngineDeclaration.Display.Attribution? {
+        guard hasCredits, let modelID, !modelID.isEmpty, permitsSelection(operationID: operationID, modelID: modelID) else {
+            return nil
+        }
+        let matches = catalogEntries.filter { supports($0, operationID: operationID, identity: modelID) }
+        guard matches.count == 1, let model = matches.first?.availableDeclaration, model.offered else { return nil }
+        return model.display.attribution
+    }
+
     /// Restrict new selections without changing deserialization or historical routes.
     /// Unregistered local configurations still go through the existing adapter checks.
     public static func permitsSelection(operationID: String, modelID: String) -> Bool {
