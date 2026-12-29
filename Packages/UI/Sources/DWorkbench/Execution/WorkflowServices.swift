@@ -951,6 +951,11 @@ import Foundation
     }
     /// Uses the same request construction and model lease without entering inference.
     public func previewLanguageTemplate(node: WorkflowNode, inputs: [String: WorkflowValue]) async throws -> TextTemplatePreview {
+        try await previewLanguageTemplate(node: node, inputs: inputs, submitted: nil)
+    }
+
+    func previewLanguageTemplate(node: WorkflowNode, inputs: [String: WorkflowValue],
+                                 submitted: ModelResolver?) async throws -> TextTemplatePreview {
         guard !languageCallActive, bindings.isEmpty, let preview = session.previewTextTemplate else {
             throw DIssue(code: "workflow.issue.templatePreviewBusy")
         }
@@ -962,7 +967,7 @@ import Foundation
         languageCallActive = true
         defer { languageCallActive = false }
         try requireSupply(node, identity: identity)
-        let binding = try await resolveModel(.text, identity)
+        let binding = try await (submitted ?? resolveModel)(.text, identity)
         do {
             guard binding.identity == identity else { throw DIssue(code: "workflow.issue.templateIdentityMismatch") }
             try validate(binding: binding, node: node)

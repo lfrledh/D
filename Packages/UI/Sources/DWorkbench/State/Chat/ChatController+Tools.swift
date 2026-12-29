@@ -81,9 +81,14 @@ extension ChatController {
         }
         let prepared = try await prepared(path, session: captured, prompt: prompt,
             attachments: attachments, node: node, excerpts: excerpts)
-        try Self.validateDeclaredMedia(prepared.2, node: prepared.0)
+        let (preview, _, checked) = try await addingMediaTools(to: prepared.0, sessionID: sessionID, inputs: prepared.2, submitted: nil)
+        guard allowsSubmission(), !isRunning, state.sessions[try index(sessionID)] == captured else {
+            throw DIssue(code: "chat.error.previewChanged")
+        }
+        try Self.validateDeclaredMedia(prepared.2, node: preview)
+        if let checked { return checked }
         let service = try makeServices()
-        let result = try await service.previewLanguageTemplate(node: prepared.0, inputs: prepared.2)
+        let result = try await service.previewLanguageTemplate(node: preview, inputs: prepared.2)
         try Task.checkCancellation()
         guard allowsSubmission(), state.sessions[try index(sessionID)] == captured else {
             throw DIssue(code: "chat.error.previewChanged")
@@ -314,8 +319,54 @@ extension ChatController {
         try await executeTool(request, sessionID: sessionID, mcpPermission: mcpPermission, automatic: nil)
     }
 
+    /// Neither old receipts nor the network permission can substitute for this action.
+    @discardableResult public func confirmMedia(_ shown: ChatMediaGeneration, sessionID: UUID,
+        choice: String? = nil, prompt: String? = nil, automatic: Bool = false) async throws -> UUID {
+        let epoch = mediaPolicy.epoch
+        guard !isTemporary, shown.approved == nil,
+              mediaPolicy.begin(shown.sourceAttemptID, session: sessionID, automatic: automatic)
+        else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        defer { mediaPolicy.finish(shown.sourceAttemptID) }
+        guard let fresh = try await mediaReview(shown.sourceAttemptID, sessionID: sessionID),
+              fresh.job == shown, fresh.job.prompt.utf8.elementsEqual(shown.prompt.utf8),
+              let picked = fresh.options.first(where: { $0.id == (choice ?? fresh.selectedID) }),
+              !isBusy, pendingSaveAttemptID == nil, epoch == mediaPolicy.epoch,
+              !automatic || (prompt == nil && choice == nil && mediaPolicy.isAllowed(sessionID))
+        else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        let known = fresh.options.map(\.offer)
+        let request = try fresh.job.approving(picked.offer, text: prompt ?? shown.prompt,
+                                              frozen: known, current: known)
+        try Task.checkCancellation()
+        return try await executeTool(.generate(request), sessionID: sessionID, automatic: nil, approved: request, mediaEpoch: epoch, automaticallyApproved: automatic)
+    }
+
+    public func declineMedia(_ shown: ChatMediaGeneration, sessionID: UUID) async throws {
+        guard mediaPolicy.begin(shown.sourceAttemptID, session: sessionID, automatic: false) else { return }
+        defer { mediaPolicy.finish(shown.sourceAttemptID) }
+        guard let fresh = try await mediaProposal(shown.sourceAttemptID, sessionID: sessionID), fresh == shown,
+              !isBusy else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        let index = try index(sessionID)
+        var row = ChatToolActivity(request: .generate(fresh))
+        row.status = .cancelled
+        row.endedAt = Date()
+        var candidate = state
+        candidate.sessions[index].toolActivities = (candidate.sessions[index].toolActivities ?? []) + [row]
+        try candidate.validate()
+        state = candidate
+        changed()
+        try await flush()
+    }
+
     private func executeTool(_ request: ChatToolRequest, sessionID: UUID, mcpPermission: Bool = false,
-                             automatic: (input: ChatAutomaticWebInput, selected: UUID?)?) async throws -> UUID {
+                             automatic: (input: ChatAutomaticWebInput, selected: UUID?)?,
+                             approved: ChatMediaGeneration? = nil, mediaEpoch: UUID? = nil,
+                             automaticallyApproved: Bool = false) async throws -> UUID {
+        if case .generate(let shown) = request {
+            guard automatic == nil, !mcpPermission, approved == shown,
+                  state.selectedSessionID == sessionID, mediaPolicy.enabled, !isTemporary,
+                  !isBusy, pendingSaveAttemptID == nil
+            else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        }
         try requireLoaded(); let i = try index(sessionID)
         guard allowsSubmission(), !isToolRunning, !state.sessions[i].archived,
               state.sessions[i].contextChoices?.deletedAt == nil else { throw DIssue(code: "chat.error.toolBusy") }
@@ -339,14 +390,28 @@ extension ChatController {
         }
         let activity = ChatToolActivity(request: request), id = activity.id
         var candidate = state; candidate.sessions[i].toolActivities = (candidate.sessions[i].toolActivities ?? []) + [activity]
-        try candidate.validate(); state = candidate; changed(); activeToolSessionID = sessionID
+        try candidate.validate()
+        if approved != nil {
+            try admit(candidate, startingRequest: true)
+            setMediaRunning(id)
+        }
+        state = candidate; changed(); activeToolSessionID = sessionID
         activeToolIsAutomatic = automatic != nil
         if case .mcp = request { activeToolIsMCP = true } else { activeToolIsMCP = false }
         let task = Task { @MainActor [self] () throws -> UUID in
-            defer { activeToolSessionID = nil; toolTask = nil; activeToolIsMCP = false; activeToolIsAutomatic = false }
+            defer {
+                if approved != nil { setMediaRunning(nil) }
+                activeToolSessionID = nil; toolTask = nil; activeToolIsMCP = false; activeToolIsAutomatic = false
+            }
             var enteredMCPCall = false
             do {
                 try await flush(); try requireToolOwner(sessionID)
+                if let approved {
+                    guard mediaPolicy.epoch == mediaEpoch, !automaticallyApproved || mediaPolicy.isAllowed(sessionID)
+                    else { throw CancellationError() }
+                    try await runApprovedMedia(approved, sessionID: sessionID, id: id)
+                    return id
+                }
                 let credential: String?
                 if case .providerSearch(_, let provider) = request {
                     if let injectedSearchCredential { credential = try await injectedSearchCredential(provider) }
@@ -433,6 +498,9 @@ extension ChatController {
     private func attachToolResult(_ activityID: UUID, sessionID: UUID,
                                   expectedInput: ChatAutomaticWebInput?) async throws {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
+        if let item = session.toolActivities?.first(where: { $0.id == activityID }), case .generate = item.request {
+            throw DIssue(code: "chat.error.invalidToolRecord")
+        }
         if session.toolActivities?.first(where: { $0.id == activityID })?.request.hasTransientResult == true {
             throw DIssue("Search snippets are not page text. Read a result before adopting its source.", code: "chat.error.searchSnippetNotPage")
         }

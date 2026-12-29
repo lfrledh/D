@@ -57,6 +57,10 @@ struct ChatToolsPanel: View {
     var body: some View {
         Group {
             VStack(alignment: .leading, spacing: 8) {
+                if !chat.isTemporary {
+                    ChatSettingSwitch(title: workflowText(copyLanguage, "chat.media.enabled"),
+                        isOn: Binding(get: { chat.mediaPolicy.enabled }, set: { chat.mediaPolicy.setEnabled($0) }))
+                }
                 toolMenu(workflowText(copyLanguage, "chat.toolsPanel.task"), selection: $tool) {
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.webSearch"), value:"web")
                     WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.calculator"), value:"calculator")
@@ -181,6 +185,7 @@ struct ChatToolsPanel: View {
     }
     private func family(_ request: ChatToolRequest) -> String {
         switch request {
+        case .generate: "media"
         case .calculator: "calculator"; case .units: "units"; case .time: "time"; case .csv: "csv"
         case .python: "python"; case .mcp: "mcp"
         case .webSearch, .webRead, .providerSearch, .pageRead: "web"
@@ -188,6 +193,7 @@ struct ChatToolsPanel: View {
     }
     private func taskTitle(_ request: ChatToolRequest) -> String {
         switch request {
+        case .generate: workflowText(copyLanguage, "common.term.quickGeneration")
         case .calculator: workflowText(copyLanguage, "chat.toolsPanel.calculation")
         case .units: workflowText(copyLanguage, "chat.toolsPanel.unitConversion")
         case .time: workflowText(copyLanguage, "chat.toolsPanel.timeConversion")

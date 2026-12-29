@@ -619,6 +619,14 @@ extension ChatController {
         fork.messages = path
         let ids = Set(path.compactMap(\.attemptID))
         fork.attempts = source.attempts.filter { ids.contains($0.id) }.map { $0.rebound(to: fork.id) }
+        let previous = (source.toolActivities ?? []).filter { row in
+            guard case .generate(let job) = row.request else { return false }
+            return ids.contains(job.sourceAttemptID)
+        }
+        guard !previous.contains(where: { $0.status == .running || $0.id == pendingSaveAttemptID }) else {
+            throw DIssue(code: "chat.error.forkBusy")
+        }
+        if !previous.isEmpty { fork.toolActivities = previous }
         fork.selectedLeafID = leaf; fork.configuration = source.configuration; fork.systemPrompt = source.systemPrompt
         fork.selectionInstruction = source.selectionInstruction
         fork.outputFormat = source.outputFormat

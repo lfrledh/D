@@ -695,6 +695,51 @@ extension ProjectSession {
         return [identity: file]
     }
 
+    /// Locally verified candidates only. Presentation never grants permission to run.
+    func verifiedMediaOffers(sessionID: UUID) async -> [ChatMediaOffer] {
+        guard let owner = store, let library = modelLibrary, let controller = chat else { return [] }
+        let generation = modelReadinessGeneration
+        func current() -> Bool {
+            !Task.isCancelled && store === owner && !isChangingProject && !closePending &&
+            generation == modelReadinessGeneration && chat === controller &&
+            controller.selectedSession?.id == sessionID &&
+            !(controller.preparingSendSessionID == sessionID && controller.preparingSendCancelled) &&
+            controller.selectedSession?.archived == false &&
+            controller.selectedSession?.contextChoices?.deletedAt == nil
+        }
+        let bookmarks = WorkflowModelBookmarks(settings: settings)
+        func offers(in source: ModelLibrarySnapshot) -> [ChatMediaOffer] {
+            ChatMediaOffer.available(in: source) {
+                try bookmarks.selectedSource(identity: $0, kind: $1)
+            }
+        }
+        guard current() else { return [] }
+        let initial = await library.snapshot()
+        guard current() else { return [] }
+        let offered = offers(in: initial)
+        guard !offered.isEmpty else { return [] }
+        let ids = Set(offered.map(\.installation))
+        let checked = await library.checkAvailability(ids: ids)
+        guard current(), checked.connectedRootID == initial.connectedRootID,
+              checked.revision >= modelAvailabilityRevision else { return [] }
+        let matched = offers(in: checked).filter(offered.contains)
+        guard !matched.isEmpty else { return [] }
+        var verified = Set<String>()
+        for option in matched where !verified.contains(option.identity) {
+            guard current() else { return [] }
+            await checkExplicitModelReadiness(for: [option.identity]) { verified.insert($0) }
+        }
+        guard current(), !verified.isEmpty else { return [] }
+        let latest = await library.checkAvailability(ids: ids)
+        guard current(), latest.connectedRootID == initial.connectedRootID,
+              latest.revision >= max(checked.revision, modelAvailabilityRevision) else { return [] }
+        return offers(in: latest).filter { offer in
+            matched.contains(offer) && verified.contains(offer.identity) &&
+            explicitModelReadiness[offer.identity] == .available &&
+            !explicitModelChecking.contains(offer.identity)
+        }
+    }
+
     /// A previous .available observation is not a result of this check.
     public func verifyPictureTarget(_ identity: String) async -> Bool {
         var verified = false

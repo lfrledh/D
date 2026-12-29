@@ -876,6 +876,17 @@ extension ChatWorkbenchView {
                         emptyNoticeInBubble: selectedAnswer?.revisionID == nil && attempt.flatMap(ChatMessageNotices.answerNotice)?.emptyAnswer == true)
                         .chatMeasured("attempt-status-\(attempt?.id.uuidString ?? "none")", probe: layoutProbe)
                 }
+                if message.role == .assistant, let attempt,
+                   attempt.assistantMessageID == message.id, attempt.sessionID == session.id,
+                   attempt.proposedMediaGeneration, selectedAnswer?.revisionID == nil {
+                    ChatMediaReviewSlot(chat: chat, sessionID: session.id, attemptID: attempt.id,
+                        messageID: message.id, preview: { present(.preview($0)) }, issue: { error in
+                            if let error {
+                                report(error.localizedDescription, for: session.id, code: ChatToolIssue.code(error),
+                                       arguments: ChatToolIssue.arguments(error) ?? [:])
+                            } else { report(nil, for: session.id) }
+                        })
+                }
             }
         }
     }

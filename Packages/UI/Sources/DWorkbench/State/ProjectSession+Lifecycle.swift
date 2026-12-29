@@ -321,6 +321,15 @@ extension ProjectSession {
             guard let self, self.store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
             return try self.makeExplicitOperationServices(allowDrainingQuick: self.chat?.isRunning == true)
         }
+        if !controller.isTemporary {
+            controller.mediaOfferProvider = { [weak self, weak controller] id in
+                guard let self, let controller, self.store === candidate, self.chat === controller,
+                      controller.mediaPolicy.enabled else { return [] }
+                let choices = await self.verifiedMediaOffers(sessionID: id)
+                guard self.chat === controller, controller.mediaPolicy.enabled else { return [] }
+                return controller.includingPreviousImage(choices, sessionID: id)
+            }
+        }
         controller.captureModel = { [weak self] identity in
             guard let self, self.store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
             return try await self.captureChatModel(identity, store: candidate)

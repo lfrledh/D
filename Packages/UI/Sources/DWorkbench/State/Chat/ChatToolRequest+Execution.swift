@@ -11,6 +11,9 @@ extension ChatToolRequest {
             return String(decoding: data, as: UTF8.self)
         }
         switch self {
+        case .generate:
+            // Tool JSON and remote-tool permissions never authorize inference.
+            throw DIssue(code: "chat.error.invalidToolRecord")
         case .calculator(let request): return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.calculate(request)) }
         case .units(let request): return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.convert(request)) }
         case .time(let request): return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.convert(request)) }

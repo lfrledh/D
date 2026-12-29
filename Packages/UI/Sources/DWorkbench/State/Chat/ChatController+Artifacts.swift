@@ -216,3 +216,42 @@ extension ChatController {
             assetID: answer.assetID).record.reference
     }
 }
+
+extension ChatController {
+    @discardableResult
+    static func recoverInterruptedWork(_ loaded: inout ChatState, at recoveryTime: Date) throws -> Bool {
+        // A document may still contain a grant from before a failed
+        // revocation. Never recover a live permission from those bytes.
+        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
+            loaded.sessions[i].webOptions?.allowed = false
+            loaded.sessions[i].webOptions?.automaticSearch = false
+        }
+        var interrupted = false
+        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
+            for j in (loaded.sessions[i].knowledgeReranks ?? []).indices where loaded.sessions[i].knowledgeReranks?[j].status == .running {
+                loaded.sessions[i].knowledgeReranks?[j].status = .interrupted
+                loaded.sessions[i].knowledgeReranks?[j].issue = "上次重排中断；不会自动重复推理。"; loaded.sessions[i].knowledgeReranks?[j].issueCode = "chat.error.rerankInterrupted"; interrupted = true
+            }
+
+            for j in (loaded.sessions[i].assistanceExecutions ?? []).indices {
+                let old = loaded.sessions[i].assistanceExecutions![j].record
+                if [.pending, .running].contains(old.status) {
+                    loaded.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(old, status: .failed, endedAt: recoveryTime,
+                        issue: "上次辅助任务中断；不会自动重跑。", issueCode: "chat.error.assistanceInterrupted")
+                    interrupted = true
+                }
+            }
+            for j in (loaded.sessions[i].toolActivities ?? []).indices where loaded.sessions[i].toolActivities?[j].status == .running {
+                loaded.sessions[i].toolActivities?[j].status = .interrupted
+                loaded.sessions[i].toolActivities?[j].issue = "上次工具操作中断；不会自动重做。"; loaded.sessions[i].toolActivities?[j].issueCode = "chat.error.toolInterrupted"
+                interrupted = true
+            }
+            for j in loaded.sessions[i].attempts.indices where [.running, .saving].contains(loaded.sessions[i].attempts[j].status) {
+                loaded.sessions[i].attempts[j].status = .interrupted
+                loaded.sessions[i].attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"; loaded.sessions[i].attempts[j].issueCode = "chat.error.runInterrupted"
+                interrupted = true
+            }
+        }
+        return interrupted
+    }
+}

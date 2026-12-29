@@ -58,8 +58,12 @@ public struct ChatContextPlan: Sendable, Equatable {
                 parts.append(.init(type: "text", text: adopted[entry.id] ?? entry.text, index: nil))
             } else {
                 guard let attemptID = entry.attemptID, let attempt = byAttempt[attemptID],
-                      attempt.assistantMessageID == entry.id,
-                      attempt.permitsAnswerUse || attempt.stoppedBody != nil else {
+                      attempt.assistantMessageID == entry.id else {
+                    throw DIssue(code: "chat.error.unfinishedPath")
+                }
+                // A structured local proposal has no assistant text to send to the next turn.
+                if adopted[entry.id] == nil, attempt.savedMediaProposal != nil { continue }
+                guard attempt.permitsAnswerUse || attempt.stoppedBody != nil else {
                     throw DIssue(code: "chat.error.unfinishedPath")
                 }
                 let selectedText: String

@@ -3,33 +3,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-public enum ChatGenerationPhase: String, Sendable {
-    case preparing, generating, stopping, saving, completed, length, stopped, failed
-    case awaitingLowMemoryDecision, lowMemoryExecution, reasoning, lowMemoryReasoning
-
-    func showingReasoning(_ active: Bool) -> Self {
-        guard active else { return self }
-        switch self {
-        case .preparing, .generating: return .reasoning
-        case .lowMemoryExecution: return .lowMemoryReasoning
-        default: return self
-        }
-    }
-    public static func updated(by code: String, previous: Self, cancelling: Bool) -> Self {
-        if cancelling && code != "savingResult" { return .stopping }
-        switch code {
-        case "savingResult": return .saving
-        case "phase.cancelling": return .stopping
-        case "phase.awaitingLowMemoryDecision": return .awaitingLowMemoryDecision
-        case "phase.lowMemoryExecution": return .lowMemoryExecution
-        case "phase.running", "phase.generatingRaw": return previous == .lowMemoryExecution ? previous : .generating
-        case "preparingContext", "phase.preparing", "phase.verifyingModel",
-             "phase.tokenizing", "phase.loadingModel", "phase.preparingContext": return previous == .lowMemoryExecution ? previous : .preparing
-        default: return previous // Ordinary successful release is not a user stop.
-        }
-    }
-}
-
 /// A transient projection for just the active bubble. Excluded from ChatState and autosaves.
 @MainActor @Observable public final class ChatThoughtPreview {
     public fileprivate(set) var text = ""
@@ -54,7 +27,10 @@ public enum ChatGenerationPhase: String, Sendable {
     @ObservationIgnored var promptBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
     @ObservationIgnored var configurationBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
     public internal(set) var state = ChatState() {
-        didSet { promptBudget = nil; configurationBudget = nil }
+        didSet {
+            promptBudget = nil; configurationBudget = nil
+            mediaPolicy.reconcile(from: oldValue, to: state)
+        }
     }
     public private(set) var isLoaded = false
     public private(set) var canRestartUnreadableChat = false
@@ -76,6 +52,8 @@ public enum ChatGenerationPhase: String, Sendable {
     public private(set) var activeSessionID: UUID?
     public private(set) var activeAttemptID: UUID?
     public private(set) var pendingSaveAttemptID: UUID?
+    public private(set) var mediaRunID: UUID?
+    @ObservationIgnored private var mediaRetry: (owner: UUID, call: WorkflowExecutionContext, service: WorkflowServices)?
     /// Delivered only after this live attempt's terminal record is durable. Loading history is silent.
     @ObservationIgnored public var onPersistedTerminal: @MainActor (ChatAttempt) -> Void = { _ in }
     @ObservationIgnored private var pendingTerminalNotices = Set<UUID>()
@@ -94,14 +72,6 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
 
-    public func runFeedback(for attempt: ChatAttempt) async throws -> ChatRunFeedback {
-        guard let reference = attempt.output else { return .init(metadata: [:]) }
-        let archive = try await store.workflowState().archive
-        guard let record = archive?.assets.first(where: { $0.reference == reference }) else {
-            throw DIssue("Measured output metadata is unavailable.", code: "chat.error.outputMetadata")
-        }
-        return .init(metadata: record.metadata)
-    }
     var inMemoryDefaultSystemPrompt = ""
     public var defaultSystemPrompt: String {
         settings?.string(forKey: "D.Chat.NewSessionSystemPrompt.v1") ?? inMemoryDefaultSystemPrompt
@@ -176,6 +146,8 @@ public enum ChatGenerationPhase: String, Sendable {
     public let store: ProjectStore
     @ObservationIgnored let allowsSubmission: @MainActor () -> Bool
     /// Snapshot the choice before search/preparation and save. Resolve files only at admission.
+    public let mediaPolicy = ChatMediaPolicy()
+    @ObservationIgnored var mediaOfferProvider: (@MainActor (UUID) async -> [ChatMediaOffer])?
     @ObservationIgnored var captureModel: (@MainActor (String) async throws -> WorkflowServices.ModelResolver)?
     private func capture(_ node: WorkflowNode?) async throws -> WorkflowServices.ModelResolver? {
         guard let identity = node?.parameters["modelID"]?.string else { return nil }
@@ -186,7 +158,7 @@ public enum ChatGenerationPhase: String, Sendable {
     private var executionActivity: WorkflowCallActivityState?
     public var executionSnapshot: WorkflowCallActivity? {
         guard let value = executionActivity?.current else { return nil }
-        return activeAttemptID == value.stepID || (activeAttemptID == nil && value.finished) ? value : nil
+        return activeAttemptID == value.stepID || mediaRunID == value.stepID || (activeAttemptID == nil && mediaRunID == nil && value.finished) ? value : nil
     }
     @ObservationIgnored private var services: WorkflowServices?
     @ObservationIgnored private var runTask: Task<Void, Never>?
@@ -220,7 +192,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Reserved before asynchronous input preparation and reused by the admitted attempt.
     public private(set) var stopRequestID: UUID?
     /// Publication retries are busy but are not a cancellable model run.
-    public var canStopGeneration: Bool { (isRunning && activeAttemptID != nil) || preparingSendSessionID != nil }
+    public var canStopGeneration: Bool { mediaRunID != nil || (isRunning && activeAttemptID != nil) || preparingSendSessionID != nil }
     @ObservationIgnored private var debounceGeneration: UInt64 = 0
     @ObservationIgnored var toolTask: Task<UUID, Error>?
     @ObservationIgnored var activeToolIsMCP = false
@@ -293,6 +265,7 @@ public enum ChatGenerationPhase: String, Sendable {
         self.ownsPersonalMemory = ownsPersonalMemory && !isTemporary
         if isTemporary { self.personalMemoryProvider = { nil } } else { self.personalMemoryProvider = personalMemoryProvider }
         self.allowsSubmission = allowsSubmission; self.makeServices = makeServices
+        mediaPolicy.configure(settings: settings, temporary: isTemporary)
     }
     public var selectedSession: ChatSession? { state.sessions.first { $0.id == state.selectedSessionID } }
     @ObservationIgnored private let transcriptCache = ChatTranscriptCache()
@@ -315,43 +288,6 @@ public enum ChatGenerationPhase: String, Sendable {
     // A second projection of the same interrupted record must not manufacture
     // a new end date or regrant network access on an explicit reload.
     private let recoveryTime = Date()
-
-    @discardableResult
-    private static func recoverInterruptedWork(_ loaded: inout ChatState, at recoveryTime: Date) throws -> Bool {
-        // A document may still contain a grant from before a failed
-        // revocation. Never recover a live permission from those bytes.
-        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
-            loaded.sessions[i].webOptions?.allowed = false
-            loaded.sessions[i].webOptions?.automaticSearch = false
-        }
-        var interrupted = false
-        for i in loaded.sessions.indices where !loaded.sessions[i].isUnreadable {
-            for j in (loaded.sessions[i].knowledgeReranks ?? []).indices where loaded.sessions[i].knowledgeReranks?[j].status == .running {
-                loaded.sessions[i].knowledgeReranks?[j].status = .interrupted
-                loaded.sessions[i].knowledgeReranks?[j].issue = "上次重排中断；不会自动重复推理。"; loaded.sessions[i].knowledgeReranks?[j].issueCode = "chat.error.rerankInterrupted"; interrupted = true
-            }
-
-            for j in (loaded.sessions[i].assistanceExecutions ?? []).indices {
-                let old = loaded.sessions[i].assistanceExecutions![j].record
-                if [.pending, .running].contains(old.status) {
-                    loaded.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(old, status: .failed, endedAt: recoveryTime,
-                        issue: "上次辅助任务中断；不会自动重跑。", issueCode: "chat.error.assistanceInterrupted")
-                    interrupted = true
-                }
-            }
-            for j in (loaded.sessions[i].toolActivities ?? []).indices where loaded.sessions[i].toolActivities?[j].status == .running {
-                loaded.sessions[i].toolActivities?[j].status = .interrupted
-                loaded.sessions[i].toolActivities?[j].issue = "上次工具操作中断；不会自动重做。"; loaded.sessions[i].toolActivities?[j].issueCode = "chat.error.toolInterrupted"
-                interrupted = true
-            }
-            for j in loaded.sessions[i].attempts.indices where [.running, .saving].contains(loaded.sessions[i].attempts[j].status) {
-                loaded.sessions[i].attempts[j].status = .interrupted
-                loaded.sessions[i].attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"; loaded.sessions[i].attempts[j].issueCode = "chat.error.runInterrupted"
-                interrupted = true
-            }
-        }
-        return interrupted
-    }
 
     public func load() async {
         guard !isLoaded else { return }
@@ -536,7 +472,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 
     public var offersConflictRecovery: Bool {
-        !isTemporary && (saveIssueCode == "files.error.projectChanged" || pendingSaveAttemptID != nil)
+        !isTemporary && mediaRetry == nil && (saveIssueCode == "files.error.projectChanged" || pendingSaveAttemptID != nil)
     }
 
     /// A pending answer must be proved first. Selection alone has no authored
@@ -1158,7 +1094,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 
     private func launch(sessionID: UUID, user: ChatMessage, captured: WorkflowServices.ModelResolver? = nil,
-                        prepared: (WorkflowNode, String, [String: WorkflowValue], [ChatMemoryUse], [ChatContextSummary]),
+                        prepared sourceRequest: (WorkflowNode, String, [String: WorkflowValue], [ChatMemoryUse], [ChatContextSummary]),
                         systemPrompt: String, outputFormat: ChatOutputFormat?, expectedLeafID: UUID?, clearDraft: Bool,
                         replayedAttemptID: UUID? = nil, comparisonSourceAttemptID: UUID? = nil, automaticSearch: ChatAutomaticSearch? = nil, preparedSend: Bool = false) async throws {
         guard preparingSendSessionID == nil || (preparedSend && preparingSendSessionID == sessionID && !preparingSendCancelled) else {
@@ -1166,6 +1102,15 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try Task.checkCancellation()
         try requireLoaded()
+        let node: WorkflowNode, additions: [ChatMediaOffer]?
+        if preparedSend, replayedAttemptID == nil, comparisonSourceAttemptID == nil {
+            let selected = state.selectedSessionID
+            (node, additions, _) = try await addingMediaTools(to: sourceRequest.0, sessionID: sessionID, inputs: sourceRequest.2, submitted: captured)
+            try validatePreparingSend(sessionID, selectedAtStart: selected)
+        } else {
+            (node, additions) = (sourceRequest.0, nil)
+        }
+        let prepared = (node, sourceRequest.1, sourceRequest.2, sourceRequest.3, sourceRequest.4)
         try Self.requireCurrentSupply(prepared.0)
         try Self.validateDeclaredMedia(prepared.2, node: prepared.0)
         // A replay uses the immutable attempt, never the currently edited fields.
@@ -1206,6 +1151,12 @@ public enum ChatGenerationPhase: String, Sendable {
         var attempt = ChatAttempt(id: attemptID, sessionID: sessionID, userMessageID: user.id,
                                   assistantMessageID: assistantID, node: prepared.0, messagesJSON: prepared.1,
                                   inputs: prepared.2, systemPrompt: systemPrompt)
+        if let originalID = replayedAttemptID {
+            attempt.mediaOffers = state.sessions[i].attempts.last { $0.id == originalID }?.mediaOffers
+        } else {
+            attempt.mediaOffers = additions
+        }
+        try attempt.validateMediaOffers()
         attempt.memoryUses = prepared.3.isEmpty ? nil : prepared.3
         attempt.outputFormat = outputFormat
         attempt.automaticSearch = automaticSearch
@@ -1228,6 +1179,8 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try admit(candidate, startingRequest: true)
         state = candidate
+        mediaPolicy.submitted(attemptID, in: sessionID, eligible: additions != nil &&
+            state.selectedSessionID == sessionID && state.sessions[i].selectedLeafID == assistantID)
         changed(); isCancelling = false; error = nil; executionActivity = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
         stopRequestID = attemptID
         pendingTerminalNotices.insert(attemptID)
@@ -1363,6 +1316,7 @@ public enum ChatGenerationPhase: String, Sendable {
     @discardableResult public func requestStop(for requestID: UUID) -> Bool {
         guard requestID == stopRequestID, !isCancelling else { return false }
         isCancelling = true
+        if mediaRunID == requestID { executionPhase = .stopping; toolTask?.cancel(); return true }
         thoughtPreview.text = ""
         if preparingSendSessionID != nil, runTask == nil {
             preparingSendCancelled = true
@@ -1382,6 +1336,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func cancel() async {
         if let id = stopRequestID { requestStop(for: id) }
+        if mediaRunID != nil, let task = toolTask { _ = try? await task.value; return }
         if preparingSendSessionID != nil, runTask == nil {
             // Register before yielding. A later generation belongs to a new request.
             await withCheckedContinuation { preparationWaiters.append($0) }
@@ -1392,9 +1347,42 @@ public enum ChatGenerationPhase: String, Sendable {
         await stopSignal?.value
         await task.value
     }
-    public func waitForCompletion() async { await runTask?.value }
+    public func waitForCompletion() async {
+        if mediaRunID != nil, let task = toolTask { _ = try? await task.value; return }
+        await runTask?.value
+    }
     public func retrySave() async {
         guard !exportingRecovery, !isRunning, pendingSaveAttemptID != nil || saveIssue != nil else { return }
+        if let retry = mediaRetry {
+            guard !isBusy, !isDiscarding, retry.call.stepID == pendingSaveAttemptID, retry.service.store === store else { return }
+            isRunning = true
+            defer { isRunning = false }
+            do {
+                let values = try await retry.service.retryQuickPublications(retry.call)
+                try finishMedia(values, owner: retry.owner, id: retry.call.stepID)
+                pendingSaveAttemptID = nil; mediaRetry = nil
+                try await flush()
+            } catch {
+                guard mediaRetry != nil else { return } // flush() owns sidecar failures.
+                if !retry.service.hasPendingPublication(stepID: retry.call.stepID),
+                   let si = state.sessions.firstIndex(where: { $0.id == retry.owner }),
+                   let ai = state.sessions[si].toolActivities?.firstIndex(where: { $0.id == retry.call.stepID }) {
+                    state.sessions[si].toolActivities?[ai].status = error is CancellationError ? .cancelled : .failed
+                    state.sessions[si].toolActivities?[ai].issue = error.localizedDescription
+                    state.sessions[si].toolActivities?[ai].issueCode = ChatToolIssue.code(error)
+                    state.sessions[si].toolActivities?[ai].issueArguments = ChatToolIssue.arguments(error)
+                    state.sessions[si].toolActivities?[ai].endedAt = Date()
+                    pendingSaveAttemptID = nil
+                    mediaRetry = nil
+                    changed()
+                    try? await flush()
+                } else {
+                    saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error)
+                    saveIssueArguments = ChatToolIssue.arguments(error)
+                }
+            }
+            return
+        }
         let hadPendingPublication = pendingSaveAttemptID != nil
         do {
             if let id = pendingSaveAttemptID {
@@ -1441,5 +1429,29 @@ public enum ChatGenerationPhase: String, Sendable {
         guard isLoaded else { return }
         guard !isBusy, pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else { throw DIssue(code: "chat.error.chatStillBusy") }
         if !discardEdits { try await flush() }
+    }
+}
+
+extension ChatController {
+    func setMediaRunning(_ id: UUID?) {
+        mediaRunID = id
+        stopRequestID = id
+        isRunning = id != nil
+        isCancelling = false
+        showingReasoning = false
+        if id != nil { executionActivity = nil; executionPhase = .preparing }
+    }
+
+    func bindMediaProgress(_ service: WorkflowServices, id: UUID) {
+        executionActivity = service.activity
+        service.progressEvent = { [weak self] message in
+            guard let self, self.mediaRunID == id, !self.isCancelling || message.code == "savingResult" else { return }
+            self.executionPhase = .updated(by: message.code, previous: self.executionPhase, cancelling: self.isCancelling)
+        }
+    }
+
+    func retainMedia(_ service: WorkflowServices, owner: UUID, call: WorkflowExecutionContext) {
+        mediaRetry = (owner, call, service)
+        pendingSaveAttemptID = call.stepID
     }
 }

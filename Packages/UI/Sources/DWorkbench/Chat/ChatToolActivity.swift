@@ -2,6 +2,7 @@ import Foundation
 
 /// Explicit operations only; model prose never invokes these tools.
 public enum ChatToolRequest: Codable, Sendable, Equatable {
+    case generate(ChatMediaGeneration)
     case calculator(ChatDeterministicTools.ArithmeticRequest)
     case units(ChatDeterministicTools.UnitRequest)
     case time(ChatDeterministicTools.TimeRequest)
@@ -15,6 +16,7 @@ public enum ChatToolRequest: Codable, Sendable, Equatable {
 
     public var identifier: String {
         switch self {
+        case .generate: "d.chat.generate.v1"
         case .calculator: "d.chat.calculate.v1"
         case .units: "d.chat.units.v1"
         case .time: "d.chat.time.v1"
@@ -36,6 +38,7 @@ public enum ChatToolRequest: Codable, Sendable, Equatable {
     }
     public var parents: [WorkflowAssetReference] {
         switch self {
+        case .generate(let generation): generation.references
         case .csv(let reference, _): [reference]
         case .python(_, let inputs): inputs
         default: []
@@ -75,11 +78,25 @@ public struct ChatToolActivity: Codable, Sendable, Equatable, Identifiable {
             guard !tool.isEmpty, tool.utf8.count <= 1024 else { throw ChatMCPError.unknownTool }
             _ = try ChatMCPService.parseArguments(arguments)
         }
+        if case .generate(let media) = request {
+            try media.validate()
+            if let output {
+                guard output.kind == media.kind, ChatMediaGeneration.validDigest(output.sha256),
+                      media.references.allSatisfy({ $0.projectID == output.projectID && $0.assetID != output.assetID })
+                else { throw DIssue(code: "chat.error.invalidToolRecord") }
+            }
+            guard resultJSON == nil,
+                  status != .completed || output != nil else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        } else {
+            guard output == nil || output?.kind == .text,
+                  status != .completed || resultJSON != nil || request.hasTransientResult,
+                  !request.hasTransientResult || (resultJSON == nil && output == nil) else {
+                throw DIssue(code: "chat.error.invalidToolRecord")
+            }
+        }
         let requestBytes = try JSONEncoder().encode(request)
         guard requestBytes.count <= 65_536, (resultJSON?.utf8.count ?? 0) <= 2_097_152,
-              (issue?.utf8.count ?? 0) <= 16_384, (issueCode?.utf8.count ?? 0) <= 256, output == nil || output?.kind == .text,
-              status != .completed || resultJSON != nil || request.hasTransientResult,
-              !request.hasTransientResult || (resultJSON == nil && output == nil) else { throw DIssue(code: "chat.error.invalidToolRecord") }
+              (issue?.utf8.count ?? 0) <= 16_384, (issueCode?.utf8.count ?? 0) <= 256 else { throw DIssue(code: "chat.error.invalidToolRecord") }
     }
 }
 

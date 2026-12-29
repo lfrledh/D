@@ -64,6 +64,7 @@ public struct ChatMessage: Codable, Sendable, Equatable, Identifiable {
 public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     public var languageEnd: WorkflowLanguageEnd? = nil
     public var automaticSearch: ChatAutomaticSearch?
+    var mediaOffers: [ChatMediaOffer]?
     public var executionRecords: [InferenceExecutionRecord]?
     public enum Status: String, Codable, Sendable { case running, completed, partial, cancelled, failed, interrupted, saving }
     public let id: UUID
@@ -77,7 +78,7 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     var frozenInput: ChatFrozenInput? { storedText.frozen }
     private enum CodingKeys: String, CodingKey {
         case storedNode = "node", storedText = "messagesJSON"
-        case languageEnd, automaticSearch, executionRecords, id, sessionID, userMessageID
+        case languageEnd, automaticSearch, mediaOffers, executionRecords, id, sessionID, userMessageID
         case assistantMessageID, inputs, systemPrompt, createdAt, replayedAttemptID, comparisonSourceAttemptID
         case memoryUses, outputFormat, status, rawText, response, output
         case issue, issueCode, issueArguments
@@ -393,6 +394,7 @@ public struct ChatState: Codable, Sendable, Equatable {
             }
             try Self.validateExcerpts(session.knowledgeExcerpts)
             if entry.isUnreadable { continue }
+            try ChatMediaGeneration.validateHistory(activities, in: session)
             // Only share validation for identical immutable array storage. Header
             // and cross-session constraints above are always validated.
             if let old = prior[session.id], session.selectedLeafID == old.selectedLeafID,
@@ -445,6 +447,7 @@ public struct ChatState: Codable, Sendable, Equatable {
             }
             for attempt in session.attempts {
                 try attempt.automaticSearch?.validate()
+                try attempt.validateMediaOffers()
                 guard attempt.sessionID == session.id, byID[attempt.userMessageID]?.role == .user,
                       byID[attempt.assistantMessageID]?.role == .assistant,
                       byID[attempt.assistantMessageID]?.attemptID == attempt.id,
