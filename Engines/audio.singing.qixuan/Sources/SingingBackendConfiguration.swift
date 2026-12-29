@@ -10,7 +10,7 @@ public struct SingingBackendConfiguration: Sendable {
     public static let profileSHA256 = "15489802b768fdd5c447325d5483b293601e63db54f46e84eb1c7b84df010a39"
     public static let mpsProfileID = "qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1"
     public static let mpsProfileSHA256 = "1d7b3fcc0988e4f76c4fe0b8fd7adf62fe943d947482c0878b51e38dfe725705"
-    public static let vendorManifestSHA256 = "e3f9f9eb2a3cad99b5f75501cbc8b5fd6504257d0c26a69c2f1c817d2c7d0000"
+    public static let vendorManifestSHA256 = "0cbb779c8722e1574afaa54a52a7e8b5a9f539d19e5ebc28b3d24b24d20b49f8"
     public static let bankArchiveSHA256 = "fe8ee7c95883d327a2b7facbbe832a7a53e1344918dc791ca83fc23b08034110"
     public static let vocoderRevision = "95a9d1dcb12906c03edd938d77b9333d6ded7dfb"
 

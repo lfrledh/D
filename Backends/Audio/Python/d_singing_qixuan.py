@@ -125,6 +125,107 @@ def _numpy() -> Any:
         raise QixuanRuntimeError(f"NumPy is unavailable: {exc}") from exc
 
 
+def _hz_to_mel_slaney(frequencies: Any) -> Any:
+    """librosa 0.11.0 Slaney Hz-to-mel conversion, kept private for projection."""
+    np = _numpy()
+    frequencies = np.asanyarray(frequencies)
+    f_min = 0.0
+    f_sp = 200.0 / 3
+    mels = (frequencies - f_min) / f_sp
+    min_log_hz = 1000.0
+    min_log_mel = (min_log_hz - f_min) / f_sp
+    logstep = np.log(6.4) / 27.0
+    if frequencies.ndim:
+        log_t = frequencies >= min_log_hz
+        mels[log_t] = min_log_mel + np.log(frequencies[log_t] / min_log_hz) / logstep
+    elif frequencies >= min_log_hz:
+        mels = min_log_mel + np.log(frequencies / min_log_hz) / logstep
+    return mels
+
+
+def _mel_to_hz_slaney(mels: Any) -> Any:
+    """librosa 0.11.0 Slaney mel-to-Hz conversion, kept private for projection."""
+    np = _numpy()
+    mels = np.asanyarray(mels)
+    f_min = 0.0
+    f_sp = 200.0 / 3
+    frequencies = f_min + f_sp * mels
+    min_log_hz = 1000.0
+    min_log_mel = (min_log_hz - f_min) / f_sp
+    logstep = np.log(6.4) / 27.0
+    if mels.ndim:
+        log_t = mels >= min_log_mel
+        frequencies[log_t] = min_log_hz * np.exp(logstep * (mels[log_t] - min_log_mel))
+    elif mels >= min_log_mel:
+        frequencies = min_log_hz * np.exp(logstep * (mels - min_log_mel))
+    return frequencies
+
+
+def _mel_frequencies_slaney(n_mels: int, *, fmin: float, fmax: float) -> Any:
+    np = _numpy()
+    min_mel = _hz_to_mel_slaney(fmin)
+    max_mel = _hz_to_mel_slaney(fmax)
+    mels = np.linspace(min_mel, max_mel, n_mels)
+    return _mel_to_hz_slaney(mels)
+
+
+def _mel_filter(*, sample_rate: float, n_fft: int, n_mels: int, fmin: float, fmax: float) -> Any:
+    """Build the exact float32 Slaney-normalized librosa 0.11.0 mel basis used here."""
+    np = _numpy()
+    n_mels = int(n_mels)
+    weights = np.zeros((n_mels, int(1 + n_fft // 2)), dtype=np.float32)
+    fft_frequencies = np.fft.rfftfreq(n=n_fft, d=1.0 / sample_rate)
+    mel_frequencies = _mel_frequencies_slaney(n_mels + 2, fmin=fmin, fmax=fmax)
+    frequency_differences = np.diff(mel_frequencies)
+    ramps = np.subtract.outer(mel_frequencies, fft_frequencies)
+    for index in range(n_mels):
+        lower = -ramps[index] / frequency_differences[index]
+        upper = ramps[index + 2] / frequency_differences[index + 1]
+        weights[index] = np.maximum(0, np.minimum(lower, upper))
+    enorm = 2.0 / (mel_frequencies[2:n_mels + 2] - mel_frequencies[:n_mels])
+    weights *= enorm[:, np.newaxis]
+    if not np.all((mel_frequencies[:-2] == 0) | (weights.max(axis=1) > 0)):
+        warnings.warn(
+            "Empty filters detected in mel frequency basis. Try increasing the sampling rate "
+            "and fmax or reducing n_mels.",
+            stacklevel=2,
+        )
+    return weights
+
+
+def _nnls_objective(x: Any, shape: Sequence[int], matrix: Any, target: Any) -> tuple[Any, Any]:
+    """librosa 0.11.0 matrix-NNLS objective and gradient."""
+    np = _numpy()
+    x = x.reshape(shape)
+    difference = np.einsum("mf,...ft->...mt", matrix, x, optimize=True) - target
+    value = (1 / target.size) * 0.5 * np.sum(difference**2)
+    gradient = (1 / target.size) * np.einsum(
+        "mf,...mt->...ft", matrix, difference, optimize=True
+    )
+    return value, gradient.flatten()
+
+
+def _matrix_nnls(matrix: Any, target: Any, **kwargs: Any) -> Any:
+    """librosa 0.11.0 matrix L-BFGS-B NNLS path without importing librosa/Numba."""
+    np = _numpy()
+    scipy_optimize = importlib.import_module("scipy.optimize")
+    initial = np.einsum(
+        "fm,...mt->...ft", np.linalg.pinv(matrix), target, optimize=True
+    )
+    np.clip(initial, 0, None, out=initial)
+    kwargs.setdefault("m", matrix.shape[1])
+    bounds = [(0, None)] * initial.size
+    shape = initial.shape
+    solution, _objective_value, _diagnostics = scipy_optimize.fmin_l_bfgs_b(
+        _nnls_objective,
+        initial,
+        args=(shape, matrix, target),
+        bounds=bounds,
+        **kwargs,
+    )
+    return solution.reshape(shape).astype(matrix.dtype)
+
+
 def _finite_array(value: Any, *, shape: tuple[int, ...], dtype: str, label: str) -> Any:
     np = _numpy()
     if type(value) is not np.ndarray:
@@ -842,19 +943,15 @@ def project_log_mel(
     if log_mel.dtype.kind != "f" or not bool(np.isfinite(log_mel).all()) or log_mel.shape[1] <= 0:
         raise QixuanRuntimeError("projection input must be nonempty and finite floating point")
     if source_filter is None or target_filter is None or solver is None:
-        try:
-            librosa = importlib.import_module("librosa")
-        except Exception as exc:
-            raise QixuanRuntimeError(f"librosa is unavailable: {exc}") from exc
-        source_filter = librosa.filters.mel(
-            sr=SAMPLE_RATE, n_fft=2048, n_mels=MEL_BANDS,
-            fmin=40, fmax=16_000, htk=False, norm="slaney",
+        source_filter = _mel_filter(
+            sample_rate=SAMPLE_RATE, n_fft=2048, n_mels=MEL_BANDS,
+            fmin=40, fmax=16_000,
         )
-        target_filter = librosa.filters.mel(
-            sr=SAMPLE_RATE, n_fft=2048, n_mels=MEL_BANDS,
-            fmin=0, fmax=22_050, htk=False, norm="slaney",
+        target_filter = _mel_filter(
+            sample_rate=SAMPLE_RATE, n_fft=2048, n_mels=MEL_BANDS,
+            fmin=0, fmax=22_050,
         )
-        solver = librosa.util.nnls
+        solver = _matrix_nnls
     source_filter = np.asarray(source_filter)
     target_filter = np.asarray(target_filter)
     expected_filter_shape = (MEL_BANDS, 1025)

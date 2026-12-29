@@ -24,8 +24,8 @@
     },
     {
       "path": "utils.py",
-      "byteCount": 2563,
-      "sha256": "04eee590ca04ca33a6b2b79802a6514bbe7d6867164c72d61f9404ea9b0101c4"
+      "byteCount": 2628,
+      "sha256": "faed8965cba23d57b523cd2521735032538f35b6a508b19244a86a82c842d4d4"
     },
     {
       "path": "meldataset.py",
@@ -91,6 +91,11 @@
       "path": "incl_licenses/LICENSE_8",
       "byteCount": 1063,
       "sha256": "ff474afe15f36bab44711fc45c1a77314a4b9d8c96fa2d333f3fefe719fd76f9"
+    },
+    {
+      "path": "incl_licenses/LICENSE_librosa",
+      "byteCount": 766,
+      "sha256": "1746ca32b53fa31941c38b63a986e4126ab998e81a2f73a566000847a588e2a3"
     }
   ]
 }

@@ -53,7 +53,7 @@ struct SingingBackendTests {
             _ = try SingingModelInventory.parseProfile(
                 profileData, deployment: SingingBackendConfiguration.mpsProfile)
         }
-        #expect(try SingingModelInventory.parseSourceManifest(sourceData).count == 18)
+        #expect(try SingingModelInventory.parseSourceManifest(sourceData).count == 19)
         #expect(SingingModelInventory.requiredProviderHelpers == [
             "d_audio_contract.py", "d_singing_prepare.py", "d_singing_timing.py",
             "d_singing_qixuan.py",

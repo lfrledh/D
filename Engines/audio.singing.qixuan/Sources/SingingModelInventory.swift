@@ -210,7 +210,7 @@ struct SingingModelInventory: Sendable {
               try root.string("modelRevision") == SingingBackendConfiguration.vocoderRevision else {
             throw InferenceFailure.invalidRequest("Singing vendor manifest revision is unsupported.")
         }
-        return try files(root["sourceFiles"]!, count: 18, context: "singing vendor files")
+        return try files(root["sourceFiles"]!, count: 19, context: "singing vendor files")
     }
 
     private static func parseObject(_ data: Data, exactKeys: Set<String>, context: String) throws

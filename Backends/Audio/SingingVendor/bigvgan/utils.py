@@ -9,8 +9,11 @@ from torch.nn.utils import weight_norm
 
 matplotlib.use("Agg")
 import matplotlib.pylab as plt
-from meldataset import MAX_WAV_VALUE
 from scipy.io.wavfile import write
+
+
+# Kept equal to meldataset.py without importing the training data pipeline.
+MAX_WAV_VALUE = 32767.0
 
 
 def plot_spectrogram(spectrogram):
