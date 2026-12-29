@@ -366,22 +366,13 @@ private func validatePolyphony(_ notes: [RenderNote]) throws {
 func encodeFloat32WAV(samples: [Float], sampleRate: Int) throws -> Data {
     try Task.checkCancellation()
     let dataByteCount = samples.count * MemoryLayout<Float>.size
-    guard dataByteCount <= Int(UInt32.max) - 36 else { throw DIssue("WAV output is too large.", code: "workflow.validation.wavOutputSize") }
-    var wave = Data(count: 44 + dataByteCount)
+    guard let size = UInt32(exactly: dataByteCount), let rate = UInt32(exactly: sampleRate),
+          let header = DWaveEncoding.float32.header(dataBytes: size, sampleRate: rate, channels: 1) else {
+        throw DIssue("WAV output is too large.", code: "workflow.validation.wavOutputSize")
+    }
+    var wave = Data(count: header.count + dataByteCount)
     try wave.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) throws in
-        writeASCII("RIFF", at: 0, to: bytes)
-        writeLittleEndian(UInt32(36 + dataByteCount), at: 4, to: bytes)
-        writeASCII("WAVE", at: 8, to: bytes)
-        writeASCII("fmt ", at: 12, to: bytes)
-        writeLittleEndian(UInt32(16), at: 16, to: bytes)
-        writeLittleEndian(UInt16(3), at: 20, to: bytes) // IEEE Float
-        writeLittleEndian(UInt16(1), at: 22, to: bytes)
-        writeLittleEndian(UInt32(sampleRate), at: 24, to: bytes)
-        writeLittleEndian(UInt32(sampleRate * 4), at: 28, to: bytes)
-        writeLittleEndian(UInt16(4), at: 32, to: bytes)
-        writeLittleEndian(UInt16(32), at: 34, to: bytes)
-        writeASCII("data", at: 36, to: bytes)
-        writeLittleEndian(UInt32(dataByteCount), at: 40, to: bytes)
+        header.copyBytes(to: bytes)
         for (index, sample) in samples.enumerated() {
             if index & 4_095 == 0 { try Task.checkCancellation() }
             writeLittleEndian(sample.bitPattern, at: 44 + index * 4, to: bytes)
@@ -425,17 +416,6 @@ private func appendVLQ(_ value: Int, to data: inout Data) throws {
         remaining >>= 7
     }
     data.append(contentsOf: bytes.reversed())
-}
-
-private func writeASCII(_ value: String, at offset: Int,
-                        to bytes: UnsafeMutableRawBufferPointer) {
-    for (index, byte) in value.utf8.enumerated() { bytes[offset + index] = byte }
-}
-
-private func writeLittleEndian(_ value: UInt16, at offset: Int,
-                               to bytes: UnsafeMutableRawBufferPointer) {
-    bytes[offset] = UInt8(truncatingIfNeeded: value)
-    bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
 }
 
 private func writeLittleEndian(_ value: UInt32, at offset: Int,

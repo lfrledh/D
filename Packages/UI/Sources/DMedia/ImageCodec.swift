@@ -155,20 +155,6 @@ private func encodeImage(
     typeIdentifier: String,
     quality: Double?
 ) throws -> Data {
-    let output = NSMutableData()
-    guard let destination = CGImageDestinationCreateWithData(
-        output, typeIdentifier as CFString, 1, nil) else {
-        throw WorkflowImageProcessorError.encodeFailed
-    }
-    let properties: CFDictionary?
-    if let quality {
-        properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
-    } else {
-        properties = nil
-    }
-    CGImageDestinationAddImage(destination, image, properties)
-    guard CGImageDestinationFinalize(destination) else {
-        throw WorkflowImageProcessorError.encodeFailed
-    }
-    return output as Data
+    do { return try DImageEncoding.encode(image, type: typeIdentifier, quality: quality) }
+    catch { throw WorkflowImageProcessorError.encodeFailed }
 }

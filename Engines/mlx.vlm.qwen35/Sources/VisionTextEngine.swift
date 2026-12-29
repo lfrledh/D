@@ -1,3 +1,4 @@
+import DCore
 import DMLXBackend
 @preconcurrency import AVFoundation
 import CoreImage
@@ -519,14 +520,11 @@ public actor VisionTextEngine: ModelEngine {
                         failed = true
                         continue
                     }
-                    let buffer = NSMutableData()
-                    guard let destination = CGImageDestinationCreateWithData(buffer, UTType.png.identifier as CFString, 1, nil) else {
+                    guard let buffer = try? DImageEncoding.encode(image, type: UTType.png.identifier) else {
                         failed = true
                         continue
                     }
-                    CGImageDestinationAddImage(destination, image, nil)
-                    guard CGImageDestinationFinalize(destination) else { failed = true; continue }
-                    frames[index] = EncodedFrame(png: buffer as Data, timeValue: timestamp.value,
+                    frames[index] = EncodedFrame(png: buffer, timeValue: timestamp.value,
                                                  timescale: timestamp.timescale)
                     actual[index] = timestamp.seconds
                 case .failure(requestedTime: _, _):

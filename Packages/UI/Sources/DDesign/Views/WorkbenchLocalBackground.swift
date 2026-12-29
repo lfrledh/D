@@ -1,3 +1,4 @@
+import DCore
 import AppKit
 import Darwin
 import Synchronization
@@ -108,13 +109,8 @@ package actor WorkbenchWallpaperDecoder {
         #endif
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         guard let converted = context.makeImage() else { throw WorkbenchWallpaperError.invalidImage }
-        let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
-            throw WorkbenchWallpaperError.invalidImage
-        }
-        CGImageDestinationAddImage(destination, converted, nil)
-        guard CGImageDestinationFinalize(destination) else { throw WorkbenchWallpaperError.invalidImage }
-        return data as Data
+        do { return try DImageEncoding.encode(converted, type: UTType.png.identifier) }
+        catch { throw WorkbenchWallpaperError.invalidImage }
     }
 }
 
