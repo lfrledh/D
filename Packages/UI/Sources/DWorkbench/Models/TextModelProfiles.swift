@@ -118,7 +118,7 @@ public enum TextModelProfiles {
         let directoryName: String
         let validationKey: String?
         let sizeTag: String
-        let scale: ModelParameterScale
+        let scale: EngineSpecification.Scale
     }
     static let legacySpecifications = definitions.filter { $0.factory == .qwen2 }
     static let vlmSpecifications = definitions.filter { $0.factory == .qwenVLM }

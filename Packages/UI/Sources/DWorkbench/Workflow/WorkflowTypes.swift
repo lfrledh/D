@@ -186,12 +186,10 @@ extension DIssue {
     }
     /// Presentation only: callers retain and catch the original error type.
     public static func presentation(for error: any Error) -> DIssue? {
-        if let interchange = error as? ChatInterchangeError { return interchange.presentation }
+        if let issue = error as? any DIssuePresenting { return issue.presentation }
         if let model = error as? ModelLibraryError { return model.presentation }
-        if let project = error as? ProjectStoreError { return project.presentation }
         if let value = error as? SharedLibraryError { return value.presentation }
         if let value = error as? LibraryTagsError { return value.presentation }
-        if let value = error as? ModelNodeTagStoreError { return value.presentation }
         if let extraction = error as? DocumentTextExtractionError { return extraction.presentation }
         if let value = error as? AudioMediaError { return value.presentation }
         if let value = error as? VideoInspectionError { return value.presentation }

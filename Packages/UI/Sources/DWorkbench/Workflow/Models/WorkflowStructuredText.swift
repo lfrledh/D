@@ -24,7 +24,7 @@ public enum WorkflowStructuredText {
         do {
             try datum.validate(as: schema)
         } catch {
-            throw StructuredTextError(path: "$", reason: "Parsed value failed validation: \(error)", code: ChatToolIssue.code(error) ?? "workflow.error.structured.parsedValidation", arguments: ChatToolIssue.arguments(error) ?? [:])
+            throw StructuredTextError(path: "$", reason: "Parsed value failed validation: \(error)", code: DIssue.presentation(for: error)?.code ?? "workflow.error.structured.parsedValidation", arguments: DIssue.presentation(for: error)?.arguments ?? [:])
         }
         return datum
     }
@@ -34,7 +34,7 @@ public enum WorkflowStructuredText {
         do {
             try schema.validateDefinition()
         } catch {
-            throw StructuredTextError(path: "$", reason: "Invalid schema: \(error)", code: ChatToolIssue.code(error) ?? "workflow.error.structured.invalidSchema", arguments: ChatToolIssue.arguments(error) ?? [:])
+            throw StructuredTextError(path: "$", reason: "Invalid schema: \(error)", code: DIssue.presentation(for: error)?.code ?? "workflow.error.structured.invalidSchema", arguments: DIssue.presentation(for: error)?.arguments ?? [:])
         }
         try requireSupported(schema, path: "$")
 

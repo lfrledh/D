@@ -34,6 +34,11 @@ struct AcquisitionMigrationTests {
             fields["workflowIdentity"] = previous
             let old = try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: fields))
             #expect(try ModelLibrary.recipeIdentity(old) == ModelLibrary.recipeIdentity(entry))
+            let op = try #require(fields["workflowProfileID"] as? String)
+            fields["workflowProfileID"] = "wrong:" + op
+            let otherOperation = try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: fields))
+            #expect(try ModelLibrary.recipeIdentity(otherOperation) != ModelLibrary.recipeIdentity(entry))
+            fields["workflowProfileID"] = op
             fields["workflowIdentity"] = "different:" + previous
             let other = try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: fields))
             #expect(try ModelLibrary.recipeIdentity(other) != ModelLibrary.recipeIdentity(entry))

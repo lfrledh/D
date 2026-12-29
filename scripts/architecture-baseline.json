@@ -1,14 +1,8 @@
 {
-  "large": {
-    "Packages/UI/Sources/DWorkbench/Chat/ChatController.swift": 3184,
-    "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 6275,
-    "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 3879,
-    "Packages/UI/Sources/DWorkbench/Workflow/WorkflowController.swift": 3112,
-    "Packages/UI/Sources/UI/State/ModelLibraryModel.swift": 1966
-  },
+  "large": {},
   "pairs": {
-    "DWorkbench": 16,
-    "UI": 9
+    "DWorkbench": 9,
+    "UI": 6
   },
   "testOnly": 46
 }

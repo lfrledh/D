@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ModelNodeTagStoreError: Error, Equatable, LocalizedError, Sendable {
+public enum ModelNodeTagStoreError: DIssuePresenting, Equatable, LocalizedError, Sendable {
     case corruptRecord
     case emptyTag
     case duplicateTag(String)
