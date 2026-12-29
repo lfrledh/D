@@ -1,7 +1,7 @@
 {
   "id": "audio.singing.qixuan",
   "version": 1,
-  "mode": "native",
+  "mode": "subprocess",
   "tasks": [
     "music.generate"
   ],

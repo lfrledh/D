@@ -3,7 +3,7 @@
     {
       "converters": {},
       "id": "audio.singing.qixuan",
-      "mode": "native",
+      "mode": "subprocess",
       "tasks": [
         "music.generate"
       ],
