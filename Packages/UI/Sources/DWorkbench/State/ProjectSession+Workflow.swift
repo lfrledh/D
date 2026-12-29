@@ -622,12 +622,12 @@ extension ProjectSession {
         await verifiedQuickChoices(category: .image, kind: .image, isCurrent: isCurrent) { entry in
             guard let op = entry.workflowProfileID, WorkflowModelRoutes.isImage(op),
                   let definition = WorkflowRegistry.standard.operation(op)?.definition,
-                  definition.fields.contains(where: { $0.id == "promptText" }),
+                  definition.acceptsPromptAlone, let promptID = definition.quickPromptFieldID,
                   let identity = entry.workflowIdentity else { return nil }
             var fresh = definition.makeNode()
             WorkflowRegistry.standard.setInitialModel(identity, on: &fresh)
-            fresh.parameters["promptText"] = .text(prompt)
-            fresh.parameters["count"] = .integer(1)
+            fresh.parameters[promptID] = .text(prompt)
+            if definition.usesImageCandidates { fresh.parameters["count"] = .integer(1) }
             return fresh
         }
     }

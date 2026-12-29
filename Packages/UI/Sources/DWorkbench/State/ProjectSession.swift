@@ -1024,6 +1024,11 @@ public final class ProjectSession {
             try WorkflowRegistry.standard.validate(node)
             switch kind {
             case .image:
+                if let route = DeclaredModel.route(node.operationID) {
+                    return route.task == .image && route.identity == id && entry.availableDeclaration == route.model
+                        && adapter?.operationID == route.id && adapter?.backendID == route.model.engine.id
+                        && adapter?.modelRevision == route.model.executionRevision
+                }
                 let recipe: WorkflowImageRecipe
                 if let adapter {
                     guard adapter.operationID == entry.workflowProfileID, let image = adapter.imageRecipe else { return false }

@@ -168,6 +168,26 @@ extension DeclaredModel {
 }
 
 extension WorkflowOperationDefinition {
+    /// Only expose an existing text field. Do not inject legacy parameters into
+    /// a declaration or select an auxiliary input such as a negative prompt.
+    public var quickPromptFieldID: String? {
+        if fields.contains(where: { $0.id == "promptText" }) { return "promptText" }
+        if fields.contains(where: { $0.id == "task" }) { return "task" }
+        guard modelKind == .image || modelKind == .video,
+              inputs.contains(where: { $0.id == "prompt" && $0.kinds.contains(.text) }),
+              fields.contains(where: { $0.id == "prompt" }) else { return nil }
+        return "prompt"
+    }
+
+    /// An explicit choice may start an incomplete draft. Automatic selection
+    /// for text alone cannot satisfy an additional mandatory input.
+    var acceptsPromptAlone: Bool {
+        guard modelKind == .image, quickPromptFieldID != nil, !inputs.contains(where: \.required) else { return false }
+        return DeclaredModel.route(id)?.schema.inputs.allSatisfy { key, port in
+            key == "prompt" || !port.required
+        } ?? true
+    }
+
     var usesImageCandidates: Bool { modelKind == .image && outputs.contains { $0.kinds.contains(.images) } }
 }
 

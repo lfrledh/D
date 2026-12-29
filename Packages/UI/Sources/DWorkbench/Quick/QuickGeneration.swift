@@ -555,7 +555,7 @@ import Observation
               WorkflowModelRoutes.isImage(operationID),
               WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
               let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
-              definition.fields.contains(where: { $0.id == "promptText" }) else {
+              let promptID = definition.quickPromptFieldID else {
             throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         var next = state
@@ -568,10 +568,10 @@ import Observation
            original.node.parameters["modelID"] == .text(modelID),
            let index = next.drafts.firstIndex(where: { $0.id == original.id }),
            canFill(original, blank: candidate) {
-            candidate.node.parameters["promptText"] = .text(text)
+            candidate.node.parameters[promptID] = .text(text)
             next.drafts[index] = candidate
         } else {
-            candidate.node.parameters["promptText"] = .text(text)
+            candidate.node.parameters[promptID] = .text(text)
             candidate.id = UUID().uuidString; candidate.node.id = UUID()
             next.drafts.append(candidate)
         }
@@ -612,13 +612,13 @@ import Observation
               let operation = WorkflowRegistry.standard.operation(expected.node.operationID),
               WorkflowModelRoutes.isImage(expected.node.operationID),
               WorkflowModelRoutes.permitsSelection(operationID: expected.node.operationID, modelID: modelID),
-              operation.definition.fields.contains(where: { $0.id == "promptText" }) else {
+              let promptID = operation.definition.quickPromptFieldID else {
             throw DIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
         var fresh = blankDraft(operation.definition, modelID: modelID, id: expected.id)
         fresh.node.id = expected.node.id
         let empty = canFill(expected, blank: fresh)
-        fresh.node.parameters["promptText"] = .text(text)
+        fresh.node.parameters[promptID] = .text(text)
         let id: String
         if empty, let index = state.drafts.firstIndex(where: { $0.id == expected.id }) {
             var next = state

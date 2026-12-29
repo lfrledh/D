@@ -294,7 +294,7 @@ struct QuickGenerationView: View {
                 WorkbenchMenuDivider()
                 WorkbenchSubmenu(refinementText("pastCreations")) {
                     WorkbenchMenuForEach(previous) { saved in
-                        let prompt = saved.node.parameters["promptText"]?.string ?? saved.node.parameters["task"]?.string ?? ""
+                        let prompt = saved.promptSummary
                         WorkbenchMenuAction(!prompt.isEmpty ? String(prompt.prefix(48)) : saved.node.title) {
                             editInput { try quick.resumeMediaDraft(saved) }
                         }
@@ -330,7 +330,7 @@ struct QuickGenerationView: View {
     }
 
     private func draftArchiveLabel(_ draft: QuickDraft, number: Int) -> String {
-        let prompt = draft.node.parameters["promptText"]?.string ?? draft.node.parameters["task"]?.string ?? ""
+        let prompt = draft.promptSummary
         let summary = prompt.isEmpty ? draft.inputs["content"]?.datum?.text ?? "" : prompt
         let preview = String(summary.prefix(48)).replacingOccurrences(of: "\n", with: " ")
         return "\(number) · \(draft.node.title)" + (preview.isEmpty ? "" : " · " + preview)
@@ -432,7 +432,8 @@ struct QuickGenerationView: View {
                     Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
                         .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                     ForEach(definition.fields.filter {
-                        WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
+                        WorkflowParameterPresentation.isVisible($0, node: draft.node) &&
+                        !["modelID", "task", "promptText", "count"].contains($0.id) && $0.id != definition.quickPromptFieldID
                     }) { field in
                         parameterField(field, draft: draft)
                     }
@@ -622,7 +623,7 @@ struct QuickGenerationView: View {
         if quick.category == .audio {
             QuickAudioPromptFields(quick: quick, onSubmit: submitDraft)
         } else if let draft = quick.draft, let definition {
-            let fields = definition.fields.filter { ["task", "promptText"].contains($0.id) }
+            let fields = definition.fields.filter { $0.id == definition.quickPromptFieldID }
             let hasReferenceText = definition.inputs.contains { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }
             let editorCount = fields.count + (hasReferenceText ? 1 : 0)
             ForEach(fields) { field in
@@ -844,7 +845,7 @@ struct QuickGenerationView: View {
             let metadata = try await source.assetMetadataSnapshot(id: reference.assetID, reference: reference)
             let mime = metadata.isLanguageOutput ? "text/plain" : metadata.asset.mediaType
             let draft = sourceRun()?.draft
-            let prompt = draft?.node.parameters["promptText"]?.string ?? draft?.node.parameters["task"]?.string ?? ""
+            let prompt = draft?.promptSummary ?? ""
             let name = workflowText(language, "quick.category." + category.rawValue)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")

@@ -30,6 +30,11 @@ public struct QuickDraft: Codable, Sendable, Equatable, Identifiable {
     public var inputs: [String: WorkflowValue]
     public var fieldText: [String: String] = [:]
     public var attempts = 1
+
+    public var promptSummary: String {
+        let p = node.parameters
+        return p["promptText"]?.string ?? p["task"]?.string ?? p["prompt"]?.string ?? ""
+    }
     public init(id: String, node: WorkflowNode, inputs: [String: WorkflowValue] = [:]) {
         self.id = id; self.node = node; self.inputs = inputs
     }

@@ -701,6 +701,37 @@ extension QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test func declaredImagePromptUsesItsActualPortAndLeavesHistoryAlone() throws {
+        let legacy = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.fluxDev)?.definition)
+        #expect(legacy.quickPromptFieldID == "promptText")
+        #expect(legacy.acceptsPromptAlone)
+        var needsInput = legacy
+        needsInput.inputs.append(.init("requiredSource", "source", kinds: [.image], required: true))
+        #expect(!needsInput.acceptsPromptAlone)
+        // Use the signed debug schema without admitting that installation for production.
+        let routes = DeclaredModel.routes.filter { $0.task == .image && $0.schema.inputs["prompt"] != nil }
+        #if DEBUG
+        try #require(!routes.isEmpty)
+        #endif
+        for route in routes {
+            var definition = try route.operation().definition
+            let field = try #require(definition.quickPromptFieldID)
+            #expect(field == "prompt")
+            var node = definition.makeNode()
+            node.parameters[field] = .text("A blue bicycle")
+            #expect(node.parameters["promptText"] == nil && node.parameters["count"] == nil)
+            let draft = QuickDraft(id: UUID().uuidString, node: node)
+            let saved = try JSONEncoder().encode(draft)
+            let copy = try JSONDecoder().decode(QuickDraft.self, from: saved)
+            #expect(copy == draft && copy.promptSummary == "A blue bicycle")
+            definition.inputs.removeAll { $0.id == field }
+            #expect(definition.quickPromptFieldID == nil)
+            if !route.model.offered {
+                #expect(!WorkflowModelRoutes.permitsSelection(operationID: route.id, modelID: route.identity))
+            }
+        }
+    }
+
     @Test func transferredPromptProtectsOtherDraftsAndDoesNotSubmit() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev")

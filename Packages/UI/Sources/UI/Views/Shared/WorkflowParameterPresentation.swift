@@ -17,7 +17,8 @@ enum WorkflowParameterPresentation {
             return .text("fixed")
         }
         if field.id == "loadingStrategy" {
-            if WorkflowModelRoutes.isImage(node.operationID) { return .text("staged") }
+            if WorkflowModelRoutes.isImage(node.operationID),
+               case .choice(let methods) = field.kind, methods.contains("staged") { return .text("staged") }
             if WorkflowModelRoutes.isLanguage(node.operationID)
                 || ["d.text.rewrite", "d.video.generate"].contains(node.operationID)
                 || WorkflowModelRoutes.isArchivedMusicOperation(node.operationID) {
