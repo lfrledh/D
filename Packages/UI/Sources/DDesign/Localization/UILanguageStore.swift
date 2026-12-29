@@ -1,3 +1,4 @@
+import DCore
 import Foundation
 import Observation
 import SwiftUI
@@ -311,8 +312,8 @@ public final class UILanguageStore {
     }
 
     private static func bundledData(_ resource: String) throws -> Data {
-        guard let url = Bundle.module.url(forResource: resource, withExtension: "json")
-            ?? Bundle.module.url(forResource: resource, withExtension: "json", subdirectory: "Localization") else {
+        guard let url = BuiltInText.bundle.url(forResource: resource, withExtension: "json")
+            ?? BuiltInText.bundle.url(forResource: resource, withExtension: "json", subdirectory: "Localization") else {
             throw CocoaError(.fileReadNoSuchFile)
         }
         return try Data(contentsOf: url)
@@ -320,7 +321,7 @@ public final class UILanguageStore {
     /// Discover only language-pack files in the signed resource bundle. A new
     /// locale requires a resource file, not another business-code branch. The
     /// two required packs still produce the existing diagnostics if missing.
-    package static func bundledResources(in directory: URL? = Bundle.module.resourceURL) -> [String] {
+    package static func bundledResources(in directory: URL? = BuiltInText.bundle.resourceURL) -> [String] {
         guard let directory else { return ["en", "zh-Hans"] }
         var names = Set(["en", "zh-Hans"])
         for folder in [directory, directory.appendingPathComponent("Localization")] {

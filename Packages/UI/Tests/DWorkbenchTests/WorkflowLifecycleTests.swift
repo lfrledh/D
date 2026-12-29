@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import DInference
 import Darwin
@@ -1008,7 +1009,7 @@ struct WorkflowLifecycleTests {
         let (_, store, engine, c) = try await fixture(release: { await release.wait() })
         c.addExample("text"); let target = try #require(c.graph?.nodes[1].id)
         let work = Task { await c.run(target: target, only: false) }
-        for _ in 0..<2000 { if await release.entered { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await release.entered }
         #expect(await release.entered)
         #expect(c.services.activity.current?.phase == "releasing" && c.services.activity.current?.finished == false)
         await c.cancel(); await release.open(); await work.value
@@ -1030,10 +1031,7 @@ struct WorkflowLifecycleTests {
         let graph = try #require(c.graph)
         let target = graph.nodes[1].id
         let work = Task { await c.run(target: target, only: false) }
-        for _ in 0..<2000 {
-            if await release.entered { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await release.entered }
         #expect(await release.entered)
         await c.cancel(); await release.open(); await work.value
         #expect(c.runs.last?.status == .cancelled)
@@ -1522,10 +1520,7 @@ struct WorkflowLifecycleTests {
         let gate = WorkflowSubmitGate(); await engine.suspend(using: gate)
         c.addExample("text"); let original = try #require(c.graph)
         let operation = Task { await c.run(target: original.nodes[1].id, only: false) }
-        for _ in 0..<2000 {
-            if await !engine.requests.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await !engine.requests.isEmpty }
         let submitted = try #require(await engine.requests.first)
         c.setParameter(nodeID: original.nodes[0].id, key: "text", value: .text("new unsent input"))
         let copy = try #require(c.graph)
@@ -1564,22 +1559,13 @@ struct WorkflowLifecycleTests {
             if failHistory && c.runs.last?.status == .cancelled { throw DIssue("cancel history unavailable") }
         }
         let work = Task { await c.run(target: target, only: false) }
-        for _ in 0..<2000 {
-            if await submit.entered { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await submit.entered }
         #expect(await submit.entered)
         let cancellation = Task { await c.cancel() }
-        for _ in 0..<2000 {
-            if c.runs.last?.status == .cancelling { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { c.runs.last?.status == .cancelling }
         #expect(c.runs.last?.status == .cancelling)
         await submit.open()
-        for _ in 0..<2000 {
-            if await release.entered { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await release.entered }
         #expect(await release.entered)
         #expect(c.isRunning)
         #expect(c.progressPresentation?.code != "cancelled")
@@ -1600,10 +1586,7 @@ struct WorkflowLifecycleTests {
             let runID = try #require(c.runs.last?.id)
             pausePreparation = true
             let resuming = Task { await c.resume(runID: runID) }
-            for _ in 0..<2000 {
-                if await prepare.entered { break }
-                try await Task.sleep(for: .milliseconds(1))
-            }
+            try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await prepare.entered }
             #expect(await prepare.entered)
             await c.cancel() // No active backend yet; preparation still must observe cancellation.
             await prepare.open(); await resuming.value
@@ -1750,19 +1733,13 @@ struct WorkflowLifecycleTests {
         let c = try #require(subject.workflow); c.addExample("text"); let graph = try #require(c.graph)
         let gate = WorkflowSubmitGate(); await engine.suspend(using: gate)
         let run = Task { await c.run(target: graph.nodes[1].id, only: false) }
-        for _ in 0..<2000 {
-            if await !engine.requests.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await !engine.requests.isEmpty }
         #expect(await engine.requests.count == 1)
         c.setParameter(nodeID: graph.nodes[0].id, key: "text", value: .text("A edited after submission"))
         let copy = try #require(c.graph)
         #expect(copy.id != graph.id)
         let switchProject = Task { await subject.openProject(at: bURL) }
-        for _ in 0..<2000 {
-            if subject.isChangingProject { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { subject.isChangingProject }
         #expect(subject.manifest?.id != bID && subject.isChangingProject)
         await gate.open(); await run.value; await switchProject.value
         #expect(subject.manifest?.id == bID)
@@ -2733,7 +2710,7 @@ extension WorkflowLifecycleTests {
         node.parameters["modelID"] = .text("text:A")
         let graph = WorkflowGraph(nodes: [node])
         let work = Task { try await services.prepare(graph, nodes: [node.id]) }
-        for _ in 0..<1000 { if await gate.entered { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await gate.entered }
         #expect(await gate.entered)
         await services.cancel(); await gate.open()
         do { _ = try await work.value; Issue.record("cancelled preparation accepted") } catch is CancellationError {} catch { Issue.record("unexpected failure") }
@@ -2795,10 +2772,10 @@ extension WorkflowLifecycleTests {
         c.connect(source: first, sourcePort: "output", target: second, targetPort: "input")
         await validation.arm()
         let run = Task { await c.run(target: second, only: false) }
-        for _ in 0..<1000 { if await validation.gate.entered { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await validation.gate.entered }
         #expect(await validation.gate.entered)
         let close = Task { await owner.requestClose(decision: .wait) }
-        for _ in 0..<1000 { if owner.isChangingProject { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { owner.isChangingProject }
         #expect(owner.isChangingProject)
         await validation.gate.open(); await run.value
         #expect(await close.value)
@@ -2992,7 +2969,7 @@ struct WorkflowLanguageServicesTests {
             try service.beginPlan()
             let work = Task { try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:])) }
             if !mismatch {
-                for _ in 0..<1000 { if await gate.entered { break }; try await Task.sleep(for: .milliseconds(1)) }
+                try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await gate.entered }
                 #expect(await gate.entered)
                 await service.cancel(); await gate.open()
             }
@@ -4810,7 +4787,7 @@ extension WorkflowLifecycleTests {
         let gate = WorkflowSubmitGate()
         c.beforeContainerDecisionCommit = { await gate.wait() }
         let work = Task { try await c.submitContainer(snapshot, choices: choices) }
-        for _ in 0..<2000 { if await gate.entered { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await gate.entered }
         try #require(await gate.entered)
         if cancel { await c.cancel() }
         else { try c.editContainerSelection(call: .init(address: second.address, stepID: second.id), input: try #require(second.step.inputs["input"]), selectedIDs: ["value"]) }
@@ -5339,7 +5316,7 @@ extension WorkflowLifecycleTests {
         c.addExample("text"); let graph = try #require(c.graph)
         let stage = try await c.createBatchStage(selection: .through(graph.nodes[1].id), pins: [], repetitions: 2, expectedGraphID: graph.id, expectedRevision: graph.revision)
         let work = Task { await c.runBatchStage(stage) }
-        for _ in 0..<2000 { if await !engine.requests.isEmpty { break }; try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(1), onTimeout: { Issue.record($0) }) { await !engine.requests.isEmpty }
         try #require(await engine.requests.count == 1)
         c.pause(); c.services.progressEvent(.init("savingResult"))
         #expect(c.pausePendingPresentation == "batchPausePending")

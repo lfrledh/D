@@ -115,7 +115,17 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
                 let target = try point(first.target, in: window)
                 try fixture.requireNeutralInput()
                 target.click()
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+                // A first click may only raise D. Preserve the observation period for
+                // the negative case, but never accept a different frontmost app.
+                let deadline = ContinuousClock.now + .milliseconds(1500)
+                while ContinuousClock.now < deadline {
+                    let front = NSWorkspace.shared.frontmostApplication
+                    if front?.processIdentifier == fixture.pid, first.after.matches(in: window) { break }
+                    guard front?.bundleIdentifier == bundle || front?.processIdentifier == fixture.pid else {
+                        throw J11Failure("Another app took the foreground")
+                    }
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+                }
                 try fixture.requireForeground()
                 let acted = first.after.matches(in: window)
                 records.append("drag-\(index + 1)\tforward-click\t\(acted ? "also changed the visible state" : "only brought D forward")")

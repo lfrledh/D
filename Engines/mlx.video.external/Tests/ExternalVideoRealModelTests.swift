@@ -94,9 +94,11 @@ struct ExternalVideoRealModelTests {
                 let request = InferenceRequest(model: model, input: .video(video))
                 let start = Date()
                 let run = try await runtime.submit(request, backendID: backend.descriptor.id)
-                // This deliberately proves cancellation during resource admission;
-                // the separate process tests cover live child group escalation.
-                if cycle == 1 { try await Task.sleep(for: .seconds(3)); await run.cancel() }
+                // This dedicated runtime has no competing submissions. Capture the
+                // actual owner and phase before cancellation, then always drain.
+                // Process termination after dispatch has its own separate fixture.
+                let admission = cycle == 1 ? await runtime.snapshot() : nil
+                if admission != nil { await run.cancel() }
                 var streamFailure: String?
                 do { for try await _ in run.events {} } catch { streamFailure = error.localizedDescription }
                 let outcome = await run.outcome()
@@ -109,6 +111,19 @@ struct ExternalVideoRealModelTests {
                 if case .completed(let result) = outcome {
                     record["artifacts"] = result.artifacts.map { $0.url.path }
                     record["metadata"] = result.metadata
+                }
+                if let admission {
+                    record["observedPhaseBeforeCancel"] = admission.phase?.rawValue ?? "idle"
+                    record["ownsAdmission"] = admission.activeRunID == request.id
+                    #expect(admission.activeRunID == request.id && admission.phase == .preparing)
+                    // A queue owner can be visible before the worker has begun.
+                    // Confirm this request really reached budget evaluation and
+                    // never crossed into execution, even if cancellation raced it.
+                    let receipt = await run.executionRecord()
+                    let inAdmission = receipt?.requestID == request.id && receipt?.state == .cancelled
+                        && receipt?.budget == 12 * 1_073_741_824 && receipt?.executionStarted == false
+                    record["cancelledInAdmission"] = inAdmission
+                    #expect(inAdmission)
                 }
                 try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .sortedKeys])
                     .write(to: base.appendingPathComponent("cycle-\(cycle).json"), options: .withoutOverwriting)

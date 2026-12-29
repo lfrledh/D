@@ -4,6 +4,7 @@ import CoreMedia
 import CoreVideo
 import CryptoKit
 import DInference
+import DTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -21,6 +22,17 @@ struct VideoMediaInspectorTests {
             let request = videoRequest(width: 64, height: 32, frameCount: 5, frameRate: rate)
             let original = try Data(contentsOf: file)
             let metadata = try await VideoMediaInspector.inspect(at: file, expected: request)
+
+            let model = try #require(DeclaredModel.supplied.first { $0.id == "wan21-t2v-1.3b-bf16" })
+            let call = try model.invocation(for: .video, inputs: ["prompt": [.text("fixture")]],
+                parameters: ["width": .number(64), "height": .number(32), "frameCount": .number(5),
+                             "frameRate": .number(48000), "frameRateDenominator": .number(2002),
+                             "seed": .number(1)], outputDirectory: directory)
+            let frozen = InferenceRequest(model: .init(directory: directory, revision: model.executionRevision),
+                                          input: .declared(call))
+            let reprobed = try await VideoMediaInspector.inspectCopy(at: file, request: frozen)
+            #expect(reprobed == metadata)
+            try metadata.validate(matching: DeclaredVideoFormat(call))
 
             #expect(metadata.width == 64 && metadata.height == 32)
             #expect(metadata.frameCount == 5 && metadata.frameRate == rate)
@@ -295,10 +307,10 @@ private func videoRequest(width: Int, height: Int, frameCount: Int,
                  executionProfile: VideoExecutionCapability.wan21.profile)
 }
 
-private enum VideoTestMedia {
+enum VideoTestMedia {
     static func writeMP4(to url: URL, width: Int, height: Int, frameCount: Int,
                          frameRate: VideoFrameRate, presentationTimes: [CMTime]? = nil,
-                         endTime: CMTime? = nil, includeAudio: Bool = false) async throws {
+                         endTime: CMTime? = nil, includeAudio: Bool = false, toneHz: Double? = nil) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         var completed = false
@@ -344,7 +356,7 @@ private enum VideoTestMedia {
         var audioInput: AVAssetWriterInput?
         var audioSample: CMSampleBuffer?
         if includeAudio {
-            let audio = try makeSilentAudio(duration: CMTime(value: Int64(frameCount) * Int64(frameRate.denominator),
+            let audio = try makeAudio(toneHz: toneHz, duration: CMTime(value: Int64(frameCount) * Int64(frameRate.denominator),
                                                              timescale: frameRate.numerator))
             let input = AVAssetWriterInput(
                 mediaType: .audio,
@@ -371,7 +383,7 @@ private enum VideoTestMedia {
         guard times.count == frameCount else { throw FixtureError("时间戳数量错误") }
         for index in 0..<frameCount {
             try await waitUntilReady(videoInput, writer: writer, deadline: deadline)
-            let pixel = try pixelBuffer(width: width, height: height, value: UInt8(index * 31))
+            let pixel = try pixelBuffer(width: width, height: height, value: UInt8(truncatingIfNeeded: index * 31))
             guard adaptor.append(pixel, withPresentationTime: times[index]) else {
                 throw FixtureError(writer.error?.localizedDescription ?? "无法追加视频帧")
             }
@@ -449,7 +461,7 @@ private enum VideoTestMedia {
         }
     }
 
-    private static func makeSilentAudio(duration: CMTime) throws ->
+    private static func makeAudio(toneHz: Double?, duration: CMTime) throws ->
         (sample: CMSampleBuffer, format: CMAudioFormatDescription, sampleRate: Double) {
         let sampleRate = 48_000.0
         let frameCount = max(1, Int((CMTimeGetSeconds(duration) * sampleRate).rounded(.up)))
@@ -478,8 +490,12 @@ private enum VideoTestMedia {
         guard blockStatus == noErr, let block = optionalBlock else {
             throw FixtureError("无法创建音频数据：\(blockStatus)")
         }
-        let silence = Data(repeating: 0, count: byteCount)
-        let copyStatus = silence.withUnsafeBytes {
+        let waveform: [Int16] = (0..<frameCount).map { index in
+            guard let toneHz else { return 0 }
+            let phase = 2 * Double.pi * toneHz * Double(index) / sampleRate
+            return Int16(7_000 * sin(phase)).littleEndian
+        }
+        let copyStatus = waveform.withUnsafeBytes {
             CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block,
                                           offsetIntoDestination: 0, dataLength: byteCount)
         }
@@ -532,7 +548,7 @@ private func expectCancelledInspection(at checkpoint: VideoInspectionTestCheckpo
             throw error
         }
     }
-    let blocked = gate.waitUntilBlocked()
+    let blocked = await gate.waitUntilBlocked()
     if !blocked {
         task.cancel()
         gate.release()
@@ -573,12 +589,12 @@ private func expectTimedOutInspection(at checkpoint: VideoInspectionTestCheckpoi
             throw error
         }
     }
-    let blocked = gate.waitUntilBlocked()
+    let blocked = await gate.waitUntilBlocked()
     if !blocked {
         task.cancel()
         gate.release()
-        _ = try? await task.value
-        Issue.record("检查未到达预期期限边界 \(checkpoint)")
+        let outcome = await task.result
+        Issue.record("检查未到达预期期限边界 \(checkpoint)，读取回调 \(gate.reachCount)，结果 \(outcome)")
         return
     }
     try? await Task.sleep(for: .milliseconds(2_100))
@@ -629,12 +645,15 @@ private final class InspectionGate: @unchecked Sendable {
         condition.unlock()
     }
 
-    func waitUntilBlocked() -> Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        let end = Date().addingTimeInterval(5)
-        while !blocked, condition.wait(until: end) {}
-        return blocked
+    // Only the synchronous inspection checkpoint may block a thread.
+    // Suspend the caller so the inspection task can actually reach the gate.
+    func waitUntilBlocked() async -> Bool {
+        do {
+            try await waitForTestState(.seconds(5)) { self.condition.withLock { self.blocked } }
+            return true
+        } catch {
+            return false // The caller cancels, releases, drains and reports the failed checkpoint.
+        }
     }
 
     func release() {

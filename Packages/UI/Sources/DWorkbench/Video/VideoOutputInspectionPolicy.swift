@@ -1,36 +1,71 @@
 import DInference
 
-/// The media contract follows the exact, validated execution recipe, never the
-/// dimensions or the apparent contents of a file.
-public enum VideoOutputInspectionPolicy: Sendable, Equatable {
-    case wanSilent
-    case h3FL2VA
-    case ltx23BF16
-    case ltx23Q8GemmaQ4
-    case ltx25BF16
+/// A media contract is selected by the signed recipe. Never infer it from
+/// the actual tracks: a missing soundtrack must not turn into a silent recipe.
+public struct VideoOutputInspectionPolicy: Sendable, Equatable {
+    public let modelID: String
+    public let requiredAudioSampleRate: Int?
 
-    public static func resolve(for request: VideoRequest) throws -> Self {
-        if request.executionProfile == VideoExecutionCapability.wan21.profile {
-            try VideoExecutionCapability.wan21.validate(request)
-            return .wanSilent
+    init(modelID: String, output: [String: TextJSONValue]) throws {
+        self.modelID = modelID
+        guard case .bool(let audio)? = output["audio"] else {
+            throw InferenceFailure.invalidRequest("Missing video policy")
         }
-        guard let external = ExternalVideoExecutionProfile(rawValue: request.executionProfile.identifier) else {
-            throw VideoInspectionError.invalid("未知视频执行配方", presentationCode: "media.video.invalid.unknownVideoExecutionRecipe")
-        }
-        try external.validate(request) // Includes the exact revision and typed adapter options.
-        switch external {
-        case .h3BF16Full: return .h3FL2VA
-        case .ltx23BF16Full: return .ltx23BF16
-        case .ltx23Q8GemmaQ4: return .ltx23Q8GemmaQ4
-        case .ltx25BF16Full: return .ltx25BF16
+        if audio {
+            guard case .int(let rate)? = output["sampleRate"], let hz = Int(exactly: rate),
+                  VideoAudioTrackMetadata.supportsAAC(rate: hz, channels: 2) else {
+                throw InferenceFailure.invalidRequest("Missing or invalid audio policy")
+            }
+            requiredAudioSampleRate = hz
+        } else {
+            guard output["sampleRate"] == nil else {
+                throw InferenceFailure.invalidRequest("Conflicting audio policy")
+            }
+            requiredAudioSampleRate = nil
         }
     }
 
-    public var requiredAudioSampleRate: Int? {
-        switch self {
-        case .wanSilent: nil
-        case .h3FL2VA: 32_000
-        case .ltx23BF16, .ltx23Q8GemmaQ4, .ltx25BF16: 48_000
+    public static func resolve(for request: VideoRequest) throws -> Self {
+        // Validate the archived revision, seed limits and options before
+        // projecting its profile onto a signed output contract.
+        let revision: String
+        if let external = ExternalVideoExecutionProfile(rawValue: request.executionProfile.identifier) {
+            try external.validate(request)
+            revision = external.modelIdentity
+        } else {
+            let capability = VideoExecutionCapability.wan21
+            try capability.validate(request)
+            revision = capability.modelRevision
         }
+        let matches = try DeclaredModel.catalog.get().models.filter {
+            $0.executionRevision == revision && $0.tasks.contains { $0.task == .video }
+        }
+        guard matches.count == 1, let model = matches.first,
+              let schema = model.tasks.first(where: { $0.task == .video }) else {
+            throw VideoInspectionError.invalid("未知视频执行配方", presentationCode: "media.video.invalid.unknownVideoExecutionRecipe")
+        }
+        return try Self(modelID: model.id, output: schema.output)
+    }
+}
+
+struct DeclaredVideoFormat {
+    let width, height, frameCount: Int
+    let frameRate: VideoFrameRate
+    let policy: VideoOutputInspectionPolicy
+
+    init(_ call: EngineInvocation) throws {
+        guard call.task == .video else { throw InferenceFailure.invalidRequest("Expected video request") }
+        let output = try call.schema().output
+        let denominator = try call.parameters["frameRateDenominator"].map { _ in
+            try call.positive("frameRateDenominator")
+        } ?? 1
+        guard let n = try Int32(exactly: call.positive("frameRate")), let d = Int32(exactly: denominator) else {
+            throw InferenceFailure.invalidRequest("Invalid video time base")
+        }
+        width = try call.positive("width")
+        height = try call.positive("height")
+        frameCount = try call.positive("frameCount")
+        frameRate = .init(numerator: n, denominator: d)
+        policy = try .init(modelID: call.modelID, output: output)
     }
 }

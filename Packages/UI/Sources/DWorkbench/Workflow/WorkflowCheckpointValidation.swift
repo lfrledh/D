@@ -1328,7 +1328,6 @@ private struct CheckpointValidator {
                 let path = nodeID.map { basePath + [.node($0)] } ?? basePath
                 let address = describeAddress(path)
                 issues.insert(DIssue(
-                    "缺少必填流程参数；地址 \(address)。",
                     nodeID: nodeID,
                     port: field.name
                 , code: "workflow.validation.requiredArgumentAtAddress", arguments: ["address": String(describing: address)]).localizedDescription)

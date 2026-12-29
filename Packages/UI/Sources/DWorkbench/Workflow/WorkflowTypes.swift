@@ -296,11 +296,11 @@ public struct WorkflowPortDefinition: Sendable, Equatable, Identifiable {
         guard let kind = assetListKind, kinds.contains(.list),
               case .list(let element, let items)? = value.datum,
               element == .asset(kind), !items.isEmpty else {
-            throw DIssue("此输入需要规定类型的资产或非空有序资产列表。", port: id, code: "workflow.validation.typedAssetInputRequired")
+            throw DIssue(port: id, code: "workflow.validation.typedAssetInputRequired")
         }
         return try items.map { item in
             guard case .asset(let asset) = item.value, asset.kind == kind else {
-                throw DIssue("资产列表含不兼容的项目。", port: id, code: "workflow.validation.incompatibleAssetListItem")
+                throw DIssue(port: id, code: "workflow.validation.incompatibleAssetListItem")
             }
             return asset
         }

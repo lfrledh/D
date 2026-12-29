@@ -25,7 +25,7 @@ struct ChatArtifactEditorTests {
         var firstSubmission: ChatArtifactContent?
         await state.save { submitted in
             firstSubmission = submitted
-            try await Task.sleep(for: .milliseconds(1))
+            await Task.yield() // Keep the edit across the submission boundary.
             state.updateText("after submit")
             return published(submitted)
         }
@@ -69,7 +69,7 @@ struct ChatArtifactEditorTests {
             #expect(submitted.revision == 2)
             #expect(submitted.title.utf8.elementsEqual(composed.utf8))
             #expect(submitted.text.utf8.elementsEqual(composed.utf8))
-            try await Task.sleep(for: .milliseconds(1))
+            await Task.yield() // Keep the edit across the submission boundary.
             state.updateTitle(decomposed)
             state.updateText(decomposed)
             return published(submitted)

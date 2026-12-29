@@ -434,8 +434,13 @@ struct AudioBackendTests {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
         let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
-        let running = Task { try await backend.execute(fixture.request(prompt: "slow")) { _ in } }
-        try await Task.sleep(for: .milliseconds(150))
+        let started = AudioEventRecorder()
+        let running = Task { try await backend.execute(fixture.request(prompt: "slow")) { await started.append($0) } }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await started.snapshot().isEmpty, ContinuousClock.now < deadline {
+            try await ContinuousClock().sleep(for: .milliseconds(10))
+        }
+        #expect(!(await started.snapshot()).isEmpty, "Cancel the running child, not a queued launch")
         running.cancel()
         do { _ = try await running.value; Issue.record("Cancelled child completed") }
         catch is CancellationError {}

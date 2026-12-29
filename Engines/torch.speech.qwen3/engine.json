@@ -1,0 +1,9 @@
+{
+  "id": "torch.speech.qwen3",
+  "mode": "subprocess",
+  "version": 1,
+  "tasks": [
+    "speech.generate"
+  ],
+  "converters": {}
+}

@@ -2,8 +2,7 @@ import DInference
 import Foundation
 import MLXLMCommon
 
-/// Frozen operational paths for registered Qwen revisions. Sizes come from the
-/// corresponding DWorkbench catalog manifests; ModelLibrary owns full digest verification.
+/// Use the signed declarations for local reads. Full digest checks belong to ModelLibrary.
 package struct LocalModelFileSet: Sendable {
     package let revision: String
     package let files: [String: UInt64]
@@ -12,7 +11,7 @@ package struct LocalModelFileSet: Sendable {
     package func admits(_ name: String) -> Bool { files[name] != nil }
 
     package func validateRequired(in directory: URL) throws {
-        try AudioFileSystem.validateDirectory(directory, label: "Fixed Qwen model")
+        try AudioFileSystem.validateDirectory(directory, label: "Fixed text model")
         for (name, expected) in files {
             guard !name.contains("/"), name != ".", name != ".." else {
                 throw InferenceFailure.invalidRequest("Invalid fixed model path.")
@@ -25,10 +24,28 @@ package struct LocalModelFileSet: Sendable {
         }
     }
 
+    package static func declaration(_ revision: String) throws -> EngineDeclaration? {
+        try declaration(revision, among: SignedEngineIndex.catalog.get().models)
+    }
+
+    static func declaration(_ revision: String, among models: [EngineDeclaration]) throws -> EngineDeclaration? {
+        let candidates = models.filter { spec in
+            spec.revision == revision && spec.tasks.contains { $0.task == .text }
+        }
+        guard candidates.count <= 1 else {
+            throw InferenceFailure.invalidRequest("Ambiguous installed text revision.")
+        }
+        return candidates.first
+    }
+
     package static func resolve(_ revision: String?) throws -> Self? {
-        // Only catalog revisions select a frozen file set. Other revision labels
-        // retain the existing metadata and directory validation path.
-        guard let revision, let files = catalog[revision] else { return nil }
+        guard let revision, let model = try declaration(revision) else { return nil }
+        var files = [String: UInt64]()
+        for file in model.files {
+            guard files.updateValue(file.size, forKey: file.path) == nil else {
+                throw InferenceFailure.invalidRequest("Duplicate text model path.")
+            }
+        }
         return Self(revision: revision, files: files)
     }
 }

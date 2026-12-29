@@ -27,7 +27,7 @@ import Testing
         defer { window.close() }
         HostingControlClick.presentKeyWindow(window)
         func settledFrames() async throws -> (dock: CGRect, records: CGRect) {
-            for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+            try await host.waitForTestLayout()
             return (try #require(HostingControlClick.control("workflow-run-dock", in: host)).frame,
                     try #require(HostingControlClick.control("workflow-records", in: host)).frame)
         }

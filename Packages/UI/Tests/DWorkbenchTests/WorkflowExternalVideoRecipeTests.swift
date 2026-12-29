@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import DInference
 import Foundation
@@ -351,7 +352,7 @@ struct WorkflowExternalVideoServicesTests {
                     .init(profile: .h3BF16Full, validateModel: { url in .init(directory: url, revision: ExternalVideoExecutionProfile.h3BF16Full.modelIdentity) }),
                     .init(profile: .ltx25BF16Full, validateModel: { _ in
                         signal.yield(())
-                        try await Task.sleep(for: .seconds(5))
+                        try await waitForTestCancellation(within: .seconds(5))
                         throw VideoAdmissionProbeFailure.stoppedBeforeModel
                     })])
         }, settings: settings)

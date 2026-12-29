@@ -42,7 +42,7 @@ LegacyMigration 保存旧索引字段、旧书签的唯一来源、历史下载�
 
 脚本同时扫描 `Backends/MLX/Sources` 下的命令行和共用实现。迁移过程中只有指向 `Engines/<id>/Sources` 的目录链接由对应引擎负责。其余源码链接拒绝。原三处目录的每文件上限完全不变。主扫描增加 344 行，分隔名和固定身份增加 40 行，交集 9 行，净增加 375 行。下列按职责分组，位置以本次基线文件为准。
 
-- CLIOptions、DInferenceCLI 的默认值和选择逻辑归到任务、参数与引擎装配。ChatTemplateOverride、AudioExecutionCapabilities 改从引擎取能力。
+- 独立命令用 `d-infer --declaration <签名声明ID> --model <绝对目录> --prompt <输入> --inspect`。音频与视频还要明确修订和本地运行环境。图像参数组由引擎提供。目录仅对这次命令有效，不写成安装。缺少命令提供者、已撤供、任务不匹配或文件不匹配均拒绝。ChatTemplateOverride、AudioExecutionCapabilities 改从引擎取能力。
 - ACE*、ExternalACEBackend、ExternalVideo* 及 AudioModelInventory、AudioBackendConfiguration、AudioProviderProcess、MLXAudioBackend 的专用计算和协议归入对应引擎，通用封印检查、进程和提交仍共用。
 - 图像数学、视频条件及文件索引中的特定事实由对应引擎或声明提供。未装配的歌声实现退出公共编译路径。
 - 旧匹配中 `Packages/UI/Sources/DWorkbench/Chat/ChatWebPage.swift` 的 `let blocks: Set<String> = ["p", "div", "section", "article", "main", "br", "li", "h1", "h2", "h3",` 指 HTML 块级标题，与系列重名，现阶段照计，未扩充允许名单。

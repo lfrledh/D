@@ -94,7 +94,7 @@ enum WorkflowCanvasTransfer: Codable, Transferable, Equatable, Sendable {
                 self.project = project; self.instance = instance; members = [.current(asset)]
             default:
                 guard let payload = transfer.libraryPayload else {
-                    throw DIssue("只能拖入项目素材。", code: "quick.input.issue.projectAssetOnly")
+                    throw DIssue(code: "quick.input.issue.projectAssetOnly")
                 }
                 project = payload.owner.projectID
                 instance = payload.owner.instanceID
@@ -104,15 +104,15 @@ enum WorkflowCanvasTransfer: Codable, Transferable, Equatable, Sendable {
                     switch item {
                     case .source(.asset(let ref)):
                         guard ref.projectID == payload.owner.projectID, ref.sha256.allSatisfy({ $0.isHexDigit }) else {
-                            throw DIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                            throw DIssue(code: "quick.input.issue.sourceChanged")
                         }
                         member = .pinned(ref)
                     case .original(let token): member = .original(token)
                     case .source(.runtime):
-                        throw DIssue("只能拖入项目素材。", code: "quick.input.issue.projectAssetOnly")
+                        throw DIssue(code: "quick.input.issue.projectAssetOnly")
                     }
                     guard seen.insert(member.id).inserted else {
-                        throw DIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                        throw DIssue(code: "quick.input.issue.sourceChanged")
                     }
                     return member
                 }

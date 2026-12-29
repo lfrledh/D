@@ -52,11 +52,11 @@ struct VideoPreviewTests {
                               backing: .buffered, defer: false)
         window.contentView = host
         defer { window.contentView = nil }
-        for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(session.player.currentItem != nil)
         #expect(session.replacementCount == 1)
         host.rootView = AnyView(EmptyView())
-        for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(session.player.currentItem == nil)
         #expect(cancelled == 1)
     }

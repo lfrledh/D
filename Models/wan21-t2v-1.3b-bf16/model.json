@@ -45,7 +45,22 @@
     "precision": "BF16",
     "purposeKey": "workflow.operation.d.video.generate.detail",
     "parameterCount": 1300000000,
-    "engineLabel": "Wan 2.1 T2V · 1.3B BF16"
+    "engineLabel": "Wan 2.1 T2V · 1.3B BF16",
+    "specifications": [
+      {
+        "descriptorID": "wan21-t2v-1.3b-bf16-v1",
+        "weightKey": "model.spec.weight.wanMixed",
+        "scale": {
+          "publishedBillions": "1.3",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B/blob/37ec512624d61f7aa208f7ea8140a131f93afc9a/README.md"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.wan"
+        }
+      }
+    ]
   },
   "engine": {
     "minVersion": 1,
@@ -67,7 +82,8 @@
         }
       },
       "output": {
-        "format": "video/mp4"
+        "format": "video/mp4",
+        "audio": false
       },
       "parameters": [
         {

@@ -7,29 +7,55 @@ import Testing
 struct CompiledRegistrationTests {
     @Test func commandUsesOnlyRegisteredDeveloperProviders() throws {
         let entries = try CompiledEngines.entries()
+        let catalog = try SignedEngineIndex.catalog.get()
         for task in EngineTask.allCases {
-            let candidates = entries.filter {
-                $0.registration.tasks.contains(task) && $0.implementation is any EngineCommandProvider.Type
-            }
-            if candidates.count == 1 {
-                let command = try CompiledEngines.command(for: task)
-                let catalog = try SignedEngineIndex.catalog.get()
+            #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task, modelID: "missing") }
+            for spec in catalog.models {
+                guard spec.offered, spec.tasks.contains(where: { $0.task == task }),
+                      let selected = entries.first(where: { $0.registration.id == spec.engine.id }),
+                      selected.implementation is any EngineCommandProvider.Type else {
+                    #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task, modelID: spec.id) }
+                    continue
+                }
+                let command = try CompiledEngines.command(for: task, modelID: spec.id)
                 for removed in entries {
                     let remaining = entries.filter { $0.registration != removed.registration }.map(\.implementation)
-                    if removed.registration.tasks.contains(task) {
+                    if removed.registration == selected.registration {
                         #expect(throws: InferenceFailure.self) {
-                            try CompiledEngines.command(for: task, catalog: catalog, factories: remaining)
+                            try CompiledEngines.command(for: task, modelID: spec.id, catalog: catalog, factories: remaining)
                         }
                     } else {
-                        _ = try CompiledEngines.command(for: task, catalog: catalog, factories: remaining)
+                        _ = try CompiledEngines.command(for: task, modelID: spec.id, catalog: catalog, factories: remaining)
                     }
                 }
                 switch (task, command) {
                 case (.text, .text), (.image, .image), (.music, .audio), (.video, .video): break
                 default: Issue.record("Unexpected command binding: \(task)")
                 }
-            } else {
-                #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task) }
+            }
+        }
+    }
+
+    @Test func standaloneScopeRejectsRelocationAndInstallationSubstitution() async throws {
+        let catalog = try SignedEngineIndex.catalog.get()
+        let folder = URL(fileURLWithPath: "/isolated-a", isDirectory: true)
+        let spec = try #require(catalog.models.first { m in
+            m.offered && m.tasks.contains { $0.task == .text } &&
+                (try? CompiledEngines.command(for: .text, modelID: m.id)) != nil
+        })
+        guard case .text(let factory) = try CompiledEngines.command(for: .text, modelID: spec.id) else {
+            Issue.record("Missing text command")
+            return
+        }
+        let backend = try factory(.init(), { _ in })
+        let scoped = try backend.scoped(to: folder, declaration: spec)
+        let call = try spec.invocation(for: .text, inputs: ["prompt": [.text("test")]], parameters: [:],
+                                       outputDirectory: FileManager.default.temporaryDirectory)
+        for model in [ModelReference(directory: folder, revision: spec.executionRevision, installationID: UUID()),
+                      ModelReference(directory: folder.appendingPathComponent("other"), revision: spec.executionRevision)] {
+            let request = try InferenceRequest.freeze(model: model, input: .declared(call))
+            await #expect(throws: InferenceFailure.inputIntegrityChanged("Command scope changed")) {
+                try await scoped.estimate(request)
             }
         }
     }
@@ -66,13 +92,30 @@ struct CompiledRegistrationTests {
         }
     }
 
+    @Test func allRegisteredKeysAreRequiredByTheSignedCatalog() throws {
+        let catalog = try SignedEngineIndex.catalog.get()
+        let keys = SignedEngineIndex.registrationKeys(for: catalog.models)
+        try catalog.validate(languageKeys: keys)
+        // Prove the backend projection includes every device, disclosure and
+        // evidence key, without weakening validation of an incomplete bundle.
+        for model in catalog.models {
+            let local = SignedEngineIndex.registrationKeys(for: [model])
+            let versions = [model.engine.id: model.engine.minVersion]
+            try model.validate(engines: versions, keys: local)
+            for key in local {
+                #expect(throws: InferenceFailure.self) {
+                    try model.validate(engines: versions, keys: local.subtracting([key]))
+                }
+            }
+        }
+    }
+
     @Test func removingAnyImplementationWithItsModelsLeavesOtherBindingsUnchanged() throws {
         let entries = try CompiledEngines.entries()
         for removed in entries {
             let others = entries.filter { $0.registration.id != removed.registration.id }
             let models = others.flatMap(\.models)
-            let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey)
-                + models.flatMap { $0.tasks.flatMap { $0.parameters.map(\.helpKey) } })
+            let keys = SignedEngineIndex.registrationKeys(for: models)
             let reduced = try EngineCatalog(engines: others.map(\.registration), models: models, languageKeys: keys)
             let installed = try CompiledEngines.entries(for: reduced, factories: others.map(\.implementation))
             #expect(installed.map(\.registration) == others.map(\.registration))

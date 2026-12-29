@@ -121,14 +121,14 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
                 if status == noErr, packets == UInt32(frames) {
                     nextPacket += frames
                 } else {
-                    firstError = DIssue("录音写入失败（\(status)）", code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
+                    firstError = DIssue(code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
                     acceptsWrites = false
                 }
             }
             if acceptsWrites, reenqueues, nextPacket < captureMaximumFrames {
                 let status = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
                 if status != noErr {
-                    firstError = DIssue("录音缓冲区回收失败（\(status)）", code: "media.audio.recordingReenqueueFailed", arguments: ["status": String(status)])
+                    firstError = DIssue(code: "media.audio.recordingReenqueueFailed", arguments: ["status": String(status)])
                     acceptsWrites = false
                 }
             } else if nextPacket >= captureMaximumFrames {
@@ -158,7 +158,7 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
             if status == noErr, packets == UInt32(copy.count) {
                 nextPacket += Int64(copy.count)
             } else if firstError == nil {
-                firstError = DIssue("录音写入失败（\(status)）", code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
+                firstError = DIssue(code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
             }
             return status
         }
@@ -218,7 +218,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
         context.beginDrain()
         if let queue {
             let stopStatus = lifecycle.stop(queue, true)
-            if stopStatus != noErr { failures.append(DIssue("录音停止失败（\(stopStatus)）", code: "media.audio.recordingStopFailed", arguments: ["status": String(stopStatus)])) }
+            if stopStatus != noErr { failures.append(DIssue(code: "media.audio.recordingStopFailed", arguments: ["status": String(stopStatus)])) }
             if let callbackError = context.callbacksDidTerminate() { failures.append(callbackError) }
             let disposeStatus = lifecycle.dispose(queue, true)
             if disposeStatus == noErr {
@@ -230,7 +230,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
                 }
             } else {
                 admissionGate.markTerminationUnknown(admissionToken)
-                failures.append(DIssue("录音资源释放失败（\(disposeStatus)）；回调与文件所有权已保留", code: "media.audio.recordingDisposeFailed", arguments: ["status": String(disposeStatus)]))
+                failures.append(DIssue(code: "media.audio.recordingDisposeFailed", arguments: ["status": String(disposeStatus)], diagnosticKey: "diagnostic.media.audio.recordingDisposeFailed"))
             }
         } else {
             _ = context.callbacksDidTerminate()
@@ -247,7 +247,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
 
     private func closeFileAndReleaseOwner(failures: inout [DIssue]) -> Bool {
         if fileCloseUncertain {
-            failures.append(DIssue("CAF 关闭结果仍不确定；保留回调与文件所有权，重启后再录音", code: "media.audio.recordingCAFCloseUnknown"))
+            failures.append(DIssue(code: "media.audio.recordingCAFCloseUnknown"))
             return false
         }
         if let audioFile {
@@ -256,7 +256,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
                 // Close can report an error after partially releasing its native object.
                 // Never retry an uncertain AudioFileID or release its unretained callback data.
                 fileCloseUncertain = true
-                failures.append(DIssue("CAF 关闭失败（\(closeStatus)）；文件已保留，重启后再录音", code: "media.audio.recordingCAFClosingFailed", arguments: ["status": String(closeStatus)]))
+                failures.append(DIssue(code: "media.audio.recordingCAFClosingFailed", arguments: ["status": String(closeStatus)]))
                 return false
             }
             self.audioFile = nil
@@ -322,8 +322,7 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
             // Even the nil-queue path owns a possibly partially written CAF. Apply the same
             // close/uncertainty/durability policy used after a fully initialized recording.
             let failures = resources.shutdown()
-            let primary = DIssue("无法创建 48 kHz 单声道输入队列（\(status)）",
-                code: "media.audio.unavailable.recordingInputQueueCreationFailed", arguments: ["status": String(status)])
+            let primary = DIssue(code: "media.audio.unavailable.recordingInputQueueCreationFailed", arguments: ["status": String(status)])
             let combined = audioIssues([primary] + failures)!
             throw AudioMediaError.unavailable(combined.reason, presentationCode: combined.code, arguments: combined.arguments ?? [:])
         }

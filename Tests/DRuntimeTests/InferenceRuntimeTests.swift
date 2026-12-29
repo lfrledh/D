@@ -13,7 +13,7 @@ struct InferenceRuntimeTests {
         let engine = try runtime([backend], bufferCapacity: 2)
         let run = try await engine.submit(input, backendID: "controlled")
         // Simulate a temporarily stalled display; neither token count nor precision changes.
-        try await Task.sleep(for: .milliseconds(100))
+        try await backend.waitForOutputs(2, for: input.id)
         var received: [InferenceOutput] = []
         do { for try await event in run.events { received.append(event) } }
         catch { Issue.record("A slow display terminated inference: \(error)") }
@@ -28,12 +28,17 @@ struct InferenceRuntimeTests {
         let backend = ControlledBackend(plans: [input.id: TestPlan(outputs: [.textDelta("a"), .textDelta("b")])])
         let engine = try runtime([backend], bufferCapacity: 1)
         let run = try await engine.submit(input, backendID: "controlled")
+        try await backend.waitForOutputs(1, for: input.id)
         let consumer = Task {
             await ready.open(); await begin.wait()
             do { for try await _ in run.events {} } catch is CancellationError {} catch { Issue.record("\(error)") }
         }
         await ready.wait(); consumer.cancel(); await begin.open(); await consumer.value
-        try await Task.sleep(for: .milliseconds(50))
+        let releaseDeadline = ContinuousClock.now + .seconds(2)
+        while !(await backend.observations().calls.contains(.releaseFinished(input.id))),
+              ContinuousClock.now < releaseDeadline {
+            try await ContinuousClock().sleep(for: .milliseconds(2))
+        }
         #expect(await backend.observations().calls.contains(.releaseFinished(input.id)))
         await run.cancel() // Always clean up the counterexample even on the old broken path.
         #expect(await run.outcome() == .cancelled)
@@ -272,7 +277,7 @@ struct InferenceRuntimeTests {
             outputs: (0..<512).map { .textDelta(String($0)) })])
         let engine = try runtime([backend], bufferCapacity: 1)
         let run = try await engine.submit(input, backendID: "controlled")
-        try await Task.sleep(for: .milliseconds(100))
+        try await backend.waitForOutputs(1, for: input.id)
         let following = try await engine.submit(next, backendID: "controlled")
         let waiter1 = Task { await run.outcome() }, waiter2 = Task { await run.outcome() }
         await run.cancel()

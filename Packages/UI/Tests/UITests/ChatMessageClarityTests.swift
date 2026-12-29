@@ -145,7 +145,7 @@ struct ChatMessageClarityTests {
         defer { window.orderOut(nil); window.contentView = nil; window.close(); ChatRowUpdateProbe.messageToolsVariant = nil }
         for (width, expected) in [(300.0, "candidates"), (100.0, "regular"), (64.0, "compact"), (300.0, "candidates")] {
             window.setContentSize(.init(width: width, height: 100))
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+            try await host.waitForTestLayout()
             #expect(shown == [expected], "Only the displayed fitting alternative can own return focus")
         }
     }
@@ -385,8 +385,6 @@ struct ChatMessageClarityTests {
         let previousPolicy = app.activationPolicy()
         app.setActivationPolicy(.regular)
         defer { app.setActivationPolicy(previousPolicy) }
-        // Let LaunchServices acknowledge the policy before asking for focus.
-        try await Task.sleep(for: .milliseconds(120))
         let window = NSWindow(contentRect: .init(x: 40, y: 40, width: 320, height: 160),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let other = NSWindow(contentRect: .init(x: 400, y: 40, width: 320, height: 160),
@@ -406,6 +404,7 @@ struct ChatMessageClarityTests {
         focus.registerField(input)
         focus.registerButton(button)
         HostingControlClick.presentKeyWindow(window)
+        try await host.waitForTestLayout { app.isActive && window.isKeyWindow && input.window === window }
         try #require(window.isKeyWindow)
         try #require(window.makeFirstResponder(input))
         let editor = try #require(input.currentEditor() as? NSTextView)
@@ -600,7 +599,7 @@ struct ChatMessageClarityTests {
             }.coordinateSpace(name: "clarity-test")
             let host = NSHostingView(rootView: root)
             host.frame = .init(x: 0, y: 0, width: 600, height: 120)
-            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             let body = try #require(frames["bubble"]), tools = try #require(frames["tools"])
             #expect(body.width < 80)
             #expect(abs(tools.minY - body.maxY - 6) < 0.5)

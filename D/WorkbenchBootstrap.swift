@@ -251,7 +251,7 @@ final class WorkbenchBootstrap {
                 tips?.start()
             }
             do { sharedLibrary = try SharedLibraryStore(fileURL: libraryDirectory.deletingLastPathComponent().appendingPathComponent("shared-library.json")) }
-            catch { sharedLibraryIssue = DIssue("资料整理记录无法读取，已保留原件：" + error.localizedDescription, code: "metadata.failure.startup", arguments: DIssue.causeArguments(for: error)) }
+            catch { sharedLibraryIssue = DIssue(code: "metadata.failure.startup", arguments: DIssue.causeArguments(for: error), diagnosticCause: error.localizedDescription) }
             let accessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("AudioProcessAccess", isDirectory: true)
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()

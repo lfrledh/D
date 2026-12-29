@@ -2,7 +2,7 @@ import DInference
 import Foundation
 
 private func modelRecipeMismatch() -> DIssue {
-    DIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch")
+    DIssue(code: "workflow.issue.modelRecipeMismatch")
 }
 
 /// Application model selection, not a graph node identity or a model installation.
@@ -94,7 +94,7 @@ public struct WorkflowImageRecipe: Sendable {
     public init(make: @escaping @Sendable (WorkflowNode, String, UInt64, ImageReference?) throws -> ImageRequest) {
         self.check = { _, _ in }
         self.make = { node, prompt, seed, references in
-            guard references.count <= 1 else { throw DIssue("此旧实现只接受单张参考图；不会丢弃其余输入。", code: "workflow.issue.legacySingleReferenceImage") }
+            guard references.count <= 1 else { throw DIssue(code: "workflow.issue.legacySingleReferenceImage") }
             return try make(node, prompt, seed, references.first)
         }
     }
@@ -132,7 +132,7 @@ public struct WorkflowImageRecipe: Sendable {
             let p = node.parameters
             let rawLoading = p["loadingStrategy"]?.string ?? "staged"
             guard let loading = ImageLoadingStrategy(rawValue: rawLoading == "automatic" ? "staged" : rawLoading) else {
-                throw DIssue("所选图像实现不支持此加载方式。", code: "workflow.issue.imageLoadingUnsupported")
+                throw DIssue(code: "workflow.issue.imageLoadingUnsupported")
             }
             let profile: ExecutionProfileReference
             if let saved = p["projectImageProfile"] {

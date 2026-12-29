@@ -83,12 +83,12 @@ extension WorkflowOperationServices {
     }
     public func readLanguageEnd(_ reference: WorkflowAssetReference) async throws -> WorkflowLanguageEnd? { nil }
     public func readLanguageResponse(_ reference: WorkflowAssetReference) async throws -> TextResponse? { nil }
-    public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供音频转换。", code: "workflow.issue.audioConversionUnavailable") }
-    public func readData(_ reference: WorkflowAssetReference) async throws -> Data { throw DIssue("此入口尚未提供媒体读取。", code: "workflow.issue.mediaReadUnavailable") }
-    public func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供语言生成。", code: "workflow.issue.languageGenerationUnavailable") }
-    public func generateMusic(_ request: AudioRequest, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供受控音乐生成。", code: "workflow.issue.conditionedMusicUnavailable") }
-    public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供ACE实现。", code: "workflow.issue.aceEntryUnavailable") }
-    public func generateVideo(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供 T2V。", code: "workflow.issue.t2vUnavailable") }
-    public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供音高识别。", code: "workflow.issue.pitchUnavailable") }
-    public func publishMedia(_ data: Data, mediaType: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue("此入口尚未提供媒体发布。", code: "workflow.issue.mediaPublicationUnavailable") }
+    public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.audioConversionUnavailable") }
+    public func readData(_ reference: WorkflowAssetReference) async throws -> Data { throw DIssue(code: "workflow.issue.mediaReadUnavailable") }
+    public func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.languageGenerationUnavailable") }
+    public func generateMusic(_ request: AudioRequest, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.conditionedMusicUnavailable") }
+    public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.aceEntryUnavailable") }
+    public func generateVideo(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.t2vUnavailable") }
+    public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.pitchUnavailable") }
+    public func publishMedia(_ data: Data, mediaType: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference { throw DIssue(code: "workflow.issue.mediaPublicationUnavailable") }
 }

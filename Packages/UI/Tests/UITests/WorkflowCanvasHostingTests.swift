@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 @testable import DWorkbench
@@ -197,7 +198,7 @@ struct WorkflowCanvasHostingTests {
         #expect(editor.isEditable)
         let draft = "读取完成后输入 👩🏽‍🎨"
         editor.string = draft; editor.didChangeText()
-        try await Task.sleep(for: .milliseconds(30))
+        try await waitForTestState(.seconds(1)) { c.runs.last?.steps.last?.reviewTextDraft == draft }
         #expect(c.runs.last?.steps.last?.reviewTextDraft == draft)
         editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
                              replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
@@ -205,21 +206,28 @@ struct WorkflowCanvasHostingTests {
         c.addExample("text")
         let rewrite = try #require(c.graph?.nodes.first { $0.operationID == "d.text.rewrite" })
         let execution = Task { await c.run(target: rewrite.id, only: false) }
-        for _ in 0..<100 {
-            if await compute.started { break }
-            try await Task.sleep(for: .milliseconds(10))
+        let composed: String
+        do {
+            try await waitForTestState(.milliseconds(1000), poll: .milliseconds(10)) { await compute.started }
+            #expect(await compute.started, "\(c.errorMessage ?? c.progressMessage)")
+            c.selectedGraphID = graph.id
+            try await waitForTestState(.seconds(1)) {
+                host.layoutSubtreeIfNeeded()
+                return c.selectedGraphID == graph.id && editor.isEditable
+            }
+            #expect(c.isRunning && editor.isEditable && editor.hasMarkedText())
+            editor.insertText("拼", replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.didChangeText()
+            try await waitForTestState(.seconds(1)) { c.runs.first?.steps.last?.reviewTextDraft == editor.string }
+            composed = editor.string
+            #expect(composed == draft + "拼" && !editor.hasMarkedText())
+            #expect(c.runs.first?.steps.last?.reviewTextDraft == composed)
+            #expect(c.runs.first?.steps.last?.decision == nil)
+        } catch {
+            await compute.open()
+            await execution.value
+            throw error
         }
-        #expect(await compute.started, "\(c.errorMessage ?? c.progressMessage)")
-        c.selectedGraphID = graph.id
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
-        #expect(c.isRunning && editor.isEditable && editor.hasMarkedText())
-        editor.insertText("拼", replacementRange: NSRange(location: NSNotFound, length: 0))
-        editor.didChangeText()
-        try await Task.sleep(for: .milliseconds(30))
-        let composed = editor.string
-        #expect(composed == draft + "拼" && !editor.hasMarkedText())
-        #expect(c.runs.first?.steps.last?.reviewTextDraft == composed)
-        #expect(c.runs.first?.steps.last?.decision == nil)
         await compute.open(); await execution.value
         for _ in 0..<100 {
             host.layoutSubtreeIfNeeded()
@@ -264,11 +272,11 @@ struct WorkflowCanvasHostingTests {
                 .observingNodeSizes { sizes[$0] = $1 }.observingPortCenters { ports = $0 }
                 .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale])))
             host.frame = CGRect(x: 0, y: 0, width: 1080, height: 700)
-            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             let beforeSize = try #require(sizes[input.id]); let beforePorts = ports
             try #require(!beforePorts.isEmpty)
             controller.setDataConfiguration(nodeID: input.id, value: .init(value: .text("after")))
-            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
             #expect(controller.presentationStatus(for: input.id)?.comparison == .changed)
             #expect(controller.presentationStatus(for: output.id)?.comparison == .missingUpstream)
             #expect(try #require(sizes[input.id]).height > beforeSize.height)
@@ -304,7 +312,7 @@ struct WorkflowCanvasHostingTests {
         for width: CGFloat in [1320, 820, 1320] {
             layoutHost.frame = CGRect(x: 0, y: 0, width: width, height: 850)
             layoutHost.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(50))
+            try await layoutHost.waitForTestLayout { layoutHost.fittingSize.width <= width }
             #expect(layoutHost.fittingSize.width <= width)
             #expect(controller.graphs == before); #expect(controller.runs.isEmpty)
             #expect(commands == 0); #expect(await engine.calls == 0)
@@ -326,7 +334,7 @@ struct WorkflowCanvasHostingTests {
             .startingPanels(WorkflowWorkspacePanels(output: .node, runID: controller.runs.last?.id, nodeID: target))
             .environment(\.dLanguageStore, language))
         host.frame = .init(x: 0, y: 0, width: 1320, height: 850)
-        for _ in 0..<30 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.isEditable })
         let draft = "尚未接受的修改 👩🏽‍🎨 e\u{301}"
@@ -336,7 +344,7 @@ struct WorkflowCanvasHostingTests {
         for (width, locale): (CGFloat, String) in [(820, "en"), (1320, "zh-Hans"), (820, "en")] {
             try language.select(locale)
             host.frame.size.width = width; host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
+            try await host.waitForTestLayout { host.fittingSize.width <= width && editor.isEditable }
             let current = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.isEditable })
             #expect(current === editor); #expect(current.string == draft)
             #expect(current.selectedRange() == NSRange(location: 0, length: 2))
@@ -384,7 +392,7 @@ extension WorkflowCanvasHostingTests {
                 return "late source A"
             })
         }
-        for _ in 0..<100 { if await gate.started { break }; try await Task.sleep(for: .milliseconds(2)) }
+        try await waitForTestState(.milliseconds(200), poll: .milliseconds(2)) { await gate.started }
         #expect(await gate.started)
         if outcome == "cancel" { old.cancel() }
         if outcome == "disappear" { state.invalidate() }
@@ -421,7 +429,7 @@ extension WorkflowCanvasHostingTests {
         }
         try await settle { state.sourceMetadata != nil }
         #expect(state.data == Data("original preview".utf8) && state.failure == nil)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { state.sourceMetadata?.contains("repair-fixture") == true }
         #expect(state.sourceMetadata?.contains("repair-fixture") == true)
         // Keep version identical: a version-only task key would never reload.
         let missing = WorkflowAssetReference(projectID: ref.projectID, assetID: UUID(), version: ref.version, kind: ref.kind, sha256: ref.sha256)
@@ -526,28 +534,25 @@ extension WorkflowCanvasHostingTests {
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
             "Recovery fixture requires a visible key window in the test process")
         try #require(mounted, "Recovery fixture SwiftUI view did not appear")
-        func control(_ identifier: String) async throws -> HostingControlClick.Element {
+        func control(_ identifier: String, label: String? = nil) async throws -> HostingControlClick.Element {
             for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
-                if let element = HostingControlClick.control(identifier, in: host) { return element }
+                if let element = HostingControlClick.control(identifier, in: host), label == nil || element.label == label { return element }
                 try await Task.sleep(for: .milliseconds(10))
             }
             throw DIssue("Recovery fixture accessibility element was not mounted: " + identifier)
         }
         let probe = try await control("dha-hosting-probe")
         try #require(probe.performPress())
-        for _ in 0..<40 where probePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { probePresses != 0 }
         try #require(probePresses == 1, "The hosted accessibility action must reach this window's button")
         let recoveryID = "workflow-run-recovery-" + run.id.uuidString
-        let savingButton = try await control(recoveryID)
+        let savingButton = try await control(recoveryID, label: locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录")
         #expect(savingButton.label == (locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录"))
         var writes = 0
         c.beforeHistorySave = { writes += 1 }; await engine.configure {}
         try #require(savingButton.performPress())
-        for _ in 0..<200 {
-            if c.runs.last?.status == .failed && !c.isRunning { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10)) { c.runs.last?.status == .failed && !c.isRunning }
         try #require(writes > 0, "The displayed recovery button must reach the real history save")
         try #require(c.runs.last?.id == run.id && c.runs.last?.status == .failed && !c.hasPendingSaves)
         #expect(await engine.calls == 1)
@@ -555,14 +560,11 @@ extension WorkflowCanvasHostingTests {
         #expect(c.progressPresentation?.code == "failureRecordSaved" && c.progressMessage.isEmpty)
         // This is the same production button after recovery, with an explicit
         // computation action. Test-process events do not certify foreground UI.
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
-        let retryButton = try await control(recoveryID)
+        host.layoutSubtreeIfNeeded()
+        let retryButton = try await control(recoveryID, label: locale == "en" ? "Retry Computation" : "重试计算")
         try #require(retryButton.label == (locale == "en" ? "Retry Computation" : "重试计算"))
         try #require(retryButton.performPress())
-        for _ in 0..<200 {
-            if await engine.calls == 2, !c.isRunning { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10)) { (await engine.calls == 2) && (!c.isRunning) }
         #expect(await engine.calls == 2 && c.runs.last?.status == .failed)
         #expect(c.errorMessage?.contains("DHA UI serious") == true)
         try await c.close(); try await store.close()

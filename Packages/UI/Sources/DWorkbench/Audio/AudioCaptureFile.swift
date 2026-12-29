@@ -153,17 +153,19 @@ final class AudioCaptureFile: @unchecked Sendable {
             if let firstCallbackError { failures.append(firstCallbackError) }
             if fileDescriptor >= 0 {
                 if synchronizeFile(fileDescriptor) != 0 {
-                    failures.append(DIssue("录音文件同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingFileSyncFailed", arguments: ["code": String(errno)]))
+                    let number = errno
+                    failures.append(DIssue(code: "media.audio.recordingFileSyncFailed", arguments: ["code": String(number)], diagnosticCause: String(cString: strerror(number))))
                 }
             } else {
-                failures.append(DIssue("录音文件已经关闭", code: "media.audio.io.recordingFileClosed"))
+                failures.append(DIssue(code: "media.audio.io.recordingFileClosed"))
             }
             if directoryDescriptor >= 0 {
                 if synchronizeDirectory(directoryDescriptor) != 0 {
-                    failures.append(DIssue("录音目录同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": String(errno)]))
+                    let number = errno
+                    failures.append(DIssue(code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": String(number)], diagnosticCause: String(cString: strerror(number))))
                 }
             } else {
-                failures.append(DIssue("录音目录已经关闭", code: "media.audio.recordingDirectoryClosed"))
+                failures.append(DIssue(code: "media.audio.recordingDirectoryClosed"))
             }
             return audioIssues(failures)
         }

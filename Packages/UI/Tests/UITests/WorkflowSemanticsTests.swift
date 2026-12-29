@@ -226,7 +226,7 @@ import Testing
         let view = AssetAnnotationEditor(snapshot: snapshot, validate: {}, save: { _,_,_,_ in Issue.record("Rendering must not save") }, dismiss: {})
             .environment(\.dLanguageStore, language).preferredColorScheme(.light).padding().background(Color.white)
         let host = NSHostingView(rootView: view); host.frame = CGRect(x: 0, y: 0, width: 560, height: 600)
-        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         #expect(host.fittingSize.width > 300 && host.fittingSize.height > 150)
         if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: bitmap)

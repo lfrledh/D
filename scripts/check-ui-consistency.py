@@ -115,7 +115,7 @@ def swift_call_end(text, start):
     return i
 
 
-def uncoded_literal_issues(text):
+def issue_calls(text):
     # Include interpolated and multiline calls, with nodeID/port arguments.
     # Skip comments and strings containing illustrative source code.
     i = 0
@@ -131,15 +131,30 @@ def uncoded_literal_issues(text):
             while start < len(text) and text[start].isspace():
                 start += 1
             end = swift_call_end(text, i + len("DIssue"))
-            if start < len(text) and text[start] == '"':
-                rest = text[swift_quoted_end(text, start):end]
-                if not re.search(r"\bcode\s*:", rest):
-                    yield text.count("\n", 0, i) + 1
-            i = end
+            yield text.count("\n", 0, i) + 1, text[start:end]
+            # Keep looking inside arguments (e.g. a nested cause).
+            i = start
         elif text[i] == '"':
             i = swift_quoted_end(text, i)
         else:
             i += 1
+
+
+def uncoded_literal_issues(text):
+    for line, body in issue_calls(text):
+        if body.startswith('"') and not re.search(r"\bcode\s*:", body[swift_quoted_end(body, 0):]):
+            yield line
+
+
+def issue_language_problems(text, keys):
+    for line, body in issue_calls(text):
+        if body.startswith('"'):
+            if re.search(r'[㐀-鿿]', body[:swift_quoted_end(body, 0)]):
+                yield line, "中文正文"
+        elif re.match(r"(?:nodeID|port|code)\s*:", body):
+            match = re.search(r'(?:^|,)\s*code\s*:\s*"([A-Za-z0-9_.-]+)"', body)
+            if match and match.group(1) not in keys:
+                yield line, match.group(1)
 
 
 def issues_without_code():
@@ -298,6 +313,11 @@ def measure():
     checks = {
         "raw_ui_chinese": raw_ui_chinese(),
         "issues_without_code": issues_without_code(),
+        "issue_language_problems": [
+            f"{rel(path)}:{line}: {problem}"
+            for path in swift_files(SOURCES, ROOT / "Sources" / "DCore", ROOT / "D")
+            for line, problem in issue_language_problems(path.read_text(encoding="utf-8"), packs.get("en", {}))
+        ],
         "hashed_keys": hashed_keys(packs),
         "bilingual_strings": bilingual_strings(packs),
         "pack_problems": pack_problems(packs),
@@ -314,6 +334,7 @@ def measure():
 LABELS = {
     "raw_ui_chinese": "视图/状态里没走语言包的中文字面量（行）",
     "issues_without_code": "不带 code 的自有字面 DIssue",
+    "issue_language_problems": "DIssue 内嵌中文或静态编号缺少正文",
     "reverse_lookup_entries": "按原句反查 key 的对照表条目",
     "hashed_keys": "由中文哈希生成的 key",
     "bilingual_strings": "一句里同时写中英文的字符串",

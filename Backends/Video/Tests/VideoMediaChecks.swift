@@ -305,9 +305,28 @@ private struct VideoMediaChecks {
         let midCancelled = Task {
             try await VideoArtifactWriter.encode(sequence, to: midDestination, limits: generousLimits)
         }
-        try await Task.sleep(for: .milliseconds(4))
+        // An arbitrary delay can cancel before VideoPublication even exists.
+        // Look only inside this case's fresh private directory. Always drain
+        // the task before reporting a failed observation or leaving the scope.
+        let deadline = ContinuousClock.now + .seconds(2)
+        var staged = false
+        do {
+            while !staged && ContinuousClock.now < deadline {
+                let children = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                staged = children.contains { child in
+                    child.lastPathComponent.hasPrefix(".video-") &&
+                    FileManager.default.fileExists(atPath: child.appendingPathComponent("video.partial.mp4").path)
+                }
+                if !staged { try await Task.sleep(for: .milliseconds(1)) }
+            }
+        } catch {
+            midCancelled.cancel()
+            _ = await midCancelled.result
+            throw error
+        }
         midCancelled.cancel()
         try await expectCancellation("in-flight cancel") { _ = try await midCancelled.value }
+        try require(staged, "real MP4 staging opened before in-flight cancellation")
         try require(!FileManager.default.fileExists(atPath: midDestination.path), "in-flight cancel publishes nothing")
 
         let timeoutDestination = directory.appendingPathComponent("timeout.mp4")

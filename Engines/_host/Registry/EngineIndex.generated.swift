@@ -11,6 +11,7 @@ import DAdapterTextEngine
 import DAdapterPackVideoEngine
 import DAdapterWanEngine
 import DAdapterVisionTextEngine
+import DAdapterSpeechEngine
 
 extension CompiledEngines {
     static let implementations: [any EngineFactory.Type] = [
@@ -25,5 +26,6 @@ extension CompiledEngines {
         PackVideoEngine.self,
         WanEngine.self,
         VisionTextEngine.self,
+        SpeechEngine.self,
     ]
 }

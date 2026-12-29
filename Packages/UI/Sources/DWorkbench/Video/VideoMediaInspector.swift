@@ -23,26 +23,25 @@ public enum VideoMediaInspector {
         try await inspectShape(at: url, expected: nil, policy: nil, timeoutSeconds: timeoutSeconds)
     }
 
+    static func inspectCopy(at url: URL, request: InferenceRequest?) async throws -> VideoAssetMetadata {
+        switch request?.input {
+        case .video(let video)?: return try await inspect(at: url, expected: video)
+        case .declared(let call)?: return try await inspect(at: url, call: call)
+        default: return try await inspectImported(at: url)
+        }
+    }
+
     private struct SoundTrack: Sendable { let requiredAudioSampleRate: Int? }
 
     static func inspect(at url: URL, call: EngineInvocation) async throws -> VideoAssetMetadata {
-        let output = try call.schema().output
-        guard let fps = try Int32(exactly: call.positive("frameRate")),
-              case .bool(let audio)? = output["audio"] else {
-            throw InferenceFailure.invalidRequest("Missing video policy")
-        }
-        let shape = try VideoMediaShape(width: call.positive("width"), height: call.positive("height"),
-            frameCount: call.positive("frameCount"), frameRate: VideoFrameRate(numerator: fps))
+        let format = try DeclaredVideoFormat(call)
+        let shape = VideoMediaShape(width: format.width, height: format.height, frameCount: format.frameCount,
+                                    frameRate: format.frameRate)
         try shape.validateImportBudget()
-        var rate: Int?
-        if audio {
-            guard case .int(let value)? = output["sampleRate"], value > 0, let exact = Int(exactly: value) else {
-                throw InferenceFailure.invalidRequest("Missing audio policy")
-            }
-            rate = exact
-        }
-        return try await inspectShape(at: url, expected: shape, policy: SoundTrack(requiredAudioSampleRate: rate),
-                                      timeoutSeconds: 60)
+        let inspected = try await inspectShape(at: url, expected: shape,
+            policy: SoundTrack(requiredAudioSampleRate: format.policy.requiredAudioSampleRate), timeoutSeconds: 60)
+        try inspected.validate(matching: format)
+        return inspected
     }
 
     private static func inspectShape(at url: URL, expected: VideoMediaShape?, policy: SoundTrack?,
@@ -289,7 +288,7 @@ public enum VideoMediaInspector {
         }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法开始完整视频解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.videoDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法开始完整视频解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.videoDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
 
         do {
@@ -302,7 +301,7 @@ public enum VideoMediaInspector {
         }
         guard reader.status == .completed else {
             reader.cancelReading()
-            throw VideoInspectionError.invalid("视频未完整解码：\(reader.error?.localizedDescription ?? "读取被中断")", presentationCode: "media.video.invalid.videoDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取被中断", code: "media.read.interrupted")))
+            throw VideoInspectionError.invalid("视频未完整解码：\(reader.error?.localizedDescription ?? "读取被中断")", presentationCode: "media.video.invalid.videoDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.interrupted")))
         }
         try controller.check()
         let audioMetadata: VideoAudioTrackMetadata?
@@ -382,7 +381,7 @@ public enum VideoMediaInspector {
         guard reader.status == .completed, frameIndex == expected.frameCount else {
             throw VideoInspectionError.invalid(
                 "视频完整解码得到 \(frameIndex) 帧，预期 \(expected.frameCount) 帧；\(reader.error?.localizedDescription ?? "读取未完成")"
-            , presentationCode: "media.video.invalid.decodedFrameCountMismatch", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取未完成", code: "media.read.incomplete")) .merging(["actualFrameCount": String(describing: frameIndex), "expectedFrameCount": String(describing: expected.frameCount)]) { _, value in value })
+            , presentationCode: "media.video.invalid.decodedFrameCountMismatch", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.incomplete")) .merging(["actualFrameCount": String(describing: frameIndex), "expectedFrameCount": String(describing: expected.frameCount)]) { _, value in value })
         }
     }
 
@@ -397,7 +396,7 @@ public enum VideoMediaInspector {
         }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法读取 H264 采样表：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.h264SampleTableReadFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法读取 H264 采样表：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.h264SampleTableReadFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
         let frameDuration = CMTime(value: Int64(expected.frameRate.denominator),
                                    timescale: expected.frameRate.numerator)
@@ -538,7 +537,7 @@ public enum VideoMediaInspector {
         guard reader.canAdd(output) else { throw VideoInspectionError.invalid("无法建立 AAC PCM 解码输出", presentationCode: "media.video.invalid.aacPCMOutputUnavailable") }
         reader.add(output)
         guard reader.startReading() else {
-            throw VideoInspectionError.invalid("无法开始 AAC 完整解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.aacDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("未知原因", code: "media.read.unknown")))
+            throw VideoInspectionError.invalid("无法开始 AAC 完整解码：\(reader.error?.localizedDescription ?? "未知原因")", presentationCode: "media.video.invalid.aacDecodeStartFailed", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.unknown")))
         }
         var firstPTS: CMTime?
         var nextPTS: CMTime?
@@ -591,7 +590,7 @@ public enum VideoMediaInspector {
         }
         guard reader.status == .completed, let firstPTS, let nextPTS, decodedCount > 0,
               firstPTS.timescale > 0, nextPTS.isNumeric else {
-            throw VideoInspectionError.invalid("AAC PCM 未完整解码：\(reader.error?.localizedDescription ?? "读取未完成")", presentationCode: "media.video.invalid.aacPCMDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue("读取未完成", code: "media.read.incomplete")))
+            throw VideoInspectionError.invalid("AAC PCM 未完整解码：\(reader.error?.localizedDescription ?? "读取未完成")", presentationCode: "media.video.invalid.aacPCMDecodeIncomplete", arguments: DIssue.causeArguments(for: reader.error ?? DIssue(code: "media.read.incomplete")))
         }
         let tolerance = audioVisualTolerance(frameDuration: frameDuration, sampleRate: sampleRate)
         guard abs(firstPTS.seconds) <= tolerance,
@@ -839,7 +838,9 @@ private enum VideoSafeFile {
 
     static func open(_ url: URL, maximumBytes: UInt64) throws -> Opened {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.lastPathComponent.isEmpty,
-              url.standardizedFileURL.path == url.path else {
+              // standardizedFileURL folds an existing /private/var into the /var symlink.
+              // Normalize lexically only. Every actual component is opened O_NOFOLLOW below.
+              url.standardized.path == url.path else {
             throw VideoInspectionError.unavailable("文件路径不安全", presentationCode: "media.video.unavailable.unsafeFilePath")
         }
         let components = url.path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)

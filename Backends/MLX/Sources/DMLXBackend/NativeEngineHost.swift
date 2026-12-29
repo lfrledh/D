@@ -14,7 +14,18 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
     }
     package let implementation: Implementation
     private let registration: RegisteredEngine
-    private let bind: @Sendable (InferenceRequest) throws -> InferenceRequest
+    private let projectInput: @Sendable (InferenceRequest, String?) throws -> InferenceRequest
+    private var commandScope: (model: ModelReference, id: String)?
+
+    private func bind(_ request: InferenceRequest) throws -> InferenceRequest {
+        if let scope = commandScope {
+            guard scope.model == request.model, case .declared(let call) = request.input,
+                  call.modelID == scope.id else {
+                throw InferenceFailure.inputIntegrityChanged("Command scope changed")
+            }
+        }
+        return try projectInput(request, commandScope?.id)
+    }
     public let declarations: [EngineDeclaration]
 
     package static func catalog(id: String, mode: EngineRegistration.Mode = .native) throws -> (EngineRegistration, [EngineDeclaration]) {
@@ -43,9 +54,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         self.implementation = implementation
         // The build checks these keys against both language bundles. The backend
         // itself deliberately does not link UI or load a user's language pack.
-        let keys = Set(models.map(\.display.purposeKey) + models.compactMap(\.display.precisionKey) + models.flatMap { model in
-            model.tasks.flatMap { $0.parameters.map(\.helpKey) }
-        })
+        let keys = SignedEngineIndex.registrationKeys(for: models)
         registration = try RegisteredEngine(id: id, implementationVersion: engine.implementationVersion,
             versions: [id: engine.version], engine: implementation,
             models: models, languageKeys: keys) { request in
@@ -63,11 +72,12 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
             }
         descriptor = .init(id: route, version: registration.descriptor.version,
                            capabilities: registration.descriptor.capabilities)
-        bind = { request in
+        projectInput = { request, commandID in
             try request.validate()
             let call: EngineInvocation
             if case .declared(let frozen) = request.input {
-                guard request.model.installationID != nil, request.model.revision != nil else {
+                guard request.model.revision != nil,
+                      request.model.installationID != nil || commandID == frozen.modelID else {
                     throw InferenceFailure.inputIntegrityChanged("Missing installed model")
                 }
                 if frozen.task.resultMediaType == nil {
@@ -131,4 +141,36 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         try await registration.execute(bind(request), emit: emit)
     }
     public func release() async { await registration.release() }
+}
+
+extension NativeEngineHost: CommandBackend {
+    package func scoped(to directory: URL, declaration: EngineDeclaration) throws -> any InferenceBackend {
+        guard commandScope == nil, directory.isFileURL, directory.path.hasPrefix("/"),
+              declaration.offered, declarations.contains(declaration) else {
+            throw InferenceFailure.invalidRequest("Unregistered command model")
+        }
+        var copy = self
+        copy.commandScope = (ModelReference(directory: directory, revision: declaration.executionRevision), declaration.id)
+        return copy
+    }
+}
+
+extension SignedEngineIndex {
+    package static func registrationKeys(for declarations: [EngineDeclaration]) -> Set<String> {
+        var keys: Set<String> = []
+        for spec in declarations {
+            let display = spec.display
+            keys.formUnion([display.purposeKey, display.precisionKey, display.deviceKey].compactMap { $0 })
+            for item in display.specifications ?? [] { keys.formUnion(item.languageKeys) }
+            for task in spec.tasks { keys.formUnion(task.parameters.map(\.helpKey)) }
+            guard let origin = spec.acquisitionDisclosure else { continue }
+            keys.insert(origin.summaryKey)
+            for component in origin.components {
+                keys.insert(component.summaryKey)
+                keys.formUnion(component.scopes.map { "modelAcquisition.scope." + $0 })
+                keys.formUnion(component.sources.map { "modelAcquisition.evidence." + $0.evidence })
+            }
+        }
+        return keys
+    }
 }

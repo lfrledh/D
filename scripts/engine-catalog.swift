@@ -25,5 +25,17 @@ struct CatalogCheck {
             throw InferenceFailure.invalidRequest("Unknown or lossy declaration field")
         }
         try input.catalog.validate(languageKeys: input.keys)
+        for model in input.catalog.models {
+            for task in model.tasks where task.task == .video {
+                guard case .bool(let audio)? = task.output["audio"] else {
+                    throw InferenceFailure.invalidRequest("Video declaration must state soundtrack policy.")
+                }
+                switch (audio, task.output["sampleRate"]) {
+                case (false, nil): break
+                case (true, .int(let rate)?) where [32000, 44100, 48000].contains(rate): break
+                default: throw InferenceFailure.invalidRequest("Missing or conflicting video sample rate.")
+                }
+            }
+        }
     }
 }

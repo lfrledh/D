@@ -347,6 +347,13 @@ final class DUITests: XCTestCase {
 
     private enum TestHostError: Error { case unexpectedInstance }
 
+    private nonisolated static func drawnWidth(for pid: Int) -> CGFloat {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
+              !windows.isEmpty else { return -1 }
+        return windows.filter { $0[kCGWindowOwnerPID as String] as? Int == pid && $0[kCGWindowLayer as String] as? Int == 0 }
+            .compactMap { ($0[kCGWindowBounds as String] as? [String: CGFloat])?["Width"] }.max() ?? 0
+    }
+
     /// XCUIApplication.open starts a second copy, which the model library lock refuses.
     /// Launch Services delivers the request to the copy already on screen, as Finder does.
     @MainActor
@@ -360,13 +367,8 @@ final class DUITests: XCTestCase {
         // Stage Manager can activate D and still leave its window as a side-strip thumbnail,
         // which accessibility reports at full size. The window server knows the drawn size.
         let pid = Int(reused.processIdentifier)
-        func drawnWidth() -> CGFloat {
-            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-            return windows.filter { $0[kCGWindowOwnerPID as String] as? Int == pid && $0[kCGWindowLayer as String] as? Int == 0 }
-                .compactMap { ($0[kCGWindowBounds as String] as? [String: CGFloat])?["Width"] }.max() ?? 0
-        }
-        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawnWidth() >= 900 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, "The window is not on screen at full size: \(drawnWidth())")
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in Self.drawnWidth(for: pid) >= 900 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, "The window is not on screen at full size: \(Self.drawnWidth(for: pid))")
     }
 
     /// R001: the window returns at full size however it was left.
@@ -391,8 +393,12 @@ final class DUITests: XCTestCase {
         let host = try frontmostTestHost(app)
         try await openInRunningApp(first, host: host)
         expectProject("Exploration", "visible")
+        let pid = Int(host.processIdentifier)
         app.typeKey("m", modifierFlags: .command)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        let minimized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            Self.drawnWidth(for: pid) == 0
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [minimized], timeout: 5), .completed, "Window did not minimize")
         try await openInRunningApp(second, host: host)
         expectProject("Another", "minimized")
         window.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
@@ -510,8 +516,20 @@ final class DUITests: XCTestCase {
             data.name = "Run bar frames"; data.lifetime = .keepAlways; add(data)
             recordScreenshot(app, name: "Run bar")
         }
-        func measure(_ step: String) {
-            RunLoop.main.run(until: Date().addingTimeInterval(1))
+        func measure(_ step: String, after actionApplied: () -> Bool = { true }) {
+            let anchors = ["canvas-inspector-toggle-plate", "canvas-library-toggle-plate", "workflow-run-dock",
+                           "workflow-records", "workflow-canvas-hand", "workflow-canvas-reset-zoom"]
+                .map { controls[$0].firstMatch }
+            var prior: [CGRect] = [], stable = 0
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                let current = anchors.map { $0.exists ? $0.frame : .zero }
+                stable = current == prior && !current.contains(where: { $0.isEmpty }) && actionApplied() ? stable + 1 : 0
+                if stable >= 2 { break }
+                prior = current
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            } while ContinuousClock.now < deadline
+            XCTAssertGreaterThanOrEqual(stable, 2, step + ": frames did not settle")
             let origin = window.frame.origin
             func box(_ id: String) -> CGRect { controls[id].firstMatch.frame.offsetBy(dx: -origin.x, dy: -origin.y) }
             let left = box("canvas-inspector-toggle-plate"), right = box("canvas-library-toggle-plate")
@@ -528,10 +546,19 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(hand.midY, zoom.midY, accuracy: 0.5, step)
         }
         continueAfterFailure = true
+        func toggle(_ id: String, _ step: String) {
+            let plate = controls[id + "-plate"].firstMatch
+            let before = plate.frame
+            XCTAssertFalse(before.isEmpty)
+            controls[id].firstMatch.click()
+            measure(step) {
+                plate.exists && abs(plate.frame.width - before.width) > 1
+            }
+        }
         measure("first")
         for (name, id) in [("left", "canvas-inspector-toggle"), ("right", "canvas-library-toggle")] {
-            controls[id].firstMatch.click(); measure(name + " toggled")
-            controls[id].firstMatch.click(); measure(name + " restored")
+            toggle(id, name + " toggled")
+            toggle(id, name + " restored")
         }
         // Nodes, a run target and the unsaved state each change what the bar contains.
         for (count, point) in [CGVector(dx: 0.6, dy: 0.5), CGVector(dx: 0.35, dy: 0.35)].enumerated() {
@@ -541,9 +568,16 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 5), .completed, "Drop \(count + 1) did not add one node")
             measure("node \(count + 1)")
         }
-        app.typeKey("s", modifierFlags: .command); measure("saved")
+        app.typeKey("s", modifierFlags: .command)
+        measure("saved") {
+            let menu = controls["workflow-management-menu"].firstMatch
+            let status = controls["workflow-save-status"].firstMatch
+            let saved = ["Saved", "已保存"]
+            return (menu.exists && saved.contains(menu.value as? String ?? ""))
+                || (status.exists && saved.contains(status.label))
+        }
         for (name, id) in [("left", "canvas-inspector-toggle"), ("right", "canvas-library-toggle")] {
-            controls[id].firstMatch.click(); measure("nodes, " + name + " toggled")
+            toggle(id, "nodes, " + name + " toggled")
         }
     }
 

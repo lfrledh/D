@@ -33,7 +33,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(30))
         #expect(window.firstResponder !== editor)
         coordinator.focus(editor, request: UUID(), enabled: true)
-        try await Task.sleep(for: .milliseconds(30))
+        try await editor.waitForTestLayout { window.firstResponder === editor }
         #expect(window.firstResponder === editor)
         #expect(editor.string == "draft")
     }

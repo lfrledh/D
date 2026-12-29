@@ -4,6 +4,7 @@ import CryptoKit
 import DInference
 import Foundation
 import Testing
+@testable import DMedia
 @testable import DWorkbench
 
 @Suite("Pitch original ownership and durable decisions", .serialized)
@@ -398,14 +399,17 @@ struct PitchExchangeWorkflowTests {
             frameCount: 1_920_000, startFrame: 0, endFrame: 1_920_000)
         let result = PitchAnalysisResult(runID: UUID(), source: source, inputSHA256: String(repeating: "b", count: 64),
             sampleCount: 1_920_000, frames: Array(repeating: .init(pitchHz: 440, confidence: 0.99, voiced: true), count: 7500))
-        let (started, continuation) = AsyncStream.makeStream(of: Bool.self)
+        let (blocks, continuation) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .bufferingOldest(1))
         let work = Task.detached {
-            continuation.yield(true); continuation.finish()
-            return try PitchNotePreview.encodeWAV(result: result)
+            defer { continuation.finish() }
+            return try PitchNotePreview.encodeWAV(result: result) { frames in
+                if frames == 4_096 { continuation.yield(frames) }
+            }
         }
-        for await _ in started { break }
-        try await Task.sleep(for: .milliseconds(1))
+        var iterator = blocks.makeAsyncIterator()
+        let rendered = await iterator.next()
         work.cancel()
+        #expect(rendered == 4_096)
         await #expect(throws: CancellationError.self) { try await work.value }
     }
 

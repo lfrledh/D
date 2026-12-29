@@ -105,15 +105,41 @@
         "text.generate"
       ],
       "version": 1
+    },
+    {
+      "converters": {},
+      "id": "torch.speech.qwen3",
+      "mode": "subprocess",
+      "tasks": [
+        "speech.generate"
+      ],
+      "version": 1
     }
   ],
   "models": [
     {
       "display": {
+        "engineLabel": "mlx.audio.ace-step-1.5-xl-sft",
         "family": "ACE-Step",
         "name": "ACE-Step 1.5 XL SFT · F32 / no-LM",
         "precision": "F32",
-        "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title"
+        "precisionKey": "consistency.model.precision.f32NoLM",
+        "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title",
+        "specifications": [
+          {
+            "descriptorID": "ace-step-1.5-xl-sft-f32-no-lm",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.ace",
+              "publishedBillions": "4",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/ACE-Step/acestep-v15-xl-sft/blob/d06de46b4622f781cf07f4a013a67d591ca52819/README.md"
+              ]
+            },
+            "weight": "FP32"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -569,7 +595,21 @@
         "name": "FLUX.2-dev · BF16",
         "precision": "BF16",
         "precisionKey": "consistency.model.precision.originalBF16",
-        "purposeKey": "workflow.start.generate"
+        "purposeKey": "workflow.start.generate",
+        "specifications": [
+          {
+            "descriptorID": "flux2-dev-bf16",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "publishedBillions": "32",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/black-forest-labs/FLUX.2-dev"
+              ]
+            },
+            "weight": "BF16"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -884,7 +924,21 @@
         "name": "FLUX.2 Klein 4B · BF16",
         "precision": "BF16",
         "precisionKey": "consistency.model.precision.distilled4B",
-        "purposeKey": "workflow.start.generate"
+        "purposeKey": "workflow.start.generate",
+        "specifications": [
+          {
+            "descriptorID": "flux2-klein-4b-bf16",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "publishedBillions": "4",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md"
+              ]
+            },
+            "weight": "BF16"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -1146,7 +1200,14 @@
         "name": "FLUX.2 Klein 4B · Q8",
         "precision": "Q8",
         "precisionKey": "modelNode.owned.c038",
-        "purposeKey": "workflow.start.generate"
+        "purposeKey": "workflow.start.generate",
+        "specifications": [
+          {
+            "descriptorID": "flux2-klein-4b-q8",
+            "unknownKey": "model.spec.unknown.convertedCount",
+            "weightKey": "model.spec.weight.q8Compute"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -1411,7 +1472,22 @@
         "operationTitle": "LTX 2.3 dev · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c222",
-        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.detail"
+        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-bf16-full-v1.detail",
+        "specifications": [
+          {
+            "descriptorID": "video.model.ltx-2.3-dev-bf16-full-v1",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.ltx23",
+              "publishedBillions": "20.9",
+              "scope": "officialPublished",
+              "sourceURLs": [
+                "https://ltx.io/newsroom/ltx-2-3-offers-creative-intelligence-without-the-cloud-costs"
+              ]
+            },
+            "weight": "BF16"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -1591,7 +1667,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -1707,7 +1785,22 @@
         "operationTitle": "LTX 2.3 dev · Q8 / Gemma Q4",
         "precision": "Q8 / Q4",
         "precisionKey": "modelNode.owned.c220",
-        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.detail"
+        "purposeKey": "workflow.operation.d.video.ltx-2.3-dev-q8-gemma3-q4-test-v1.detail",
+        "specifications": [
+          {
+            "descriptorID": "video.model.ltx-2.3-dev-q8-gemma3-q4-test-v1",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.ltx23q8",
+              "publishedBillions": "20.9",
+              "scope": "officialPublished",
+              "sourceURLs": [
+                "https://ltx.io/newsroom/ltx-2-3-offers-creative-intelligence-without-the-cloud-costs"
+              ]
+            },
+            "weightKey": "model.spec.weight.ltxMixed"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -1877,7 +1970,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -1993,7 +2088,14 @@
         "operationTitle": "LTX-2.5 dev · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c222",
-        "purposeKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.detail"
+        "purposeKey": "workflow.operation.d.video.ltx-2.5-dev-bf16-full-v1.detail",
+        "specifications": [
+          {
+            "descriptorID": "video.model.ltx-2.5-dev-bf16-full-v1",
+            "unknownKey": "model.spec.unknown.ltx25",
+            "weight": "BF16"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -2145,7 +2247,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -2261,7 +2365,22 @@
         "operationTitle": "MiniMax H3 Base FL2VA · BF16",
         "precision": "BF16",
         "precisionKey": "modelNode.owned.c221",
-        "purposeKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.detail"
+        "purposeKey": "workflow.operation.d.video.minimax-h3-fl2va-bf16-full-v1.detail",
+        "specifications": [
+          {
+            "descriptorID": "video.model.minimax-h3-fl2va-bf16-full-v1",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.minimax",
+              "publishedBillions": "33",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/42ed227ee7df40d41602854ae760620d6eb651fe/README.md"
+              ]
+            },
+            "weight": "BF16"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -2539,7 +2658,9 @@
             }
           ],
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 32000
           },
           "parameters": [
             {
@@ -2636,7 +2757,22 @@
         "name": "Magenta Realtime 2 · Small",
         "operationTitle": "MRT2 small/export-v1",
         "precision": "export-v1",
-        "purposeKey": "workflow.operation.d.music.generate.detail"
+        "purposeKey": "workflow.operation.d.music.generate.detail",
+        "specifications": [
+          {
+            "descriptorID": "mrt2-small-export-v1",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.mrt2",
+              "publishedBillions": "0.23",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/google/magenta-realtime-2/blob/010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc/README.md"
+              ]
+            },
+            "weightKey": "model.spec.weight.graphUnknown"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -3516,6 +3652,177 @@
       "verification": [
         "RELEASE_MODEL_MATRIX.zh-CN.md",
         "ModelNodes/Text/qwen25-7b-q4/node.json@df2c4b7f636c6528779d4fdc2831f7d143a0c47605ec399ff17922b17619eb05"
+      ]
+    },
+    {
+      "acquisitionDisclosure": {
+        "access": "publicRepository",
+        "checkedAt": "2026-12-28",
+        "commercialUse": "unverified",
+        "components": [
+          {
+            "id": "repository",
+            "license": "Apache-2.0",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedPublisherModelCard",
+                "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+                "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5"
+              },
+              {
+                "evidence": "fixedLicenseText",
+                "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+                "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+              }
+            ],
+            "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source"
+          }
+        ],
+        "licenseFee": "notStated",
+        "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
+        "version": 1
+      },
+      "display": {
+        "deviceKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device",
+        "engineLabel": "torch.speech.qwen3",
+        "family": "Qwen3-TTS",
+        "name": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+        "precision": "BF16 / F32",
+        "purposeKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose"
+      },
+      "engine": {
+        "config": {
+          "maxFrames": 8192,
+          "maxTokens": 1024
+        },
+        "id": "torch.speech.qwen3",
+        "minVersion": 1
+      },
+      "files": [
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "config.json",
+          "sha256": "5e8d5fc100536984e3a89bd87ef08e59e322b29b",
+          "size": 4908
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "generation_config.json",
+          "sha256": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+          "size": 245
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "merges.txt",
+          "sha256": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+          "size": 1671839
+        },
+        {
+          "path": "model.safetensors",
+          "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+          "size": 1811626576
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "preprocessor_config.json",
+          "sha256": "0525dd953bb9241912f7147666f0d535165d5d4f",
+          "size": 127
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/config.json",
+          "sha256": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+          "size": 2336
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/configuration.json",
+          "sha256": "ab58e2eaf53cd14a1a2a7527d9261ceea93a24cd",
+          "size": 76
+        },
+        {
+          "path": "speech_tokenizer/model.safetensors",
+          "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+          "size": 682293092
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "speech_tokenizer/preprocessor_config.json",
+          "sha256": "ba40914f4f49ab98a8ca545d4892ef7291a39592",
+          "size": 234
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "tokenizer_config.json",
+          "sha256": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+          "size": 7344
+        },
+        {
+          "digestAlgorithm": "gitBlobSHA1",
+          "path": "vocab.json",
+          "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+          "size": 2776833
+        }
+      ],
+      "id": "qwen3-tts-12hz-0.6b-customvoice",
+      "memory": {
+        "baseBytes": 2498383610,
+        "workspaceBytes": 4294967296
+      },
+      "offered": false,
+      "preparation": [],
+      "repository": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+      "residency": [
+        "full"
+      ],
+      "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "tasks": [
+        {
+          "inputs": {
+            "text": {
+              "required": true
+            }
+          },
+          "output": {
+            "channels": 1,
+            "format": "audio/wav",
+            "sampleRate": 24000
+          },
+          "parameters": [
+            {
+              "default": "vivian",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker",
+              "id": "speaker",
+              "oneOf": [
+                "aiden",
+                "dylan",
+                "eric",
+                "ono_anna",
+                "ryan",
+                "serena",
+                "sohee",
+                "uncle_fu",
+                "vivian"
+              ],
+              "type": "text"
+            },
+            {
+              "default": 42,
+              "group": "basic",
+              "helpKey": "chat.requestSection.seed",
+              "id": "seed",
+              "type": "seed"
+            }
+          ],
+          "task": "speech.generate"
+        }
+      ],
+      "verification": [
+        "D-EXT-01. Component fixtures only. No full-weight validation."
       ]
     },
     {
@@ -4912,10 +5219,105 @@
     },
     {
       "display": {
+        "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
         "family": "Stable Audio",
         "name": "Stable Audio Small Music",
         "precision": "FP16 / FP32",
-        "purposeKey": "modelNode.owned.extra8"
+        "purposeKey": "modelNode.owned.extra8",
+        "specifications": [
+          {
+            "archive": {
+              "availability": "workbench",
+              "maximumDuration": 120,
+              "operations": [
+                {
+                  "id": "audio.sa3.diffusion.generate",
+                  "role": "generate",
+                  "titleKey": "modelNode.owned.c079"
+                },
+                {
+                  "id": "audio.sa3.diffusion.variation",
+                  "role": "variation",
+                  "titleKey": "modelNode.owned.c080"
+                },
+                {
+                  "id": "audio.sa3.diffusion.inpaint",
+                  "role": "inpaint",
+                  "titleKey": "modelNode.owned.c081"
+                }
+              ],
+              "title": "Stable Audio 3 · Small Music",
+              "validationKey": "modelNode.owned.c006"
+            },
+            "descriptorID": "sm-music",
+            "unknownKey": "model.spec.unknown.stableAudioConflict",
+            "weight": "FP16 · codec FP32"
+          },
+          {
+            "archive": {
+              "availability": "evaluation",
+              "maximumDuration": 120,
+              "operations": [
+                {
+                  "id": "audio.sa3.diffusion.generate",
+                  "role": "generate",
+                  "titleKey": "modelNode.owned.c079"
+                },
+                {
+                  "id": "audio.sa3.diffusion.variation",
+                  "role": "variation",
+                  "titleKey": "modelNode.owned.c080"
+                },
+                {
+                  "id": "audio.sa3.diffusion.inpaint",
+                  "role": "inpaint",
+                  "titleKey": "modelNode.owned.c081"
+                }
+              ],
+              "title": "Stable Audio 3 · Small SFX",
+              "validationKey": "modelNode.owned.c007"
+            },
+            "descriptorID": "sm-sfx",
+            "unknownKey": "model.spec.unknown.stableAudioConflict",
+            "weight": "FP16 · codec FP32"
+          },
+          {
+            "archive": {
+              "availability": "backend",
+              "maximumDuration": 380,
+              "operations": [
+                {
+                  "id": "audio.sa3.diffusion.generate",
+                  "role": "generate",
+                  "titleKey": "modelNode.owned.c079"
+                },
+                {
+                  "id": "audio.sa3.diffusion.variation",
+                  "role": "variation",
+                  "titleKey": "modelNode.owned.c080"
+                },
+                {
+                  "id": "audio.sa3.diffusion.inpaint",
+                  "role": "inpaint",
+                  "titleKey": "modelNode.owned.c081"
+                }
+              ],
+              "title": "Stable Audio 3 · Medium",
+              "validationKey": "modelNode.owned.c009"
+            },
+            "descriptorID": "medium",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.stableAudio",
+              "publishedBillions": "1.4",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://arxiv.org/html/2605.17991v1"
+              ]
+            },
+            "weight": "FP16 · codec FP32"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -5128,7 +5530,14 @@
         "family": "SwiftF0",
         "name": "SwiftF0 0.1.2",
         "precision": "ONNX",
-        "purposeKey": "workflow.operation.d.music.pitch.detail"
+        "purposeKey": "workflow.operation.d.music.pitch.detail",
+        "specifications": [
+          {
+            "descriptorID": "swift-f0-0.1.2-cpu-v1",
+            "unknownKey": "model.spec.unknown.swiftVersion",
+            "weightKey": "model.spec.weight.inputOnly"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -5185,7 +5594,22 @@
         "name": "Wan2.1 T2V 1.3B · BF16",
         "parameterCount": 1300000000,
         "precision": "BF16",
-        "purposeKey": "workflow.operation.d.video.generate.detail"
+        "purposeKey": "workflow.operation.d.video.generate.detail",
+        "specifications": [
+          {
+            "descriptorID": "wan21-t2v-1.3b-bf16-v1",
+            "scale": {
+              "checkedAt": "2026-10-21",
+              "noteKey": "model.spec.note.wan",
+              "publishedBillions": "1.3",
+              "scope": "transformer",
+              "sourceURLs": [
+                "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B/blob/37ec512624d61f7aa208f7ea8140a131f93afc9a/README.md"
+              ]
+            },
+            "weightKey": "model.spec.weight.wanMixed"
+          }
+        ]
       },
       "engine": {
         "config": {
@@ -5267,6 +5691,7 @@
             }
           },
           "output": {
+            "audio": false,
             "format": "video/mp4"
           },
           "parameters": [

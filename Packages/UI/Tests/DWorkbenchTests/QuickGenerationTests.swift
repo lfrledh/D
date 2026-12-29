@@ -558,16 +558,21 @@ struct QuickGenerationTests {
         let port = try #require(quick.definition?.inputs.first(where: { $0.assetListKind == .image }))
         let image = try await store.publishWorkflowAsset(data: imageData(), mediaType: "image/png",
             metadata: .init(width: 2, height: 2), name: "retained image", operationID: "d.asset.import").record.reference
-        let invalid: [(WorkflowValue, String)] = [
-            (.data(.list(element: .asset(.image), items: [])), "列表为空"),
-            (.data(.text("wrong type")), "不是有序资产列表"),
+        let invalid: [(WorkflowValue, String, String)] = [
+            (.data(.list(element: .asset(.image), items: [])), "quick.failure.orderedAssetListEmpty", "列表为空"),
+            (.data(.text("wrong type")), "quick.failure.savedInputAssetStructureInvalid", "不是有序资产列表"),
             (.data(.list(element: .asset(.image), items: [
-                .init(id: "duplicate", value: .asset(image)), .init(id: "duplicate", value: .asset(image))])), "重复项目身份")
+                .init(id: "duplicate", value: .asset(image)), .init(id: "duplicate", value: .asset(image))])), "quick.failure.orderedAssetListDuplicateIdentity", "资产列表里有重复的项目")
         ]
-        for (value, reason) in invalid {
+        for (value, code, reason) in invalid {
             quick.setInput(port.id, value: value, draftID: draftID)
             let captured = try #require(quick.draft)
-            #expect(quick.inputIssue?.contains(reason) == true && !quick.canStart)
+            #expect(quick.inputIssueCode == "quick.failure.portInput")
+            #expect(quick.inputIssueArguments["port"] == port.id)
+            #expect(quick.inputIssueArguments["causeCode"] == code)
+            let issue = try #require(quick.inputIssue)
+            #expect(issue.contains(reason))
+            #expect(!quick.canStart)
             #expect(throws: DIssue.self) { try quick.inputAssetItems(port: port, draftID: draftID) }
             #expect(throws: DIssue.self) {
                 try quick.commitImportedAssets([image], port: port, draftID: draftID,
@@ -2601,22 +2606,5 @@ extension QuickGenerationTests {
         quick.setParameter("mode", value: .text("generate"), draftID: draft.id)
         #expect(quick.inputIssue == nil)
         try await quick.prepareForTermination(); try await canvas.close(); try await store.close()
-    }
-}
-
-extension QuickGenerationTests {
-    @Test func failureMetadataRoundTripAndLegacyRecordRemainReadable() throws {
-        let definition = try #require(WorkflowRegistry.standard.operation("d.model.language")?.definition)
-        let draft = QuickDraft(id: "owned", node: definition.makeNode())
-        var run = QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .failed, outputs: [:], candidates: [], issue: nil)
-        run.retainFailure(DIssue("raw诊断", code: "quick.failure.fieldNeedsInteger", arguments: ["field": "count"]))
-        let bytes = try JSONEncoder().encode(run)
-        #expect(try JSONDecoder().decode(QuickRunRecord.self, from: bytes) == run)
-        var legacy = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-        legacy.removeValue(forKey: "issueCode"); legacy.removeValue(forKey: "issueArguments")
-        let restored = try JSONDecoder().decode(QuickRunRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
-        #expect(restored.id == run.id && restored.issue == "raw诊断" && restored.issueCode == nil)
-        run.issue = "another raw failure"
-        #expect(run.issueCode == nil && run.issueArguments == nil)
     }
 }

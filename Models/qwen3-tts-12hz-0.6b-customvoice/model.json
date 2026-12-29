@@ -1,0 +1,171 @@
+{
+  "id": "qwen3-tts-12hz-0.6b-customvoice",
+  "repository": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "files": [
+    {
+      "path": "config.json",
+      "size": 4908,
+      "sha256": "5e8d5fc100536984e3a89bd87ef08e59e322b29b",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "generation_config.json",
+      "size": 245,
+      "sha256": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "merges.txt",
+      "size": 1671839,
+      "sha256": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 1811626576,
+      "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 127,
+      "sha256": "0525dd953bb9241912f7147666f0d535165d5d4f",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "speech_tokenizer/config.json",
+      "size": 2336,
+      "sha256": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "speech_tokenizer/configuration.json",
+      "size": 76,
+      "sha256": "ab58e2eaf53cd14a1a2a7527d9261ceea93a24cd",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "speech_tokenizer/model.safetensors",
+      "size": 682293092,
+      "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+    },
+    {
+      "path": "speech_tokenizer/preprocessor_config.json",
+      "size": 234,
+      "sha256": "ba40914f4f49ab98a8ca545d4892ef7291a39592",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 7344,
+      "sha256": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+      "digestAlgorithm": "gitBlobSHA1"
+    },
+    {
+      "path": "vocab.json",
+      "size": 2776833,
+      "sha256": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "digestAlgorithm": "gitBlobSHA1"
+    }
+  ],
+  "display": {
+    "family": "Qwen3-TTS",
+    "name": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+    "precision": "BF16 / F32",
+    "purposeKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose",
+    "engineLabel": "torch.speech.qwen3",
+    "deviceKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device"
+  },
+  "engine": {
+    "id": "torch.speech.qwen3",
+    "minVersion": 1,
+    "config": {
+      "maxTokens": 1024,
+      "maxFrames": 8192
+    }
+  },
+  "tasks": [
+    {
+      "task": "speech.generate",
+      "inputs": {
+        "text": {
+          "required": true
+        }
+      },
+      "output": {
+        "format": "audio/wav",
+        "sampleRate": 24000,
+        "channels": 1
+      },
+      "parameters": [
+        {
+          "id": "speaker",
+          "type": "text",
+          "default": "vivian",
+          "oneOf": [
+            "aiden",
+            "dylan",
+            "eric",
+            "ono_anna",
+            "ryan",
+            "serena",
+            "sohee",
+            "uncle_fu",
+            "vivian"
+          ],
+          "group": "basic",
+          "helpKey": "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker"
+        },
+        {
+          "id": "seed",
+          "type": "seed",
+          "default": 42,
+          "group": "basic",
+          "helpKey": "chat.requestSection.seed"
+        }
+      ]
+    }
+  ],
+  "residency": [
+    "full"
+  ],
+  "memory": {
+    "baseBytes": 2498383610,
+    "workspaceBytes": 4294967296
+  },
+  "preparation": [],
+  "offered": false,
+  "verification": [
+    "D-EXT-01. Component fixtures only. No full-weight validation."
+  ],
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-12-28",
+    "commercialUse": "unverified",
+    "licenseFee": "notStated",
+    "access": "publicRepository",
+    "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
+    "components": [
+      {
+        "id": "repository",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5",
+            "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+            "evidence": "fixedPublisherModelCard"
+          },
+          {
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import DTestSupport
 import Testing
 @testable import DWorkbench
 
@@ -106,7 +107,6 @@ struct ChatMCPServiceTests {
             try await service.connect(endpoint: endpoint, permitted: true, timeoutSeconds: 5)
             let tools = try await service.listTools(timeoutSeconds: 5)
             try #require(tools.contains { $0.name == "add_numbers" })
-            await #expect(throws: ChatMCPError.permissionDenied) { try await service.callTool(name: "add_numbers", argumentsJSON: "{}", permitted: false) }
             await #expect(throws: ChatMCPError.unknownTool) { try await service.callTool(name: "not_registered", argumentsJSON: "{}", permitted: true) }
             let answer = try await service.callTool(name: "add_numbers", argumentsJSON: #"{"a":17,"b":25}"#, permitted: true, timeoutSeconds: 5)
             let json = try #require(JSONSerialization.jsonObject(with: Data(answer.resultJSON.utf8)) as? [String: Any])
@@ -114,8 +114,15 @@ struct ChatMCPServiceTests {
             #expect(content.first?["text"] as? String == "42" && !answer.isError)
             let failure = try await service.callTool(name: "test_error_handling", argumentsJSON: "{}", permitted: true, timeoutSeconds: 5)
             #expect(failure.isError)
+            // Establish a per-call baseline. A completed request also reports true.
+            await #expect(throws: ChatMCPError.permissionDenied) { try await service.callTool(name: "add_numbers", argumentsJSON: "{}", permitted: false) }
+            try #require(await service.lastCallWasSent() == false)
             let pending = Task { try await service.callTool(name: "test_progress", argumentsJSON: #"{"duration_ms":2000}"#, permitted: true, timeoutSeconds: 5) }
-            try await Task.sleep(for: .milliseconds(150))
+            // Observe transmission of this request while the server is still working.
+            // Always continue to cancel and await the task on fixture timeout.
+            try await waitForTestState(.seconds(1), onTimeout: { Issue.record($0) }) {
+                await service.lastCallWasSent() == true
+            }
             await service.cancel()
             await #expect(throws: ChatMCPError.cancelled) { try await pending.value }
             #expect(await service.status() == .localStoppedServerUnknown)

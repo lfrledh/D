@@ -121,13 +121,6 @@ private struct QuoteSelectionHarness: View {
         }
     }
 
-    private func settle(_ host: NSView) {
-        for _ in 0..<12 {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.015))
-        }
-    }
-
     private func select(_ range: NSRange, in textView: NSTextView) throws {
         textView.setSelectedRange(range)
         let coordinator = try XCTUnwrap(textView.delegate as? ChatQuoteSelectionView.NativeTextView.Coordinator)
@@ -135,7 +128,7 @@ private struct QuoteSelectionHarness: View {
                                                             object: textView))
     }
 
-    func testHostedSelectionClearsActionsAfterDeselectOversizeAndSourceReset() throws {
+    func testHostedSelectionClearsActionsAfterDeselectOversizeAndSourceReset() async throws {
         let raw = "Quote " + String(repeating: "a", count: ChatQuoteSelection.maximumUTF8Bytes + 1)
         let source = try ChatQuoteSource(kind: .document, id: UUID(), version: "v1", text: raw)
         let fixture = QuoteSelectionFixture(source: source)
@@ -147,47 +140,47 @@ private struct QuoteSelectionHarness: View {
         window.orderFront(nil)
         defer { window.close() }
         XCTAssertTrue(window.isVisible)
-        settle(host)
+        try await host.waitForTestLayout { fixture.frames.count == ChatQuoteSelectionAction.allCases.count }
         let textView = try XCTUnwrap(descendants(host).compactMap { $0 as? NSTextView }
             .first { $0.string == source.text })
         XCTAssertTrue(fixture.frames.count == ChatQuoteSelectionAction.allCases.count)
 
         try select(NSRange(location: 0, length: 5), in: textView)
-        settle(host)
+        try await host.waitForTestLayout()
 
         try click(.ask, fixture: fixture, host: host)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.uses.count == 1)
         XCTAssertTrue(fixture.uses.first?.0.text == "Quote")
         XCTAssertTrue(fixture.uses.first?.0.sourceKind == .document)
         XCTAssertTrue(fixture.uses.first?.1 == .ask)
 
         try select(NSRange(location: 0, length: 0), in: textView)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.frames.count == ChatQuoteSelectionAction.allCases.count)
         try click(.ask, fixture: fixture, host: host)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.uses.count == 1)
 
         try select(NSRange(location: 0, length: ChatQuoteSelection.maximumUTF8Bytes + 1), in: textView)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.frames.count == ChatQuoteSelectionAction.allCases.count)
         try click(.explain, fixture: fixture, host: host)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.uses.count == 1)
 
         try select(NSRange(location: 0, length: 5), in: textView)
-        settle(host)
+        try await host.waitForTestLayout()
 
         let replacement = try ChatQuoteSource(kind: .document, id: source.id,
                                               version: source.version, text: "Replacement")
         fixture.source = replacement
-        settle(host)
+        try await host.waitForTestLayout { textView.string == replacement.text && textView.selectedRange().length == 0 }
         XCTAssertTrue(textView.string == replacement.text)
         XCTAssertTrue(textView.selectedRange().length == 0)
         XCTAssertTrue(fixture.frames.count == ChatQuoteSelectionAction.allCases.count)
         try click(.translate, fixture: fixture, host: host)
-        settle(host)
+        try await host.waitForTestLayout()
         XCTAssertTrue(fixture.uses.count == 1)
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import DTestSupport
 import DWorkbench
 import SwiftUI
 import Testing
@@ -64,7 +65,7 @@ import Testing
 
     private func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
     private func settle(_ root: NSView) async throws {
-        for _ in 0..<20 { root.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await root.waitForTestLayout()
     }
     private func window(_ size: CGSize = .init(width: 800,height: 600)) -> NSWindow {
         let window = NSWindow(contentRect: .init(origin: .zero,size: size), styleMask: [.titled], backing: .buffered, defer: false)
@@ -226,7 +227,7 @@ import Testing
         let child = try button("child", in: popup)
         #expect(child.window === w)
         child.performClick(nil); child.performClick(nil)
-        await Task.yield(); try await Task.sleep(for: .milliseconds(10))
+        try await waitForTestState(.seconds(1)) { calls > 0 && popup.superview == nil }
         #expect(calls == 1 && popup.superview == nil)
         checkTitlebar()
         #expect(editor.window === w && editor.string == "保留输入")
@@ -281,7 +282,7 @@ import Testing
         #expect(views(popup).compactMap { $0 as? NSGlassEffectView }.map(ObjectIdentifier.init) == identities)
         let child = try button("child", in: popup)
         child.performClick(nil); child.performClick(nil)
-        await Task.yield(); try await Task.sleep(for: .milliseconds(10))
+        try await waitForTestState(.seconds(1)) { originalCalls + replacementCalls > 0 && popup.superview == nil }
         #expect(originalCalls == 1 && replacementCalls == 0 && popup.superview == nil)
         #expect(w.appearance?.name == windowAppearance)
     }
@@ -440,7 +441,7 @@ import Testing
         let row = try button("save-A",in: popup)
         #expect(row.title == "Save")
         row.performClick(nil); row.performClick(nil)
-        await Task.yield(); try await Task.sleep(for: .milliseconds(10))
+        try await waitForTestState(.seconds(1)) { first + replacement > 0 && popup.superview == nil }
         #expect(first == 1 && replacement == 0)
         #expect(popup.superview == nil)
     }
@@ -476,7 +477,7 @@ import Testing
         await Task.yield()
         #expect(count == 0 && popup.superview != nil)
         popup.keyDown(with: try key(code))
-        try await Task.sleep(for: .milliseconds(10))
+        try await waitForTestState(.seconds(1)) { count > 0 && popup.superview == nil }
         #expect(count == 1 && popup.superview == nil)
         popup.keyDown(with: held)
         await Task.yield(); #expect(count == 1)
@@ -597,7 +598,7 @@ import Testing
         popup.update(contextID: "owner", title: "Menu", items: items, style: local)
         #expect(adjuncts.allSatisfy { $0.isHidden })
         try button("child", in: popup).performClick(nil)
-        await Task.yield(); try await Task.sleep(for: .milliseconds(10))
+        try await waitForTestState(.seconds(1)) { calls > 0 && popup.superview == nil }
         #expect(calls == 1 && popup.superview == nil)
     }
 

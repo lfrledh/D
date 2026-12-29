@@ -1,3 +1,4 @@
+import DTestSupport
 import DInference
 import Foundation
 import Testing
@@ -20,7 +21,7 @@ private actor SearchWiringTransport: ChatWebTransport {
     func requests() -> [URLRequest] { calls }
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> ChatWebHTTPResponse {
         calls.append(request); signal.yield(request)
-        if waits { try await Task.sleep(for: .seconds(30)) }
+        if waits { try await waitForTestCancellation(within: .seconds(30)) }
         let search = request.url?.host == "api.search.brave.com"
         if failure == .timeout { throw URLError(.timedOut) }
         if (search && failure == .searchHTTP) || (!search && failure == .pageHTTP) {

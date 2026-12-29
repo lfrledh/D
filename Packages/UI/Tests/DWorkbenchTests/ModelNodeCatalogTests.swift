@@ -17,6 +17,12 @@ struct ModelNodeCatalogTests {
         #expect(!all.contains { $0.id == "audio.singing.qixuan" })
         #expect(!WorkbenchModelAvailability.offers(descriptorID: "audio.singing.qixuan"))
         #expect(Set(all.map(\.id)).count == all.count)
+        for owner in DeclaredModel.supplied {
+            for item in owner.display.specifications ?? [] {
+                let row = all.first { $0.id == item.descriptorID }
+                #expect(row.flatMap { ModelNodeCatalog.evidence(for: $0) } == item)
+            }
+        }
         let supplemental = Set(DeclaredModel.routes.map { $0.model.id })
         #expect(ModelNodeCatalog.supplementalIDs == supplemental)
         for route in DeclaredModel.routes {

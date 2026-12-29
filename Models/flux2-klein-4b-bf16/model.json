@@ -119,7 +119,21 @@
     "purposeKey": "workflow.start.generate",
     "distilled": true,
     "engineLabel": "mlx.image.flux2-klein · Flux2",
-    "precisionKey": "consistency.model.precision.distilled4B"
+    "precisionKey": "consistency.model.precision.distilled4B",
+    "specifications": [
+      {
+        "descriptorID": "flux2-klein-4b-bf16",
+        "weight": "BF16",
+        "scale": {
+          "publishedBillions": "4",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md"
+          ],
+          "checkedAt": "2026-10-21"
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.image.flux2-klein",

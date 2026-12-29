@@ -188,7 +188,7 @@ def check_report_safety(binary, destination):
         source = Path(tmp) / "source"
         expected = b"protected input"
         source.write_bytes(expected)
-        base = [str(binary), "--model", tmp + "/missing", "--max-tokens", "0"]
+        base = [str(binary), "--declaration", "qwen25-0.5b-q4", "--model", tmp + "/missing", "--max-tokens", "0"]
         for rejected in [
             ["--capability", "singing", "--singing-request", str(source)],
             ["--capability=unregistered"],
@@ -229,12 +229,12 @@ def main():
     destination.mkdir(parents=True, exist_ok=True)
     check_report_safety(binary, destination)
     revision = fixture["revision"]
-    base = ["--model", str(model), "--prompt", LONG_PROMPT, "--revision", revision]
+    base = ["--declaration", "qwen25-0.5b-q4", "--model", str(model), "--prompt", LONG_PROMPT, "--revision", revision]
     missing = destination / ("missing-model-" + uuid.uuid4().hex)
     cases = [
         ("help", ["--help"], None),
         ("invalid-arguments", base + ["--max-tokens", "0"], None),
-        ("missing-model", ["--model", str(missing), "--prompt", "Hello", "--revision", revision], None),
+        ("missing-model", ["--declaration", "qwen25-0.5b-q4", "--model", str(missing), "--prompt", "Hello", "--revision", revision], None),
         ("memory-rejection", base + ["--memory-budget-mib", "1"], None),
         ("max-tokens-one", base + ["--max-tokens", "1"], None),
         ("repeat-five", base + ["--max-tokens", "32", "--repeat", "5"], None),

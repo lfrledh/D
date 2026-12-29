@@ -9,17 +9,18 @@ public enum ModelNodeCatalog {
               let model = DeclaredModel.supplied.first(where: { $0.id == spec.catalogID }),
               model.revision == spec.profile.revision, model.repository == spec.profile.repository else { return nil }
         return textDetails(model, id: spec.profile.id, availability: .workbench, validation: validation)
-    } + [
-        stableAudio(profile: "sm-music", title: "Stable Audio 3 · Small Music",
-                    maximumDuration: 120, availability: .workbench,
-                    validation: "modelNode.owned.c006"),
-        stableAudio(profile: "sm-sfx", title: "Stable Audio 3 · Small SFX",
-                    maximumDuration: 120, availability: .evaluation,
-                    validation: "modelNode.owned.c007"),
-        stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
-                    maximumDuration: 380, availability: .backend,
-                    validation: "modelNode.owned.c009"),
-    ] + declaredDetails + declaredVideoDetails + externalVideoEntries + ReleaseModelDescriptors.entries + supplementalDescriptors
+    } + archivedDescriptors + declaredDetails + declaredVideoDetails + registeredDescriptors + supplementalDescriptors
+
+    private static let registeredDescriptors = externalVideoEntries + ReleaseModelDescriptors.entries
+    public static let registryBackedIDs = Set(registeredDescriptors.map(\.id)).union(supplementalIDs)
+
+    private static let archivedDescriptors: [ModelNodeDescriptor] = DeclaredModel.supplied.flatMap { spec in
+        (spec.display.specifications ?? []).compactMap { item -> ModelNodeDescriptor? in
+            guard let archived = item.archive, spec.tasks.contains(where: { $0.task == .music }),
+                  let availability = ModelNodeAvailability(rawValue: archived.availability.rawValue) else { return nil }
+            return audioDescription(spec, profile: item.descriptorID, details: archived, availability: availability)
+        }
+    }
 
     private static let declaredDetails = DeclaredModel.supplied.compactMap { model -> ModelNodeDescriptor? in
         guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID else { return nil }
@@ -188,21 +189,24 @@ public enum ModelNodeCatalog {
         )
     }
 
-    private static func stableAudio(profile: String, title: String, maximumDuration: Int,
-                                    availability: ModelNodeAvailability, validation: String) -> ModelNodeDescriptor {
+    private static func audioDescription(_ spec: EngineDeclaration, profile: String, details: EngineSpecification.Archive,
+                                         availability: ModelNodeAvailability) -> ModelNodeDescriptor {
         ModelNodeDescriptor(
             id: profile,
             modality: .audio,
-            title: title,
+            title: details.title,
             summary: "modelNode.audio.summary",
-            modelIdentity: "stabilityai/stable-audio-3-optimized / \(profile)",
-            revision: "da6edc54ddba10bfd79a077102ded687f80e882b",
-            engine: "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
+            modelIdentity: "\(spec.repository) / \(profile)",
+            revision: spec.revision,
+            engine: spec.display.engineLabel ?? spec.engine.id,
             device: "modelNode.owned.c072",
             precision: "modelNode.owned.c073",
             availability: availability,
-            deploymentNote: validation,
-            operations: stableAudioOperations(maximumDuration: maximumDuration),
+            deploymentNote: details.validationKey,
+            operations: details.operations.map {
+                audioOperation(id: $0.id, title: $0.titleKey, reference: $0.role != .generate,
+                               inpaint: $0.role == .inpaint, maximumDuration: details.maximumDuration)
+            },
             notes: [
                 "modelNode.owned.c074",
                 "modelNode.owned.c075",
@@ -212,25 +216,14 @@ public enum ModelNodeCatalog {
             ],
             evidencePaths: [
                 "Backends/Audio/Models/\(profile).json",
-                "Backends/MLX/Sources/DMLXBackend/AudioExecutionCapabilities.swift",
-                "Backends/MLX/Sources/DMLXBackend/AudioBackendConfiguration.swift",
+                "Engines/\(spec.engine.id)/Sources/AudioExecutionCapabilities.swift",
+                "Engines/\(spec.engine.id)/Sources/AudioBackendConfiguration.swift",
                 "Sources/DInference/AudioRequest.swift"
             ], localizationArguments: ["profile": profile]
         )
     }
 
-    private static func stableAudioOperations(maximumDuration: Int) -> [ModelNodeOperation] {
-        [
-            stableAudioOperation(id: "audio.sa3.diffusion.generate", title: "modelNode.owned.c079", reference: false,
-                                 inpaint: false, maximumDuration: maximumDuration),
-            stableAudioOperation(id: "audio.sa3.diffusion.variation", title: "modelNode.owned.c080", reference: true,
-                                 inpaint: false, maximumDuration: maximumDuration),
-            stableAudioOperation(id: "audio.sa3.diffusion.inpaint", title: "modelNode.owned.c081", reference: true,
-                                 inpaint: true, maximumDuration: maximumDuration)
-        ]
-    }
-
-    private static func stableAudioOperation(id: String, title: String, reference: Bool,
+    private static func audioOperation(id: String, title: String, reference: Bool,
                                              inpaint: Bool, maximumDuration: Int) -> ModelNodeOperation {
         var inputs = [
             ModelNodePort(id: "prompt", title: "modelNode.owned.c082", dataType: "String / UTF-8",

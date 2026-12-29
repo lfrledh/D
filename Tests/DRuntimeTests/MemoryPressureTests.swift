@@ -185,7 +185,10 @@ struct MemoryPressureTests {
     @Test func aRisingSystemLevelWarnsWithoutANotification() async throws {
         let level = PressureLevel(), warned = PressureLevel()
         let stop = await RuntimeMemoryPressure.observation(level: { level.read() }, every: .milliseconds(5))({ warned.add() })
-        try await Task.sleep(for: .milliseconds(60))
+        let deadline = ContinuousClock.now + .seconds(1)
+        while level.reads <= 2 && ContinuousClock.now < deadline {
+            try await ContinuousClock().sleep(for: .milliseconds(5))
+        }
         #expect(warned.value == 0 && level.reads > 2)
         level.set(2)
         for _ in 0..<200 where warned.value == 0 { try await Task.sleep(for: .milliseconds(5)) }

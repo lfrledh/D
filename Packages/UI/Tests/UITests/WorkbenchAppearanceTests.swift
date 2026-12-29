@@ -133,7 +133,7 @@ import Testing
         }
         for _ in 0..<2 {
             host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(150))
+            try await host.waitForTestLayout { findTable(host)?.selectedRow == 0 }
             let table = try #require(findTable(host))
             #expect(table.selectionHighlightStyle == .none)
             #expect(table.selectedRow == 0)
@@ -313,14 +313,14 @@ import Testing
         WorkbenchChildPanels.registerOwner(window)
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout { window.isKeyWindow }
         let tab = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
         let anchor = try #require(WorkbenchChildPanels.panelContainer(on: window))
         for _ in 0..<2 {
             NSApp.sendEvent(tab)
-            try await Task.sleep(for: .milliseconds(90))
+            try await host.waitForTestLayout { window.firstResponder is NSView }
             #expect(window.firstResponder is NSView)
             #expect(anchor !== host)
         }
@@ -339,12 +339,12 @@ import Testing
         defer { owner.detach(); window.close() }
         window.makeKeyAndOrderFront(nil)
         #expect(window.makeFirstResponder(first))
-        try await Task.sleep(for: .milliseconds(80))
+        try await root.waitForTestLayout { window.isKeyWindow && first.currentEditor() === window.firstResponder }
         let tab = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
         NSApp.sendEvent(tab)
-        try await Task.sleep(for: .milliseconds(60))
+        try await root.waitForTestLayout { second.currentEditor() === window.firstResponder && owner.indicatorFrame == second.frame }
         #expect(second.currentEditor() === window.firstResponder)
         #expect(owner.indicatorFrame == second.frame)
         #expect(second.focusRingType == .none)
@@ -751,7 +751,7 @@ import Testing
     }
 
     /// Host-process mouse events exercise styles; this is not foreground/native acceptance.
-    @Test func buttonBodiesReceivePaddingEdgesAndCancelOutsideRelease() throws {
+    @Test func buttonBodiesReceivePaddingEdgesAndCancelOutsideRelease() async throws {
         var calls = [String: Int]()
         func root(disabled: Bool = false) -> some View {
             VStack(spacing: 20) {
@@ -779,11 +779,7 @@ import Testing
         app.setActivationPolicy(.regular)
         defer { window.orderOut(nil); window.close(); app.setActivationPolicy(previousPolicy) }
         HostingControlClick.presentKeyWindow(window)
-        func settle() {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        }
-        settle()
+        try await host.waitForTestLayout()
         // Never interpret an invalid fixture as a successful hit test.
         try #require(window.isVisible && window.isKeyWindow && host.window === window)
         func element(_ id: String) throws -> HostingControlClick.Element {
@@ -805,23 +801,23 @@ import Testing
                 var expected = calls
                 expected[id, default: 0] += 1
                 try #require(HostingControlClick.send(to: button, in: host, unitPoint: point))
-                settle()
+                try await host.waitForTestLayout()
                 #expect(calls == expected)
             }
             let before = calls
             try #require(HostingControlClick.send(to: button, in: host, unitPoint: CGPoint(x: 1 + 3 / frame.width, y: 0.5)))
-            settle()
+            try await host.waitForTestLayout()
             #expect(calls == before)
             try #require(HostingControlClick.send(to: button, in: host, releaseAt: CGPoint(x: 1.8, y: 0.5)))
-            settle()
+            try await host.waitForTestLayout()
             #expect(calls == before)
         }
         let enabledCalls = calls
         host.rootView = root(disabled: true)
-        settle()
+        try await host.waitForTestLayout()
         for id in ["circle", "icon", "primary", "row"] {
             try #require(HostingControlClick.send(to: element(id), in: host))
-            settle()
+            try await host.waitForTestLayout()
         }
         #expect(calls == enabledCalls)
     }
@@ -838,7 +834,7 @@ import Testing
     /// The real settings form must preview one palette across every sample card.
     /// This checks environment propagation, not native glass pixels.
     @Test(arguments: [CGFloat(458), CGFloat(760)], [ChatDisplayPreferences.Theme.system, .light, .dark])
-    func appearancePreviewKeepsCardPaletteTogetherInOppositeHostScheme(width: CGFloat, theme: ChatDisplayPreferences.Theme) throws {
+    func appearancePreviewKeepsCardPaletteTogetherInOppositeHostScheme(width: CGFloat, theme: ChatDisplayPreferences.Theme) async throws {
         let suite = "appearance-preview-\(UUID().uuidString)"
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }
@@ -860,11 +856,10 @@ import Testing
         window.orderFront(nil)
         defer {
             host.rootView = AnyView(EmptyView()); host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-            window.contentView = nil; window.close()
+            window.orderOut(nil); window.contentView = nil; window.close()
         }
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try await host.waitForTestLayout()
         host.layoutSubtreeIfNeeded()
         func descendants(_ view: NSView) -> [NSView] {
             view.subviews.flatMap { [$0] + descendants($0) }

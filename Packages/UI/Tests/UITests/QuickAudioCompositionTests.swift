@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DWorkbench
 import SwiftUI
@@ -18,7 +19,7 @@ import Testing
         let host = NSHostingView(rootView: input(compact: true))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 500, height: 230), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.contentView = host; defer { window.contentView = nil }
-        func settle() async throws { for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         func editor() throws -> NSTextView {
             func all(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + all($0) } }
             return try #require(all(host).compactMap { $0 as? NSTextView }.first { $0.isEditable })
@@ -69,13 +70,10 @@ import Testing
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
         NSApp.activate(); window.makeKeyAndOrderFront(nil)
-        for _ in 0..<40 {
-            if window.isVisible && window.isKeyWindow && host.window === window { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(10)) { window.isVisible && window.isKeyWindow && host.window === window }
         try #require(window.isVisible && window.isKeyWindow && host.window === window)
         func settle() async throws {
-            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         func button(_ id: String) throws -> any NSAccessibilityProtocol {
             var pending: [NSObject] = [host], seen = Set<ObjectIdentifier>()

@@ -129,11 +129,10 @@ extension VisionTextEngine {
     static func seal(_ model: ModelReference, _ spec: EngineDeclaration) throws -> ModelExecutionSeal {
         guard model.revision == spec.revision, spec.engine.id == id,
               let files = try LocalModelFileSet.resolve(model.revision),
-              let policy = LocalModelFileSet.vlm[spec.revision],
-              spec.engine.config == ["size": .string(policy.size), "bits": .int(Int64(policy.bits))],
+              let signed = try LocalModelFileSet.declaration(spec.revision), signed == spec,
               spec.memory == ["reserveBytes": 536870912, "retainedBytesPerPixel": 24,
                               "residentMarginBytes": 1073741824, "prefillTokens": 512],
-              files.files == Dictionary(uniqueKeysWithValues: spec.files.map { ($0.path, $0.size) }) else {
+              spec.engine.config.keys.sorted() == ["bits", "size"] else {
             throw InferenceFailure.invalidRequest("Text and vision binding changed")
         }
         try files.validateRequired(in: model.directory)

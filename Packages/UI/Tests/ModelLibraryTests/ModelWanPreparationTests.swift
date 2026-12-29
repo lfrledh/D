@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import Foundation
 import DInference
@@ -135,15 +136,12 @@ struct ModelWanPreparationTests {
         let expected = entry(fixture), signal = ConverterSignal()
         let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [expected], conversions: .fixture(expected, residency: nil, action: { _, _, _ in
             await signal.markEntered()
-            do { try await Task.sleep(for: .seconds(10)) } catch is CancellationError {}
+            do { try await waitForTestCancellation(within: .seconds(10)) } catch is CancellationError {}
             throw InferenceFailure.resourceCleanupUnconfirmed("controlled cancelled fixture")
         }))
         let id = try await library.registerExisting(at: fixture.source, catalogID: expected.id)
         let task = Task { try await library.prepareVideo(id, in: fixture.destination) }
-        for _ in 0..<100 {
-            if await signal.entered { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await waitForTestState(.milliseconds(500), onTimeout: { Issue.record($0) }) { await signal.entered }
         #expect(await signal.entered)
         #expect(await library.snapshot().records.first?.activeLeaseCount == 1)
         await #expect(throws: (any Error).self) { try await library.shutdown() }

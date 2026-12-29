@@ -1,3 +1,4 @@
+import DTestSupport
 import DInference
 import Darwin
 import Foundation
@@ -369,7 +370,7 @@ extension ModelVideoPreparationTests {
                 let count = calls.withLock { $0 += 1; return $0 }
                 if count == 2 {
                     enter.yield(()); enter.finish()
-                    if kind == "cancel" { try await Task.sleep(for: .seconds(30)) }
+                    if kind == "cancel" { try await waitForTestCancellation(within: .seconds(30)) }
                     else { failRegistration.withLock { $0 = true } }
                 }
                 return try await validate(url)
@@ -538,7 +539,7 @@ extension ModelVideoPreparationTests {
             try await owner.registerLocalFiles(selection, storage: .managed) { url in
                 defer { validationExited.withLock { $0 = true } }
                 enter.yield(()); enter.finish()
-                try await Task.sleep(for: .seconds(30))
+                try await waitForTestCancellation(within: .seconds(30))
                 return .init(directory: url, revision: "fixture-execution")
             }
         }

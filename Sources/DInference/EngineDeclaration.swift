@@ -45,6 +45,7 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         public let deviceKey: String?
         public let parameterCount: UInt64?
         public let distilled: Bool?
+        public let specifications: [EngineSpecification]?
     }
     public struct Binding: Codable, Equatable, Sendable {
         public let id: String
@@ -121,6 +122,14 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && display.parameterCount != 0 && keys.contains(display.purposeKey)
             && display.precisionKey.map(keys.contains) != false && display.engineLabel?.isEmpty != true
             && display.deviceKey.map(keys.contains) != false && display.identityLabel?.isEmpty != true, "display")
+        if let specifications = display.specifications {
+            try requireModel(!specifications.isEmpty && Set(specifications.map(\.descriptorID)).count == specifications.count,
+                             "specifications")
+            for item in specifications {
+                try item.validate(keys: keys)
+                try requireModel(item.archive == nil || tasks.contains { $0.task == .music }, "archived music")
+            }
+        }
         if let info = acquisitionDisclosure {
             try requireModel(info.version == 1 && !info.checkedAt.isEmpty && keys.contains(info.summaryKey)
                 && !info.components.isEmpty && Set(info.components.map(\.id)).count == info.components.count,

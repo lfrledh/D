@@ -15,48 +15,6 @@ public extension View {
     }
 }
 
-enum PicturePrompt {
-    // Transform a copy only after the exact source answer has been checked.
-    static func plain(_ text: String) -> String {
-        var fence: (Character, Int)?
-        return text.components(separatedBy: "\n").map { line in
-            let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
-            if let first = trimmed.first, first == "~" || first == "`" {
-                let run = trimmed.prefix(while: { $0 == first }).count
-                if run >= 3 {
-                    if let (symbol, length) = fence {
-                        if first == symbol && run >= length && trimmed.dropFirst(run).allSatisfy(\.isWhitespace) { fence = nil }
-                    } else { fence = (first, run) }
-                    return line
-                }
-            }
-            guard fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") else { return line }
-            return line.replacingOccurrences(of: #"^([ ]{0,3})(?:#{1,6}|[-*>]|[0-9]+\.)[ \t]+"#,
-                with: "$1", options: .regularExpression)
-                .replacingOccurrences(of: #"((`+).*?\2)|\*\*(?=\S)(.+?)(?<!\s)\*\*|(?<!\w)__(?=\S)(.+?)(?<!\s)__(?!\w)"#, with: "$1$3$4", options: .regularExpression)
-        }.joined(separator: "\n")
-    }
-
-    static func height(_ text: String) -> CGFloat {
-        let font = NSFont.preferredFont(forTextStyle: .body)
-        let measured = (text as NSString).boundingRect(with: CGSize(width: 494, height: 240),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
-        return 206 + min(12 * ceil(font.ascender - font.descender + font.leading), max(64, ceil(measured.height)))
-    }
-}
-
-enum FirstModelChoice {
-    static func canAutoSelect(transfer: Bool, verifying: Bool, picker: Bool, awaitingDismissal: Bool) -> Bool {
-        !transfer && !verifying && !picker && !awaitingDismissal
-    }
-
-    static func unique(_ installed: [String: Int]) -> String? {
-        let available = installed.filter { $0.value > 0 }
-        guard available.count == 1, let only = available.first, only.value == 1 else { return nil }
-        return only.key
-    }
-}
-
 /// Two peers share real services and assets; navigation does not own inference.
 public struct DualWorkbenchView: View {
     public enum Entry: String, CaseIterable { case quick, workflow }
@@ -1096,7 +1054,7 @@ public struct DualWorkbenchView: View {
                                         },
                                         onRetainTemporary: { [intent = navigationIntent, project = canvasModel.projectSession.currentStore] reference, useInWorkflow, activity in
                                             let session = chat.state.selectedSessionID
-                                            guard let destination = automaticQuickModel.projectSession.currentStore else { throw DIssue("长期工作区不可用。", code: "consistency.ownedIssue.e0") }
+                                            guard let destination = automaticQuickModel.projectSession.currentStore else { throw DIssue(code: "consistency.ownedIssue.e0") }
                                             let saved = try await chat.retainTemporaryText(reference, in: destination, admittedActivity: activity)
                                             await refreshLibrary(checkModels: false)
                                             try Task.checkCancellation()
@@ -1111,7 +1069,7 @@ public struct DualWorkbenchView: View {
                                             if chat.isTemporary {
                                                 guard let destination = automaticQuickModel.projectSession.currentStore,
                                                       case .record(let schema, var fields) = value,
-                                                      case .asset(let source)? = fields["source"] else { throw DIssue("字段来源不可用。", code: "consistency.ownedIssue.e1") }
+                                                      case .asset(let source)? = fields["source"] else { throw DIssue(code: "consistency.ownedIssue.e1") }
                                                 fields["source"] = .asset(try await chat.retainTemporaryText(source, in: destination, admittedActivity: activity))
                                                 try Task.checkCancellation()
                                                 await valueToCanvas(.record(schema: schema, fields: fields), from: destination)
@@ -1363,13 +1321,13 @@ public struct DualWorkbenchView: View {
                 },
                 saveDraftsForBackup: { captured, instanceID in
                     guard captured === route.store, instanceID == route.instanceID else {
-                        throw DIssue("项目已切换；备份未创建。", code: "consistency.ownedIssue.e3")
+                        throw DIssue(code: "consistency.ownedIssue.e3")
                     }
                     let primary = model.projectSession
                     let quickOwner = automaticQuickModel.projectSession
                     let primaryMatches = primary.currentStore === captured && primary.manifest?.effectiveInstanceID == instanceID
                     let quickMatches = quickOwner.currentStore === captured && quickOwner.manifest?.effectiveInstanceID == instanceID
-                    guard primaryMatches || quickMatches else { throw DIssue("项目已切换；备份未创建。", code: "consistency.ownedIssue.e3") }
+                    guard primaryMatches || quickMatches else { throw DIssue(code: "consistency.ownedIssue.e3") }
                     if primaryMatches { try await primary.saveWorkflowForBackup(store: captured, instanceID: instanceID) }
                     if quickOwner !== primary && quickMatches {
                         try await quickOwner.saveWorkflowForBackup(store: captured, instanceID: instanceID)
@@ -1377,13 +1335,13 @@ public struct DualWorkbenchView: View {
                     try Task.checkCancellation()
                     guard (primary.currentStore === captured && primary.manifest?.effectiveInstanceID == instanceID) ||
                           (quickOwner.currentStore === captured && quickOwner.manifest?.effectiveInstanceID == instanceID) else {
-                        throw DIssue("项目已切换；备份未创建。", code: "consistency.ownedIssue.e3")
+                        throw DIssue(code: "consistency.ownedIssue.e3")
                     }
                     if automaticQuick.store === captured && automaticQuick.isLoaded { try await automaticQuick.flush() }
                     try Task.checkCancellation()
                     guard (primary.currentStore === captured && primary.manifest?.effectiveInstanceID == instanceID) ||
                           (quickOwner.currentStore === captured && quickOwner.manifest?.effectiveInstanceID == instanceID) else {
-                        throw DIssue("项目已切换；备份未创建。", code: "consistency.ownedIssue.e3")
+                        throw DIssue(code: "consistency.ownedIssue.e3")
                     }
                 },
                 onOpenRestored: { url in
@@ -1936,7 +1894,7 @@ public struct DualWorkbenchView: View {
         if usesTemporaryChat || chatOnly, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
                   let node = ChatNewConversation.configuration(operation: operation, identity: identity, language: language) else {
-                throw DIssue("临时聊天需要支持有序消息的文字模型；其他能力请返回普通快速生成。", code: "consistency.ownedIssue.e7")
+                throw DIssue(code: "consistency.ownedIssue.e7")
             }
             try chat.selectModelConfiguration(node, sessionID: try chat.state.selectedSessionID ?? chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation")))
             return
@@ -1984,7 +1942,7 @@ public struct DualWorkbenchView: View {
         if quick.category != .image { applySelectedModelToChat() }
     }
     private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {
-        guard !quickOwnerIsChanging else { issueValue = DIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }
+        guard !quickOwnerIsChanging else { issueValue = DIssue(code: "refinement.shell.quickProjectChanging"); return }
         guard case .operation(let operation, let id) = value.selection,
               let id, WorkflowRegistry.standard.operation(operation)?.definition.modelKind != nil else { presentLibraryDestination(.info(value)); return }
         if let pending = pendingSettingsOperation, pending != operation {
@@ -2049,7 +2007,7 @@ public struct DualWorkbenchView: View {
     private func useNode(_ node: WorkflowNode) {
         let token = UUID()
         canvasTransferToken = token
-        guard !quickOwnerIsChanging else { issueValue = DIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }
+        guard !quickOwnerIsChanging else { issueValue = DIssue(code: "refinement.shell.quickProjectChanging"); return }
         guard entry == .workflow, !canvasModel.projectSession.isChangingProject,
               quickModel.projectSession.currentStore === quick.store,
               let controller = canvasModel.projectSession.workflow,
@@ -2059,7 +2017,7 @@ public struct DualWorkbenchView: View {
         }
         // Connected values are not silently guessed from stale history; the graph is untouched.
         guard controller.graph?.connections.contains(where: { $0.targetNode == node.id }) != true else {
-            issueValue = DIssue("此节点包含连线输入。请先把所需结果存为素材，再在快速界面显式选择；未忽略连线或修改原节点。", code: "refinement.shell.connectedInput"); return
+            issueValue = DIssue(code: "refinement.shell.connectedInput"); return
         }
         if let id = node.parameters["modelID"]?.string, !id.isEmpty {
             guard WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) else {
@@ -2235,7 +2193,7 @@ public struct DualWorkbenchView: View {
             guard let resolved = SharedLibraryProjection.resolvedInstanceID(projectID: identity.0,
                     instanceID: identity.1, projects: active.map { $0.1 }),
                   let source = active.first(where: { $0.1.effectiveInstanceID == resolved })?.0 else {
-                throw DIssue("所属项目尚未打开，请从项目入口打开后再查看文件位置。", code: "consistency.ownedIssue.e8")
+                throw DIssue(code: "consistency.ownedIssue.e8")
             }
             let snapshot = await source.snapshot()
             guard snapshot.id == identity.0,
@@ -2244,7 +2202,7 @@ public struct DualWorkbenchView: View {
                    automaticQuickModel.manifest?.effectiveInstanceID == snapshot.effectiveInstanceID) ||
                   (model.projectSession.currentStore === source &&
                    model.manifest?.effectiveInstanceID == snapshot.effectiveInstanceID) else {
-                throw DIssue("所属项目尚未打开，请从项目入口打开后再查看文件位置。", code: "consistency.ownedIssue.e8")
+                throw DIssue(code: "consistency.ownedIssue.e8")
             }
             let route = FilesRoute(store: source, instanceID: snapshot.effectiveInstanceID, assetID: identity.2)
             if libraryVisible {
@@ -2389,14 +2347,14 @@ public struct DualWorkbenchView: View {
             switch value.selection {
             case .operation(let id, let modelID): controller.addNode(operationID: id, modelID: modelID, x: point.x, y: point.y)
             case .tool(let reference):
-                guard let tool = controller.tools.first(where: { $0.id == reference.id && $0.version == reference.version && (try? WorkflowPlanCompiler.digest($0)) == reference.digest }) else { throw DIssue("工具不属于当前项目的固定版本。", code: "consistency.ownedIssue.e12") }
+                guard let tool = controller.tools.first(where: { $0.id == reference.id && $0.version == reference.version && (try? WorkflowPlanCompiler.digest($0)) == reference.digest }) else { throw DIssue(code: "consistency.ownedIssue.e12") }
                 controller.addTool(tool, x: point.x, y: point.y)
             case .asset, .assetInstance:
-                guard let identity = assetIdentity(value.selection) else { throw DIssue("素材身份无效。", code: "consistency.ownedIssue.e13") }
+                guard let identity = assetIdentity(value.selection) else { throw DIssue(code: "consistency.ownedIssue.e13") }
                 let source = try await store(for: identity.0, instanceID: identity.1)
                 let ref = try await source.pinWorkflowAsset(identity.2)
                 let copied = try await copiedReference(ref, from: source, to: controller.services.store)
-                guard canvasModel.projectSession === owner, owner.workflow === controller else { throw DIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
+                guard canvasModel.projectSession === owner, owner.workflow === controller else { throw DIssue(code: "consistency.ownedIssue.e14") }
                 try await controller.insertQuickResult(copied, target: scope, x: point.x, y: point.y)
             case .unavailable(let reason): throw DIssue(reason, code: "baseline02.library.ready.unavailable")
             }
@@ -2417,7 +2375,7 @@ public struct DualWorkbenchView: View {
         func replace(_ datum: WorkflowDatum) throws -> WorkflowDatum {
             switch datum {
             case .asset(let ref):
-                guard let copy = copies[ref] else { throw DIssue("缺少已复制的素材引用。", code: "consistency.ownedIssue.e15") }
+                guard let copy = copies[ref] else { throw DIssue(code: "consistency.ownedIssue.e15") }
                 return .asset(copy)
             case .record(let schema, let fields): return .record(schema: schema, fields: try fields.mapValues(replace))
             case .list(let element, let items): return .list(element: element, items: try items.map { .init(id: $0.id, value: try replace($0.value)) })
@@ -2439,7 +2397,7 @@ public struct DualWorkbenchView: View {
                 let source = try await store(for: projectID, instanceID: resolved)
                 let ref = try await source.pinWorkflowAsset(assetID)
                 let copied = try await copiedReference(ref, from: source, to: controller.services.store)
-                guard owner.workflow === controller, controller.isCurrent(target) else { throw DIssue("拖放期间目标已改变，未插入其他流程。", code: "consistency.ownedIssue.e16") }
+                guard owner.workflow === controller, controller.isCurrent(target) else { throw DIssue(code: "consistency.ownedIssue.e16") }
                 try await controller.insertQuickResult(copied, target: target, x: point.x, y: point.y)
             } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
@@ -2464,10 +2422,10 @@ public struct DualWorkbenchView: View {
         do {
             var copy = draft
             for (port, value) in copy.inputs {
-                guard let datum = value.datum else { throw DIssue("请先选择单项输入，不能隐式复制候选集合。", code: "consistency.ownedIssue.e17") }
+                guard let datum = value.datum else { throw DIssue(code: "consistency.ownedIssue.e17") }
                 copy.inputs[port] = .data(try await copiedDatum(datum, from: source, to: controller.services.store))
             }
-            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw DIssue("目标项目已改变，未放入其他流程。", code: "consistency.ownedIssue.e18") }
+            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw DIssue(code: "consistency.ownedIssue.e18") }
             try await controller.insertQuickSettings(copy, target: scope)
             if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
@@ -2592,7 +2550,7 @@ public struct DualWorkbenchView: View {
             try Task.checkCancellation()
             let copy = try await copiedDatum(value, from: source, to: controller.services.store)
             try Task.checkCancellation()
-            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw DIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
+            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw DIssue(code: "consistency.ownedIssue.e14") }
             try await controller.insertQuickValue(copy, target: scope)
             try Task.checkCancellation()
             if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }

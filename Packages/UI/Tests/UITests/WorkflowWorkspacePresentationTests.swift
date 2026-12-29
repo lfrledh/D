@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import DInference
 @testable import DWorkbench
@@ -7,14 +8,6 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import UI
-
-private actor WorkspaceNoInference: InferenceEngine {
-    private(set) var submissions = 0
-    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        submissions += 1
-        throw DIssue("Presentation must not submit inference")
-    }
-}
 
 @MainActor private final class MetadataHostProbeState {
     var starts = 0
@@ -165,7 +158,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.close() }
         func settle() async throws {
-            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         try await settle()
         let editors = descendants(host).compactMap { $0 as? NSTextView }
@@ -239,13 +232,13 @@ private struct MetadataHostProbe: NSViewRepresentable {
                 .environment(\.metadataEditorLifecycle, lifecycle)
         }
         let host = NSHostingView(rootView: view(true)); host.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(state.starts == 1 && state.gateHits > 0)
         let gates = state.gateHits
         host.rootView = view(false); host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        try await host.waitForTestLayout()
         host.rootView = view(true); host.frame.size.width = 340
-        for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(state.starts == 1 && state.gateHits >= gates && state.updates > 0)
     }
 
@@ -425,7 +418,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         window.isReleasedWhenClosed = false; window.contentView = host
         HostingControlClick.presentKeyWindow(window)
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(300)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { window.isKeyWindow }
         try #require(window.isKeyWindow)
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         func port(_ id: UUID, _ input: Bool, _ name: String) throws -> WorkflowPortDragView {
@@ -445,7 +438,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
             return root.hitTest(root.superview?.convert(point, from: nil) ?? point)
         }
         func settle() async throws {
-            for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+            try await host.waitForTestLayout()
         }
         // Overlay the measured output with the front card's title, a draggable part of the plate.
         let output = try port(a.id, false, wire.sourcePort)
@@ -502,7 +495,7 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let actions = try #require(HostingControlClick.control("workflow-node-actions-" + top.id.uuidString, in: host))
         let button = try #require(HostingControlClick.button(label: CommonText.deleteNode.text(nil), inside: actions))
         try #require(HostingControlClick.send(to: button, in: host, unitPoint: CGPoint(x: 0.3, y: 0.5)))
-        try await Task.sleep(for: .milliseconds(100))
+        try await host.waitForTestLayout { controller.graph?.nodes.contains { $0.id == top.id } == false }
         #expect(controller.graph?.nodes.contains { $0.id == top.id } == false)
         controller.undo()
         #expect(controller.graph?.nodes.contains { $0.id == top.id } == true)
@@ -1210,13 +1203,13 @@ extension WorkflowWorkspacePresentationTests {
         let host=NSHostingView(rootView:WorkflowViewerContent(session:viewer,reopen:{}));host.frame = .init(x:0,y:0,width:800,height:640)
         func descendants(_ v:NSView)->[NSView] { [v]+v.subviews.flatMap(descendants) }
         func editor()->NSTextView? { descendants(host).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier() == "workflow-review-text" } }
-        for _ in 0..<40 { host.layoutSubtreeIfNeeded();try await Task.sleep(for:.milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(editor() == nil) // Review drafts belong to the activity task form, never the read-only Viewer.
         let coordinator=WorkflowViewerCoordinator()
         let second=f.viewer(.init(title:"independent",subtitle:"",value:av));await second.load()?.value
         let secondGeneration=second.generation
         coordinator.navigate(.init(title:"B",subtitle:"",value:bv,call:.init(address:b.address,stepID:b.id),port:b.step.outputs.keys.sorted().first),in:viewer)
-        for _ in 0..<40 { host.layoutSubtreeIfNeeded();try await Task.sleep(for:.milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(editor() == nil)
         #expect(viewer.exactRecord?.id == b.id && second.generation == secondGeneration && second.target.title == "independent")
         #expect(c.runs.flatMap { WorkflowWorkspacePanels.records(in:$0) }.first { $0.id == a.id }?.step.reviewTextDraft == "draft A")
@@ -1233,7 +1226,7 @@ extension WorkflowWorkspacePresentationTests {
         WorkflowCanvasUpdateProbe.workspace={controls=$0}
         defer { WorkflowCanvasUpdateProbe.workspace=nil }
         let host=NSHostingView(rootView:WorkflowCanvasView(controller:c,onTextModel:{},onImageModel:{},onImport:{_ in},onDestination:{},onPublishText:{},onReturnText:{_ in}));host.frame=CGRect(x:0,y:0,width:1200,height:800)
-        func settle() async throws { for _ in 0..<8 { host.layoutSubtreeIfNeeded();try await Task.sleep(for:.milliseconds(10)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         try await settle();try #require(controls).open(a,0);try await settle()
         #expect(controls?.draftTarget == a)
         c.selectedNodeID=b;try await settle();#expect(controls?.draftTarget == a)
@@ -1319,7 +1312,7 @@ extension WorkflowWorkspacePresentationTests {
         // Keep this strict probe for an explicitly enabled visible-host run.
         window.makeKeyAndOrderFront(nil)
         defer { window.contentView = nil; window.close() }
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(80)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { descendants(host).contains { $0 is WorkflowCanvasViewportInput.ProbeView } }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         let scroll = try #require(probe.enclosingScrollView)
@@ -1340,7 +1333,7 @@ extension WorkflowWorkspacePresentationTests {
         try #require(target.prepareForDragOperation(drag))
         try #require(target.performDragOperation(drag))
         target.concludeDragOperation(drag)
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { !delivered.isEmpty }
         #expect(delivered.count == 1)
         #expect(delivered.first?.0 == (try WorkflowCanvasTransfer.decode(bytes)))
         #expect(c.graph?.nodes.count == original.nodes.count + 1)
@@ -1595,7 +1588,7 @@ extension WorkflowWorkspacePresentationTests {
         let drain = Task { @MainActor in
             await c.processCollectionRequests { _ in await withCheckedContinuation { release = $0 } }
         }
-        for _ in 0..<1000 where release == nil { try await Task.sleep(for: .milliseconds(1)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(1)) { release != nil }
         let gate = try #require(release)
         // A second drain returns immediately while the existing owner is busy.
         // The receipt must keep observing that owner's later durable completion.
@@ -1721,7 +1714,7 @@ extension WorkflowWorkspacePresentationTests {
         let model = WorkbenchModel(projectSession: f.owner)
         viewer.beginAnnotationEditing(model: model)
         let save = Task { try await viewer.saveMetadata(expected, "recoverable draft", nil, nil) }
-        for _ in 0..<100 where waiting == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(.milliseconds(500)) { waiting != nil }
         let release = try #require(waiting)
         viewer.suspend()
         release.resume(throwing: SharedLibraryError.externalChange)
@@ -1789,7 +1782,7 @@ extension WorkflowWorkspacePresentationTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.contentView = nil; window.close() }
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded()
+        try await host.waitForTestLayout { measuredCenters.keys.contains { $0.nodeID == model.id && $0.input && $0.port == "input" } }
         func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }
         let receiver = try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }
             .first { $0.port?.nodeID == model.id && $0.port?.input == true && $0.port?.port == "input" })
@@ -1810,7 +1803,7 @@ extension WorkflowWorkspacePresentationTests {
         try #require(preview.consume(scope: scope))
         try #require(WorkflowLibraryPortDrop.submit(transfer, port: port, scope: scope, controller: c, language: nil))
         #expect(!preview.consume(scope: scope), "The same surface delivery is consumed once")
-        for _ in 0..<50 where c.graph?.nodes.count == original.nodes.count { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitForTestState(.milliseconds(1000), poll: .milliseconds(20)) { c.graph?.nodes.count != original.nodes.count }
         let after = try #require(c.graph)
         #expect(c.errorMessage == nil)
         #expect(after.nodes.count == original.nodes.count + 1 && after.connections.count == original.connections.count + 1)
@@ -1927,7 +1920,7 @@ extension WorkflowWorkspacePresentationTests {
         operation.registerDataRepresentation(forTypeIdentifier: UTType.workflowCanvasItem.identifier, visibility: .ownProcess) { completion in completion(operationBytes, nil); return nil }
         preview.begin(operation, scope: scope, hit: { _ in .port(port) }, assess: { _, _ in .checking })
         preview.move(to: .zero)
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForTestState(.seconds(1)) { preview.value != nil }
         #expect(preview.value != nil && preview.feedback == nil, "An operation drag must not advertise an asset connection")
     }
 }
@@ -2068,7 +2061,7 @@ extension WorkflowWorkspacePresentationTests {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
-        func settle() async throws { for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) } }
+        func settle() async throws { try await host.waitForTestLayout() }
         try await settle(); #expect(calls.count == 8)
         calls.removeAll(); seconds = 0
         for i in 0..<3 { c.moveNode(id: nodes[0].id, x: Double(i * 10 + 100), y: 200); try await settle() }

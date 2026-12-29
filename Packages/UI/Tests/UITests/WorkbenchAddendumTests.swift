@@ -47,7 +47,7 @@ private actor AddendumNoEngine: InferenceEngine {
 struct WorkbenchAddendumTests {
     private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
     private func settle(_ view: NSView) async throws {
-        for _ in 0..<20 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await view.waitForTestLayout()
     }
     @Test func missingTranslationFallsBackAndRepairUpdatesTheSameEntry() throws {
         let language = UILanguageStore(preferredLanguages: ["en"]), key = "consistency.test.source"
@@ -160,9 +160,11 @@ struct WorkbenchAddendumTests {
         let center = CGPoint(x: frame.midX, y: frame.midY)
         #expect(hitsCanvas(center))
         let leftPoint = CGPoint(x: frame.minX + 70, y: frame.midY)
-        state.leading = true; try await Task.sleep(for: .milliseconds(830)); try await settle(host)
+        state.leading = true
+        try await host.waitForTestLayout { !hitsCanvas(leftPoint) && hitsCanvas(center) }
         #expect(!hitsCanvas(leftPoint)); #expect(hitsCanvas(center))
-        state.leading = false; try await settle(host)
+        state.leading = false
+        try await host.waitForTestLayout { hitsCanvas(leftPoint) && hitsCanvas(center) }
         #expect(hitsCanvas(leftPoint)); #expect(hitsCanvas(center))
         #expect(controller.graphs == graphs && controller.runs.isEmpty && controller.canUndo == undo)
         #expect(commands == 0); #expect(await engine.calls == 0)

@@ -2,17 +2,20 @@ import DInference
 import Foundation
 
 extension ModelNodeCatalog {
-    static let externalVideoEntries: [ModelNodeDescriptor] = ExternalVideoExecutionProfile.allCases.map { profile in
-        let definition = WorkflowExternalVideoOperations.operations.first { $0.definition.id == WorkflowVideoRecipe(profile: profile).operationID }!.definition
-        let spec = DeclaredModel.supplied.first { $0.executionRevision == profile.modelIdentity }
-        let acceptsLastFrame = spec?.tasks.first?.inputs["lastFrame"] != nil
+    static let externalVideoEntries: [ModelNodeDescriptor] = ExternalVideoExecutionProfile.allCases.compactMap { profile in
+        guard let spec = DeclaredModel.supplied.first(where: { $0.executionRevision == profile.modelIdentity }),
+              let schema = spec.tasks.first(where: { $0.task == .video }),
+              let definition = WorkflowExternalVideoOperations.operations.first(where: {
+                  $0.definition.id == WorkflowVideoRecipe(profile: profile).operationID
+              })?.definition else { return nil }
+        let acceptsLastFrame = schema.inputs["lastFrame"] != nil
         return ModelNodeDescriptor(id: "video.model." + profile.rawValue, modality: .video,
             title: definition.title, summary: definition.detail,
-            modelIdentity: spec?.display.identityLabel ?? definition.title,
+            modelIdentity: spec.display.identityLabel ?? definition.title,
             revision: profile.modelRevision,
-            engine: spec?.display.engineLabel ?? definition.title,
+            engine: spec.display.engineLabel ?? definition.title,
             device: "modelNode.owned.c219",
-            precision: spec?.display.precisionKey ?? spec?.display.precision ?? "",
+            precision: spec.display.precisionKey ?? spec.display.precision,
             availability: .evaluation,
             deploymentNote: "modelNode.owned.c223",
             operations: [.init(id: definition.id, title: definition.title, summary: definition.detail,

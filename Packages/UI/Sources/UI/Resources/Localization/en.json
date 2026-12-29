@@ -1805,6 +1805,7 @@
     "chat.error.quoteCapacity": "The quotation exceeds the draft or attachment capacity. The original text was not changed.",
     "chat.error.quoteKnowledgeChanged": "The cited reference changed or is no longer in this collection. Search again.",
     "chat.error.quoteUnavailableConversation": "Save the quotation in an available conversation.",
+    "diagnostic.chat.error.replayMissingParameters": "The original attempt lacks recorded parameters or a seed. Current settings cannot be used to reproduce it.",
     "chat.error.replayMissingParameters": "This answer is missing its original generation parameters and cannot be regenerated with its original settings.",
     "chat.error.rerankBudget": "Choose a model and a reranking budget within its allowed range.",
     "chat.error.rerankBusyOrBudget": "Wait for knowledge reranking to finish, or check the output budget.",
@@ -7553,6 +7554,7 @@
     "media.audio.recordingWriteFailed": "Recording write failed ({status}).",
     "media.audio.recordingReenqueueFailed": "Could not re-enqueue the recording buffer ({status}).",
     "media.audio.recordingStopFailed": "Could not stop recording ({status}).",
+    "diagnostic.media.audio.recordingDisposeFailed": "Couldn’t release recording resources ({status}). Ownership of the callback and file was retained.",
     "media.audio.recordingDisposeFailed": "Couldn’t release recording resources ({status}). The recording file was kept.",
     "media.audio.recordingCAFClosingFailed": "Could not close the CAF file ({status}); the file is retained. Restart before recording again.",
     "media.audio.recordingCAFCloseUnknown": "The app couldn’t confirm that the recording file closed properly. The file was kept. Restart the app before recording again.",
@@ -8110,6 +8112,19 @@
     "model.stable-audio-small-music.field.strength": "Strength",
     "model.stable-audio-small-music.field.seed": "Seed",
     "model.stable-audio-small-music.field.startFrame": "Repaint start sample frame",
-    "model.stable-audio-small-music.field.endFrame": "Repaint end sample frame (exclusive)"
+    "model.stable-audio-small-music.field.endFrame": "Repaint end sample frame (exclusive)",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.modelID": "Model",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker": "Voice",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.seed": "Seed",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.input.text": "Text",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.text": "Text",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.output.output": "Audio",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.title": "Qwen3-TTS 12Hz 0.6B CustomVoice",
+    "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.detail": "Convert text to speech.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source": "The model card for this revision lists Apache-2.0.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.purpose": "Convert text to speech.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.memory": "Memory use has not been measured with the full model.",
+    "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device": "CPU",
+    "error.portDiagnostic": "Port {port}: {reason}"
   }
 }

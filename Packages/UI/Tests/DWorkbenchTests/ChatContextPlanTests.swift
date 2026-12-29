@@ -5,6 +5,29 @@ import Testing
 
 @Suite("Pure chat context plan")
 struct ChatContextPlanTests {
+    @Test func diagnosticsUseThePackWithoutReinterpretingUserText() throws {
+        let key = "workflow.validation.inputNotReadyAtAddress"
+        let value = DIssue(port: "file", code: key, arguments: ["address": "a{port}"])
+        #expect(value.reason == "输入尚未就绪；地址 a{port}。")
+        #expect(value.errorDescription == "端口 file：输入尚未就绪；地址 a{port}。")
+        let args = ["causeCode": key, "cause.address": "a{port}"]
+        let outer = DIssue(code: "metadata.failure.startup", arguments: args)
+        #expect(outer.reason.hasSuffix(value.reason))
+        let raw = DIssue(code: "metadata.failure.startup", arguments: args, diagnosticCause: "raw {cause}")
+        #expect(raw.reason.hasSuffix("raw {cause}"))
+        #expect(raw.arguments == args)
+        let missing = DIssue(code: "future.unknown", diagnosticCause: "raw {cause}")
+        #expect(missing.reason == "future.unknown\nraw {cause}")
+        #expect(try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(raw)) == raw)
+    }
+
+    @Test func originalSeedDiagnosticSurvivesMigration() throws {
+        // Already recorded diagnostics remain verbatim. A new rejection uses the current pack.
+        let legacy = DIssue("旧尝试缺少可重现的冻结参数或种子，不能按当前设置冒充重现。", code: "chat.error.replayMissingParameters")
+        #expect(try JSONDecoder().decode(DIssue.self, from: JSONEncoder().encode(legacy)) == legacy)
+        #expect(DIssue(code: "chat.error.replayMissingParameters", diagnosticKey: "diagnostic.chat.error.replayMissingParameters") == legacy)
+    }
+
     @Test func stableIssueArgumentsRoundTripWithoutChangingLegacyDiagnostics() throws {
         let raw = "Original diagnostic bytes"
         let issue = DIssue(raw, port: "user-port", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "2049", "limit": "2048"])

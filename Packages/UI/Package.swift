@@ -1,5 +1,12 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+// The platform module owns the packs. Design only packages the help configuration.
+let localization = "UI/Resources/Localization/"
+let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Sources")
+let platformResources = try FileManager.default.contentsOfDirectory(atPath: source.appendingPathComponent(localization).path)
+    .filter { $0 != "WorkbenchFeatureHelp.json" }.sorted().map { localization + $0 }
 
 // Workbench application services and views. Inference implementation is injected by the app.
 let package = Package(
@@ -25,18 +32,19 @@ let package = Package(
                 resources: [.process("Models/Resources")]),
         .target(name: "DDesign", dependencies: [.product(name: "DCore", package: "DPlatform")],
                 path: "Sources",
-                exclude: ["DDocuments", "DMedia", "DWorkbench", "UI/Localization", "UI/State", "UI/Support",
+                exclude: platformResources + ["DDocuments", "DMedia", "DWorkbench", "UI/Localization", "UI/State", "UI/Support",
                           "UI/Views", "UI/DesignExports.swift", "UI/Resources/Chat-Third-Party-Notices.txt", "UI/Resources/Mermaid"],
                 sources: ["DDesign"],
-                resources: [.process("UI/Resources/Localization"), .process("UI/Resources/Shaders")]),
+                resources: [.process("UI/Resources/Localization/WorkbenchFeatureHelp.json"), .process("UI/Resources/Shaders")]),
         .target(name: "UI", dependencies: ["DDesign", "DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform"),
                 .product(name: "SwiftStreamingMarkdown", package: "SwiftStreamingMarkdown")],
                 exclude: ["Resources/Localization", "Resources/Shaders"],
                 resources: [.copy("Resources/Chat-Third-Party-Notices.txt"), .copy("Resources/Mermaid")]),
-        .testTarget(name: "DWorkbenchTests", dependencies: ["DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),
+        .target(name: "DTestSupport", path: "Tests/DTestSupport"),
+        .testTarget(name: "DWorkbenchTests", dependencies: ["DTestSupport", "DWorkbench", "DMedia", .product(name: "DRuntime", package: "DPlatform"),
                 .product(name: "DMLXBackend", package: "DMLXIntegration")]),
-        .testTarget(name: "UITests", dependencies: ["UI", "DWorkbench", "DDesign"]),
-        .testTarget(name: "ModelLibraryTests", dependencies: ["DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform")]),
+        .testTarget(name: "UITests", dependencies: ["DTestSupport", "UI", "DWorkbench", "DDesign"]),
+        .testTarget(name: "ModelLibraryTests", dependencies: ["DTestSupport", "DWorkbench", .product(name: "DCore", package: "DPlatform"), .product(name: "DInference", package: "DPlatform")]),
     ],
     swiftLanguageModes: [.v6]
 )

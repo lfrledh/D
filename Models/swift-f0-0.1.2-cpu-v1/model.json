@@ -12,7 +12,14 @@
     "name": "SwiftF0 0.1.2",
     "precision": "ONNX",
     "purposeKey": "workflow.operation.d.music.pitch.detail",
-    "engineLabel": "swift-f0 0.1.2-d1"
+    "engineLabel": "swift-f0 0.1.2-d1",
+    "specifications": [
+      {
+        "descriptorID": "swift-f0-0.1.2-cpu-v1",
+        "weightKey": "model.spec.weight.inputOnly",
+        "unknownKey": "model.spec.unknown.swiftVersion"
+      }
+    ]
   },
   "engine": {
     "minVersion": 1,

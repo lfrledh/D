@@ -1,3 +1,4 @@
+import DTestSupport
 import DInference
 import DRuntime
 import Foundation
@@ -223,14 +224,14 @@ private actor StopPrefixBackend: InferenceBackend {
                 Task { await backend.permitRelease(); await service.cancel() }
             }
         }
-        for _ in 0..<400 { if await backend.sent { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(polls: 400, onTimeout: { Issue.record($0) }) { await backend.sent }
         #expect(await backend.sent)
         if thoughtOnly {
             #expect(sizes.count >= 2 && sizes == sizes.sorted())
             #expect(service.streamedTextCharacterCount == 0)
         } else { #expect(sizes.isEmpty) }
         let stopping = Task { await service.cancel() }
-        for _ in 0..<400 { if await backend.releaseEntered { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(polls: 400, onTimeout: { Issue.record($0) }) { await backend.releaseEntered }
         #expect(await backend.releaseEntered)
         #expect(terminal == nil)
         #expect(await runtime.snapshot().activeRunID != nil)

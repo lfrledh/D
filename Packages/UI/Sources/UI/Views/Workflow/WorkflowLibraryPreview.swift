@@ -73,12 +73,12 @@ actor WorkflowLibraryPreviewCache {
         let token = content.token
         var result = Preview()
         if token.kind == .image {
-            guard let source = CGImageSourceCreateWithData(content.data as CFData, nil) else { throw DIssue("图像无法读取。", code: "viewer.imageUnreadable") }
+            guard let source = CGImageSourceCreateWithData(content.data as CFData, nil) else { throw DIssue(code: "viewer.imageUnreadable") }
             result.image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
                 kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary)
-            guard result.image != nil else { throw DIssue("图像预览无法解码。", code: "viewer.imagePreviewDecode") }
+            guard result.image != nil else { throw DIssue(code: "viewer.imagePreviewDecode") }
         } else if token.kind == .video {
             try await acquirePoster(UUID()); defer { releasePoster() }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("D-Poster-" + UUID().uuidString)

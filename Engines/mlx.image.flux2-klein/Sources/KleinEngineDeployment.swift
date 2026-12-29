@@ -25,7 +25,7 @@ extension KleinEngine: EngineFactory {
 
 extension KleinEngine: EngineCommandProvider {
     package static var command: EngineCommand {
-        .image { configuration, observer in
+        .image(profiles: [.verified512, .scalableKlein4B]) { configuration, observer in
             let backend = try MLXImageBackend(configuration: configuration, observer: observer)
             return (backend, { try await backend.cleanupUnpublishedArtifacts() })
         }

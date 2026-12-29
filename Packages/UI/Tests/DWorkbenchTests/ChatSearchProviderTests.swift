@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -43,7 +44,7 @@ private actor ControlledSearchTransport: ChatWebTransport {
         entryWaiters.removeAll()
         for waiter in waiters { waiter.resume() }
         defer { exited = true }
-        try await Task.sleep(for: .seconds(30))
+        try await waitForTestCancellation(within: .seconds(30))
         return .init(statusCode: 200, mimeType: "application/json", url: request.url,
                      body: Data("{\"web\":{\"results\":[]}}".utf8))
     }

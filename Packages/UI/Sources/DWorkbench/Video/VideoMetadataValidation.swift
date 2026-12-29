@@ -36,9 +36,17 @@ extension VideoAssetMetadata {
 
     public func validate(matching expected: VideoRequest) throws {
         let policy = try VideoOutputInspectionPolicy.resolve(for: expected)
+        try validateShape(expected.width, expected.height, expected.frameCount, expected.frameRate, policy)
+    }
+
+    func validate(matching expected: DeclaredVideoFormat) throws {
+        try validateShape(expected.width, expected.height, expected.frameCount, expected.frameRate, expected.policy)
+    }
+
+    private func validateShape(_ w: Int, _ h: Int, _ count: Int, _ fps: VideoFrameRate,
+                               _ policy: VideoOutputInspectionPolicy) throws {
         try validateStoredMedia()
-        guard width == expected.width, height == expected.height, frameCount == expected.frameCount,
-              frameRate == expected.frameRate,
+        guard width == w, height == h, frameCount == count, frameRate == fps,
               audioTrack.map({ $0.channels == 2 }) ?? true,
               audioTrack?.sampleRate == policy.requiredAudioSampleRate else {
             throw ProjectStoreError.invalidProject("视频格式、时间基或音轨与生成请求不符。", presentationCode: "project.failure.videoRequestFormatMismatch")

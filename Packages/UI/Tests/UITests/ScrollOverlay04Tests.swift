@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import QuartzCore
 import ScreenCaptureKit
@@ -55,7 +56,7 @@ import Testing
                 host.frame = frame
                 window.contentView = host
                 window.orderFront(nil)
-                try await Task.sleep(for: .milliseconds(100))
+                try await host.waitForTestLayout { find(host) != nil }
                 func find(_ view: NSView) -> NSScrollView? {
                     if let target = view as? NSScrollView, target.documentView is NSTextView { return target }
                     for child in view.subviews { if let result = find(child) { return result } }
@@ -232,7 +233,7 @@ import Testing
         #expect(thumb.frame.width == 7)
         bar.mouseExited(with: event)
         #expect(thumb.frame.width == 4)
-        try await Task.sleep(for: .milliseconds(1250))
+        try await waitForTestState(.milliseconds(1250)) { thumb.opacity == 0 }
         #expect(thumb.opacity == 0)
         overlay.refresh(always)
         #expect(thumb.opacity == 1)

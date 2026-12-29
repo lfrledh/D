@@ -1,4 +1,5 @@
 import DInference
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -30,12 +31,9 @@ private actor ProgressProbe: InferenceEngine {
 
 @Suite("Request-scoped generation progress", .serialized, .timeLimit(.minutes(1)))
 @MainActor struct GenerationProgressTests {
-    private func wait(until ready: @MainActor () async -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while !(await ready()) {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(20))
-        }
+    private func wait(file: StaticString = #fileID, line: UInt = #line,
+                      until ready: @MainActor () async -> Bool) async throws {
+        try await waitForTestState(.seconds(5), poll: .milliseconds(20), file: file, line: line, until: ready)
     }
 
     @Test(arguments: ExternalVideoExecutionProfile.allCases)
@@ -52,51 +50,59 @@ private actor ProgressProbe: InferenceEngine {
                   backendID: profile.backendID, videoRecipe: recipe)
         }
         let quick = QuickGenerationController(store: store) { service }
-        await quick.load()
-        try #require(quick.select(operationID: recipe.operationID, modelID: "video:" + profile.modelIdentity))
-        let draft = try #require(quick.draft)
-        quick.setParameter("promptText", value: .text("progress probe"), draftID: draft.id)
-        try #require(quick.canStart)
-        quick.start()
-        let first = try #require(quick.activeRunID)
-        try await wait { quick.progressPresentation?.code == "videoLoading" && quick.executionPhase == "running" }
-        #expect(service.activity.current?.requestID == first)
-        #expect(service.activity.current?.message == quick.progressPresentation)
-        await probe.emit(.progress(completed: 3, total: 17))
-        try await wait { quick.progressPresentation?.steps == "3/17" }
-        quick.selectCategory(.image)
-        #expect(quick.category == .image && quick.activeCategory == .video)
-        await probe.enableLowMemory()
-        try await wait { quick.progressPresentation?.code == "lowMemorySteps" }
-        #expect(quick.executionSnapshot?.message?.steps == "3/17")
-        await probe.emit(.progress(completed: 17, total: 17))
-        try await wait { quick.executionSnapshot?.message?.steps == "17/17" }
-        await probe.emit(.videoPhase(.decoding))
-        try await wait { quick.progressPresentation?.code == "videoDecoding" }
-        let polls = await probe.polls
-        try await wait { await probe.polls >= polls + 2 }
-        #expect(service.activity.current?.message == .init("videoDecoding"))
-        #expect(quick.executionSnapshot?.message?.steps == nil)
-        quick.selectCategory(.video)
-        await probe.emit(.videoPhase(.writing))
-        try await wait { quick.progressPresentation?.code == "videoWriting" }
-        #expect(quick.requestStop(for: first))
-        #expect(quick.progressPresentation?.code == "quick.cancelling")
-        await quick.waitForCompletion()
-        #expect(quick.activeCategory == nil && quick.executionSnapshot?.message == nil)
+        do {
+            await quick.load()
+            try #require(quick.select(operationID: recipe.operationID, modelID: "video:" + profile.modelIdentity))
+            let draft = try #require(quick.draft)
+            quick.setParameter("promptText", value: .text("progress probe"), draftID: draft.id)
+            try #require(quick.canStart)
+            quick.start()
+            let first = try #require(quick.activeRunID)
+            try await wait { quick.progressPresentation?.code == "videoLoading" && quick.executionPhase == "running" }
+            #expect(service.activity.current?.requestID == first)
+            #expect(service.activity.current?.message == quick.progressPresentation)
+            await probe.emit(.progress(completed: 3, total: 17))
+            try await wait { quick.progressPresentation?.steps == "3/17" }
+            quick.selectCategory(.image)
+            #expect(quick.category == .image && quick.activeCategory == .video)
+            await probe.enableLowMemory()
+            try await wait { quick.progressPresentation?.code == "lowMemorySteps" }
+            #expect(quick.executionSnapshot?.message?.steps == "3/17")
+            await probe.emit(.progress(completed: 17, total: 17))
+            try await wait { quick.executionSnapshot?.message?.steps == "17/17" }
+            await probe.emit(.videoPhase(.decoding))
+            try await wait { quick.progressPresentation?.code == "videoDecoding" }
+            let polls = await probe.polls
+            try await wait { await probe.polls >= polls + 2 }
+            #expect(service.activity.current?.message == .init("videoDecoding"))
+            #expect(quick.executionSnapshot?.message?.steps == nil)
+            quick.selectCategory(.video)
+            await probe.emit(.videoPhase(.writing))
+            try await wait { quick.progressPresentation?.code == "videoWriting" }
+            #expect(quick.requestStop(for: first))
+            #expect(quick.progressPresentation?.code == "quick.cancelling")
+            await quick.waitForCompletion()
+            #expect(quick.activeCategory == nil && quick.executionSnapshot?.message == nil)
 
-        try #require(quick.canStart)
-        quick.start()
-        let second = try #require(quick.activeRunID)
-        #expect(second != first && quick.executionSnapshot == nil)
-        try await wait { quick.executionSnapshot?.message?.code == "videoLoading" }
-        #expect(quick.executionSnapshot?.requestID == second)
-        #expect(!quick.requestStop(for: first))
-        await probe.emit(.progress(completed: 1, total: 9))
-        try await wait { quick.executionSnapshot?.message?.steps == "1/9" }
-        await quick.cancel()
-        #expect(!quick.isRunning && quick.executionSnapshot?.message == nil)
-        try await quick.prepareForTermination()
+            try #require(quick.canStart)
+            quick.start()
+            let second = try #require(quick.activeRunID)
+            #expect(second != first && quick.executionSnapshot == nil)
+            try await wait { quick.executionSnapshot?.message?.code == "videoLoading" }
+            #expect(quick.executionSnapshot?.requestID == second)
+            #expect(!quick.requestStop(for: first))
+            await probe.emit(.progress(completed: 1, total: 9))
+            try await wait { quick.executionSnapshot?.message?.steps == "1/9" }
+            await quick.cancel()
+            #expect(!quick.isRunning && quick.executionSnapshot?.message == nil)
+            try await quick.prepareForTermination()
+        } catch {
+            print("progress fixture failed", profile, error, "polls", await probe.polls,
+                  "phase", quick.executionPhase ?? "-", "message", quick.progressPresentation?.code ?? "-")
+            await quick.cancel()
+            try? await store.close()
+            throw error
+        }
         try await store.close()
     }
 

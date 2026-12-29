@@ -1,3 +1,4 @@
+import DTestSupport
 import CryptoKit
 import Darwin
 import DInference
@@ -972,10 +973,7 @@ extension DownloadManagementTests {
         try await fixture.r51InstallForeignSource()
         func register(_ reader: ModelLibrary, phase: String) async throws -> (ModelID, ModelReference, String) {
             let ready = root.appendingPathComponent(phase + ".mounted")
-            for _ in 0..<600 {
-                if FileManager.default.fileExists(atPath: ready.path) { break }
-                try await Task.sleep(for: .milliseconds(100))
-            }
+            try await waitForTestState(.milliseconds(60000), poll: .milliseconds(100), onTimeout: { Issue.record($0) }) { FileManager.default.fileExists(atPath: ready.path) }
             var current = URL(fileURLWithPath: mount.path)
             current.removeAllCachedResourceValues()
             let volume = try #require(try current.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString)
@@ -998,10 +996,7 @@ extension DownloadManagementTests {
         }
         try Data().write(to: root.appendingPathComponent("release-A"), options: .atomic)
         let ready = root.appendingPathComponent("B.mounted")
-        for _ in 0..<600 {
-            if FileManager.default.fileExists(atPath: ready.path) { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        try await waitForTestState(.milliseconds(60000), poll: .milliseconds(100), onTimeout: { Issue.record($0) }) { FileManager.default.fileExists(atPath: ready.path) }
         try #require(FileManager.default.fileExists(atPath: ready.path))
         let reader = try await fixture.r51OpenReader()
         let b = try await register(reader, phase: "B")
@@ -2541,7 +2536,7 @@ extension DownloadManagementTests {
         _ = try await wait(library) { $0.downloads[0].preparationRunning == true && $0.resources.contains { $0.control.role == .execution } }
         try await waitForValidator(gate)
         let cancel = Task { try await library.cancelDownload(tasks[0].id); returned.withLock { $0 = true } }
-        try await Task.sleep(for: .milliseconds(30))
+        try await gate.waitForCancellation()
         #expect(!returned.withLock { $0 })
         #expect(await library.snapshot().downloads[1].attempts == 0)
         await gate.open(); try await cancel.value
@@ -2685,7 +2680,7 @@ extension DownloadManagementTests {
         _ = try await library.enqueueDownloads([raw.id, ready.id], postAction: .register, prepareAfterDownload: true)
         try await waitForValidator(gate)
         let closing = Task { try await library.shutdown(); returned.withLock { $0 = true } }
-        try await Task.sleep(for: .milliseconds(30))
+        try await gate.waitForCancellation()
         #expect(!returned.withLock { $0 })
         #expect(await library.snapshot().downloads[1].attempts == 0)
         await gate.open(); try await closing.value
@@ -2696,14 +2691,4 @@ extension DownloadManagementTests {
         #expect(stopped.records.allSatisfy { $0.activeLeaseCount == 0 })
         #expect(await transfer.requests == raw.files.count)
     }
-}
-
-/// Intentionally ignores cancellation until released, proving the owner drains
-/// a late validator instead of dispatching another heavy operation early.
-private actor DownloadPreparationGate {
-    private var opened = false
-    private(set) var entered = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    func enter() async { entered = true; if !opened { await withCheckedContinuation { waiters.append($0) } } }
-    func open() { opened = true; let pending = waiters; waiters = []; for waiter in pending { waiter.resume() } }
 }

@@ -538,8 +538,7 @@ def definition(root, path, languages, frozen):
               resourceName: {quote(source.stem)}, directoryName: {quote(manifest["directoryName"])},
               validationKey: {notes}, sizeTag: {quote(node["sizeTag"])}, scale: .init(publishedBillions: {quote(scale["billions"])}, activeBillions: nil,
                   scope: .{scale["scope"]}, sourceURLs: [{urls}], checkedAt: {quote(scale["checkedAt"])}))'''
-    table = ", ".join(f"{quote(name)}: {size}" for name, size in sorted(sizes.items()))
-    return node, entry, spec, f"        {quote(rev)}: [{table}]"
+    return node, entry, spec
 
 
 def registration_digest(entry, declarations):
@@ -1010,7 +1009,7 @@ def generate(root, *, require_review=False):
         for field in fields:
             check(len({row[index][field] for row in rows}) == len(rows), f"duplicate {field}")
     check(len({(n["factory"], json.dumps(sorted(e["files"], key=lambda f: f["path"]), sort_keys=True))
-               for n, e, _, _ in rows}) == len(rows), "duplicate manifest contents for a factory")
+               for n, e, _ in rows}) == len(rows), "duplicate manifest contents for a factory")
     # Rebuild only Qwen projections. Independent text modules, like image
     # modules, have developer-authored catalog entries, even when withdrawn.
     document = read(root / CATALOG)
@@ -1027,7 +1026,7 @@ def generate(root, *, require_review=False):
     check(len({e["id"] for e in original}) == len(original), "duplicate catalog ID")
     entries = [e for e in original if e["id"] not in qwen_ids or
                not e.get("workflowIdentity", "").startswith("text:")]
-    for node, entry, _, _ in sorted(rows, key=lambda row: row[0]["catalogIndex"]):
+    for node, entry, _ in sorted(rows, key=lambda row: row[0]["catalogIndex"]):
         check(node["catalogIndex"] <= len(entries), node["id"])
         entries.insert(node["catalogIndex"], entry)
     ids = {e["id"] for e in entries}
@@ -1046,15 +1045,13 @@ def generate(root, *, require_review=False):
             expected = ACE_DATA_RECIPE if key == ACE_ID else frozen["identities"][key]
             check(expected == recipe_digest(entry), f"{key}: frozen 725fcff identity changed")
     check(len({profile_identity(n["id"], e["repository"], e["revision"])
-               for n, e, _, _ in rows}) == len(rows), "duplicate profile ID")
+               for n, e, _ in rows}) == len(rows), "duplicate profile ID")
     actual = {e["id"]: recipe_digest(e) for e in entries}
     for previous in original:
         check(actual.get(previous["id"]) == recipe_digest(previous),
               f"{previous['id']}: existing catalog identity changed")
     document["entries"] = entries
     rows.sort(key=lambda row: row[0]["profileIndex"])
-    vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
-           for n, e, _, _ in rows if n["orderedMessages"]]
     shared = {}
     images = check_image_contracts(root, document, languages, shared=shared)
     image_adapters = list(image_modules(root, entries))
@@ -1092,10 +1089,7 @@ def generate(root, *, require_review=False):
         + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n"
         + "\nextension CompiledTextRegistration {\n    public static let all: [CompiledTextRegistration] = [\n"
         + ",\n".join(text_registration(e, d) for e, d in text_adapters) + "\n    ]\n}\n",
-        BACKEND: HEADER + "package extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
-        + ",\n".join(r[3] for r in rows) + "\n    ]\n"
-        + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
-        + (",\n".join(vlm) or "        :") + "\n    ]\n}\n"
+        BACKEND: HEADER
         + f"\npackage enum GeneratedDevAvailability {{\n    package static let offered = {dev_offer}\n}}\n"
         + "\npackage enum SignedImageResources {\n"
         + "    package static let bundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [\n"

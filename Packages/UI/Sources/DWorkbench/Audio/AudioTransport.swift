@@ -280,7 +280,7 @@ public final class AudioTransport: NSObject {
             guard recordingEpoch == epoch, state == .requestingPermission else { return }
             let candidate = try deviceFactory.makeRecording(capture: capture)
             guard recordingEpoch == epoch, state == .requestingPermission else {
-                _ = candidate.stop(error: DIssue("录音请求已取消", code: "media.audio.recordingCancelled"))
+                _ = candidate.stop(error: DIssue(code: "media.audio.recordingCancelled"))
                 return
             }
 
@@ -298,7 +298,7 @@ public final class AudioTransport: NSObject {
                 self.completeRecording(current, epoch: epoch, result: result)
             }
             guard started else {
-                let result = candidate.stop(error: DIssue("录音设备未能以 48 kHz 单声道 float32 PCM 启动", code: "media.audio.recordingPCMStartFailed"))
+                let result = candidate.stop(error: DIssue(code: "media.audio.recordingPCMStartFailed"))
                 completeRecording(candidate, epoch: epoch, result: result)
                 throw AudioMediaError.unavailable(result.error ?? "录音设备未能启动", presentationCode: result.issue?.code ?? "media.audio.recordingPCMStartFailed", arguments: result.issue?.arguments ?? [:])
             }
@@ -377,7 +377,7 @@ public final class AudioTransport: NSObject {
 
     private func recordingResultIssue(_ result: AudioRecordingResult) -> DIssue? {
         result.issue ?? (result.url == nil
-            ? DIssue("录音设备关闭时未返回保留文件", code: "media.audio.recordingFileNotReturned") : nil)
+            ? DIssue(code: "media.audio.recordingFileNotReturned") : nil)
     }
 
     private func finishPlayback(

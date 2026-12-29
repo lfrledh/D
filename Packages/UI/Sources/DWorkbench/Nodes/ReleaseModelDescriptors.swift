@@ -18,34 +18,39 @@ enum ReleaseModelDescriptors {
             // Keep withdrawn definitions visible for old drafts. A missing
             // operation cannot supply ports and must not borrow another recipe.
             guard WorkflowRegistry.standard.operation(module.operation)?.definition.modelKind == .text else { continue }
-            values.append(descriptor(id: module.id, mode: .text, title: module.title,
+            if let row = descriptor(id: module.id, mode: .text, title: module.title,
                 model: module.repository, revision: module.revision, precision: module.precision,
                 engine: module.backendID, operation: module.operation, device: module.device,
-                specification: "modelManagement.catalog." + module.id + ".spec"))
+                specification: "modelManagement.catalog." + module.id + ".spec") { values.append(row) }
         }
         for module in CompiledImageRegistration.all {
-            values.append(descriptor(id: module.id, mode: .image, title: module.title,
+            if let row = descriptor(id: module.id, mode: .image, title: module.title,
                 model: module.repository, revision: module.revision, precision: module.precision,
                 engine: module.backendID, operation: module.operation, device: module.device,
-                specification: "modelManagement.catalog." + module.id + ".spec"))
+                specification: "modelManagement.catalog." + module.id + ".spec") { values.append(row) }
         }
         for spec in DeclaredModel.supplied where spec.id != ModelCatalog.flux2ID && spec.tasks.contains(where: { $0.task == .image }) {
             guard let row = try? FrozenModelCatalog.entries().first(where: { $0.id == spec.id }),
                   let operation = row.workflowProfileID else { continue }
-            values.append(descriptor(id: spec.id, mode: .image, title: spec.display.name,
+            if let row = descriptor(id: spec.id, mode: .image, title: spec.display.name,
                 model: spec.repository, revision: spec.revision,
                 precision: spec.display.precisionKey ?? spec.display.precision,
-                engine: spec.display.engineLabel ?? spec.engine.id, operation: operation))
+                engine: spec.display.engineLabel ?? spec.engine.id, operation: operation) { values.append(row) }
         }
-        values.append(descriptor(id: "ace-step-1.5-xl-sft-f32-no-lm", mode: .audio,
-            title: "ACE-Step 1.5 XL SFT · F32 / no-LM", model: "ACE-Step/acestep-v15-xl-sft",
-            revision: "d06de46b4622f781cf07f4a013a67d591ca52819", precision: "consistency.model.precision.f32NoLM",
-            engine: "mlx.audio.ace-step-1.5-xl-sft", operation: WorkflowModelRoutes.ace))
+        for model in DeclaredModel.supplied where model.tasks.contains(where: { $0.task == .music }) {
+            guard let profile = (try? FrozenModelCatalog.entries())?.first(where: { $0.id == model.id })?.workflowProfileID,
+                  profile != WorkflowMusicOperations.musicID,
+                  let row = descriptor(id: model.id, mode: .audio, title: model.display.name,
+                    model: model.repository, revision: model.revision,
+                    precision: model.display.precisionKey ?? model.display.precision,
+                    engine: model.display.engineLabel ?? model.engine.id, operation: profile) else { continue }
+            values.append(row)
+        }
         return values
     }
     static func descriptor(id: String, mode: CreatorMode, title: String, model: String,
-                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String, device: String = "MLX GPU", specification: String? = nil) -> ModelNodeDescriptor {
-        let definition = WorkflowRegistry.standard.operation(operation)!.definition
+                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String, device: String = "MLX GPU", specification: String? = nil) -> ModelNodeDescriptor? {
+        guard let definition = WorkflowRegistry.standard.operation(operation)?.definition else { return nil }
         func port(_ value: WorkflowPortDefinition) -> ModelNodePort {
             .init(id: value.id, title: value.title,
                 dataType: value.kinds.map(\.rawValue).joined(separator: " / ") + (value.assetListKind.map { " · ordered " + $0.rawValue } ?? ""),

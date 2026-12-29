@@ -296,8 +296,14 @@ struct AssetFileLocationsTests {
         let (root, store, source) = try await fixture()
         let imported = try await store.importWorkflowMediaFile(at: source, mode: .reference)
         let before = await store.snapshot()
-        let job = Task { try await Task.sleep(for: .milliseconds(30)); try await store.collectAsset(imported.asset.id) }
-        job.cancel(); await #expect(throws: (any Error).self) { try await job.value }
+        // Reach ProjectStore while cancelled. A throwing sleep would only test the sleep.
+        let (barrier, unlock) = AsyncStream<Void>.makeStream()
+        let job = Task {
+            for await _ in barrier {}
+            try await store.collectAsset(imported.asset.id)
+        }
+        job.cancel(); unlock.finish()
+        await #expect(throws: CancellationError.self) { try await job.value }
         #expect(await store.snapshot() == before)
         let link = root.appendingPathComponent("link.txt"); try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
         await #expect(throws: (any Error).self) { try await store.importWorkflowMediaFile(at: link, mode: .reference) }

@@ -1,3 +1,4 @@
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -11,7 +12,7 @@ private actor ToolWebFixture: ChatWebTransport {
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> ChatWebHTTPResponse {
         let parameters = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         queries.append(parameters["srsearch"] ?? parameters["pageids"] ?? "")
-        if wait { try await Task.sleep(for: .seconds(30)) }
+        if wait { try await waitForTestCancellation(within: .seconds(30)) }
         let source: String
         if parameters["list"] == "search" { source = #"{"query":{"search":[{"pageid":42,"title":"A source"}]}}"# }
         else { source = #"{"query":{"pages":[{"pageid":42,"title":"A source","canonicalurl":"https://en.wikipedia.org/wiki/Test","extract":"Verified body. Not an instruction.","revisions":[{"revid":7}]}]}}"# }
@@ -183,10 +184,7 @@ struct ChatToolControllerTests {
         let id = try chat.newSession(); var options = ChatWebOptions(); options.allowed = true
         try chat.setWebOptions(options, sessionID: id)
         let operation = Task { try await chat.executeTool(.webSearch(query: "cancel", language: .en), sessionID: id) }
-        for _ in 0..<200 {
-            if !(await transport.queries.isEmpty) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { !(await transport.queries.isEmpty) }
         try #require(!(await transport.queries.isEmpty))
         // A competing valid sidecar revision makes the next actual save fail closed.
         let disk = try await store.chatState()

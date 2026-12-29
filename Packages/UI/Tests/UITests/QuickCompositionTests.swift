@@ -48,7 +48,7 @@ struct QuickCompositionTests {
         window.contentView = host
         defer { window.contentView = nil }
         func settle() async throws {
-            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         func editor() throws -> NSTextView {
             func descendants(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + descendants($0) } }

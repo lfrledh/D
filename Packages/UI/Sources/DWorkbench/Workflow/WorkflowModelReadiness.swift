@@ -65,7 +65,7 @@ import Foundation
         let resource = snapshot.resources.first { $0.record.id == record.id }
         let paths: [String]
         if resource?.control.role == .execution {
-            guard let required = resource?.control.requiredPaths, !required.isEmpty else { throw DIssue("执行包缺少必要文件记录。", code: "workflow.issue.missingExecutionFileRecords") }
+            guard let required = resource?.control.requiredPaths, !required.isEmpty else { throw DIssue(code: "workflow.issue.missingExecutionFileRecords") }
             paths = required
         } else { paths = entry.files.map(\.path) }
         return try paths.map { path in
@@ -74,7 +74,7 @@ import Foundation
             let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey,
                                                           .isRegularFileKey])
             guard values.isRegularFile == true, let size = values.fileSize else {
-                throw DIssue("模型必要文件缺失或不是普通文件。", code: "workflow.issue.missingModelFiles")
+                throw DIssue(code: "workflow.issue.missingModelFiles")
             }
             return FileStamp(path: path, size: size, modified: values.contentModificationDate,
                              fileID: values.fileResourceIdentifier.map { String(describing: $0) } ?? "",
@@ -87,7 +87,7 @@ import Foundation
             var info = stat()
             guard lstat(url.path, &info) == 0,
                   (info.st_mode & S_IFMT == S_IFREG || info.st_mode & S_IFMT == S_IFDIR) else {
-                throw DIssue("模型目录含不可检查的文件或链接。", code: "workflow.issue.uninspectableModelFiles")
+                throw DIssue(code: "workflow.issue.uninspectableModelFiles")
             }
             return FileStamp(path: String(url.path.dropFirst(directory.path.count)), size: Int(info.st_size),
                              modified: Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) +
@@ -100,7 +100,7 @@ import Foundation
         var traversalError: Error?
         guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil,
                                                          errorHandler: { _, error in traversalError = error; return false }) else {
-            throw DIssue("模型目录当前无法检查。", code: "workflow.issue.modelDirectoryUnavailable")
+            throw DIssue(code: "workflow.issue.modelDirectoryUnavailable")
         }
         while let url = files.nextObject() as? URL { result.append(try stamp(url)) }
         if let traversalError { throw traversalError }

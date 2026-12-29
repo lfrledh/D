@@ -1,3 +1,4 @@
+import DTestSupport
 import DInference
 import Foundation
 import Darwin
@@ -249,7 +250,7 @@ struct ChatTests {
             started = true
             try await chat.appendQuote(quote, instruction: "Explain", sessionID: id)
         }
-        for _ in 0..<100 { if started { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(.milliseconds(500), onTimeout: { Issue.record($0) }) { started }
         #expect(started)
         accepting = false
         release.signal(); await blocker.value
@@ -606,10 +607,7 @@ struct ChatTests {
             started = true
             try await chat.send(sessionID: id)
         }
-        for _ in 0..<100 {
-            if started { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await waitForTestState(.milliseconds(500), onTimeout: { Issue.record($0) }) { started }
         #expect(started)
         try chat.setDeleted(true, sessionID: id)
         release.signal(); await blocker.value
@@ -1241,7 +1239,7 @@ struct ChatTests {
             started = true
             return try await chat.addAttachment(reference, name: "source.txt", sessionID: id)
         }
-        for _ in 0..<100 { if started { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try await waitForTestState(.milliseconds(500), onTimeout: { Issue.record($0) }) { started }
         #expect(started)
         accepting = false // same admission closure as a ProjectSession closing/changing Store
         release.signal(); await blocker.value
@@ -1528,10 +1526,7 @@ struct ChatTests {
         firstService?.progressEvent(.init("phase.running"))
         #expect(chat.displayPhase == stoppingPhase)
         let cancellation = Task { await chat.cancel() }
-        for _ in 0..<200 {
-            if await engine.cancellations > 0 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await engine.cancellations > 0 }
         #expect(await engine.cancellations > 0)
         #expect(chat.isRunning)
         await engine.gate.release()
@@ -1586,10 +1581,7 @@ struct ChatTests {
         let tool = Task { try await chat.executeTool(.webSearch(query: "slow", language: .en), sessionID: first) }
         await transport.gate.waitSubmitted()
         let cancellation = Task { await chat.cancelAll() }
-        for _ in 0..<200 {
-            if await engine.cancellations > 0 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTestState(.milliseconds(2000), poll: .milliseconds(10), onTimeout: { Issue.record($0) }) { await engine.cancellations > 0 }
         #expect(await engine.cancellations > 0)
         #expect(chat.isToolRunning && chat.isRunning)
         await engine.gate.release(); await transport.gate.release()
@@ -1932,9 +1924,9 @@ struct ChatTests {
             defer { release.signal() }
             for await _ in entered { break }
             let loading = Task { try await chat.reloadExportedSession(saved) }
-            for _ in 0..<200 where !chat.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+            try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { chat.isBusy }
             try #require(chat.isBusy)
-            try await Task.sleep(for: .milliseconds(500))
+            // The store gate is held and the reload has entered its exclusive activity.
             try Data("changed".utf8).write(to: raw)
             release.signal()
             await blocker.value
@@ -2109,7 +2101,7 @@ struct ChatTests {
         for await _ in entered { break }
         try chat.updateDraft("a", sessionID: id)
         let writing = Task { try await chat.flush() }
-        for _ in 0..<200 where chat.writingRevision == nil { try await Task.sleep(for: .milliseconds(2)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { chat.writingRevision != nil }
         try #require(chat.writingRevision == 9)
         #expect(throws: DIssue.self) { try chat.setSystemPrompt("x", sessionID: id) }
         #expect(chat.selectedSession?.systemPrompt == "")
@@ -2746,10 +2738,10 @@ struct ChatTests {
         defer { release.signal() }
         for await _ in entered { break }
         let automatic = Task { try? await live.flush() }
-        for _ in 0..<200 where live.writingRevision == nil { try await Task.sleep(for: .milliseconds(2)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { live.writingRevision != nil }
         try #require(live.writingRevision != nil)
         let reload = Task { try await live.reloadExportedSession(receipt) }
-        for _ in 0..<200 where !live.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { live.isBusy }
         try #require(live.isBusy && live.writingRevision != nil)
         release.signal()
         await blocker.value

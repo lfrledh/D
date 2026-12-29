@@ -585,7 +585,7 @@ public actor ProjectStore {
     private func preparePublishedPitchInput(_ reference: WorkflowAssetReference, ownerID: UUID,
                                             runID: UUID, range: AudioFrameRange?) throws -> PitchAnalysisRequest {
         let (url, asset) = try workflowMedia(reference)
-        guard reference.kind == .audio, let audio = asset.metadata.audio else { throw DIssue("需要已发布的原声音频。", code: "project.failure.publishedOriginalAudioRequired") }
+        guard reference.kind == .audio, let audio = asset.metadata.audio else { throw DIssue(code: "project.failure.publishedOriginalAudioRequired") }
         let inspection = try AudioMediaInspector.inspect(at: url)
         try ProjectFiles.requireRegisteredAudio(inspection, matches: audio)
         let selected = range ?? .init(startFrame: 0, endFrame: audio.format.frameCount)
@@ -1082,7 +1082,7 @@ public actor ProjectStore {
                   name == nil || current.name.utf8.elementsEqual(expected.name.utf8),
                   note == nil || current.note.utf8.elementsEqual(expected.note.utf8),
                   isFavorite == nil || current.isFavorite == expected.favorite else {
-                throw DIssue("作品注释已改变。草稿保留，请重新打开比较后保存。 / Asset annotations changed; draft retained.", code: "project.failure.assetAnnotationsChanged")
+                throw DIssue(code: "project.failure.assetAnnotationsChanged")
             }
         }
         var candidate = manifest
@@ -2434,321 +2434,7 @@ public actor ProjectStore {
     }
 }
 
-enum ProjectFiles {
-    static func error() -> ProjectStoreError {
-        let code = errno
-        return .io(String(cString: strerror(code)), presentationCode: "project.failure.systemError", arguments: ["systemCode": String(code)])
-    }
-
-    static func projectURL(_ url: URL) throws -> URL {
-        guard url.isFileURL, url.path.hasPrefix("/"), url.pathExtension.lowercased() == ProjectPackageFormat.filenameExtension,
-              url.standardizedFileURL.path == url.path else { throw ProjectStoreError.unsafePath(url.path) }
-        _ = try components(String(url.path.dropFirst()))
-        return url.standardizedFileURL
-    }
-
-    static func components(_ path: String) throws -> [String] {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains("\0") }) else {
-            throw ProjectStoreError.unsafePath(path)
-        }
-        return parts
-    }
-
-    /// Walk every component using directory descriptors; a renamed/symlinked ancestor cannot
-    /// redirect a write outside the project between a path check and the actual operation.
-    static func openDirectory(_ url: URL) throws -> Int32 {
-        guard url.isFileURL, url.path.hasPrefix("/") else { throw ProjectStoreError.unsafePath(url.path) }
-        // A security-scoped grant covers the selected project, not directory listings of
-        // every ancestor. O_SEARCH permits anchored traversal without requesting
-        // those unrelated listings, while O_NOFOLLOW still rejects every symlink.
-        let descriptor = Darwin.open("/", O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { throw error() }
-        if url.path == "/" { return descriptor }
-        do {
-            let result = try descend(try components(String(url.path.dropFirst())), from: descriptor, leafFlags: O_SEARCH)
-            Darwin.close(descriptor)
-            return result
-        } catch { Darwin.close(descriptor); throw error }
-    }
-
-    static func descend(_ parts: [String], from parent: Int32, leafFlags: Int32 = O_RDONLY) throws -> Int32 {
-        var current = dup(parent)
-        guard current >= 0 else { throw error() }
-        for (index, part) in parts.enumerated() {
-            let access = index == parts.count - 1 ? leafFlags : O_SEARCH
-            let next = openat(current, part, access | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            let failure = errno
-            Darwin.close(current)
-            guard next >= 0 else {
-                if failure == ELOOP || failure == ENOTDIR { throw ProjectStoreError.unsafePath(part) }
-                throw ProjectStoreError.io("\(part)：\(String(cString: strerror(failure)))", presentationCode: "project.failure.projectPathOperationFailed", arguments: ["part": String(describing: part)].merging(DIssue.causeArguments(for: NSError(domain: NSPOSIXErrorDomain, code: Int(failure)), name: "cause")) { _, value in value })
-            }
-            current = next
-        }
-        return current
-    }
-
-    static func openRelativeDirectory(_ relative: String, in root: Int32) throws -> Int32 {
-        try descend(components(relative), from: root)
-    }
-
-    static func openOrCreateDirectory(_ name: String, in root: Int32) throws -> Int32 {
-        guard try components(name).count == 1 else { throw ProjectStoreError.unsafePath(name) }
-        if mkdirat(root, name, 0o700) == 0 {
-            guard fsync(root) == 0 else { throw error() }
-        } else if errno != EEXIST {
-            throw error()
-        }
-        return try openRelativeDirectory(name, in: root)
-    }
-
-    static func openRelativeFile(_ relative: String, in root: Int32) throws -> Int32 {
-        var parts = try components(relative)
-        let filename = parts.removeLast()
-        let parent = try descend(parts, from: root)
-        defer { Darwin.close(parent) }
-        let descriptor = openat(parent, filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard descriptor >= 0 else { throw error() }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
-            Darwin.close(descriptor)
-            throw ProjectStoreError.unsafePath(relative)
-        }
-        return descriptor
-    }
-
-    static func read(relative: String, in root: Int32, limit: Int, cancellable: Bool = false) throws -> Data {
-        let descriptor = try openRelativeFile(relative, in: root)
-        defer { Darwin.close(descriptor) }
-        var result = Data()
-        var buffer = [UInt8](repeating: 0, count: 64 * 1_024)
-        while true {
-            if cancellable { try Task.checkCancellation() }
-            let count = Darwin.read(descriptor, &buffer, buffer.count)
-            if count == 0 { return result }
-            if count < 0 {
-                if errno == EINTR { continue }
-                throw error()
-            }
-            guard result.count <= limit - count else { throw ProjectStoreError.invalidProject("文件超过当前工作台的安全读取上限。", presentationCode: "project.failure.fileExceedsSafeReadLimit") }
-            result.append(contentsOf: buffer[..<count])
-        }
-    }
-
-    static func unlock(_ descriptor: Int32) throws {
-        while flock(descriptor, LOCK_UN) != 0 {
-            if errno != EINTR { throw error() }
-        }
-    }
-
-    static func lock(in root: Int32) throws -> Int32 {
-        let descriptor = openat(root, ".project.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw error() }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
-            Darwin.close(descriptor)
-            throw ProjectStoreError.unsafePath(".project.lock")
-        }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            Darwin.close(descriptor)
-            throw ProjectStoreError.io("此项目已被另一窗口或应用实例打开", presentationCode: "project.failure.projectAlreadyOpen")
-        }
-        return descriptor
-    }
-
-    static func manifestData(_ manifest: ProjectManifest) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let limit = ProjectStorageBudget.manifestLimit(version: manifest.schemaVersion, assets: manifest.assets.count)
-        // Avoid encoding a large asset library twice. Keep the compact fallback
-        // even for small legacy projects with a large editable document.
-        if manifest.assets.count < 8_192 {
-            let pretty = try encoder.encode(manifest)
-            if pretty.count <= limit { return pretty }
-        }
-        encoder.outputFormatting.remove(.prettyPrinted)
-        let data = try encoder.encode(manifest)
-        guard data.count <= limit,
-              ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalProjectBytes) else {
-            throw ProjectStoreError.invalidProject("项目清单超过当前工作台的 32 MiB 上限，请新建项目；本次更改尚未写入。", presentationCode: "project.failure.projectManifestExceedsSizeLimit")
-        }
-        return data
-    }
-
-    static func writeManifest(_ manifest: ProjectManifest, in root: Int32, replacing: Bool) throws {
-        let data = try manifestData(manifest)
-        try publish(in: root, name: ProjectStore.manifestFilename, replacing: replacing) { descriptor in
-            try data.withUnsafeBytes { try writeAll($0, to: descriptor) }
-        }
-    }
-
-    static func optionalRegularFingerprint(_ name: String, in root: Int32) throws -> AssetFileFingerprint? {
-        var info = stat()
-        guard fstatat(root, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-            if errno == ENOENT { return nil }
-            throw error()
-        }
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
-        return AssetFileFingerprint(info)
-    }
-
-    /// Only inspect the directory entry. A link is never a source for a backup.
-    struct ChatEntry: Equatable {
-        let identity: AssetFileFingerprint
-        let regular: Bool
-        let links: nlink_t
-    }
-
-    static func chatEntry(in root: Int32) throws -> ChatEntry? {
-        var info = stat()
-        guard fstatat(root, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-            if errno == ENOENT { return nil }
-            throw error()
-        }
-        let regular = info.st_mode & S_IFMT == S_IFREG
-        guard regular || info.st_mode & S_IFMT == S_IFLNK else {
-            throw ProjectStoreError.unsafePath("quick-chat.json")
-        }
-        return ChatEntry(identity: AssetFileFingerprint(info),
-                         regular: regular && info.st_nlink == 1, links: info.st_nlink)
-    }
-
-    static func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
-        try DFileIO.writeAll(bytes, to: descriptor) { _ in error() }
-    }
-
-    static func regularFingerprint(_ name: String, in parent: Int32) throws -> AssetFileFingerprint {
-        guard let identity = try optionalRegularFingerprint(name, in: parent) else { throw error() }
-        return identity
-    }
-
-    static func requireManifestBase(_ bytes: Data, identity: AssetFileFingerprint, in root: Int32,
-                                                verifyDependencies: () throws -> Void = {}) throws {
-        let name = ProjectStore.manifestFilename
-        guard try regularFingerprint(name, in: root) == identity,
-              try read(relative: name, in: root, limit: bytes.count) == bytes else {
-            throw ProjectStoreError.externalModification
-        }
-        try verifyDependencies()
-        guard try regularFingerprint(name, in: root) == identity else { throw ProjectStoreError.externalModification }
-    }
-
-    fileprivate static func matchesDirectory(_ descriptor: Int32, named name: String, in parent: Int32) -> Bool {
-        var held = stat(), named = stat()
-        return fstat(descriptor, &held) == 0 && fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
-            named.st_mode & S_IFMT == S_IFDIR && held.st_dev == named.st_dev && held.st_ino == named.st_ino
-    }
-
-    static func publish(in parent: Int32, name: String, replacing: Bool,
-                        beforeRename: () throws -> Void = {},
-                        afterRename: (() throws -> Void)? = nil, write: (Int32) throws -> Void) throws {
-        let temporary = ".d-\(UUID().uuidString).partial"
-        let descriptor = openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { throw error() }
-        func ownsTemporary() -> Bool {
-            DFileIO.matchesStagingFile(descriptor, in: parent, name: temporary)
-        }
-        var renamed = false
-        defer {
-            if !renamed && ownsTemporary() { _ = unlinkat(parent, temporary, 0) }
-            Darwin.close(descriptor)
-        }
-        try write(descriptor)
-        guard fsync(descriptor) == 0 else { throw error() }
-        try beforeRename()
-        guard ownsTemporary() else { throw ProjectStoreError.externalModification }
-        if replacing {
-            var info = stat()
-            guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
-            guard DFileIO.publish(parent, temporary, parent, name, replacingVerifiedFile: true) else { throw error() }
-        } else {
-            guard DFileIO.publish(parent, temporary, parent, name) else {
-                if errno == EEXIST { throw ProjectStoreError.alreadyExists(name) }
-                throw error()
-            }
-        }
-        renamed = true
-        try afterRename?()
-        guard fsync(parent) == 0 else { throw error() }
-    }
-
-    static func publishExport(to destination: URL, parent: Int32,
-                              checkpoint: (@Sendable (ProjectExportCheckpoint) throws -> Void)?,
-                              validate: ((URL) throws -> Void)? = nil,
-                              write: (Int32) throws -> Void) throws {
-        _ = try components(destination.lastPathComponent)
-        // Apple documents this API for atomic safe-save on the destination's volume:
-        // https://developer.apple.com/documentation/foundation/filemanager/url(for:in:appropriatefor:create:)
-        let temporary = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                                    appropriateFor: destination, create: true)
-        // Only the OS-created temporary directory is canonicalized. User-selected destination
-        // components still go through the unchanged O_NOFOLLOW descriptor walk above.
-        guard let resolved = realpath(temporary.path, nil) else { throw error() }
-        defer { free(resolved) }
-        let location = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
-        let directory = try openDirectory(location)
-        defer { Darwin.close(directory) }
-        var temporaryInfo = stat(), destinationInfo = stat()
-        guard fstat(directory, &temporaryInfo) == 0, fstat(parent, &destinationInfo) == 0 else { throw error() }
-        defer {
-            // Remove only this operation's empty directory, never recursively delete content
-            // whose ownership is unknown. The temporary filename is handled by its own defer.
-            if let owner = try? openDirectory(location.deletingLastPathComponent()) {
-                var current = stat()
-                if fstatat(owner, location.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0,
-                   current.st_dev == temporaryInfo.st_dev, current.st_ino == temporaryInfo.st_ino {
-                    _ = unlinkat(owner, location.lastPathComponent, AT_REMOVEDIR)
-                }
-                Darwin.close(owner)
-            }
-        }
-        guard temporaryInfo.st_dev == destinationInfo.st_dev else {
-            throw ProjectStoreError.io("系统未能提供与导出目标同卷的临时位置，无法安全完成原子导出", presentationCode: "project.failure.sameVolumeExportTemporaryLocationUnavailable")
-        }
-        let name = "export-\(UUID().uuidString).partial"
-        let descriptor = openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw error() }
-        defer { Darwin.close(descriptor); _ = unlinkat(directory, name, 0) }
-        try write(descriptor)
-        guard fsync(descriptor) == 0 else { throw error() }
-        let temporaryFile = location.appendingPathComponent(name)
-        try validate?(temporaryFile)
-        try checkpoint?(.contentDurable(temporaryFile))
-        try validate?(temporaryFile)
-        guard DFileIO.publish(directory, name, parent, destination.lastPathComponent) else {
-            if errno == EEXIST { throw ProjectStoreError.alreadyExists(destination.path) }
-            throw error()
-        }
-        try checkpoint?(.published(destination))
-        // After publication no failure path deletes the delivered file. In particular, a
-        // disconnected volume during directory synchronization must not trigger a rollback.
-        guard fsync(parent) == 0 else {
-            throw ProjectStoreError.io("导出文件已发布并保留，但无法确认目标目录已同步：\(String(cString: strerror(errno)))", presentationCode: "project.failure.exportPublishedDirectorySyncUnconfirmed", arguments: DIssue.causeArguments(for: NSError(domain: NSPOSIXErrorDomain, code: Int(errno)), name: "cause"))
-        }
-    }
-
-    static func directoryNames(_ descriptor: Int32) throws -> [String] {
-        let duplicate = dup(descriptor)
-        guard duplicate >= 0 else { throw error() }
-        guard let directory = fdopendir(duplicate) else { Darwin.close(duplicate); throw error() }
-        defer { closedir(directory) }
-        var result: [String] = []
-        while true {
-            errno = 0
-            guard let entry = readdir(directory) else {
-                guard errno == 0 else { throw error() }
-                break
-            }
-            let name = withUnsafePointer(to: entry.pointee.d_name) { pointer in
-                pointer.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
-            }
-            if name != ".", name != ".." { result.append(name) }
-        }
-        return result
-    }
-
+extension ProjectFiles {
     static func createAudioDirectory(in root: Int32) throws -> (UUID, Int32) {
         var info = stat()
         if fstatat(root, "Audio", &info, AT_SYMLINK_NOFOLLOW) != 0 {
@@ -3305,10 +2991,10 @@ extension ProjectStore {
     private func readWorkflowState(for manifest: ProjectManifest) throws -> WorkflowStoredState {
         guard let pointer = manifest.workflowSnapshot else { return .init(archive: WorkflowArchive(revision: emptyWorkflowRevision)) }
         guard pointer.byteCount > 0, pointer.byteCount <= ProjectStorageBudget.workflowBytes,
-              PitchSourceIdentity.isDigest(pointer.sha256) else { throw DIssue("流程快照索引无效。", code: "project.failure.workflowSnapshotIndexInvalid") }
+              PitchSourceIdentity.isDigest(pointer.sha256) else { throw DIssue(code: "project.failure.workflowSnapshotIndexInvalid") }
         let diskBytes = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount)
         guard diskBytes.count == pointer.byteCount, DChecksum.sha256(diskBytes) == pointer.sha256 else {
-            throw DIssue("流程快照与已保存摘要不符；已停止写入，不覆盖原记录。", code: "project.failure.workflowSnapshotDigestMismatch")
+            throw DIssue(code: "project.failure.workflowSnapshotDigestMismatch")
         }
         if let cached = validatedWorkflowRead, cached.pointer == pointer,
            cached.diskBytes == diskBytes, cached.assets == manifest.assets {
@@ -3321,7 +3007,7 @@ extension ProjectStore {
         try ProjectStorageBudget.checkWorkflow(data)
         struct Header: Decodable { let version: Int }
         let decoder = JSONDecoder()
-        guard let header = try? decoder.decode(Header.self, from: data) else { throw DIssue("流程快照已损坏，原件已保留。", code: "project.failure.workflowSnapshotCorrupt") }
+        guard let header = try? decoder.decode(Header.self, from: data) else { throw DIssue(code: "project.failure.workflowSnapshotCorrupt") }
         guard WorkflowArchive.supportedVersions.contains(header.version) else {
             return .init(archive: nil, readOnlyReason: "流程格式 v\(header.version) 尚不支持；原始数据与连接已保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.version", readOnlyArguments: ["version": String(header.version)])
         }
@@ -3330,7 +3016,7 @@ extension ProjectStore {
         }
         var archive: WorkflowArchive
         do { archive = try decoder.decode(WorkflowArchive.self, from: data) }
-        catch { throw DIssue("流程数据无法解码；原始数据已保留。", code: "project.failure.workflowDataDecodeFailed") }
+        catch { throw DIssue(code: "project.failure.workflowDataDecodeFailed") }
         // Unknown properties must never disappear through Codable's default key ignoring.
         if try WorkflowArchiveInspection.containsUnknownFields(original: data, decoded: archive) {
             return .init(archive: nil, readOnlyReason: "流程包含未识别字段，原件完整保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.fields", readOnlyArguments: [:])
@@ -3561,7 +3247,7 @@ extension ProjectStore {
 
     private func workflowCandidate(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID?, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
         var archive = try editableWorkflow()
-        guard expectedRevision == nil || archive.revision == expectedRevision else { throw DIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave") }
+        guard expectedRevision == nil || archive.revision == expectedRevision else { throw DIssue(code: "project.failure.workflowChangedBeforeSave") }
         archive.graphs = graphs; archive.runs = runs
         if let tools, !tools.isEmpty || archive.tools != nil { archive.tools = tools }
         if let batchStages { archive.batchStages = batchStages }
@@ -3594,7 +3280,7 @@ extension ProjectStore {
               archive.assets.count <= ProjectStorageBudget.assets, Set(archive.graphs.map(\.id)).count == archive.graphs.count,
               Set(archive.runs.map(\.id)).count == archive.runs.count,
               Set(archive.assets.map { $0.reference.assetID }).count == archive.assets.count else {
-            throw DIssue("流程数量、版本或身份不合法；请另存项目或检查数据。", code: "project.failure.workflowCountVersionOrIdentityInvalid")
+            throw DIssue(code: "project.failure.workflowCountVersionOrIdentityInvalid")
         }
         try WorkflowArchiveInspection.validateStructure(archive)
     }
@@ -3672,13 +3358,16 @@ extension ProjectStore {
             guard ref.projectID == manifest.id, let format = WorkflowMediaFormat.descriptor(known[ref.assetID]?.mediaType ?? ""), ref.kind == format.kind,
                   PitchSourceIdentity.isDigest(ref.sha256), let asset = known[ref.assetID],
                   asset.mediaType == known[ref.assetID]?.mediaType else {
-                throw DIssue("流程资产身份或媒体类型不合法。", code: "project.failure.workflowAssetIdentityOrTypeInvalid")
+                throw DIssue(code: "project.failure.workflowAssetIdentityOrTypeInvalid")
             }
             // Imported video has no generation recipe. Recheck recorded output
             // contracts without requiring the original model installation.
-            if let metadata = asset.metadata.video, let request = record.request,
-               case .video(let video) = request.input {
-                try metadata.validate(matching: video)
+            if let metadata = asset.metadata.video, let request = record.request {
+                switch request.input {
+                case .video(let video): try metadata.validate(matching: video)
+                case .declared(let call): try metadata.validate(matching: DeclaredVideoFormat(call))
+                default: break
+                }
             }
             if let metadata = asset.metadata.audio, asset.relativePath.hasPrefix("WorkflowAssets/") {
                 var policy: AudioInspectionPolicy = asset.role == .original ? .workflowOriginal : .generated
@@ -3688,7 +3377,7 @@ extension ProjectStore {
                           metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
                           metadata.format.bitDepth == 32, metadata.format.floatingPoint,
                           metadata.format.frameCount == (try ProjectFiles.expectedWorkflowAudioFrames(audio, details: record.metadata)) else {
-                        throw DIssue("ACE保存记录与媒体规格不一致。", code: "project.failure.aceSavedMediaSpecificationsMismatch")
+                        throw DIssue(code: "project.failure.aceSavedMediaSpecificationsMismatch")
                     }
                     policy = .aceGenerated
                 }
@@ -3696,19 +3385,19 @@ extension ProjectStore {
             }
         }
         func validateRef(_ ref: WorkflowAssetReference) throws {
-            guard refs.contains(ref) else { throw DIssue("流程引用不属于本项目的已发布版本。", code: "project.failure.workflowReferenceNotPublishedInProject") }
+            guard refs.contains(ref) else { throw DIssue(code: "project.failure.workflowReferenceNotPublishedInProject") }
         }
         func validateValue(_ value: WorkflowValue) throws {
             switch value {
             case .asset(let ref): try validateRef(ref)
             case .collection(let items):
-                guard items.count <= 8, Set(items.map(\.id)).count == items.count else { throw DIssue("候选集合身份或数量无效。", code: "project.failure.candidateCollectionIdentityOrCountInvalid") }
+                guard items.count <= 8, Set(items.map(\.id)).count == items.count else { throw DIssue(code: "project.failure.candidateCollectionIdentityOrCountInvalid") }
                 for item in items { if let ref = item.asset { try validateRef(ref) } }
             case .data(let datum):
                 try datum.validate()
                 for ref in datum.assetReferences { try validateRef(ref) }
             case .receipt(let receipt):
-                guard receipt.names.count == receipt.hashes.count else { throw DIssue("导出回执无效。", code: "project.failure.exportReceiptInvalid") }
+                guard receipt.names.count == receipt.hashes.count else { throw DIssue(code: "project.failure.exportReceiptInvalid") }
             }
         }
         for record in archive.assets { for parent in record.parents { try validateRef(parent) } }
@@ -3745,7 +3434,7 @@ extension ProjectStore {
         try WorkflowArchiveInspection.validateScopeHistory(archive.runs, tools: archive.tools ?? [])
         for run in archive.runs {
             guard run.graph.nodes.contains(where: { $0.id == run.targetNodeID }),
-                  Set(run.steps.map(\.id)).count == run.steps.count else { throw DIssue("流程运行快照无效。", code: "project.failure.workflowRunSnapshotInvalid") }
+                  Set(run.steps.map(\.id)).count == run.steps.count else { throw DIssue(code: "project.failure.workflowRunSnapshotInvalid") }
             // validateScopeHistory above validates each run and its source once
             // against this exact archive; assets and publication checks stay below.
             if let checkpoint = run.planCheckpoint {
@@ -3754,11 +3443,11 @@ extension ProjectStore {
             }
             for step in run.steps {
                 if run.planCheckpoint == nil {
-                    guard run.graph.nodes.contains(step.node) else { throw DIssue("步骤不属于运行快照。", code: "project.failure.stepOutsideRunSnapshot") }
+                    guard run.graph.nodes.contains(step.node) else { throw DIssue(code: "project.failure.stepOutsideRunSnapshot") }
                 }
                 for v in Array(step.inputs.values) + Array(step.outputs.values) { try validateValue(v) }
                 if let decision = step.decision {
-                    guard decision.waitingStepID == step.id else { throw DIssue("人工决定不属于此等待点。", code: "project.failure.humanDecisionWaitingPointMismatch") }
+                    guard decision.waitingStepID == step.id else { throw DIssue(code: "project.failure.humanDecisionWaitingPointMismatch") }
                     if let ref = decision.output { try validateRef(ref) }
                     if let value = decision.typedOutput { try validateValue(value) }
                 }
@@ -3777,7 +3466,7 @@ extension ProjectStore {
                                                         assets: archive.assets.count)
         guard reserve >= 0, reserve <= limit, data.count <= limit - reserve,
               ProjectStorageBudget.boundedStructure(data, originalLimit: ProjectStorageBudget.originalProjectBytes) else {
-            throw DIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit")
+            throw DIssue(code: "project.failure.workflowSnapshotSizeLimit")
         }
         return data
     }
@@ -4164,7 +3853,7 @@ extension ProjectStore {
         if let record = archive.assets.first(where: { $0.reference.assetID == assetID }),
            let asset = manifest.assets.first(where: { $0.id == assetID }) {
             guard record.reference.sha256 == hash, asset.mediaType == mediaType,
-                  record.operationID == operationID, asset.role == (operationID == "d.asset.import" ? .original : .result) else { throw DIssue("资产身份重复且内容不符。", code: "project.failure.duplicateAssetIdentityContentMismatch") }
+                  record.operationID == operationID, asset.role == (operationID == "d.asset.import" ? .original : .result) else { throw DIssue(code: "project.failure.duplicateAssetIdentityContentMismatch") }
             _ = try workflowData(record.reference)
             return .init(record: record, asset: asset)
         }
@@ -4175,9 +3864,9 @@ extension ProjectStore {
         } ?? name
         guard !manifest.assets.contains(where: { $0.id == assetID }), !name.isEmpty,
               let format = WorkflowMediaFormat.descriptor(mediaType),
-              data.count <= format.maximumBytes else { throw DIssue("发布内容类型、大小或身份不合法。", code: "project.failure.publishedContentInvalid") }
+              data.count <= format.maximumBytes else { throw DIssue(code: "project.failure.publishedContentInvalid") }
         if mediaType == "text/plain" || mediaType == "text/markdown" {
-            guard data.count <= 1_048_576, String(data: data, encoding: .utf8) != nil else { throw DIssue("文字必须为不超过 1 MiB 的 UTF-8。", code: "project.failure.textEncodingOrSizeInvalid") }
+            guard data.count <= 1_048_576, String(data: data, encoding: .utf8) != nil else { throw DIssue(code: "project.failure.textEncodingOrSizeInvalid") }
         } else if mediaType == WorkflowTextResponseFile.mediaType {
             _ = try WorkflowTextResponseFile.decodeContent(data)
         } else if format.kind == .document {
@@ -4192,7 +3881,7 @@ extension ProjectStore {
             }
             guard metadata.width == nil || metadata.width == inspected.width,
                   metadata.height == nil || metadata.height == inspected.height else {
-                throw DIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch")
+                throw DIssue(code: "project.failure.imageDeclarationOrDecodeMismatch")
             }
             metadata.width = inspected.width
             metadata.height = inspected.height
@@ -4220,7 +3909,7 @@ extension ProjectStore {
                       kCGImageSourceShouldCacheImmediately: true,
                   ] as CFDictionary),
                   let pixels = thumbnail.dataProvider?.data, CFDataGetLength(pixels) > 0,
-                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw DIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch") }
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw DIssue(code: "project.failure.imageDeclarationOrDecodeMismatch") }
         }
         if format.kind == .audio {
             let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes,
@@ -4230,7 +3919,7 @@ extension ProjectStore {
             let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (isACE ? .aceGenerated : .generated))
             guard inspection.contentSHA256 == hash,
                   ProjectFiles.audioMediaType(inspection.format.container) == mediaType else {
-                throw DIssue("音频内容或容器与冻结输入不一致。", code: "project.failure.audioFrozenInputMismatch")
+                throw DIssue(code: "project.failure.audioFrozenInputMismatch")
             }
             let origin: AudioOrigin
             if original { origin = .importedFile }
@@ -4241,7 +3930,7 @@ extension ProjectStore {
                       inspection.format.channelCount == 2, inspection.format.floatingPoint,
                       inspection.format.bitDepth == 32,
                       inspection.format.frameCount == (try ProjectFiles.expectedWorkflowAudioFrames(audio, details: details)) else {
-                    throw DIssue("音频产物不符合实际请求的采样率、声道或时长。", code: "project.failure.audioOutputSpecificationsMismatch")
+                    throw DIssue(code: "project.failure.audioOutputSpecificationsMismatch")
                 }
                 origin = .modelGenerated
             } else if let request, case .declared(let call) = request.input {
@@ -4251,13 +3940,13 @@ extension ProjectStore {
             metadata = .init(audio: .init(format: inspection.format, contentSHA256: hash, origin: copiedAudioOrigin ?? origin))
         } else if format.kind == .video {
             guard let verifiedVideo, verifiedVideo.contentSHA256 == hash,
-                  verifiedVideo.byteCount == data.count else { throw DIssue("视频必须先经过完整媒体检查。", code: "project.failure.videoMediaInspectionRequired") }
+                  verifiedVideo.byteCount == data.count else { throw DIssue(code: "project.failure.videoMediaInspectionRequired") }
             metadata = .init(width: verifiedVideo.width, height: verifiedVideo.height, video: verifiedVideo)
         } else if [.notes, .chords, .tempo, .pitch].contains(format.kind) {
             let embeddedParents = try WorkflowMediaFormat.validateStructure(data, mediaType: mediaType)
             if mediaType == PitchAnalysisResult.mediaType {
                 let result = try PitchResultFile.decode(data)
-                guard let request, let pitch = request.input.pitchSource else { throw DIssue("音高产物缺少冻结的识别请求。", code: "project.failure.pitchRecognitionRequestMissing") }
+                guard let request, let pitch = request.input.pitchSource else { throw DIssue(code: "project.failure.pitchRecognitionRequestMissing") }
                 try Self.validatePitchResult(result, request: pitch, runID: request.id)
                 guard let parent = parents.first(where: { $0.kind == .audio && $0.assetID == result.source.assetID && $0.sha256 == result.source.contentSHA256 }),
                       let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }) ??
@@ -4265,10 +3954,10 @@ extension ProjectStore {
                       let audio = sourceAsset.metadata.audio,
                       audio.contentSHA256 == result.source.contentSHA256,
                       audio.format.sampleRate == result.source.sampleRate,
-                      audio.format.frameCount == result.source.frameCount else { throw DIssue("音高来源不属于已发布的原声版本。", code: "project.failure.pitchSourceNotPublishedOriginal") }
+                      audio.format.frameCount == result.source.frameCount else { throw DIssue(code: "project.failure.pitchSourceNotPublishedOriginal") }
                 // Staged dependencies are verified together after the last suspension.
             }
-            guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw DIssue("结构数据来源必须保留在资产来源关系中。", code: "project.failure.structuredDataSourceRelationshipRequired") }
+            guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw DIssue(code: "project.failure.structuredDataSourceRelationshipRequired") }
             metadata = .init()
         }
         for parent in parents where stagedCollection?.assets.contains(where: { $0.record.reference == parent }) != true {
@@ -4301,7 +3990,7 @@ extension ProjectStore {
     private func stageWorkflowMedia(_ data: Data, assetID: UUID, suffix: String, limit: Int,
                                     collection: CollectionStaging? = nil) throws -> URL {
         try checkLocation()
-        guard data.count <= limit else { throw DIssue("媒体超过此格式的读取预算。", code: "project.failure.mediaReadBudgetExceeded") }
+        guard data.count <= limit else { throw DIssue(code: "project.failure.mediaReadBudgetExceeded") }
         let folder = try ProjectFiles.openOrCreateDirectory("WorkflowAssets", in: rootFD)
         defer { Darwin.close(folder) }
         let directory = try ProjectFiles.openOrCreateDirectory(assetID.uuidString, in: folder)
@@ -4310,7 +3999,7 @@ extension ProjectStore {
         var info = stat()
         if fstatat(directory, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 {
             guard try ProjectFiles.read(relative: filename, in: directory, limit: limit) == data else {
-                throw DIssue("已有未登记资产内容不同，保留原件并停止。", code: "project.failure.existingUnregisteredAssetContentMismatch")
+                throw DIssue(code: "project.failure.existingUnregisteredAssetContentMismatch")
             }
         } else {
             guard errno == ENOENT else { throw ProjectFiles.error() }
@@ -4364,7 +4053,7 @@ extension ProjectStore {
         try checkLocation()
         guard inspected.contentSHA256 == DChecksum.sha256(data) else { throw ProjectStoreError.externalModification }
         if let request {
-            guard case .video(let actual) = request.input, actual == expected else { throw DIssue("视频请求与检查期望不一致。", code: "project.failure.videoRequestInspectionMismatch") }
+            guard case .video(let actual) = request.input, actual == expected else { throw DIssue(code: "project.failure.videoRequestInspectionMismatch") }
         }
         return try publishWorkflowAsset(data: data, mediaType: "video/mp4", metadata: .init(), name: name,
             parents: parents, operationID: operationID, stepID: stepID, request: request, details: details,
@@ -4381,14 +4070,14 @@ extension ProjectStore {
     private func workflowVersionAsset(_ ref: WorkflowAssetReference) throws -> ProjectAsset {
         let archive = try editableWorkflow()
         guard ref.projectID == manifest.id, archive.assets.contains(where: { $0.reference == ref }),
-              let asset = manifest.assets.first(where: { $0.id == ref.assetID }) else { throw DIssue("资产版本不属于当前项目。", code: "project.failure.assetVersionOutsideCurrentProject") }
-        guard WorkflowMediaFormat.descriptor(asset.mediaType)?.kind == ref.kind else { throw DIssue("媒体类型不匹配。", code: "project.failure.mediaTypeMismatch") }
+              let asset = manifest.assets.first(where: { $0.id == ref.assetID }) else { throw DIssue(code: "project.failure.assetVersionOutsideCurrentProject") }
+        guard WorkflowMediaFormat.descriptor(asset.mediaType)?.kind == ref.kind else { throw DIssue(code: "project.failure.mediaTypeMismatch") }
         return asset
     }
 
     private func verifyWorkflowDigest(_ data: Data, reference: WorkflowAssetReference) throws {
         guard DChecksum.sha256(data) == reference.sha256 else {
-            throw DIssue("原始资产已改变；停止执行，未重新绑定新内容。", code: "project.failure.originalAssetChanged")
+            throw DIssue(code: "project.failure.originalAssetChanged")
         }
     }
 
@@ -4397,27 +4086,27 @@ extension ProjectStore {
         try Task.checkCancellation()
         try checkLocation(); try verifyUnchangedManifest()
         let snapshot = try assetMetadataSnapshot(id: id, reference: reference)
-        guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw DIssue("此素材格式尚不支持只读查看。", code: "project.failure.assetReadOnlyPreviewUnsupported") }
+        guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw DIssue(code: "project.failure.assetReadOnlyPreviewUnsupported") }
         let bytes = try readAssetData(snapshot.asset, limit: format.maximumBytes, cancellable: true)
         try Task.checkCancellation()
         let digest = DChecksum.sha256(bytes)
         let expected = reference?.sha256 ?? snapshot.record?.reference.sha256 ?? snapshot.asset.metadata.imageContentSHA256
             ?? snapshot.asset.metadata.audio?.contentSHA256 ?? snapshot.asset.metadata.video?.contentSHA256 ?? snapshot.asset.metadata.pitch?.contentSHA256
-        guard expected == nil || expected == digest else { throw DIssue("素材内容与固定版本不符；未登记或替换内容。", code: "project.failure.assetFixedVersionMismatch") }
+        guard expected == nil || expected == digest else { throw DIssue(code: "project.failure.assetFixedVersionMismatch") }
         try Task.checkCancellation()
         return .init(token: .init(snapshot: snapshot, sha256: digest, kind: format.kind), metadata: snapshot, data: bytes)
     }
 
     public func readOnlyAsset(_ token: ProjectReadOnlyAsset) throws -> ProjectReadOnlyContent {
-        guard token.projectID == manifest.id, token.instanceID == manifest.effectiveInstanceID else { throw DIssue("只读素材所属实例已改变。", code: "project.failure.readOnlyAssetInstanceChanged") }
+        guard token.projectID == manifest.id, token.instanceID == manifest.effectiveInstanceID else { throw DIssue(code: "project.failure.readOnlyAssetInstanceChanged") }
         let result = try readOnlyAsset(id: token.assetID, reference: token.registeredReference)
-        guard result.token == token else { throw DIssue("只读素材版本已改变；没有改用最新文件。", code: "project.failure.readOnlyAssetVersionChanged") }
+        guard result.token == token else { throw DIssue(code: "project.failure.readOnlyAssetVersionChanged") }
         return result
     }
 
     public func readOnlyAudioPolicy(_ token: ProjectReadOnlyAsset) throws -> AudioInspectionPolicy {
         let content = try readOnlyAsset(token)
-        guard token.kind == .audio else { throw DIssue("不是音频素材。", code: "project.failure.audioAssetRequired") }
+        guard token.kind == .audio else { throw DIssue(code: "project.failure.audioAssetRequired") }
         return try audioInspectionPolicy(for: content.metadata.asset)
     }
 
@@ -4436,12 +4125,12 @@ extension ProjectStore {
     }
 
     public func workflowText(_ reference: WorkflowAssetReference) throws -> String {
-        guard reference.kind == .text else { throw DIssue("需要文字资产。", code: "project.failure.textAssetRequired") }
+        guard reference.kind == .text else { throw DIssue(code: "project.failure.textAssetRequired") }
         let bytes = try workflowData(reference)
         if manifest.assets.first(where: { $0.id == reference.assetID })?.mediaType == WorkflowTextResponseFile.mediaType {
             return try WorkflowTextResponseFile.decodeContent(bytes).rawText
         }
-        guard let text = String(data: bytes, encoding: .utf8) else { throw DIssue("文字不是完整 UTF-8。", code: "project.failure.textUTF8Incomplete") }
+        guard let text = String(data: bytes, encoding: .utf8) else { throw DIssue(code: "project.failure.textUTF8Incomplete") }
         return text
     }
 
@@ -4486,22 +4175,22 @@ extension ProjectStore {
         var archive = try editableWorkflow()
         var active = Set<UUID>()
         func pin(_ assetID: UUID) throws -> WorkflowAssetReference {
-            guard active.count < 128, !active.contains(assetID) else { throw DIssue("既有素材的来源循环或过深。", code: "project.failure.existingAssetSourceCycleOrDepthExceeded") }
+            guard active.count < 128, !active.contains(assetID) else { throw DIssue(code: "project.failure.existingAssetSourceCycleOrDepthExceeded") }
             if let record = archive.assets.first(where: { $0.reference.assetID == assetID }) {
                 if let asset = manifest.assets.first(where: { $0.id == assetID }) {
-                    guard let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue("素材格式不支持。", code: "project.failure.assetFormatUnsupported") }
+                    guard let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue(code: "project.failure.assetFormatUnsupported") }
                     let bytes = try readAssetData(asset, limit: format.maximumBytes)
-                    guard (assetID != id || expected == nil || (expected?.sha256 == DChecksum.sha256(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), DChecksum.sha256(bytes) == record.reference.sha256 else { throw DIssue("已发布素材改变，拒绝重新绑定。", code: "project.failure.publishedAssetChangedRebindingRefused") }
-                } else { throw DIssue("素材不存在。", code: "project.failure.assetMissing") }
+                    guard (assetID != id || expected == nil || (expected?.sha256 == DChecksum.sha256(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), DChecksum.sha256(bytes) == record.reference.sha256 else { throw DIssue(code: "project.failure.publishedAssetChangedRebindingRefused") }
+                } else { throw DIssue(code: "project.failure.assetMissing") }
                 return record.reference
             }
             guard let asset = manifest.assets.first(where: { $0.id == assetID }),
-                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue("此素材不属于当前已适配的格式。", code: "project.failure.assetFormatNotAdapted") }
+                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue(code: "project.failure.assetFormatNotAdapted") }
             let data = try readAssetData(asset, limit: format.maximumBytes)
             let digest = DChecksum.sha256(data)
             guard assetID != id || expected == nil || (expected?.sha256 == digest && expected?.registeredReference == nil) else { throw DIssue("Dragged original bytes changed before registration.", code: "project.failure.draggedOriginalBytesChangedBeforeRegistration") }
             if let expected = asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ?? asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256, expected != digest {
-                throw DIssue("已登记原件的摘要改变；未将新内容冒充原件。", code: "project.failure.registeredOriginalDigestChanged")
+                throw DIssue(code: "project.failure.registeredOriginalDigestChanged")
             }
             let ref = WorkflowAssetReference(projectID: manifest.id, assetID: assetID,
                 kind: format.kind, sha256: digest)
@@ -4641,7 +4330,7 @@ extension ProjectStore {
             _ = try DocumentTextExtractor.validatePlainText(data)
             return try publish("text/plain")
         }
-        throw DIssue("请选择当前支持的UTF-8文字/代码/CSV、PDF、DOCX、PNG、JPEG、PCM WAV/CAF或音乐结构文件。", code: "project.failure.supportedAssetFileRequired")
+        throw DIssue(code: "project.failure.supportedAssetFileRequired")
     }
 }
 
@@ -4649,7 +4338,7 @@ extension ProjectStore {
     public func readWorkflowBackendImage(_ artifact: ArtifactReference, runID: UUID) throws -> Data {
         try checkLocation()
         // Same backend-owned output convention used by ProjectJob. Never follow an arbitrary backend URL.
-        guard artifact.mediaType == "image/png" else { throw DIssue("后端媒体类型无效。", code: "project.failure.backendMediaTypeInvalid") }
+        guard artifact.mediaType == "image/png" else { throw DIssue(code: "project.failure.backendMediaTypeInvalid") }
         let relative = try ProjectFiles.relativeArtifact(artifact.url, root: rootURL, jobID: runID)
         return try ProjectFiles.read(relative: relative, in: rootFD, limit: 64 * 1_024 * 1_024)
     }
@@ -4677,23 +4366,23 @@ extension ProjectStore {
         let relative: String, limit: Int
         switch request.input {
         case .audio:
-            guard artifact.mediaType == "audio/wav" else { throw DIssue("音频后端输出格式不符。", code: "project.failure.audioBackendOutputFormatMismatch") }
+            guard artifact.mediaType == "audio/wav" else { throw DIssue(code: "project.failure.audioBackendOutputFormatMismatch") }
             relative = try ProjectFiles.relativeAudioArtifact(artifact.url, root: rootURL, jobID: request.id)
             limit = AudioLimits.maximumGeneratedBytes
         case .video:
-            guard artifact.mediaType == "video/mp4" else { throw DIssue("视频后端输出格式不符。", code: "project.failure.videoBackendOutputFormatMismatch") }
+            guard artifact.mediaType == "video/mp4" else { throw DIssue(code: "project.failure.videoBackendOutputFormatMismatch") }
             relative = try ProjectFiles.relativeVideoArtifact(artifact.url, root: rootURL, jobID: request.id)
             limit = WorkflowMediaFormat.descriptor("video/mp4")!.maximumBytes
         case .pitch(let pitch):
             guard artifact.mediaType == PitchAnalysisResult.mediaType,
                   artifact.url.standardizedFileURL == rootURL.appendingPathComponent("Tasks/\(request.id.uuidString)/pitch.json").standardizedFileURL else {
-                throw DIssue("音高后端输出位置不符。", code: "project.failure.pitchBackendOutputLocationMismatch")
+                throw DIssue(code: "project.failure.pitchBackendOutputLocationMismatch")
             }
             relative = "Tasks/\(request.id.uuidString)/pitch.json"; limit = PitchAnalysisResult.maximumJSONBytes
             let data = try ProjectFiles.read(relative: relative, in: rootFD, limit: limit)
             try Self.validatePitchResult(PitchResultFile.decode(data), request: pitch, runID: request.id)
             return data
-        default: throw DIssue("此入口只读取音频、视频或音高的任务输出。", code: "project.failure.taskOutputMediaTypeUnsupported")
+        default: throw DIssue(code: "project.failure.taskOutputMediaTypeUnsupported")
         }
         return try ProjectFiles.read(relative: relative, in: rootFD, limit: limit)
     }
@@ -4705,7 +4394,7 @@ extension ProjectStore {
         let archive = try editableWorkflow()
         guard !refs.isEmpty, refs.count <= 8, !name.isEmpty, name.utf8.count <= 128,
               !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0") else {
-            throw DIssue("导出名称必须是单个安全文件名。", code: "project.failure.exportFilenameInvalid")
+            throw DIssue(code: "project.failure.exportFilenameInvalid")
         }
         struct Recipe: Codable {
             struct Item: Codable {
@@ -4718,7 +4407,7 @@ extension ProjectStore {
         }
         func item(_ ref: WorkflowAssetReference, filename: String?) throws -> Recipe.Item {
             guard let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
-                  let record = archive.assets.first(where: { $0.reference == ref }) else { throw DIssue("来源资产缺失。", code: "project.failure.sourceAssetMissing") }
+                  let record = archive.assets.first(where: { $0.reference == ref }) else { throw DIssue(code: "project.failure.sourceAssetMissing") }
             // Reference-image requests contain a private normalized-pixel URL; portable recipe retains only source IDs.
             let input: InferenceInput?
             var seed: String?
@@ -4744,7 +4433,7 @@ extension ProjectStore {
         var files: [(String, Data)] = []; var recipeItems: [Recipe.Item] = []; var provenance: [Recipe.Item] = []
         var visited = Set<WorkflowAssetReference>(), active = Set<WorkflowAssetReference>()
         func collect(_ ref: WorkflowAssetReference, depth: Int) throws {
-            guard depth <= 128, visited.count < 4096, !active.contains(ref) else { throw DIssue("来源链循环或超出导出预算。", code: "project.failure.sourceChainCycleOrExportBudgetExceeded") }
+            guard depth <= 128, visited.count < 4096, !active.contains(ref) else { throw DIssue(code: "project.failure.sourceChainCycleOrExportBudgetExceeded") }
             if visited.contains(ref) { return }
             active.insert(ref)
             let record = try item(ref, filename: nil)
@@ -4763,7 +4452,7 @@ extension ProjectStore {
                 try collect(ref, depth: 0)
                 continue
             }
-            guard let ext = WorkflowMediaFormat.descriptor(record.mediaType)?.suffix else { throw DIssue("导出资产类型无效。", code: "project.failure.exportAssetTypeInvalid") }
+            guard let ext = WorkflowMediaFormat.descriptor(record.mediaType)?.suffix else { throw DIssue(code: "project.failure.exportAssetTypeInvalid") }
             let file = "\(i + 1).\(ext)"; files.append((file, data)); recipeItems.append(try item(ref, filename: file))
             try collect(ref, depth: 0)
         }
@@ -4795,7 +4484,7 @@ extension ProjectStore {
     /// Explicit value export uses the same non-overwriting atomic package publication as media.
     public func exportWorkflowDatum(_ value: WorkflowDatum, format: String, name: String, exportID: UUID, directory: URL, verifyOnly: Bool = false, expectedDirectory: String? = nil) throws -> WorkflowExportReceipt {
         try checkLocation(); try value.validate()
-        guard ["auto", "json", "midi"].contains(format) else { throw DIssue("导出格式不支持。", code: "project.failure.exportFormatUnsupported") }
+        guard ["auto", "json", "midi"].contains(format) else { throw DIssue(code: "project.failure.exportFormatUnsupported") }
         for reference in value.assetReferences { _ = try workflowData(reference) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let bytes: Data, suffix: String
@@ -4803,7 +4492,7 @@ extension ProjectStore {
             bytes = try WorkflowMusicPrograms.midi(sequence: WorkflowNoteSequence(datum: value)); suffix = "mid"
         } else if format == "auto", case .text(let text) = value { bytes = Data(text.utf8); suffix = "txt" }
         else { try WorkflowValueExportBudget.validate(value); bytes = try encoder.encode(value); suffix = "json" }
-        guard bytes.count <= 16 * 1_024 * 1_024 else { throw DIssue("结构化导出超过16 MiB预算。", code: "project.failure.structuredExportSizeLimit") }
+        guard bytes.count <= 16 * 1_024 * 1_024 else { throw DIssue(code: "project.failure.structuredExportSizeLimit") }
         struct ValueRecipe: Codable { let format: String; let version: Int; let exportID: UUID; let parents: [WorkflowAssetReference]; let encoding: String }
         let recipe = try encoder.encode(ValueRecipe(format: "d.workflow.value-export", version: 1, exportID: exportID,
             parents: value.assetReferences, encoding: suffix == "json" ? "D typed datum v1; preserves units and schema" : suffix))
@@ -4813,7 +4502,7 @@ extension ProjectStore {
     private func publishWorkflowExport(files: [(String, Data)], name: String, exportID: UUID, directory: URL, verifyOnly: Bool = false, expectedDirectory: String? = nil) throws -> WorkflowExportReceipt {
         guard !name.isEmpty, name.utf8.count <= 128, !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0"),
               !files.isEmpty, files.count <= 10, Set(files.map(\.0)).count == files.count,
-              files.allSatisfy({ !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("\\") && !$0.0.contains("..") && !$0.0.contains("\0") && $0.0 != "receipt.json" }) else { throw DIssue("导出名称或内容清单无效。", code: "project.failure.exportNameOrManifestInvalid") }
+              files.allSatisfy({ !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("\\") && !$0.0.contains("..") && !$0.0.contains("\0") && $0.0 != "receipt.json" }) else { throw DIssue(code: "project.failure.exportNameOrManifestInvalid") }
         let parent = try ProjectFiles.openDirectory(directory); defer { Darwin.close(parent) }
         if let expectedDirectory, try WorkflowDirectoryIdentity.read(directory, descriptor: parent) != expectedDirectory {
             throw ProjectStoreError.externalModification
@@ -4839,7 +4528,7 @@ extension ProjectStore {
             }
             for (filename, data) in files {
                 guard try ProjectFiles.read(relative: filename, in: existing, limit: data.count) == data else {
-                    throw DIssue("同名导出包内容改变，未覆盖。", code: "project.failure.existingExportPackageChanged")
+                    throw DIssue(code: "project.failure.existingExportPackageChanged")
                 }
             }
             guard fsync(parent) == 0 else {
@@ -4865,13 +4554,13 @@ extension ProjectStore {
         let staging = try ProjectFiles.openDirectory(temporary); defer { Darwin.close(staging) }
         var stagingInfo = stat(), targetInfo = stat()
         guard fstat(staging, &stagingInfo) == 0, fstat(parent, &targetInfo) == 0,
-              stagingInfo.st_dev == targetInfo.st_dev else { throw DIssue("导出暂存位置不在目标卷；未发布。", code: "project.failure.exportStagingVolumeMismatch") }
+              stagingInfo.st_dev == targetInfo.st_dev else { throw DIssue(code: "project.failure.exportStagingVolumeMismatch") }
         let content = try ProjectFiles.openOrCreateDirectory("content", in: staging); defer { Darwin.close(content) }
         for (filename, data) in files + [("receipt.json", receiptData)] {
             try ProjectFiles.publish(in: content, name: filename, replacing: false) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
             }
-            guard try ProjectFiles.read(relative: filename, in: content, limit: data.count) == data else { throw DIssue("导出回读不一致，未发布。", code: "project.failure.exportReadbackMismatch") }
+            guard try ProjectFiles.read(relative: filename, in: content, limit: data.count) == data else { throw DIssue(code: "project.failure.exportReadbackMismatch") }
         }
         guard fsync(content) == 0 else { throw ProjectFiles.error() }
         try Task.checkCancellation()
@@ -4886,7 +4575,7 @@ extension ProjectStore {
             if errno == EEXIST { throw ProjectStoreError.alreadyExists(packageName) }
             throw ProjectFiles.error()
         }
-        guard fsync(parent) == 0 else { throw DIssue("导出包已发布，但目录同步失败；请保留并检查，重试不会覆盖。", code: "project.failure.exportPublishedDirectorySyncFailed") }
+        guard fsync(parent) == 0 else { throw DIssue(code: "project.failure.exportPublishedDirectorySyncFailed") }
         // Remove only our now-empty OS-created staging directory. A failed partial package is deliberately retained.
         if let owner = try? ProjectFiles.openDirectory(temporary.deletingLastPathComponent()) {
             _ = unlinkat(owner, temporary.lastPathComponent, AT_REMOVEDIR); Darwin.close(owner)
@@ -5121,7 +4810,7 @@ extension ProjectStore {
                                       reserve: Int = 0, previous: ChatLedger? = nil,
                                       inline: Bool = false) throws -> ChatLedger {
         guard baseRevision < UInt64.max else {
-            throw DIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit")
+            throw DIssue(code: "chat.error.chatRevisionLimit")
         }
         var value = state; value.revision = baseRevision + 1
         let ledger = try ChatLedger.make(value, previous: previous, inline: inline)
@@ -5285,7 +4974,7 @@ extension ProjectStore {
             try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
         }
         if data != reencoded, try normalized(data) != normalized(reencoded) {
-            throw DIssue("快速记录含有不能安全保存的扩展或数值，原件未改。", code: "project.failure.quickRecordUnsafeExtensionsOrValues")
+            throw DIssue(code: "project.failure.quickRecordUnsafeExtensionsOrValues")
         }
         try state.validate(); return (state, data)
     }
@@ -5538,7 +5227,7 @@ extension ProjectStore {
         func copy(_ ref: WorkflowAssetReference, into store: isolated ProjectStore, staging: CollectionStaging?) async throws -> WorkflowAssetReference {
             try Task.checkCancellation()
             if let existing = visited[ref] { return existing }
-            guard visited.count + active.count < 128, active.insert(ref).inserted else { throw DIssue("素材来源循环或超过一次复制的安全范围。", code: "project.failure.assetSourceCopyScopeExceeded") }
+            guard visited.count + active.count < 128, active.insert(ref).inserted else { throw DIssue(code: "project.failure.assetSourceCopyScopeExceeded") }
             defer { active.remove(ref) }
             let snapshot = try await source.workflowCopySnapshot(ref)
             if forChat, snapshot.asset.mediaType == WorkflowTextResponseFile.mediaType ||
@@ -5553,7 +5242,7 @@ extension ProjectStore {
                 }
                 guard existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
-                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw DIssue("目标已有不同来源的同身份素材；未覆盖。", code: "project.failure.destinationAssetOriginConflict") }
+                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw DIssue(code: "project.failure.destinationAssetOriginConflict") }
                 _ = try store.workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             var parents: [WorkflowAssetReference] = []
@@ -5562,11 +5251,11 @@ extension ProjectStore {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             if ref.kind == .notes {
                 var value = try WorkflowNoteSequence(datum: JSONDecoder().decode(WorkflowDatum.self, from: data))
-                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw DIssue("音符来源缺少已复制父项。", code: "project.failure.noteSourceCopiedParentMissing") }; return mapped }
+                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw DIssue(code: "project.failure.noteSourceCopiedParentMissing") }; return mapped }
                 data = try encoder.encode(value.datum())
             } else if ref.kind == .chords {
                 var value = try WorkflowChordTrack(datum: JSONDecoder().decode(WorkflowDatum.self, from: data))
-                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw DIssue("和弦来源缺少已复制父项。", code: "project.failure.chordSourceCopiedParentMissing") }; return mapped }
+                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw DIssue(code: "project.failure.chordSourceCopiedParentMissing") }; return mapped }
                 data = try encoder.encode(value.datum())
             }
             var details = snapshot.record.metadata
@@ -5591,18 +5280,14 @@ extension ProjectStore {
             if ref.kind == .video {
                 let staged = try store.stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024,
                                                     collection: staging)
-                if let request = snapshot.record.request, case .video(let video) = request.input {
-                    verifiedVideo = try await VideoMediaInspector.inspect(at: staged, expected: video)
-                } else {
-                    verifiedVideo = try await VideoMediaInspector.inspectImported(at: staged)
-                }
+                verifiedVideo = try await VideoMediaInspector.inspectCopy(at: staged, request: snapshot.record.request)
             }
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.
             if let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 guard target == nil, existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
-                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw DIssue("复制期间目标身份已有不同来源，未替换。", code: "project.failure.copyDestinationIdentityOriginChanged") }
+                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw DIssue(code: "project.failure.copyDestinationIdentityOriginChanged") }
                 _ = try store.workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             try Task.checkCancellation()
@@ -5742,7 +5427,7 @@ extension ProjectStore {
     /// mutable external inputs are snapshotted now. No caches or device bookmarks are portable.
     public func backupPlan(modelDependencies: [ProjectBackupModelDependency] = [],
                            modelFiles: [ProjectBackupInput] = []) throws -> ProjectBackupPlan {
-        guard !isTemporaryChatStorage else { throw DIssue("临时会话不进入常规备份；请显式保存需要的成果。", code: "project.failure.temporarySessionBackupRequiresExplicitSave") }
+        guard !isTemporaryChatStorage else { throw DIssue(code: "project.failure.temporarySessionBackupRequiresExplicitSave") }
         try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         var portable = manifest
         var inputs = [ProjectBackupInput](), missing = [String]()
@@ -6036,7 +5721,7 @@ extension ProjectStore {
     func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?,
                                allowDetached: Bool = false,
                                pendingAnswer: WorkflowServices.PendingChatPublication? = nil) throws -> ProjectBackupPlan {
-        guard !isTemporaryChatStorage else { throw DIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
+        guard !isTemporaryChatStorage else { throw DIssue(code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try Task.checkCancellation()
         let captured = try readChatState()
         guard chatWriteBaselineInitialized else { throw ProjectStoreError.externalModification }
@@ -6125,7 +5810,7 @@ extension ProjectStore {
             chatData = try encoder.encode(portableChat)
         }
         guard archiveData.count <= ProjectStorageBudget.workflowBytes else {
-            throw DIssue("会话包超出既有存储预算；原会话未改变。", code: "project.failure.sessionPackageStorageBudgetExceeded")
+            throw DIssue(code: "project.failure.sessionPackageStorageBudgetExceeded")
         }
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: archiveData.count,
             sha256: AssetLocationFiles.hash(archiveData))
@@ -6206,7 +5891,7 @@ extension ProjectStore {
             func inspect(_ graph: WorkflowGraph, root: WorkflowGraph, tool: WorkflowToolDefinition? = nil,
                          rootNodeID: UUID? = nil, path: [String] = [], displayPath: [AssetKnownUse.PathPart] = [], depth: Int = 0, history: Bool = false) throws {
                 try Task.checkCancellation()
-                guard depth <= 16 else { throw DIssue("素材使用位置超过嵌套深度上限。", code: "project.failure.assetUsageNestingLimit") }
+                guard depth <= 16 else { throw DIssue(code: "project.failure.assetUsageNestingLimit") }
                 for node in graph.nodes {
                     let nodePath = path + ["流程 \(graph.name) (\(graph.id))", "节点 \(node.title) (\(node.id))"]
                     let visiblePath = displayPath + [.graph(graph.name, graph.id), .node(node.title, node.id)]

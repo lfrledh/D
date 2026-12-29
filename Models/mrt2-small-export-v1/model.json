@@ -43,7 +43,22 @@
     "precision": "export-v1",
     "purposeKey": "workflow.operation.d.music.generate.detail",
     "engineLabel": "google/magenta-realtime-2 · mrt2_small",
-    "operationTitle": "MRT2 small/export-v1"
+    "operationTitle": "MRT2 small/export-v1",
+    "specifications": [
+      {
+        "descriptorID": "mrt2-small-export-v1",
+        "weightKey": "model.spec.weight.graphUnknown",
+        "scale": {
+          "publishedBillions": "0.23",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/google/magenta-realtime-2/blob/010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc/README.md"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.mrt2"
+        }
+      }
+    ]
   },
   "engine": {
     "minVersion": 1,

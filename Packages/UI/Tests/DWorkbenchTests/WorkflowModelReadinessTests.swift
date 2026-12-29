@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import DInference
+import DTestSupport
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -401,14 +402,19 @@ struct WorkflowModelReadinessTests {
         var validations = 0
         try await WorkflowModelReadiness.check(key, stamps: first, force: false) { validations += 1 }
         #expect(WorkflowModelReadiness.hasSuccess(key, stamps: first))
-        try await Task.sleep(for: .milliseconds(20))
         let writer = try FileHandle(forWritingTo: file)
         try writer.write(contentsOf: Data("BBBB".utf8))
         try writer.close()
         var times = [before.st_atimespec, before.st_mtimespec]
-        try #require(utimensat(AT_FDCWD, file.path, &times, 0) == 0)
         var after = stat()
-        try #require(lstat(file.path, &after) == 0)
+        // The filesystem clock can be coarser than the write. Reapply only the
+        // original timestamps until stat independently confirms the ctime edge.
+        try await waitForTestState(.seconds(2), poll: .milliseconds(20)) {
+            try #require(utimensat(AT_FDCWD, file.path, &times, 0) == 0)
+            try #require(lstat(file.path, &after) == 0)
+            return before.st_ctimespec.tv_sec != after.st_ctimespec.tv_sec ||
+                before.st_ctimespec.tv_nsec != after.st_ctimespec.tv_nsec
+        }
         #expect(before.st_ino == after.st_ino && before.st_size == after.st_size)
         #expect(before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec &&
                 before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec)

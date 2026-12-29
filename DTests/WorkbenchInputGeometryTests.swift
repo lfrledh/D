@@ -7,6 +7,14 @@ import UI
 /// Component evidence: native input contexts and screen rectangles, not a human IME test.
 @Suite(.serialized) @MainActor
 struct WorkbenchInputGeometryTests {
+    private func waitForDelivery(_ arrived: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(1)
+        while !arrived() && ContinuousClock.now < deadline {
+            try await ContinuousClock().sleep(for: .milliseconds(5))
+        }
+        try #require(arrived(), "The native input context did not receive its geometry update")
+    }
+
     private func fixture() -> (NSWindow, GeometryTextView) {
         let window = NSWindow(contentRect: NSRect(x: 150, y: 150, width: 700, height: 260),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -38,15 +46,17 @@ struct WorkbenchInputGeometryTests {
         let tracker = WorkbenchInputGeometry(window: window)
         let origin = window.frame.origin
         window.setFrameOrigin(NSPoint(x: origin.x + 100, y: origin.y + 60))
+        let initial = editor.geometryContext.invalidations
         tracker.invalidateAfterLayout()
-        try await Task.sleep(for: .milliseconds(30))
+        try await waitForDelivery { editor.geometryContext.invalidations > initial }
         let after = editor.firstRect(forCharacterRange: marked, actualRange: &actual)
         #expect(abs(after.minX - before.minX - 100) < 1)
         #expect(abs(after.minY - before.minY - 60) < 1)
         for width: CGFloat in [420, 850] {
             window.setContentSize(NSSize(width: width, height: 260))
+            let prior = editor.geometryContext.invalidations
             tracker.invalidateAfterLayout()
-            try await Task.sleep(for: .milliseconds(30))
+            try await waitForDelivery { editor.geometryContext.invalidations > prior }
             #expect(editor.string.utf8.elementsEqual(value.utf8))
             #expect(editor.hasMarkedText() && editor.markedRange() == marked)
             #expect(editor.selectedRange() == selected && window.firstResponder === editor)
@@ -68,7 +78,8 @@ struct WorkbenchInputGeometryTests {
         }
         for _ in 0..<20 { tracker.invalidateAfterLayout() }
         window.makeFirstResponder(next)
-        try await Task.sleep(for: .milliseconds(30))
+        try await waitForDelivery { !delivered.isEmpty }
+        drainGeometryUpdates() // Keep the negative check for a duplicate delivery.
         #expect(delivered.count == 1)
         #expect(delivered.first === next)
         #expect(!delivered.contains { $0 === old || $0 === other })

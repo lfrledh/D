@@ -10,7 +10,7 @@ public enum WorkflowPlanBinding {
         let supported = Set(WorkflowModelKind.allCases.map(\.rawValue))
             .union(registry.definitions.compactMap { $0.modelKind == nil ? nil : "op:" + $0.id })
         guard Set(defaults.keys).isSubset(of: supported),
-              defaults.values.allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") }) else { throw DIssue("模型默认身份无效。", code: "workflow.issue.defaultModelIdentityInvalid") }
+              defaults.values.allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") }) else { throw DIssue(code: "workflow.issue.defaultModelIdentityInvalid") }
         return try mapping(source) { _, node in
             if let kind = registry.operation(node.operationID)?.definition.modelKind,
                node.parameters["modelID"]?.string == "" {

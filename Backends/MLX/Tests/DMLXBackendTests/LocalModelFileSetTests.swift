@@ -34,7 +34,12 @@ struct LocalModelFileSetTests {
         let entries = try #require(catalog["entries"] as? [[String: Any]])
         let text = entries.filter { ($0["workflowIdentity"] as? String)?.hasPrefix("text:") == true }
         let revisions = try text.map { try #require($0["revision"] as? String) }
-        #expect(Set(LocalModelFileSet.catalog.keys) == Set(revisions))
+        let signed = try SignedEngineIndex.catalog.get().models.filter { $0.tasks.contains { $0.task == .text } }
+        #expect(Set(signed.map(\.revision)) == Set(revisions))
+        let item = try #require(signed.first)
+        #expect(throws: (any Error).self) {
+            try LocalModelFileSet.declaration(item.revision, among: [item, item])
+        }
         let manifests = try text.map { URL(fileURLWithPath: try #require($0["provenance"] as? String)).lastPathComponent }
         for name in manifests {
             let data = try Data(contentsOf: resources.appendingPathComponent(name))

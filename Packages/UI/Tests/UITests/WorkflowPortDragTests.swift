@@ -58,7 +58,7 @@ struct WorkflowPortDragTests {
         window.isReleasedWhenClosed = false; window.contentView = root
         HostingControlClick.presentKeyWindow(window)
         defer { output.cancel(); input.cancel(); window.close(); app.setActivationPolicy(oldPolicy) }
-        try await Task.sleep(for: .milliseconds(150))
+        try await root.waitForTestLayout { window.isKeyWindow }
         try #require(window.isKeyWindow)
         try #require(window.makeFirstResponder(editor))
         editor.string = "preserve draft"; editor.allowsUndo = true

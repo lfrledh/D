@@ -1,3 +1,4 @@
+import DTestSupport
 import AppKit
 import SwiftUI
 import Testing
@@ -20,17 +21,17 @@ import Testing
         let host = NSHostingView(rootView: content)
         window.contentView?.addSubview(host)
         host.frame = .init(x: 0, y: 0, width: 400, height: 400)
-        settle()
+        try await host.waitForTestLayout { record.editor != nil && record.scheme == .light }
         let editor = try #require(record.editor)
         #expect(record.scheme == .light)
         choice.theme = .system
         try #require(state.update(choice))
         // A nested run loop does not drain the main queue this test runs on; suspend, as below.
-        try await Task.sleep(for: .milliseconds(160))
+        try await host.waitForTestLayout { record.scheme == .dark }
         #expect(record.scheme == .dark)
         for scheme in [ColorScheme.light, .dark] {
             app.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-            try await Task.sleep(for: .milliseconds(160))
+            try await host.waitForTestLayout { record.scheme == scheme }
             #expect(record.scheme == scheme)
             #expect(state.preferences.theme == .system)
             #expect(record.editor === editor)
@@ -98,7 +99,7 @@ import Testing
         window.orderFront(nil)
         return (window, owner)
     }
-    private func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15)) }
+
 
     @Test(arguments: [false, true]) func outerDeclarativeChildResolvesOnlyItsOwnWindowCanvasAndKeepsEditor(inheritForeignOwner: Bool) async throws {
         let (first, owner) = window(), (other, foreign) = window()
@@ -118,7 +119,7 @@ import Testing
         for _ in 0..<10 { await Task.yield() }
         let panel = try #require(WorkbenchChildPanels.frontmostSurface(on: first))
         panel.layoutSubtreeIfNeeded(); panel.subviews.forEach { $0.layoutSubtreeIfNeeded() }
-        settle()
+        try await panel.waitForTestLayout { record.firstBackground != nil && record.editor != nil }
         #expect(record.firstBackground === owner && record.background === owner)
         #expect(record.background !== foreign)
         let editor = try #require(record.editor)
@@ -127,7 +128,7 @@ import Testing
         host.rootView = AnyView(content.environment(\.colorScheme, .dark))
         for _ in 0..<10 { await Task.yield() }
         panel.layoutSubtreeIfNeeded(); panel.subviews.forEach { $0.layoutSubtreeIfNeeded() }
-        settle()
+        try await panel.waitForTestLayout { host.frame.width == 480 }
         #expect(WorkbenchChildPanels.frontmostSurface(on: first) === panel)
         #expect(record.background === owner && record.editor === editor)
         #expect(editor.string == "Keep this draft" && editor.selectedRange() == .init(location: 2, length: 3))
@@ -159,7 +160,7 @@ import Testing
         for _ in 0..<10 { await Task.yield() }
         let overlay = try #require(WorkbenchChildPanels.frontmostSurface(on: first))
         overlay.layoutSubtreeIfNeeded()
-        settle()
+        try await overlay.waitForTestLayout { record.firstPreferences != nil && record.editor != nil }
         #expect(record.firstBackground === canvas)
         #expect(record.firstPreferences == solid)
         let editor = try #require(record.editor)
@@ -171,14 +172,14 @@ import Testing
         glass.appearance?.dark.panel = "#432543"
         glass.theme = .dark
         try #require(state.update(glass))
-        settle()
+        try await overlay.waitForTestLayout { record.preferences == glass }
         #expect(record.preferences == glass)
         #expect(record.background === canvas && record.editor === editor)
         #expect(editor.string == "Keep my edits" && editor.selectedRange() == .init(location: 2, length: 3))
         #expect(editor.undoManager === undo)
     }
 
-    @Test func persistedGlassReachesFirstChildAndRetainedRenderWithoutPreferenceWrite() throws {
+    @Test func persistedGlassReachesFirstChildAndRetainedRenderWithoutPreferenceWrite() async throws {
         let suite = "D.VisualBridge.Cold.\(UUID().uuidString)"
         let settings = try #require(UserDefaults(suiteName: suite))
         defer { settings.removePersistentDomain(forName: suite) }
@@ -196,7 +197,7 @@ import Testing
         let host = NSHostingView(rootView: content)
         window.contentView?.addSubview(host); host.frame = .init(x: 0, y: 0, width: 400, height: 400)
         defer { child.close(); window.close() }
-        settle()
+        try await host.waitForTestLayout { childRecord.firstPreferences != nil && retainedRecord.firstPreferences != nil }
         for record in [childRecord, retainedRecord] {
             let preferences = try #require(record.preferences)
             #expect(preferences == saved && record.background === owner)
@@ -209,7 +210,7 @@ import Testing
         #expect(settings.data(forKey: ChatDisplayPreferences.storageKey) == bytes)
     }
 
-    @Test func commandChildUpdatesWithoutRetitlingAndKeepsExactOwnerAndEditor() throws {
+    @Test func commandChildUpdatesWithoutRetitlingAndKeepsExactOwnerAndEditor() async throws {
         let (first, firstOwner) = window(), (second, secondOwner) = window()
         let firstState = ChatDisplayPreferencesState(), secondState = ChatDisplayPreferencesState()
         var dark = secondState.preferences; dark.theme = .dark; #expect(secondState.update(dark))
@@ -217,14 +218,14 @@ import Testing
         let one = try #require(WorkbenchChildPanelHandle(owner: first, title: "First", content: AnyView(VisualEditor(record: firstRecord)), preferences: firstState, language: nil))
         let two = try #require(WorkbenchChildPanelHandle(owner: second, title: "Second", content: AnyView(VisualEditor(record: secondRecord)), preferences: secondState, language: nil))
         defer { two.close(); one.close(); first.close(); second.close() }
-        settle()
+        try await waitForTestState(.seconds(2)) { firstRecord.editor != nil && secondRecord.editor != nil }
         let editor = try #require(firstRecord.editor)
         editor.string = "Kept draft"; editor.setSelectedRange(.init(location: 2, length: 4))
         editor.setMarkedText("pin", selectedRange: .init(location: 3, length: 0), replacementRange: .init(location: NSNotFound, length: 0))
         let contents = editor.string, selected = editor.selectedRange(), undo = editor.undoManager
         var next = firstState.preferences; next.theme = .dark
         var appearance = next.resolvedAppearance; appearance.dark.accent = "#FAEBD7"; next.appearance = appearance
-        #expect(firstState.update(next)); settle()
+        #expect(firstState.update(next)); try await waitForTestState(.seconds(2)) { firstRecord.preferences == next }
         #expect(firstRecord.preferences == next)
         #expect(firstRecord.background === firstOwner && secondRecord.background === secondOwner)
         #expect(secondRecord.preferences == dark)
@@ -232,16 +233,16 @@ import Testing
         #expect(editor.hasMarkedText() && editor.undoManager === undo)
     }
 
-    @Test func retainedHostCarriesLivePreferencesWithoutReplacingEditor() throws {
+    @Test func retainedHostCarriesLivePreferencesWithoutReplacingEditor() async throws {
         let (window, owner) = window(); let state = ChatDisplayPreferencesState(), record = VisualRecord()
         let content = RetainedContentHost(content: VisualEditor(record: record), visible: true, identifier: "visual-retained")
             .environment(\.workbenchAppearanceState, state).environment(\.workbenchBackground, owner)
         let host = NSHostingView(rootView: content); window.contentView?.addSubview(host); host.frame = .init(x: 0, y: 0, width: 400, height: 400)
         defer { window.close() }
-        settle()
+        try await host.waitForTestLayout { record.editor != nil }
         let editor = try #require(record.editor); editor.string = "Retained"; editor.setSelectedRange(.init(location: 1, length: 3))
         var next = state.preferences; next.theme = .dark
-        #expect(state.update(next)); settle()
+        #expect(state.update(next)); try await host.waitForTestLayout { record.preferences == next }
         #expect(record.preferences == next && record.background === owner)
         #expect(record.editor === editor && editor.string == "Retained" && editor.selectedRange() == .init(location: 1, length: 3))
     }
@@ -305,7 +306,7 @@ extension WorkbenchVisualBridgeTests {
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.contentView = nil; window.close() }
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        try await host.waitForTestLayout()
         func name(_ v: NSView) -> String? { v.identifier.map(\.rawValue).flatMap { ["canvas", "refusal", "sidebar"].contains($0) ? $0 : nil } ?? v.subviews.lazy.compactMap(name).first }
         try #require(host.subviews.compactMap(name) == ["canvas", "refusal", "sidebar"])
         let layers = try #require(host.layer?.sublayers), views = host.subviews
@@ -322,7 +323,7 @@ extension WorkbenchVisualBridgeTests {
 
         // The page repairs itself; nothing has to ask for it.
         host.subviews = views.reversed(); host.layer?.sublayers = layers; host.needsLayout = true
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await host.waitForTestLayout()
         #expect(host.subviews == views)
         host.matchSubviewsToDrawingOrder(); #expect(host.subviews == views)
     }

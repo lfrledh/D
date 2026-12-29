@@ -103,7 +103,7 @@ struct SharedLibraryBrowserTests {
         defer { window.contentView = nil; window.close() }
         window.makeKeyAndOrderFront(nil) // Only the explicitly enabled native AX fixture.
         func settle() async throws {
-            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         func accessible() -> [any NSAccessibilityProtocol] {
             var pending: [NSObject] = [host], seen = Set<ObjectIdentifier>(), result: [any NSAccessibilityProtocol] = []
@@ -154,7 +154,7 @@ struct SharedLibraryBrowserTests {
             .disclosureGroupStyle(WorkflowOperationTreeDisclosureStyle()).environment(\.dLanguageStore, language))
         host.frame = .init(x: 0, y: 0, width: width, height: 1000)
         func settle() async throws {
-            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+            try await host.waitForTestLayout()
         }
         func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
         func frame(_ id: String) throws -> CGRect {
