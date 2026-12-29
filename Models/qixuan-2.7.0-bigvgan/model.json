@@ -184,6 +184,7 @@
     "id": "audio.singing.qixuan",
     "minVersion": 1,
     "config": {
+      "componentDirectories": ["bank", "vocoder"],
       "vocoderRevision": "95a9d1dcb12906c03edd938d77b9333d6ded7dfb",
       "sampleRate": 44100,
       "channels": 1,

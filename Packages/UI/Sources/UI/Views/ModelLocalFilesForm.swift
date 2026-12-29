@@ -149,7 +149,7 @@ struct ModelLocalFilesForm: View {
                     }
                 }
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
-                .disabled(preparationBlock != nil || selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
+                .disabled(preparationBlock != nil || selection.needsTextEncoder || selection.needsComponent || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
                 .accessibilityIdentifier("model-local-submit")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding([.horizontal, .bottom], 20)
@@ -235,14 +235,14 @@ struct ModelLocalFilesForm: View {
                 Text(entry.displayTitle).font(.headline)
                 ModelLicenseInformation(entry: entry)
                 Text(selection.directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
-                if selection.splitVideoSource {
-                    Text(t("local.textEncoderRequired"))
-                    if let location = selection.textEncoderDirectory { Text(location.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
-                    WorkbenchActionRow(t("local.chooseTextEncoder"), icon: "folder") { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
+                if selection.splitVideoSource || selection.requiresComponent {
+                    Text(t(selection.requiresComponent ? "local.componentRequired" : "local.textEncoderRequired"))
+                    if let location = selection.componentDirectory ?? selection.textEncoderDirectory { Text(location.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled) }
+                    WorkbenchActionRow(t(selection.requiresComponent ? "local.chooseComponent" : "local.chooseTextEncoder"), icon: "folder") { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
                 ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
-                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
+                    reasonKey: selection.requiresComponent ? "modelManagement.local.assembleComponents" : selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
                         (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"),
                     foreignInstallation: selection.isForeignInstallation)
                     .disabled(model.globalOperation != nil)

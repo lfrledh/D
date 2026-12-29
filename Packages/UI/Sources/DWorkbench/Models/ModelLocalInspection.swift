@@ -288,7 +288,7 @@ extension ModelLibrary {
         try requireOutsideLibraryStorage(source)
     }
 
-    private func requireStandaloneSource(_ source: ModelDirectory) throws {
+    func requireStandaloneSource(_ source: ModelDirectory) throws {
         // An existing managed row can be selected for its own preparation or
         // retry. That exception never grants a destination or external rebind.
         if disk.records.contains(where: { $0.record.storage == .managed &&
@@ -637,6 +637,9 @@ extension ModelLibrary {
                     supportsOriginal: entry.preparation == .none, estimatedBytes: entry.totalBytes, rootIdentity: directory.identity,
                     preparationBytes: try ModelAttachment.ifDeclared(entry)?.estimatedDerivedBytes(in: directory),
                     originalTree: tree))
+            } else if let partial = try Self.componentSelection(entry, in: directory, grant: scope.bookmark) {
+                try requireOutsideLibraryStorage(directory)
+                matches.append(partial)
             }
         }
         if matches.isEmpty, !prepared, catalogID == nil, revision == nil {
@@ -751,6 +754,14 @@ extension ModelLibrary {
     }
 
     func openSelection(_ selection: ModelLocalFileSelection) throws -> (ModelScopedLocation, ModelDirectory) {
+        if let parts = selection.components {
+            let scope = try ModelScopedLocation.restore(parts.primaryGrant, readOnly: true)
+            let directory = try ModelDirectory(scope.url)
+            try requireOutsideLibraryStorage(directory)
+            guard scope.url == selection.directory else { throw ModelLibraryError.unsupportedLocalFiles }
+            try selection.validateOriginal(in: directory)
+            return (scope, directory)
+        }
         guard let scan = selection.discovery else {
             let scope = try ModelScopedLocation(selection.directory, readOnly: true)
             return (scope, try ModelDirectory(scope.url))
@@ -788,6 +799,12 @@ extension ModelLibrary {
         guard !entry.localPreparedOnly else { throw ModelLibraryError.unsupportedLocalFiles }
         // Validate the selected layout before offering a file-use promise; full
         // content verification remains part of the accepted operation.
+        if Self.componentNames(entry) != nil,
+           (try? directory.requiredTree(paths: Set(entry.files.map(\.path)))) == nil,
+           let partial = try Self.componentSelection(entry, in: directory, grant: scope.bookmark) {
+            try requireOutsideLibraryStorage(directory)
+            return partial
+        }
         let tree = try directory.requiredTree(paths: Set(entry.files.map(\.path)))
         return .init(directory: directory.url, catalogID: entry.id, revision: entry.revision, prepared: false,
                      supportsOriginal: entry.preparation == .none, estimatedBytes: entry.totalBytes, rootIdentity: directory.identity,
@@ -850,6 +867,10 @@ extension ModelLibrary {
         if Self.localVideoProfile(entry) != nil {
             guard storage == .managed, let validatePrepared else { throw DIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
             return try await addRawVideo(selection, entry: entry, source: directory, owner: owner, validate: validatePrepared)
+        }
+        if selection.requiresComponent {
+            guard storage == .managed, !selection.needsComponent else { throw ModelLibraryError.unsupportedLocalFiles }
+            return try await publishComponents(selection, entry: entry, source: directory, owner: owner)
         }
         if storage == .managed, let space = try localFileSpace(selection), space.additionalBytes > 0 {
             try requireLocalSpace(space.additionalBytes)
@@ -969,6 +990,9 @@ extension ModelLibrary {
         return profile
     }
     static func videoSourceFiles(_ entry: ModelCatalogEntry, prefix: String) -> [ModelFile] {
+        componentFiles(entry, prefix: prefix)
+    }
+    static func componentFiles(_ entry: ModelCatalogEntry, prefix: String) -> [ModelFile] {
         entry.files.filter { $0.path.hasPrefix(prefix) }.map {
             ModelFile(path: String($0.path.dropFirst(prefix.count)), size: $0.size,
                       sha256: $0.sha256, digestAlgorithm: $0.digestAlgorithm)
@@ -1002,7 +1026,7 @@ extension ModelLibrary {
     }
     private func addRawVideo(_ selection: ModelLocalFileSelection, entry: ModelCatalogEntry, source: ModelDirectory,
         owner: UUID, validate: @escaping @Sendable (URL) async throws -> ModelReference) async throws -> ModelID {
-        guard let profile = Self.localVideoProfile(entry), let root = libraryRoot else { throw ModelLibraryError.libraryLocationRequired }
+        guard let profile = Self.localVideoProfile(entry), libraryRoot != nil else { throw ModelLibraryError.libraryLocationRequired }
         let exactValidator: @Sendable (URL) async throws -> ModelReference = { url in
             let reference = try await validate(url)
             guard reference.revision == profile.modelIdentity, reference.directory.standardizedFileURL == url.standardizedFileURL else {
@@ -1010,16 +1034,47 @@ extension ModelLibrary {
             }
             return reference
         }
-        let companionScope = try selection.textEncoderDirectory.map(ModelScopedLocation.init)
+        return try await publishComponents(selection, entry: entry, source: source, owner: owner,
+                                           profile: profile, validate: exactValidator)
+    }
+
+    func publishComponents(_ selection: ModelLocalFileSelection, entry: ModelCatalogEntry, source: ModelDirectory,
+        owner: UUID, profile: ExternalVideoExecutionProfile? = nil,
+        validate: (@Sendable (URL) async throws -> ModelReference)? = nil) async throws -> ModelID {
+        guard let root = libraryRoot else { throw ModelLibraryError.libraryLocationRequired }
+        let pieces = selection.components
+        if let pieces {
+            guard profile == nil, validate == nil, !selection.splitVideoSource, selection.textEncoderDirectory == nil,
+                  let pair = Self.componentNames(entry), pieces.primary == pair.0, pieces.supplemental == pair.1,
+                  pieces.tree != nil, pieces.identity != nil, pieces.other != nil else {
+                throw ModelLibraryError.unsupportedLocalFiles
+            }
+        } else if profile == nil || validate == nil { throw ModelLibraryError.unsupportedLocalFiles }
+        let first = pieces?.primary ?? "model"
+        let second = pieces?.supplemental ?? "text_encoder"
+        let split = selection.splitVideoSource || pieces != nil
+        let companionScope: ModelScopedLocation?
+        if let pieces {
+            guard let bookmark = pieces.secondaryGrant else { throw ModelLibraryError.unsupportedLocalFiles }
+            companionScope = try ModelScopedLocation.restore(bookmark, readOnly: true)
+            guard companionScope?.url == pieces.other else { throw ModelLibraryError.unsupportedLocalFiles }
+        } else {
+            companionScope = try selection.textEncoderDirectory.map(ModelScopedLocation.init)
+        }
         let companion = try companionScope.map { try ModelDirectory($0.url) }
-        guard !selection.needsTextEncoder,
-              !selection.splitVideoSource || companion?.identity == selection.textEncoderRootIdentity else {
+        guard !split || (companion != nil && companion?.identity == (pieces?.identity ?? selection.textEncoderRootIdentity)) else {
             throw ModelLibraryError.unsupportedLocalFiles
+        }
+        if let companion, pieces != nil {
+            try requireOutsideLibraryStorage(source)
+            try requireOutsideLibraryStorage(companion)
+            try checkAttachmentSelection(companion, reusingCopyFor: entry.id)
+            guard !companion.identity.sameNode(source.identity) else { throw ModelLibraryError.unsupportedLocalFiles }
         }
         try validateManagedRoot(root)
         let sourceRoots = [source.identity] + (companion.map { [$0.identity] } ?? [])
-        let modelFiles = selection.splitVideoSource ? Self.videoSourceFiles(entry, prefix: "model/") : entry.files
-        let encoderFiles = selection.splitVideoSource ? Self.videoSourceFiles(entry, prefix: "text_encoder/") : []
+        let modelFiles = split ? Self.componentFiles(entry, prefix: first + "/") : entry.files
+        let encoderFiles = split ? Self.componentFiles(entry, prefix: second + "/") : []
         let verification = Task.detached { () throws -> (ModelRequiredTree, ModelRequiredTree?) in
             let first = try source.verifyRequired(modelFiles)
             let second = try companion.map { try $0.verifyRequired(encoderFiles) }
@@ -1027,13 +1082,25 @@ extension ModelLibrary {
         }
         let (modelTree, encoderTree) = try await withTaskCancellationHandler { try await verification.value } onCancel: { verification.cancel() }
         try Task.checkCancellation()
+        if let pieces {
+            guard modelTree == selection.originalTree, encoderTree == pieces.tree else {
+                throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged")
+            }
+        }
         // A completed copy or post-publication save retry uses the already durable
         // exact installation. It never recopies weights or re-enables a removed one.
-        if let prior = disk.records.first(where: { $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
+        let prior = profile == nil ? matchingComponentCopy(entry, roots: sourceRoots) : disk.records.first(where: { $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
             $0.record.storage == .managed && $0.localSourceRoots?.count == sourceRoots.count &&
             zip($0.localSourceRoots ?? [], sourceRoots).allSatisfy({ $0.sameNode($1) }) &&
-            $0.control?.role == .execution && $0.control?.fileState == .verified && $0.control?.automaticRegistrationRevoked != true }) {
-            try await registerPreparedResource(.init(rawValue: prior.record.id.rawValue), additionOwner: owner, validate: exactValidator)
+            $0.deletion == nil && $0.control?.role == .execution &&
+            $0.control?.fileState == .verified && $0.control?.automaticRegistrationRevoked != true })
+        if let prior {
+            if let validate {
+                try await registerPreparedResource(.init(rawValue: prior.record.id.rawValue), additionOwner: owner, validate: validate)
+            } else {
+                guard prior.record.registrationState == .registered else { throw ModelLibraryError.unsupportedLocalFiles }
+                _ = try resolved(prior)
+            }
             return prior.record.id
         }
         guard let space = try localFileSpace(selection) else { throw ModelLibraryError.unsupportedLocalFiles }
@@ -1048,28 +1115,29 @@ extension ModelLibrary {
         currentCopy = .init(sourceID: id, copiedBytes: 0, totalBytes: space.additionalBytes)
         defer { copyJob = nil; currentCopy = nil; copyKnownFiles = [:]; copyKnownDirectories = [:]; withExtendedLifetime(companionScope) {} }
         do {
-        let descriptor = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
-        let markerFile = ModelFile(path: ExternalVideoModelManifest.filename, size: UInt64(descriptor.count),
-            sha256: DChecksum.sha256(descriptor))
-        let required = entry.files + [markerFile]
+        let descriptor = try profile.map { try JSONEncoder().encode(ExternalVideoModelManifest(profile: $0)) }
+        let markerFiles: [ModelFile] = descriptor.map { [.init(path: ExternalVideoModelManifest.filename,
+            size: UInt64($0.count), sha256: DChecksum.sha256($0))] } ?? []
+        let required = entry.files + markerFiles
+        let total = entry.totalBytes + UInt64(descriptor?.count ?? 0)
         // The existing serialized local-addition task owns this bounded copy.
         // Failure retains only this owned stage; originals are read-only.
         let copyCheckpoint = checkpoint
         let job = Task.detached { [self] in
-            if selection.splitVideoSource {
-                let modelTarget = try content.child("model", create: true)
-                await self.noteCopyDirectory("model", identity: modelTarget.identity)
+            if split {
+                let modelTarget = try content.child(first, create: true)
+                await self.noteCopyDirectory(first, identity: modelTarget.identity)
                 try await modelTarget.copyRequired(modelFiles, from: source, expected: modelTree) { path, bytes, identity in
-                    await self.noteCopy(path: "model/" + path, bytes: bytes, identity: identity, sourceID: id, total: space.additionalBytes)
+                    await self.noteCopy(path: first + "/" + path, bytes: bytes, identity: identity, sourceID: id, total: space.additionalBytes)
                     try copyCheckpoint("localVideo.copy")
                 }
                 guard let companion, let encoderTree else { throw ModelLibraryError.unsupportedLocalFiles }
-                let encoderTarget = try content.child("text_encoder", create: true)
-                await self.noteCopyDirectory("text_encoder", identity: encoderTarget.identity)
+                let encoderTarget = try content.child(second, create: true)
+                await self.noteCopyDirectory(second, identity: encoderTarget.identity)
                 try copyCheckpoint("localVideo.encoderCreated")
                 let offset = modelFiles.reduce(UInt64(0)) { $0 + $1.size }
                 try await encoderTarget.copyRequired(encoderFiles, from: companion, expected: encoderTree) { path, bytes, identity in
-                    await self.noteCopy(path: "text_encoder/" + path, bytes: bytes + offset, identity: identity, sourceID: id, total: space.additionalBytes)
+                    await self.noteCopy(path: second + "/" + path, bytes: bytes + offset, identity: identity, sourceID: id, total: space.additionalBytes)
                     try copyCheckpoint("localVideo.copy")
                 }
             } else {
@@ -1078,8 +1146,10 @@ extension ModelLibrary {
                     try copyCheckpoint("localVideo.copy")
                 }
             }
-            try content.atomicWrite(descriptor, to: ExternalVideoModelManifest.filename, replace: false)
-            await self.noteCopy(path: ExternalVideoModelManifest.filename, bytes: space.additionalBytes, identity: try content.fileIdentity(ExternalVideoModelManifest.filename), sourceID: id, total: space.additionalBytes)
+            if let descriptor {
+                try content.atomicWrite(descriptor, to: ExternalVideoModelManifest.filename, replace: false)
+                await self.noteCopy(path: ExternalVideoModelManifest.filename, bytes: space.additionalBytes, identity: try content.fileIdentity(ExternalVideoModelManifest.filename), sourceID: id, total: space.additionalBytes)
+            }
             let verified = try content.verify(required)
             guard try source.requiredTree(paths: Set(modelFiles.map(\.path))) == modelTree,
                   try companion.map({ try $0.requiredTree(paths: Set(encoderFiles.map(\.path))) }) == encoderTree else {
@@ -1097,20 +1167,30 @@ extension ModelLibrary {
         try source.validateLocation(); try companion?.validateLocation(); try validateManagedRoot(root)
         let installations = try root.child("Installations")
         var control = ModelResourceControl(fileState: .verified, origin: .local)
-        control.role = .execution; control.executionRevision = profile.modelIdentity; control.lastVerified = now()
+        if let profile { control.role = .execution; control.executionRevision = profile.modelIdentity }
+        control.lastVerified = now()
         control.requiredPaths = required.map(\.path).sorted()
         let record = StoredRecord(record: .init(id: id, catalogID: entry.id, revision: entry.revision, storage: .managed,
-            state: .installed, availability: .available, downloadedBytes: entry.totalBytes + markerFile.size,
-            totalBytes: entry.totalBytes + markerFile.size, error: nil, directory: installations.url.appendingPathComponent(id.description),
-            activeLeaseCount: 0, registrationState: .unregistered), recipeIdentity: try Self.recipeIdentity(entry),
+            state: .installed, availability: .available, downloadedBytes: total,
+            totalBytes: total, error: nil, directory: installations.url.appendingPathComponent(id.description),
+            activeLeaseCount: 0, registrationState: profile == nil ? .registered : .unregistered), recipeIdentity: try Self.recipeIdentity(entry),
             verifiedFiles: verified, verifiedRoot: content.identity, localSourceRoots: sourceRoots, publicationRoot: content.identity, control: control)
         try stageLocalPublication(record, stagePath: "Staging/" + id.description + "/Content", afterRename: { try copyCheckpoint("localVideo.journalPublished") })
         journaled = true
         guard DFileIO.publish(stage.descriptor, "Content", installations.descriptor, id.description),
               fsync(stage.descriptor) == 0, fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("Publish prepared model", presentationCode: "model.fileFailure.publishPreparedModel") }
+        let installed = try installations.child(id.description)
+        guard installed.identity.sameNode(content.identity),
+              try installed.entries(expectedPaths: Set(required.map(\.path))) == verified else {
+            throw ModelLibraryError.integrity("Published files changed.", presentationCode: "model.failure.copyChangedAfterPublication")
+        }
         try commitLocalPublication(record)
         try? cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil)
-        try await registerPreparedResource(.init(rawValue: id.rawValue), additionOwner: owner, validate: exactValidator)
+        if let validate {
+            try await registerPreparedResource(.init(rawValue: id.rawValue), additionOwner: owner, validate: validate)
+        } else {
+            _ = try resolved(stored(id))
+        }
         return id
         } catch {
             if !journaled && (try? Self.exists("local-publication.json", in: stateDirectory)) == false {

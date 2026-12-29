@@ -2934,6 +2934,10 @@
       "engine": {
         "config": {
           "channels": 1,
+          "componentDirectories": [
+            "bank",
+            "vocoder"
+          ],
           "profiles": [
             "qixuan-2.7.0-bigvgan-44k-approx-v1",
             "qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1"

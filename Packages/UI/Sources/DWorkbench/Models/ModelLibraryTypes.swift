@@ -642,6 +642,21 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
     let rootIdentity: ModelFileIdentity
     public var preparationBytes: UInt64? = nil
     /// Raw LTX model/encoder folders have no application-owned pack marker.
+    /// Present only while choosing two separately authorised roots. Never
+    /// restore an installation from these transient chooser locations.
+    var components: ComponentSources?
+    struct ComponentSources: Sendable, Equatable {
+        let primary: String
+        let supplemental: String
+        let primaryGrant: Data
+        var secondaryGrant: Data?
+        var other: URL?
+        var identity: ModelFileIdentity?
+        var tree: ModelRequiredTree?
+    }
+    public var requiresComponent: Bool { components != nil }
+    public var needsComponent: Bool { requiresComponent && components?.other == nil }
+    public var componentDirectory: URL? { components?.other }
     public var splitVideoSource = false
     public var textEncoderDirectory: URL? = nil
     var textEncoderRootIdentity: ModelFileIdentity? = nil
