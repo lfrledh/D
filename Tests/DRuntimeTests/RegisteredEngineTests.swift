@@ -436,14 +436,19 @@ private struct Fixture {
         }
     }
 
-    @Test func withdrawnDeclaresHistoryButIsNotOfferedForExecution() throws {
-        let spec = try definition(.speech, model: "former", engine: "engine") {
+    @Test(arguments: EngineTask.allCases)
+    func withdrawnDeclaresHistoryButIsNotOfferedForExecution(_ task: EngineTask) async throws {
+        let original = try Fixture(task)
+        let request = try original.request()
+        let engine = original.spec.engine.id
+        let spec = try definition(task, model: original.spec.id, engine: engine) {
             $0.replacingOccurrences(of: "\"offered\":true", with: "\"offered\":false")
         }
-        try spec.validate(engines: ["engine": 2], keys: keys)
-        let adapter = try RegisteredEngine(id: "engine", versions: ["engine": 2], engine: Probe(),
+        try spec.validate(engines: [engine: 2], keys: keys)
+        let adapter = try RegisteredEngine(id: engine, versions: [engine: 2], engine: Probe(),
                                            models: [spec], languageKeys: keys, authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
         #expect(adapter.descriptor.capabilities.isEmpty)
+        await #expect(throws: InferenceFailure.self) { try await adapter.estimate(request) }
     }
 
     @Test func registrationDoesNotDisplacePendingApproval() async throws {
