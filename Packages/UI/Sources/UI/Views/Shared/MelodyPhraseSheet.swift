@@ -188,8 +188,12 @@ struct MelodyPhraseSheet: View {
             switch k.key {
             case .leftArrow, .rightArrow:
                 let d = k.key == .leftArrow ? -original.quarter : original.quarter
-                if k.modifiers.contains(.shift) { change { $0.resize(i, length: n.length + d) } }
-                else { change { $0.moveOnAxis(i, to: n.start + original.leadingPadding + d, midi: n.midi) } }
+                let snap = !k.modifiers.contains(.option)
+                if k.modifiers.contains(.shift) {
+                    change { $0.resize(i, length: n.length + d, snap: snap) }
+                } else {
+                    change { $0.moveOnAxis(i, to: n.start + original.leadingPadding + d, midi: n.midi, snap: snap) }
+                }
             case .upArrow, .downArrow:
                 let p = n.midi + (k.key == .upArrow ? 1 : -1)
                 change { $0.move(i, to: n.start, midi: p, snap: false) }

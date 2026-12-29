@@ -36,6 +36,22 @@ import DInference
     #expect(t.grid.rows[2].phonemes == nil && t.grid.rows[2].vowel == nil)
 }
 
+@Test(arguments: [true, false])
+func melodyQuarterStepRespectsGridOverride(_ snap: Bool) throws {
+    var timeline = try MelodyTimeline(.init(rows: [.init(lyric: "云"), .pause, .init(lyric: "光")]))
+    timeline.move(0, to: 130_000, midi: 69, snap: false)
+    timeline.resize(0, length: 130_000, snap: false)
+    let note = timeline.notes[0], step = timeline.quarter
+    timeline.moveOnAxis(0, to: note.start + timeline.leadingPadding + step, midi: note.midi, snap: snap)
+    timeline.resize(0, length: note.length + step, snap: snap)
+    let expected: Int64 = snap ? 250_000 : 255_000
+    #expect(timeline.notes[0].start == expected)
+    #expect(timeline.notes[0].length == expected)
+    let reopened = try MelodyTimeline(timeline.grid)
+    #expect(reopened.notes[0].start == expected)
+    #expect(reopened.notes[0].length == expected)
+}
+
 @Test func melodyMovement() throws {
     var t = try MelodyTimeline(.init(rows: [.init(lyric: "云"), .pause, .init(lyric: "光")]))
     #expect(t.quarter == 125000)
