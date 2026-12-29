@@ -16,12 +16,6 @@ public struct WorkflowGraphInterface: Codable, Sendable, Equatable {
     public var outputs: [WorkflowNamedOutput]
     public init(inputs: [WorkflowRecordField] = [], outputs: [WorkflowNamedOutput] = []) { self.inputs = inputs; self.outputs = outputs }
 }
-public struct WorkflowToolReference: Codable, Sendable, Equatable, Hashable {
-    public var id: UUID
-    public var version: Int
-    public var digest: String
-    public init(id: UUID, version: Int, digest: String) { self.id = id; self.version = version; self.digest = digest }
-}
 public struct WorkflowToolDefinition: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var version: Int
@@ -98,15 +92,6 @@ public struct WorkflowPlan: Codable, Sendable, Equatable {
     public init(graphID: UUID, graphRevision: UUID, steps: [WorkflowPlannedStep], interface: WorkflowGraphInterface = .init()) {
         self.graphID = graphID; self.graphRevision = graphRevision; self.steps = steps; self.interface = interface
     }
-}
-public enum WorkflowAddressComponent: Codable, Sendable, Equatable, Hashable {
-    case node(UUID), branch(Bool), item(String), iteration(Int), tool(WorkflowToolReference)
-}
-public struct WorkflowExecutionAddress: Codable, Sendable, Equatable, Hashable {
-    public var runID: UUID
-    public var path: [WorkflowAddressComponent]
-    public init(runID: UUID, path: [WorkflowAddressComponent] = []) { self.runID = runID; self.path = path }
-    public func appending(_ component: WorkflowAddressComponent) -> Self { .init(runID: runID, path: path + [component]) }
 }
 public enum WorkflowLoopExit: String, Codable, Sendable { case conditionMet, iterationLimit, failed, cancelled }
 public struct WorkflowPlanCallRecord: Codable, Sendable, Equatable, Identifiable {

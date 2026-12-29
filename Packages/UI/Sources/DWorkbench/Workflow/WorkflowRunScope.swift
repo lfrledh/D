@@ -6,16 +6,6 @@ public enum WorkflowGraphSelection: Codable, Sendable, Equatable {
     case downstream(UUID, includingAnchor: Bool)
 }
 
-public struct WorkflowCallReference: Codable, Sendable, Equatable {
-    public var address: WorkflowExecutionAddress
-    public var stepID: UUID
-
-    public init(address: WorkflowExecutionAddress, stepID: UUID) {
-        self.address = address
-        self.stepID = stepID
-    }
-}
-
 public struct WorkflowHistoricalInput: Codable, Sendable, Equatable {
     public var destinationNodeID: UUID
     public var destinationPort: String

@@ -5,24 +5,6 @@ import Foundation
 /// another run/instance/candidate never shares this key. No display strings enter it.
 public struct WorkflowValueIdentity: Sendable, Equatable {
     public let storageKey: String
-    public init(projectID: UUID, instanceID: UUID, call: WorkflowCallReference, port: String,
-                value: WorkflowValue, candidateID: UUID? = nil, itemID: String? = nil, sourceVersion: String? = nil) throws {
-        struct Payload: Encodable {
-            let version: Int
-            let project: UUID
-            let instance: UUID
-            let call: WorkflowCallReference
-            let port: String
-            let candidate: UUID?
-            let itemID: String?
-            let sourceVersion: String?
-            let value: WorkflowValue
-        }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let bytes = try encoder.encode(Payload(version: 1, project: projectID, instance: instanceID,
-            call: call, port: port, candidate: candidateID, itemID: itemID, sourceVersion: sourceVersion, value: value))
-        storageKey = "runtime-value-v1:" + DChecksum.sha256(bytes)
-    }
     public static func isStorageKey(_ key: String) -> Bool {
         let prefix = "runtime-value-v1:"
         return key.hasPrefix(prefix) && key.utf8.count == prefix.utf8.count + 64
