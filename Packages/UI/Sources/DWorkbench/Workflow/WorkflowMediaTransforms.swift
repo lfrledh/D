@@ -1,12 +1,5 @@
 import Foundation
 
-struct TransformedMedia {
-    let data: Data
-    let mediaType: String
-    let metadata: MediaMetadata
-    let details: [String: String]
-}
-
 extension WorkflowServices {
     public func transformAudio(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         try await publishTransform(context, parents: [reference]) {

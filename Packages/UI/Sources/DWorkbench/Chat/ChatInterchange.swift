@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 
-public enum ChatInterchangeError: Error, LocalizedError, Sendable, Equatable {
+public enum ChatInterchangeError: DIssuePresenting, LocalizedError, Sendable, Equatable {
     case invalid(String, code: String = "chat.conversationImportSheet.error.structure", arguments: [String: String] = [:])
     public enum InputProblem: String, Sendable {
         case empty, tooLarge, invalidJSON, unsupported, unfinished, invalidEncoding

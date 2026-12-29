@@ -10,19 +10,6 @@ import SwiftUI
 /// dismissing a sheet does not cancel, pause, or detach any of that work.
 @MainActor @Observable
 public final class ModelLibraryModel {
-    /// A bounded presentation request, distinct from a download task or license grant.
-    struct AcquisitionRequest: Identifiable {
-        struct Target {
-            let title: String
-            let operationID: String
-            let identity: String
-            let isCurrent: @MainActor () -> Bool
-            let bind: @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void
-        }
-        let id = UUID()
-        let catalogIDs: [String]
-        let target: Target?
-    }
     var acquisitionRequest: AcquisitionRequest?
     private(set) var acquisitionSubmissionID: UUID?
     @ObservationIgnored private var acquisitionIntent = UUID()
@@ -145,7 +132,7 @@ public final class ModelLibraryModel {
     public var selectedResource: ModelResourceID?
     public var selectedTask: UUID?
     private(set) var selectionTitle: String?
-    @ObservationIgnored private var selectionGeneration = UUID()
+    @ObservationIgnored private(set) var selectionGeneration = UUID()
     @ObservationIgnored private var selectionIsCurrent: (() -> Bool)?
     var currentSelectionTitle: String? { selectionIsCurrent?() == true ? selectionTitle : nil }
     func ownsSelection(_ generation: UUID) -> Bool {
@@ -154,19 +141,9 @@ public final class ModelLibraryModel {
     func captureSelectionPresentation(_ title: String, isCurrent: @escaping () -> Bool) {
         selectionTitle = title; selectionIsCurrent = isCurrent
     }
-    func presentationEntry(for record: ModelRecord) -> ModelCatalogEntry? {
-        catalog.first { $0.id == record.catalogID && $0.revision == record.revision }
-    }
     public var selectionID: ModelID?
     public private(set) var allowsReselectingCurrent = false
-    func selectionDisabled(for id: ModelID, fallback: ModelID? = nil) -> Bool {
-        (id == (selectionID ?? fallback) && !allowsReselectingCurrent)
-            || (selectionAction != nil && currentSelectionTitle == nil)
-    }
     public private(set) var selectionIdentity: String?
-    func permitsSelection(identity: String?) -> Bool {
-        selectionIdentity == nil || selectionIdentity == identity
-    }
     public private(set) var readOnlyConfigurations: [ModelReadOnlyConfiguration] = []
     @ObservationIgnored public var inventoryProvider: (@MainActor () throws -> [ModelReadOnlyConfiguration])?
     @ObservationIgnored public var explicitRegistration: (@MainActor (URL, WorkflowModelKind) async throws -> Void)?
@@ -259,177 +236,15 @@ public final class ModelLibraryModel {
             conflictSource = nil; conflictCatalogIDs = []; issueDownload = nil; diagnostic = ""
         }
     }
-    private var issueVersion = UUID()
-    private var issueRequest: UUID?
-    private var issueRoot: UUID?
-    private var issueSelection = UUID()
-    private var issueInspection = UUID()
-    private var issueDownload: ModelDownloadOwnership?
-    private var conflictSource: URL?
+    private(set) var issueVersion = UUID()
+    private(set) var issueRequest: UUID?
+    private(set) var issueRoot: UUID?
+    private(set) var issueSelection = UUID()
+    private(set) var issueInspection = UUID()
+    private(set) var issueDownload: ModelDownloadOwnership?
+    private(set) var conflictSource: URL?
     private var conflictCatalogIDs: Set<String> = []
-    private var diagnostic = ""
-
-    public struct Recovery: Equatable, Sendable {
-        public enum Action: String, Sendable {
-            case chooseRoot, reuseLibrary, chooseCredential, viewDownload
-            public var titleKey: String {
-                switch self {
-                case .chooseRoot: "start.picker.another"
-                case .reuseLibrary: "modelRecovery.reuse"
-                case .chooseCredential: "modelManagement.credentialChoose"
-                case .viewDownload: "modelManagement.viewDownload"
-                }
-            }
-        }
-        public struct Option: Identifiable, Equatable, Sendable {
-            public let id: Action
-            public var titleKey: String { id.titleKey }
-            public let recommended: Bool
-        }
-        public let id: UUID
-        public let key: String
-        public var summaryKey: String {
-            switch key {
-            case "model.failure.otherLibraryLocation": "modelRecovery.foreign"
-            case "modelManagement.insufficientSpace": "modelRecovery.spaceDetails"
-            case "model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch": "modelRecovery.digest"
-            case "modelManagement.local.missingComponent":
-                arguments["file"] == nil || arguments["file"] == "—" ? "modelRecovery.missing" : key
-            case "model.failure.queueStateSaveFailed": "modelRecovery.queue"
-            case "project.failure.alreadyExists": "modelRecovery.exists"
-            default: key
-            }
-        }
-        public let arguments: [String: String]
-        public let diagnostic: String
-        public fileprivate(set) var actions: [Option] = []
-        public var action: Action? { actions.first?.id }
-        public var actionTitleKey: String? { action?.titleKey }
-        public var recommended: Bool { actions.first?.recommended == true }
-    }
-
-    // Persisted errors and nested causes may contain arbitrary paths, URLs,
-    // tokens and server responses. Export only known keys and typed scalars.
-    public enum FailureContext: String, Sendable {
-        case model = "modelManagement.operationFailed"
-        case collection = "modelRecovery.collect"
-        case save = "modelRecovery.save"
-        case other = "modelRecovery.unknown"
-    }
-    static func failure(code: String?, arguments: [String: String] = [:], space: ModelSpaceFailure? = nil,
-                        context: FailureContext = .model) -> Recovery {
-        let candidate = space != nil ? "modelManagement.insufficientSpace" : code ?? context.rawValue
-        let template = workflowText(nil, candidate, fallback: "—")
-        let key = template == "—" ? context.rawValue : candidate
-        var safe: [String: String] = [:]
-        for name in (try? LanguagePackCodec.placeholderNames(in: template, key: key)) ?? [] {
-            if ["code", "systemCode", "status", "required", "available", "count"].contains(name),
-               let raw = arguments[name], let number = Int64(raw) {
-                safe[name] = String(number)
-            } else {
-                safe[name] = "—"
-            }
-        }
-        // Only repeat a pair that belongs to the same bundled catalog entry.
-        // Free-form filenames and values from external diagnostics stay private.
-        if key == "modelManagement.local.missingComponent",
-           let title = arguments["model"], let file = arguments["file"],
-           let entries = try? ModelCatalog.entries(),
-           entries.contains(where: { $0.title == title && $0.files.contains { $0.path == file } }) {
-            safe["model"] = title
-            safe["file"] = file
-        }
-        if let space {
-            safe["required"] = formatBytes(space.required)
-            safe["available"] = formatBytes(space.available)
-        }
-        var details = [key]
-        for name in ["causeCode", "additionalCauseCode"] {
-            guard let cause = arguments[name], workflowText(nil, cause, fallback: "—") != "—" else { continue }
-            details.append(cause)
-        }
-        if let raw = arguments["systemCode"], let number = Int32(raw) { details.append(String(number)) }
-        return Recovery(id: UUID(), key: key, arguments: safe, diagnostic: details.joined(separator: " · "))
-    }
-
-    public static func failure(_ error: any Error, context: FailureContext = .model) -> Recovery? {
-        guard !(error is CancellationError) else { return nil }
-        let system = error as NSError
-        if system.domain == NSCocoaErrorDomain && system.code == CocoaError.userCancelled.rawValue ||
-            system.domain == NSURLErrorDomain && system.code == NSURLErrorCancelled { return nil }
-        let issue = DIssue.presentation(for: error)
-        let value: Recovery
-        if let credential = error as? ModelCredentialIssue {
-            let key: String = switch credential {
-            case .invalidFormat: "modelManagement.accessError.invalidFormat"
-            case .keychainWrite: "modelManagement.accessError.keychainWrite"
-            case .keychainRead: "modelManagement.accessError.keychainRead"
-            case .keychainCleanup: "modelManagement.accessError.keychainCleanup"
-            case .tokenRejected: "modelManagement.accessError.tokenRejected"
-            case .tokenNetwork: "modelManagement.accessError.tokenNetwork"
-            case .invalidSource: "modelManagement.accessError.invalidSource"
-            case .sourceRejected: "modelManagement.accessError.sourceRejected"
-            case .sourceNetwork: "modelManagement.accessError.sourceNetwork"
-            }
-            value = failure(code: key, arguments: credential.statusCode.map { ["code": String($0)] } ?? [:],
-                            context: context)
-        } else if let space = ModelSpaceFailure(error: error) {
-            value = failure(code: nil, space: space)
-        } else if system.domain == NSCocoaErrorDomain && system.code == CocoaError.fileWriteOutOfSpace.rawValue ||
-                    system.domain == NSPOSIXErrorDomain && system.code == Int(ENOSPC) {
-            value = failure(code: "modelRecovery.space")
-        } else {
-            value = failure(code: issue?.code, arguments: issue?.arguments ?? [:], context: context)
-        }
-        return Recovery(id: value.id, key: value.key, arguments: value.arguments,
-                        diagnostic: value.diagnostic + " · " + String(describing: type(of: error)) + " (" + String(system.code) + ")")
-    }
-
-    private func failedDownload(in state: ModelLibrarySnapshot?) -> ModelDownloadTask? {
-        guard let issueDownload, let state,
-              let task = state.downloads.first(where: { issueDownload.matches($0) }),
-              task.state == .failed || task.postActionError != nil,
-              state.resources.first(where: { $0.id == task.resourceID })?.control.downloadOwner == issueDownload,
-              pendingActions[task.resourceID.modelID] == nil else { return nil }
-        return task
-    }
-
-    public var recovery: Recovery? {
-        guard errorMessage != nil else { return nil }
-        let key = errorCode ?? FailureContext.model.rawValue
-        var result = Recovery(id: issueVersion, key: key, arguments: errorArguments,
-                              diagnostic: diagnostic.isEmpty ? key : diagnostic)
-        guard issueRequest == acquisitionRequest?.id, issueRoot == snapshot?.connectedRootID,
-              issueSelection == selectionGeneration, issueInspection == localInspectionID,
-              acquisitionRequest?.target?.isCurrent() != false,
-              acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, !queueCommandPending else { return result }
-        if issueDownload != nil {
-            if isPresented, acquisitionRequest == nil, failedDownload(in: snapshot) != nil {
-                result.actions.append(.init(id: .viewDownload, recommended: true))
-            }
-            return result
-        }
-        if canChooseRoot, ["model.failure.otherLibraryLocation", "model.failure.libraryDriveUnavailable",
-                           "model.failure.librarySelectionRequired", "model.failure.unknownLibraryContent",
-                           "model.failure.managedLibraryMoveOnly", "model.failure.libraryDriveRelocationRequired",
-                           "model.failure.libraryVolumeUnavailable", "model.failure.libraryNotConfigured",
-                           "modelManagement.local.libraryLocationRequired", "modelManagement.insufficientSpace",
-                           "model.failure.insufficientSpaceBytes", "modelRecovery.space"].contains(key) {
-            result.actions.append(.init(id: .chooseRoot, recommended: true))
-            if conflictSource != nil, localFileChoices.isEmpty, localFileSelection == nil {
-                result.actions.append(.init(id: .reuseLibrary, recommended: false))
-            }
-        } else if canChangeDownloadCredential, ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid",
-                                               "modelManagement.accessError.tokenRejected", "modelManagement.accessError.keychainRead",
-                                               "modelManagement.accessError.sourceRejected"].contains(key) {
-            result.actions.append(.init(id: .chooseCredential, recommended: true))
-        }
-        return result
-    }
-    public func recover(_ value: Recovery) async {
-        guard let action = value.action else { return }
-        await recover(value, action: action)
-    }
+    private(set) var diagnostic = ""
 
     struct ReuseRequest: Identifiable {
         let id: UUID
@@ -675,16 +490,6 @@ public final class ModelLibraryModel {
     private(set) var installationStates: [String] = []
     private(set) var preparationProjectionCount = 0
 
-    public enum GlobalOperation: String, Sendable {
-        case choosingRoot, choosingCredential, registering, copying, preparing
-        @MainActor public var title: String { workflowText(nil, "modelManagement.operation." + rawValue) }
-    }
-
-    public enum PendingAction: String, Sendable {
-        case pausing, stopping, resuming, retrying, restarting, relinking, removing
-        @MainActor public var title: String { workflowText(nil, "modelManagement.pending." + rawValue) }
-    }
-
     isolated deinit {
         observation?.cancel()
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
@@ -692,170 +497,10 @@ public final class ModelLibraryModel {
 
     public init(library: ModelLibrary, language: UILanguageStore? = nil) { self.library = library; self.language = language }
 
-    /// Resource bytes are a live view of the current file, not a frozen history
-    /// counter. Never project a later download onto an older task row.
-    func currentDownloadResource(for task: ModelDownloadTask) -> ModelResource? {
-        guard snapshot?.downloads.last(where: { $0.resourceID == task.resourceID }) == task,
-              let resource = snapshot?.resources.first(where: { $0.id == task.resourceID }),
-              resource.control.downloadOwner?.matches(task) == true,
-              resource.control.fileState != .deleted else { return nil }
-        if resource.needsCompletionReceipt(task) { return resource }
-        // A newer completed row may have been deleted from history. Its complete
-        // file must not revive the remaining stopped row or its registration intent.
-        if [.paused, .failed, .cancelled].contains(task.state) && (resource.control.fileState == .verified ||
-            [.installed, .preparationRequired].contains(resource.record.state)) { return nil }
-        return resource
-    }
-    func preparedDownloadResource(for task: ModelDownloadTask) -> ModelResource? {
-        guard let parent = currentDownloadResource(for: task), task.hasPreparationConsent,
-              parent.control.automaticRegistrationRevoked != true,
-              let childID = task.preparedResourceID,
-              let child = snapshot?.resources.first(where: { $0.id == childID }),
-              child.control.parentResourceID == task.resourceID, child.control.role == .execution,
-              child.record.catalogID == parent.record.catalogID, child.record.revision == parent.record.revision,
-              child.control.fileState == .verified, child.control.automaticRegistrationRevoked != true,
-              child.record.registrationState == .registered, child.record.state == .installed,
-              child.record.availability == .available else { return nil }
-        return child
-    }
-    func pendingDownloadAction(for task: ModelDownloadTask) -> PendingAction? {
-        guard currentDownloadResource(for: task) != nil else { return nil }
-        return pendingActions[task.resourceID.modelID]
-    }
-    func canContinueDownload(_ task: ModelDownloadTask) -> Bool {
-        guard WorkbenchModelAvailability.offers(catalogID: task.catalogID), [.paused, .cancelled, .failed].contains(task.state),
-              let resource = currentDownloadResource(for: task) else { return false }
-        if resource.needsCompletionReceipt(task) { return true }
-        let now = Date()
-        guard (task.earliestRetry ?? .distantPast) <= now,
-              (resource.control.retryNotBefore ?? .distantPast) <= now else { return false }
-        return resource.record.storage == .managed &&
-            [.partial, .invalid, .unchecked].contains(resource.control.fileState)
-    }
-
-    struct AccessScope: Equatable {
-        let catalogID: String
-        let credentialVersion: UUID
-        let request: UUID?
-        let owner: ModelDownloadOwnership?
-    }
-
-    // The scope is captured when rendering the action. Both successful checks
-    // and failures must match it again on delivery and on every subsequent read.
-    struct AccessChecks {
-        enum Outcome: Equatable {
-            case verified
-            case failed(Recovery)
-        }
-        private var results: [String: (AccessScope, Outcome)] = [:]
-        private(set) var checking: AccessScope?
-
-        func result(for scope: AccessScope?) -> Outcome? {
-            guard let scope, let (captured, outcome) = results[scope.catalogID], captured == scope else { return nil }
-            return outcome
-        }
-        mutating func begin(_ scope: AccessScope) {
-            results[scope.catalogID] = nil
-            checking = scope
-        }
-        mutating func finish(_ scope: AccessScope, current: AccessScope?, outcome: Outcome?) {
-            guard checking == scope else { return }
-            checking = nil
-            guard current == scope, let outcome else { return }
-            results[scope.catalogID] = (scope, outcome)
-        }
-    }
-
-    func accessScope(for task: ModelDownloadTask) -> AccessScope? {
-        guard globalOperation != .choosingCredential, task.state == .failed || task.state == .waitingRetry,
-              currentDownloadResource(for: task) != nil else { return nil }
-        return .init(catalogID: task.catalogID, credentialVersion: downloadCredentialVersion,
-                     request: nil, owner: .init(task))
-    }
-
-    func accessScope(for entry: ModelCatalogEntry, requestID: UUID) -> AccessScope? {
-        guard globalOperation != .choosingCredential, acquisitionRequest?.id == requestID,
-              acquisitionRequest?.target?.isCurrent() != false, acquisitionCatalog.contains(entry) else { return nil }
-        return .init(catalogID: entry.id, credentialVersion: downloadCredentialVersion,
-                     request: requestID, owner: nil)
-    }
-
-    enum DownloadAction: Equatable {
-        case retry, restart, retryRegistration, setToken, checkAccess, requestAccess(URL)
-    }
-    struct DownloadRecovery {
-        let actions: [DownloadAction]
-        var recommended: DownloadAction? { actions.first }
-        init(_ choices: [DownloadAction] = []) { actions = Array(choices.prefix(2)) }
-    }
-
-    func accessRecovery(entry: ModelCatalogEntry, code: String?, checking: Bool) -> DownloadRecovery {
-        guard !checking, globalOperation == nil, !isChoosingLocation, !entry.files.isEmpty,
-              WorkbenchModelAvailability.offers(catalogID: entry.id) else { return .init() }
-        if code == "modelManagement.accessError.invalidSource" { return .init() }
-        if code == "modelManagement.accessError.sourceNetwork" || code == "modelManagement.accessError.tokenNetwork" {
-            return .init([.checkAccess])
-        }
-        var actions: [DownloadAction] = []
-        let approval = entry.acquisitionDisclosure?.access == .sourceWebsiteApproval
-        let token = entry.files.contains { $0.source != .githubRaw } && canChangeDownloadCredential
-        let rejected = ["model.failure.credentialFileInvalid", "modelManagement.accessError.tokenRejected",
-                        "modelManagement.accessError.keychainRead", "modelManagement.accessError.invalidFormat"].contains(code ?? "")
-        if approval, !rejected, !downloadCredentialConnected || code != nil,
-           let url = URL(string: "https://huggingface.co/" + entry.repository) {
-            actions.append(.requestAccess(url))
-        }
-        if token && (!downloadCredentialConnected || rejected || (!approval && code != nil)) { actions.append(.setToken) }
-        if downloadCredentialConnected || entry.acquisitionDisclosure?.access != .readToken { actions.append(.checkAccess) }
-        if token && !actions.contains(.setToken) { actions.append(.setToken) }
-        return .init(actions)
-    }
-
-    func downloadRecovery(for task: ModelDownloadTask, checks: AccessChecks) -> DownloadRecovery {
-        guard let resource = currentDownloadResource(for: task),
-              let entry = acquisitionCatalog.first(where: { $0.id == task.catalogID }),
-              !queueCommandPending, pendingDownloadAction(for: task) == nil,
-              !isChoosingLocation, globalOperation == nil, task.preparationRunning != true else { return .init() }
-        let connected = snapshot?.connectedRootID != nil
-        if task.state == .completed {
-            guard connected, task.postAction == .register, task.postActionError != nil,
-                  resource.control.automaticRegistrationRevoked != true, !hasActiveWork,
-                  task.hasPreparationConsent || (resource.record.registrationState != .registered &&
-                                                 resource.record.state != .preparationRequired) else { return .init() }
-            return .init([.retryRegistration])
-        }
-        guard let scope = accessScope(for: task) else { return .init() }
-        let result = checks.result(for: scope)
-        let code = task.errorCode ?? ""
-        let space = task.spaceFailure != nil || task.errorArguments?["systemCode"] == String(ENOSPC) ||
-            ["modelRecovery.space", "modelManagement.insufficientSpace", "model.failure.insufficientSpaceBytes"].contains(code)
-        if !space, result != .verified,
-           ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid",
-            "modelManagement.accessError.sourceRejected", "modelManagement.accessError.tokenRejected",
-            "modelManagement.accessError.keychainRead"].contains(code) {
-            var reason = code
-            if case .failed(let failure) = result { reason = failure.key }
-            return accessRecovery(entry: entry, code: reason, checking: checks.checking == scope)
-        }
-        guard connected, canContinueDownload(task) else { return .init() }
-        if !space, !hasActiveWork, resource.record.activeLeaseCount == 0,
-           ["model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch",
-            "model.failure.downloadFileChanged", "model.failure.downloadSourceChanged"].contains(code) {
-            return .init([.retry, .restart])
-        }
-        return .init([.retry])
-    }
-
-    public var queueIsRunning: Bool { snapshot?.queueState == .running && snapshot?.queueError == nil }
-    public var records: [ModelRecord] { snapshot?.records ?? [] }
-    public var catalog: [ModelCatalogEntry] { snapshot?.catalog ?? [] }
-    var acquisitionCatalog: [ModelCatalogEntry] { catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) } }
     /// Nil until the actor finishes its first read. Capacity never participates
     /// in the installation observer's equality or download-progress loop.
     public private(set) var storageStatus: ModelStorageStatus?
     @ObservationIgnored private var storageRead = UUID()
-    public var rootURL: URL? { storageStatus?.rootURL ?? snapshot?.rootURL }
-
     @discardableResult public func refreshStorageStatus() async -> ModelStorageStatus? {
         let token = UUID()
         storageRead = token
@@ -863,34 +508,6 @@ public final class ModelLibraryModel {
         guard storageRead == token, !Task.isCancelled else { return nil }
         if storageStatus != value { storageStatus = value }
         return value
-    }
-
-    public var downloadCredentialConnected: Bool { snapshot?.downloadCredentialConnected ?? false }
-    public var copyProgress: ModelCopyProgress? { snapshot?.copyProgress }
-    public var hasActiveWork: Bool { activityCount > 0 }
-    public var activityCount: Int { Self.activityCount(in: snapshot) }
-    static func activityCount(in snapshot: ModelLibrarySnapshot?) -> Int {
-        // Waiting records are not executing work. They can remain queued after
-        // queue pause or cancellation; treating them as busy blocks recovery UI.
-        // Conversely, the scheduler can own an active task before its legacy
-        // record phase changes. Count either source once per resource.
-        let recordIDs = (snapshot?.records ?? []).compactMap { record -> ModelID? in
-            switch record.state {
-            case .downloading, .pausing, .verifying, .publishing: record.id
-            default: nil
-            }
-        }
-        let downloadIDs = (snapshot?.downloads ?? []).filter { $0.state.isActive || $0.preparationRunning == true }
-            .map { $0.resourceID.modelID }
-        return Set(recordIDs + downloadIDs).count + (snapshot?.copyProgress == nil ? 0 : 1)
-    }
-    public var failedCount: Int { records.filter { $0.state == .failed }.count }
-    public var isInUse: Bool { records.contains { $0.activeLeaseCount > 0 } }
-    public var canChooseRoot: Bool {
-        indexIssue == nil && !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork && !isInUse
-    }
-    public var canChangeDownloadCredential: Bool {
-        indexIssue == nil && !isChoosingLocation && globalOperation == nil && pendingActions.isEmpty && !hasActiveWork
     }
 
     public func connectDownloadToken(_ token: String, saveToKeychain: Bool) async throws {
@@ -1072,12 +689,6 @@ public final class ModelLibraryModel {
         nodePreparationPresentation.replace(values, resources: byResource)
     }
 
-    static func preferredResource(_ candidates: [ModelResource]) -> ModelResource? {
-        let active = candidates.filter { ![.deleted, .deleting].contains($0.control.fileState) }
-        let ready = active.filter { $0.record.registrationState == .registered && $0.record.state == .installed }
-        if ready.count == 1 { return ready.first }
-        return active.count == 1 ? active.first : nil
-    }
     public func clearError() { errorMessage = nil }
 
     public func chooseRoot(whileCurrent isCurrent: @MainActor () -> Bool = { true }) async {
@@ -1127,14 +738,6 @@ public final class ModelLibraryModel {
         clearError()
         await refresh()
         return isConnectedRoot(url)
-    }
-
-    /// A folder URL constructed before creation need not carry a trailing slash.
-    /// Compare directory URLs only after the library verified and leased the root.
-    func isConnectedRoot(_ url: URL) -> Bool {
-        guard snapshot?.connectedRootID != nil, let rootURL, url.isFileURL,
-              url.host == nil || url.host == "" || url.host == "localhost" else { return false }
-        return rootURL.standardizedFileURL == URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
     }
 
     public func chooseLocalFiles(catalogID: String? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {
@@ -1435,37 +1038,6 @@ public final class ModelLibraryModel {
         await perform(.removing, id: id) { try await self.library.remove(id) }
     }
 
-    public func entry(for record: ModelRecord) -> ModelCatalogEntry? {
-        catalog.first { $0.id == record.catalogID }
-    }
-
-    public func canUse(_ record: ModelRecord) -> Bool {
-        ModelLibrarySelection.canUse(record, entry: entry(for: record),
-                                     hasPendingAction: pendingActions[record.id] != nil)
-    }
-
-    public func status(for record: ModelRecord) -> String {
-        if let action = pendingActions[record.id] { return managementText("pending." + String(describing: action), action.title) }
-        if record.availability == .needsAuthorization { return managementText("recordStatus.authorization", "需要重新授权") }
-        if record.availability == .unavailable { return managementText("recordStatus.unavailable", "存放位置不可用") }
-        switch record.state {
-        case .registered: return managementText("recordStatus.registered", "已添加，等待校验")
-        case .queued: return managementText("recordStatus.queued", "等待下载")
-        case .downloading: return managementText("recordStatus.downloading", "正在下载")
-        case .pausing: return managementText("recordStatus.pausing", "正在暂停，等待写入结束")
-        case .paused: return managementText("recordStatus.paused", "已暂停")
-        case .verifying: return managementText("recordStatus.verifying", "正在校验完整性")
-        case .publishing: return managementText("recordStatus.publishing", "正在完成安装")
-        case .installed: return managementText("recordStatus.installed", "文件已校验；执行引擎需单独验证")
-        case .preparationRequired: return managementText("recordStatus.preparationRequired", "原始文件已校验；仍需准备")
-        case .failed: return managementText("recordStatus.failed", "操作未完成")
-        }
-    }
-
-    public static func formatBytes(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
-    }
-
     private func perform(_ action: PendingAction, id: ModelID,
                          operation: () async throws -> Void) async {
         guard !isChoosingLocation, pendingActions[id] == nil, globalOperation != .choosingRoot else { return }
@@ -1486,6 +1058,10 @@ public final class ModelLibraryModel {
         diagnostic = failure.diagnostic
     }
 
+
+    func managementText(_ key: String, _ fallback: String = "") -> String {
+        workflowText(language, "modelManagement." + key, fallback: fallback)
+    }
 }
 
 extension ModelLibraryModel {
@@ -1571,42 +1147,6 @@ extension ModelLibraryModel {
         await task.value
         importTask = nil
         loadInventory()
-    }
-    public func move(_ id: UUID, by offset: Int) async {
-        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
-        await move(task, by: offset)
-    }
-    func move(_ task: ModelDownloadTask, by offset: Int) async {
-        guard currentDownloadResource(for: task) != nil else { return }
-        let id = task.id
-        let waiting = snapshot?.downloads.filter { $0.state == .queued && $0.attempts == 0 } ?? []
-        guard let index = waiting.firstIndex(where: { $0.id == id }), waiting.indices.contains(index + offset) else { return }
-        let before = offset < 0 ? waiting[index - 1].id : (index + 2 < waiting.count ? waiting[index + 2].id : nil)
-        await command { try await self.library.moveWaitingDownload(id, before: before, expected: .init(task)) }
-    }
-    public func reverify(_ resource: ModelResource) async {
-        await command { try await self.library.reverifyResource(resource.id, preparedValidator: self.preparedValidator) }
-    }
-    public func reveal(_ resource: ModelResource) {
-        guard let url = resource.record.directory else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
-    func revealAttachmentRecoveryRecord(_ record: ModelAttachmentRecoveryRecord) async {
-        do {
-            let url = try await library.recoveryRecordRevealURL(record)
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } catch { report(error, context: managementText("operationFailed")) }
-    }
-    func confirmableAttachmentSetAside(_ record: ModelAttachmentRecoveryRecord) async -> ModelAttachmentSetAsideConfirmation? {
-        clearError()
-        do { return try await library.confirmableAttachmentSetAside(record) }
-        catch {
-            report(error, context: managementText("operationFailed"))
-            return nil
-        }
-    }
-    func setAsideAttachmentRecoveryRecord(_ confirmation: ModelAttachmentSetAsideConfirmation) async {
-        await command { try await self.library.setAsideAttachmentRecoveryRecord(confirmation) }
     }
     @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, credentialVersion: UUID? = nil) async -> Bool {
         guard pendingCatalogIDs.isEmpty, let root = snapshot?.connectedRootID else { return false }
@@ -1915,19 +1455,6 @@ extension ModelLibraryModel {
         defer { queueCommandPending = false }
         await command { try await self.library.resumeQueue(includePaused: true) }
     }
-    static func additionalDownloadBytes(_ entry: ModelCatalogEntry, resource: ModelResource?) -> UInt64? {
-        guard let resource else { return entry.totalBytes }
-        if resource.control.fileState == .verified { return 0 }
-        let saved = resource.record.downloadedBytes
-        // The progress counter is not a verified reusable-file manifest. Do not
-        // subtract it or show zero while an existing partial needs verification.
-        return saved == 0 ? entry.totalBytes : nil
-    }
-    public func moveNext(_ id: UUID) async {
-        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
-        let next = snapshot?.downloads.first { $0.id != id && $0.state == .queued && $0.attempts == 0 }?.id
-        await command { try await self.library.moveWaitingDownload(id, before: next, expected: .init(task)) }
-    }
     /// Returns true after a saved-child retry or a reported failure. A false
     /// result asks the caller to present the shared file-use confirmation form.
     func retryPreparedResource(_ id: ModelID) async -> Bool {
@@ -1955,12 +1482,9 @@ extension ModelLibraryModel {
         globalOperation = nil
         return false
     }
-    private func command(_ body: () async throws -> Void) async {
+    func command(_ body: () async throws -> Void) async {
         errorMessage = nil
         do { try await body() } catch is CancellationError { } catch { report(error, context: managementText("operationFailed")) }
         await refresh()
-    }
-    func managementText(_ key: String, _ fallback: String = "") -> String {
-        workflowText(language, "modelManagement." + key, fallback: fallback)
     }
 }

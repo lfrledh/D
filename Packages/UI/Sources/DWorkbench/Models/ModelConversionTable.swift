@@ -112,7 +112,10 @@ extension ModelLibrary {
         }
         var profile = entry.workflowProfileID
         if let op = profile, let route = DeclaredModel.route(op),
-           route.identity == entry.workflowIdentity, route.model == entry.installationDeclaration,
+           route.model == entry.installationDeclaration,
+           route.identity == entry.workflowIdentity ||
+            (route.model.workflowNamespace != nil &&
+             entry.workflowIdentity == route.kind.rawValue + ":" + route.model.executionRevision),
            let row = try FrozenModelCatalog.entries().first(where: { $0.id == entry.id }),
            row.workflowProfileID == nil, row.workflowIdentity == nil, row.files == entry.files,
            row.installationDeclaration == route.model {

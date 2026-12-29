@@ -155,16 +155,17 @@ import Foundation
 
     /// Read only the original encoded publication. Re-encoding a response can
     /// change its digest. A staged file alone is not proof of publication.
-    func pendingChatPublication(for attempt: ChatAttempt) -> PendingChatPublication? {
-        guard pending.count == 1, let item = pending[attempt.id],
-              let context = publicationContexts[attempt.id], context.stepID == attempt.id,
+    func pendingChatPublication(id: UUID, node: WorkflowNode, inputs: [String: WorkflowValue],
+                                rawText: String, response: TextResponse?, languageEnd: WorkflowLanguageEnd?) -> PendingChatPublication? {
+        guard pending.count == 1, let item = pending[id],
+              let context = publicationContexts[id], context.stepID == id,
               context.address == nil, context.graphID == nil,
-              context.node == attempt.node, context.inputs == attempt.inputs,
+              context.node == node, context.inputs == inputs,
               item.mediaType == WorkflowTextResponseFile.mediaType, !item.data.isEmpty,
               let request = item.request, let content = item.languageContent,
-              content.rawText.utf8.elementsEqual(attempt.rawText.utf8),
-              content.response == attempt.response, content.end == attempt.languageEnd else { return nil }
-        return .init(stepID: attempt.id, requestID: request.id, assetID: item.id,
+              content.rawText.utf8.elementsEqual(rawText.utf8),
+              content.response == response, content.end == languageEnd else { return nil }
+        return .init(stepID: id, requestID: request.id, assetID: item.id,
                      sha256: AssetLocationFiles.hash(item.data))
     }
     // Bounded transaction fault injection for tests; ordinary callers leave it nil.

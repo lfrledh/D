@@ -32,10 +32,4 @@ public struct CompiledTextRegistration: Equatable, Sendable {
                                        maximumOutputTokens: maximumOutputTokens,
                                        profile: policy.profile, module: policy)
     }
-
-    func accepts(_ adapter: WorkflowModelAdapter) -> Bool {
-        offered && adapter.kind == .text && adapter.modelRevision == revision &&
-        adapter.operationID == operation && adapter.backendID == backendID &&
-        adapter.textCapability == capability && adapter.imageRecipe == nil
-    }
 }

@@ -5,8 +5,6 @@ private func modelRecipeMismatch() -> DIssue {
     DIssue(code: "workflow.issue.modelRecipeMismatch")
 }
 
-/// Application model selection, not a graph node identity or a model installation.
-public enum WorkflowModelKind: String, Sendable, Codable, CaseIterable { case text, image, music, video, pitch }
 /// A selection is advisory. Lease acquisition, file integrity and the
 /// inference memory plan remain mandatory for every submitted operation.
 public struct WorkflowModelResolution: Sendable, Equatable {
