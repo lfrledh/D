@@ -10,6 +10,27 @@ extension QuickAudioPresentation {
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }
+    private static func schema(for draft: QuickDraft) -> EngineTaskSchema? {
+        let rows = WorkflowModelRoutes.catalogEntries.filter { $0.workflowProfileID == draft.node.operationID }
+        let schemas = rows.compactMap { $0.installationDeclaration?.tasks.first { $0.task == .music } }
+        guard let schema = schemas.first, rows.count == schemas.count,
+              schemas.allSatisfy({ $0 == schema }) else { return nil }
+        return schema
+    }
+
+    /// Preserve the persisted field contract if a historical form used different
+    /// options or a different default. The control and admission share this list.
+    public static func choice(_ id: String, in draft: QuickDraft) -> (options: [String], initial: String)? {
+        guard let field = WorkflowRegistry.standard.definition(for: draft.node)?.fields.first(where: { $0.id == id }),
+              case .choice(let saved) = field.kind, let initial = field.defaultValue.string else { return nil }
+        if let parameter = schema(for: draft)?.parameters.first(where: { $0.id == id }),
+           let projected = try? parameter.field(), case .choice(let options) = projected.kind,
+           options.count == saved.count, Set(options) == Set(saved), projected.defaultValue == field.defaultValue {
+            return (options, initial)
+        }
+        return (saved, initial)
+    }
+
     /// Project the signed generation schema into the existing compact editor.
     /// Lyrics language has a dedicated editor. Loading and budget are host controls.
     public static func advancedFields(_ draft: QuickDraft) -> [String] {
@@ -17,11 +38,8 @@ extension QuickAudioPresentation {
               let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return [] }
         let order = ["seed", "steps", "guidance", "bpm", "keyScale", "meter"]
         let controls = form == .vocalTrack ? ["loadingStrategy", "memoryBudgetGiB"] : []
-        let rows = WorkflowModelRoutes.catalogEntries.filter { $0.workflowProfileID == draft.node.operationID }
-        let schemas = rows.compactMap { $0.installationDeclaration?.tasks.first { $0.task == .music } }
         let fieldIDs = Set(definition.fields.map(\.id))
-        guard let schema = schemas.first, rows.count == schemas.count, schemas.allSatisfy({ $0 == schema })
-        else { return (order + controls).filter(fieldIDs.contains) }
+        guard let schema = schema(for: draft) else { return (order + controls).filter(fieldIDs.contains) }
         let rules = schema.activeRules(for: draft.node)
         let visible = schema.parameters.filter { field in
             field.group == .advanced && field.id != "language" && fieldIDs.contains(field.id) &&
@@ -76,7 +94,7 @@ extension QuickAudioPresentation {
             }
         case .vocalTrack:
             let p = draft.node.parameters, lyrics = p["lyricsText"]?.string ?? ""
-            guard ["instrumental", "lyrics"].contains(p["vocal"]?.string ?? "") else {
+            guard let value = p["vocal"]?.string, choice("vocal", in: draft)?.options.contains(value) == true else {
                 return .init("Choose Instrumental or With lyrics.", code: "quick.audio.vocalInvalid")
             }
             if p["vocal"]?.string == "instrumental", !lyrics.isEmpty {

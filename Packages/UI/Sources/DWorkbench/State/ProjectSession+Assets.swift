@@ -617,16 +617,6 @@ extension ProjectSession {
         return audio?.discardUnsubmittedInput(contextID: contextID, documentID: documentID) ?? false
     }
 
-    public func saveAudioNote(contextID: UUID, documentID: UUID) async -> Bool {
-        guard !isChangingProject, !closePending else { return false }
-        return await audio?.saveNote(contextID: contextID, documentID: documentID) ?? false
-    }
-
-    public func addAudioClip(contextID: UUID, documentID: UUID) async -> Bool {
-        guard !isChangingProject, !closePending else { return false }
-        return await audio?.addClip(contextID: contextID, documentID: documentID) ?? false
-    }
-
     public func selectFullAudio(contextID: UUID, documentID: UUID) async -> Bool {
         guard !isChangingProject, !closePending else { return false }
         return await audio?.selectFullAudio(contextID: contextID, documentID: documentID) ?? false
@@ -635,11 +625,6 @@ extension ProjectSession {
     public func selectAudioClip(id: UUID, contextID: UUID, documentID: UUID) async -> Bool {
         guard !isChangingProject, !closePending else { return false }
         return await audio?.selectClip(id: id, contextID: contextID, documentID: documentID) ?? false
-    }
-
-    public func refreshActiveAudioInspection(contextID: UUID, documentID: UUID) async -> Bool {
-        guard !isChangingProject, !closePending else { return false }
-        return await audio?.refreshInspection(contextID: contextID, documentID: documentID) ?? false
     }
 
     public func exportOriginalAudio(to url: URL, contextID: UUID, documentID: UUID) async -> Bool {

@@ -123,6 +123,26 @@ private actor ProgressProbe: InferenceEngine {
         #expect(await collector.snapshot().progress == nil)
     }
 
+    @Test func candidateProgressIsOrderedAndNeverBecomesTextOrVideo() async {
+        let stream = AsyncThrowingStream<InferenceOutput, Error> { out in
+            out.yield(.progress(completed: 0, total: 2))
+            out.yield(.videoPhase(.writing))
+            out.yield(.textDelta("not a caption"))
+            out.yield(.progress(completed: 3, total: 2))
+            out.yield(.progress(completed: 2, total: 2))
+            out.finish()
+        }
+        let run = InferenceRun(id: UUID(), events: stream, cancel: {}, outcome: { .cancelled })
+        let collector = WorkflowEventCollector(maximumBytes: 1)
+        var events: [WorkflowProgressMessage] = []
+        let error = await collector.consume(run, candidate: (2, 3)) { events.append($0) }
+        #expect(error == nil)
+        #expect(events.map(\.steps) == ["0/2", "2/2"])
+        #expect(events.allSatisfy { $0.code == "candidateProgress" && $0.arguments["index"] == "2" && $0.arguments["count"] == "3" })
+        let final = await collector.snapshot()
+        #expect(final.text.isEmpty && final.progress == nil)
+    }
+
     @Test func resetsSameIDAndRejectsInvalidStepsAndForeignPhases() async throws {
         let id = UUID()
         let stream = AsyncThrowingStream<InferenceOutput, Error> { output in

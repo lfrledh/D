@@ -155,10 +155,10 @@ package struct LocalTokenizer: MLXLMCommon.Tokenizer {
                 return try base.applyChatTemplate(messages: messages,
                     chatTemplate: .literal(chatTemplateOverride), addGenerationPrompt: true,
                     truncation: false, maxLength: nil, tools: tools,
-                    additionalContext: additionalContext)
+                    additionalContext: ChatTemplateOverride.renderingContext(additionalContext, messages: messages, tools: tools))
             }
             return try base.applyChatTemplate(messages: messages, tools: tools,
-                                              additionalContext: additionalContext)
+                                              additionalContext: ChatTemplateOverride.renderingContext(additionalContext, messages: messages, tools: tools))
         } catch Tokenizers.TokenizerError.missingChatTemplate {
             throw LocalTokenizerFailure.invalidTemplate("The selected chat template is unavailable.")
         }

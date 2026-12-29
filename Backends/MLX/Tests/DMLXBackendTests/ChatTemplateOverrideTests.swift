@@ -87,6 +87,77 @@ struct ChatTemplateOverrideTests {
         }
     }
 
+    @Test func jsonFilterKeepsArgumentsUnicodeAndArrayOrder() throws {
+        let tool: [String: any Sendable] = ["z": ["β", "a"], "a": ["z": "雪🌙", "a": "2"]]
+        func filtered(_ suffix: String) throws -> String {
+            try ChatTemplateOverride.render("{{ tools[0] | tojson" + suffix + " }}",
+                config: config, messages: messages, tools: [tool], additionalContext: nil)
+        }
+        let direct = try filtered("(ensure_ascii=false)")
+        #expect(direct == #"{"a":{"a":"2","z":"雪🌙"},"z":["β","a"]}"#)
+        #expect(try filtered("").contains(#"\u96ea\ud83c\udf19"#))
+        let formatted = try filtered("(2, false)")
+        #expect(formatted.contains("雪🌙") && formatted.contains("\n"))
+        #expect(throws: (any Error).self) { try filtered("(2, indent=2)") }
+    }
+
+    @Test func plainTemplatesDoNotGainAnExtraVariable() throws {
+        for tools: [[String: any Sendable]]? in [nil, []] {
+            let context = ChatTemplateOverride.renderingContext(nil, messages: messages, tools: tools)
+            #expect(context == nil)
+            let result = try ChatTemplateOverride.render("{% if tojson is defined %}changed{% else %}plain{% endif %}",
+                config: config, messages: messages, tools: tools, additionalContext: nil)
+            #expect(result == "plain")
+        }
+    }
+
+    @Test func nestedToolPreviewRoundTrip() async throws {
+        let real = ProcessInfo.processInfo.environment["D_DEFAULT_THINKING_QA_DIR"]
+        let root = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let folder = root.appendingPathComponent("Vendor/flux2-swift/fixtures/flux2_klein4b/tokenizer")
+        let dir = real.map { URL(fileURLWithPath: $0) } ?? folder
+        let local = try await LocalTokenizerLoader(hasTools: true).loadLocal(from: dir)
+        let tools = ["propose_image_1", "edit_previous_image_propose_image_1"].map { name in
+            TextToolDefinition(name: name, description: "Draw a cat 雪 🌙", parameters: [
+                "type": .string("object"), "properties": .object(["prompt": .object(["type": .string("string")])]),
+                "required": .array([.string("prompt")]), "additionalProperties": .bool(false)])
+        }
+        var history: [TextMessage] = []
+        for (index, tool) in tools.enumerated() {
+            let id = "call_\(index)"
+            history += [.init(role: .user, parts: [.text("draw \(index)")]),
+                        .init(role: .assistant, parts: [], toolCalls: [
+                            .init(id: id, name: tool.name, arguments: ["prompt": .string("cat \(index)")])]),
+                        .init(role: .tool, parts: [.text("ok")], toolCallID: id)]
+        }
+        let q = TextMessage(role: .user, parts: [.text("next")])
+        let cases = [TextRequest(prompt: "", messages: [q]),
+                     TextRequest(prompt: "", messages: [q], tools: [tools[0]]),
+                     TextRequest(prompt: "", messages: history + [q], tools: tools),
+                     TextRequest(prompt: "", messages: history.filter { $0.role == .user } + [q], tools: tools)]
+        for request in cases {
+            try request.validateConversation()
+            let messages = QwenMessageMapping.messages(request)
+            let mapped = QwenMessageMapping.tools(request.tools)
+            var seen = Set<[Int]>()
+            for _ in 0..<8 {
+                let p = try local.preview(messages: messages, tools: mapped, additionalContext: [:])
+                let ids = try local.applyChatTemplate(messages: messages, tools: mapped, additionalContext: [:])
+                try #require(p.2 == ids)
+                #expect(local.encode(text: p.1, addSpecialTokens: false) == ids)
+                if mapped != nil { #expect(p.1.contains("propose_image_1")) }
+                seen.insert(ids)
+            }
+            #expect(seen.count == 1)
+        }
+        if real != nil, let request = cases.last {
+            let model = ModelReference(directory: dir, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53")
+            let p = try await ChatTemplatePreviewProvider.preview(model: model, request: request)
+            #expect(local.encode(text: p.renderedTemplate, addSpecialTokens: false) == p.templateTokenIDs)
+            #expect(p.renderedTemplate.contains("draw 1") && p.renderedTemplate.contains("next"))
+        }
+    }
+
     @Test func rejectsUnboundedAndMissingInformation() throws {
         let candidate = "{% for message in messages %}{{ message.role }}{% endfor %}"
         try ChatTemplateOverride.validate(candidate, source: source, messages: messages,

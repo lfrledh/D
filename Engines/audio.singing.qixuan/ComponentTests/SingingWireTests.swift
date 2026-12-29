@@ -1,13 +1,14 @@
 import DInference
+import DMLXBackend
 @testable import DAdapterSingingEngine
 import Foundation
 import Testing
 
 @Suite("SING1 strict wire")
 struct SingingWireTests {
-    @Test("Old requests confirm both granted folders, never grant new ones")
-    func priorRecord() throws {
-        let job = makeSingingRequest()
+    @Test("Old requests confirm both granted folders, never grant new ones", arguments: [false, true])
+    func priorRecord(mps: Bool) throws {
+        let job = makeSingingRequest(profileID: mps ? SingingBackendConfiguration.mpsProfileID : SingingBackendConfiguration.profileID)
         enum Input: Encodable { case singing(SingingRequest) }
         struct Record: Encodable {
             let id: UUID
@@ -18,6 +19,36 @@ struct SingingWireTests {
         let bytes = try JSONEncoder().encode(Record(id: job.id, input: .singing(job.score), model: job.model,
                                                    memoryBudgetBytes: job.memoryBudgetBytes))
         #expect(try SingingJob.readLegacy(bytes, bank: job.model, vocoder: job.score.vocoder) == job)
+        let catalog = try SignedEngineIndex.catalog.get()
+        let spec = try #require(catalog.models.first { $0.engine.id == SingingEngine.engineID && $0.allowsCommand })
+        let root = URL(fileURLWithPath: "/nonexistent/score-command", isDirectory: true)
+        let current = try SingingRequestWire.encode(job)
+        let budget = try #require(job.memoryBudgetBytes)
+        func open(_ legacy: Bool, _ limit: UInt64, _ component: URL) throws -> InferenceRequest {
+            let command = DocumentCommand(model: job.model, component: component,
+                executable: root.appendingPathComponent("python"), provider: root.appendingPathComponent("provider.py"),
+                vendor: root, manifest: root.appendingPathComponent("manifest.json"), output: root,
+                document: legacy ? bytes : current, legacy: legacy, budget: limit, timeout: 600)
+            return try SingingEngine.openCommand(command, declaration: spec).1
+        }
+        for legacy in [false, true] {
+            let request = try open(legacy, budget, job.score.vocoder.directory)
+            #expect(request.id == job.id)
+            #expect(request.model == job.model)
+            #expect(request.memoryBudgetBytes == job.memoryBudgetBytes)
+            guard case let .declared(call) = request.input else {
+                Issue.record("Missing declared score request")
+                continue
+            }
+            #expect(call.modelID == spec.id)
+            #expect(call.task == .music)
+            #expect(call.outputDirectory == root)
+            #expect(call.parameters["device"] == .text(mps ? "MPS" : "CPU"))
+            #expect(call.inputs["notes"] == [.text(String(decoding: current, as: UTF8.self))])
+            #expect(try spec.checkedInvocation(call) == call)
+        }
+        #expect(throws: InferenceFailure.self) { try open(true, budget - 1, job.score.vocoder.directory) }
+        #expect(throws: InferenceFailure.self) { try open(true, budget, root) }
         let text = String(decoding: bytes, as: UTF8.self)
         for replacement in [#""schemaVersion":1.0"#, #""schemaVersion":1e0"#, #""extra":1,"schemaVersion":1"#] {
             let malformed = text.replacingOccurrences(of: #""schemaVersion":1"#, with: replacement)

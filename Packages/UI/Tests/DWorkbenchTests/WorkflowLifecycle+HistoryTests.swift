@@ -576,6 +576,30 @@ extension WorkflowLifecycleTests {
         // Changing the editable draft cannot change the already-submitted parents or prompt.
         quick.setInput("prompt", value: .data(.text("Different current draft prompt")), draftID: draftID)
         try f.restoreDestination(); await f.engine.configure()
+        // Reusing the step identifier alone must never publish, consume, or relabel a pending result.
+        let service = f.controller.services
+        let before = await f.destination.snapshot()
+        let original = failedRun.draft
+        var different = original.node
+        different.title += " changed"
+        let mismatched: [WorkflowExecutionContext] = [
+            .init(node: original.node, stepID: failedRun.id, inputs: ["prompt": .data(.text("wrong owner"))]),
+            .init(node: different, stepID: failedRun.id, inputs: original.inputs),
+            .init(node: original.node, stepID: failedRun.id, inputs: original.inputs, graphID: UUID()),
+            .init(node: original.node, stepID: pending.attemptID, inputs: original.inputs),
+        ]
+        for bad in mismatched {
+            do {
+                _ = try await service.retryQuickPublications(bad)
+                Issue.record("Mismatched retry consumed the frozen image")
+            } catch let issue as DIssue {
+                #expect(issue.code == "workflow.issue.candidateSaveOwnerChanged")
+            }
+            #expect(service.hasPendingSaves)
+            #expect(service.retainedCandidates(stepID: failedRun.id) == failedRun.candidates)
+            #expect(await f.destination.snapshot() == before)
+            #expect(await f.engine.requests.count == 1)
+        }
         await quick.retrySave()
         let savedRun = try #require(quick.state.runs.last)
         let saved = try #require(savedRun.candidates.first)

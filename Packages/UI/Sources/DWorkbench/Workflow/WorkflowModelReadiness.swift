@@ -24,6 +24,8 @@ import Foundation
         let fileID: String
         let changedSeconds: Int64?
         let changedNanoseconds: Int64?
+        var root: UUID?
+        var copy: ModelID?
     }
 
     private struct Pending {
@@ -31,7 +33,11 @@ import Foundation
         let stamps: [FileStamp]
         let task: Task<Void, Error>
     }
-    private static var successful: [Key: [FileStamp]] = [:]
+    private struct Verification {
+        let token: UUID
+        let stamps: [FileStamp]
+    }
+    private static var successful: [Key: Verification] = [:]
     private static var pending: [Key: Pending] = [:]
     // Latest-key cache entries may be invalidated while their validator still owns
     // a model lease. Termination drains actual work, including those older jobs.
@@ -63,6 +69,21 @@ import Foundation
                 ? "模型原始文件已校验，仍需准备执行引擎。" : "模型安装或位置当前不可用。", code: record.state == .preparationRequired ? "modelManagement.recordStatus.preparationRequired" : "workflow.model.installationUnavailable")
         }
         let resource = snapshot.resources.first { $0.record.id == record.id }
+        // A registered source can refer to an independently prepared execution copy.
+        // The source stamps alone do not identify what the runtime is about to read.
+        if let id = resource?.control.executionCopyID {
+            guard resource?.control.automaticRegistrationRevoked != true,
+                  let target = snapshot.resources.first(where: { $0.record.id == id }),
+                  target.record.catalogID == record.catalogID, target.record.revision == record.revision,
+                  target.control.executionCopyID == nil else {
+                throw DIssue(code: "workflow.issue.missingExecutionFileRecords")
+            }
+            return try stamps(for: target.record, in: snapshot).map { file in
+                var stamp = file
+                stamp.copy = id
+                return stamp
+            }
+        }
         let paths: [String]
         if resource?.control.role == .execution {
             guard let required = resource?.control.requiredPaths, !required.isEmpty else { throw DIssue(code: "workflow.issue.missingExecutionFileRecords") }
@@ -78,7 +99,7 @@ import Foundation
             }
             return FileStamp(path: path, size: size, modified: values.contentModificationDate,
                              fileID: values.fileResourceIdentifier.map { String(describing: $0) } ?? "",
-                             changedSeconds: nil, changedNanoseconds: nil)
+                             changedSeconds: nil, changedNanoseconds: nil, root: snapshot.connectedRootID)
         }
     }
 
@@ -107,40 +128,69 @@ import Foundation
         return result.sorted { $0.path < $1.path }
     }
 
-    static func hasSuccess(_ key: Key, stamps: [FileStamp]) -> Bool { successful[key] == stamps }
+    static func hasSuccess(_ key: Key, stamps: [FileStamp]) -> Bool { successful[key]?.stamps == stamps }
 
-    static func rememberSuccess(_ key: Key, stamps: [FileStamp]) { successful[key] = stamps }
+    static func isCurrent(_ key: Key, token: UUID) -> Bool {
+        !terminationAdmissionClosed && successful[key]?.token == token
+    }
+
+    static func rememberSuccess(_ key: Key, stamps: [FileStamp]) {
+        pending[key] = nil
+        successful[key] = .init(token: UUID(), stamps: stamps)
+    }
 
     static func invalidate(_ key: Key) {
         successful[key] = nil
         pending[key] = nil // An old waiter may finish, but cannot publish into the cache.
     }
 
-    static func invalidate(_ key: Key, matching stamps: [FileStamp]) {
-        if successful[key] == stamps { successful[key] = nil }
-        if pending[key]?.stamps == stamps { pending[key] = nil }
+    static func invalidate(_ key: Key, token: UUID) {
+        if successful[key]?.token == token { successful[key] = nil }
+        if pending[key]?.token == token { pending[key] = nil }
     }
 
-    static func check(_ key: Key, stamps: [FileStamp], force: Bool,
-                      validate: @escaping @MainActor () async throws -> Void) async throws {
-        guard !terminationAdmissionClosed else { throw CancellationError() }
-        if !force, successful[key] == stamps { return }
-        if let current = pending[key], current.stamps == stamps {
-            try await current.task.value
-            return
+    /// A check can outlive its UI observer. Revalidate the same proof after the
+    /// caller's last snapshot, including the effective copy and its current files.
+    struct Receipt {
+        let key: Key
+        let token: UUID
+
+        @MainActor func matches(_ id: ModelID, in snapshot: ModelLibrarySnapshot) -> Bool {
+            guard key.installation == id, isCurrent(key, token: token),
+                  let record = snapshot.records.first(where: { $0.id == id }),
+                  let files = try? stamps(for: record, in: snapshot) else { return false }
+            return hasSuccess(key, stamps: files)
         }
-        successful[key] = nil
-        let token = UUID()
-        let task = Task { try await validate() }
-        activeChecks[token] = task
-        defer { activeChecks[token] = nil }
-        pending[key] = Pending(token: token, stamps: stamps, task: task)
+    }
+
+    @discardableResult
+    static func check(_ key: Key, stamps: [FileStamp], force: Bool,
+                      validate: @escaping @MainActor () async throws -> Void) async throws -> UUID {
+        guard !terminationAdmissionClosed else { throw CancellationError() }
+        if !force, let hit = successful[key], hit.stamps == stamps { return hit.token }
+        let work: Pending
+        let started: Bool
+        if let current = pending[key], current.stamps == stamps {
+            work = current
+            started = false
+        } else {
+            successful[key] = nil
+            work = Pending(token: UUID(), stamps: stamps, task: Task { try await validate() })
+            activeChecks[work.token] = work.task
+            pending[key] = work
+            started = true
+        }
+        let token = work.token
+        defer { if started { activeChecks[token] = nil } }
         do {
-            try await task.value
+            try await work.task.value
+            // Either waiter may resume first. An invalidated task must still drain,
+            // but cannot restore a result or authorize a different check.
             if pending[key]?.token == token {
                 pending[key] = nil
-                successful[key] = stamps
+                successful[key] = .init(token: token, stamps: stamps)
             }
+            return token
         } catch {
             if pending[key]?.token == token { pending[key] = nil }
             throw error

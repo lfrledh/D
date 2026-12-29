@@ -108,9 +108,13 @@ extension SingingEngine: DocumentCommandProvider {
         guard score.memoryBudgetBytes == nil || score.memoryBudgetBytes == options.budget else {
             throw InferenceFailure.invalidRequest("Budget differs from recorded request")
         }
+        guard let profile = SingingBackendConfiguration.profile(for: score.score.profileID) else {
+            throw InferenceFailure.invalidRequest("Unknown score device")
+        }
         let wire = try SingingRequestWire.encode(score)
         let call = try declaration.invocation(for: .music,
-            inputs: ["notes": [.text(String(decoding: wire, as: UTF8.self))]], parameters: [:],
+            inputs: ["notes": [.text(String(decoding: wire, as: UTF8.self))]],
+            parameters: ["device": .text(profile.vocoderDevice.rawValue.uppercased())],
             outputDirectory: options.output)
         let config = SingingBackendConfiguration(pythonExecutable: options.executable, providerScript: options.provider,
             vendorDirectory: options.vendor, profileManifest: options.manifest, artifactDirectory: options.output, timeoutSeconds: options.timeout)

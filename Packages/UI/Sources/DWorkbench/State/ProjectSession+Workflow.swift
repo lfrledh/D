@@ -228,15 +228,23 @@ extension ProjectSession {
             let bookmarks = WorkflowModelBookmarks(settings: settings)
             do {
                 let bound = try bookmarks.installation(for: identity)
-                guard bound == preferredInstallations[identity], await verifyPictureTarget(identity) else { return false }
+                guard bound == preferredInstallations[identity] else { return false }
+                var verified = false
+                var receipt: WorkflowModelReadiness.Receipt?
+                await checkExplicitModelReadiness(for: [identity]) { valid, proof in
+                    verified = valid == identity
+                    receipt = proof
+                }
+                guard verified else { return false }
                 if let id = choice.installation {
-                    let snapshot = await library.snapshot()
+                    let snapshot = await library.checkAvailability(ids: [id])
+                    guard receipt?.matches(id, in: snapshot) == true else { return false }
                     let files = snapshot.runnableResources(identity: identity)
                     guard snapshot.revision >= modelAvailabilityRevision, files.contains(where: { $0.record.id == id }),
                           bound == id || (bound == nil && files.count == 1) else { return false }
                 }
                 guard try bookmarks.installation(for: identity) == bound, current(),
-                      explicitModelReadiness[identity] == .available,
+                      choice.installation != nil || explicitModelReadiness[identity] == .available,
                       workflowSelection(operation: operation, manual: identity) == choice else { return false }
             } catch { return false }
             settings.set(identity, forKey: key)
@@ -596,7 +604,7 @@ extension ProjectSession {
     /// Passing identities requests only visible Quick/graph dependencies. The
     /// no-argument form is the deliberate full-library inspection.
     public func checkExplicitModelReadiness(for identities: Set<String>? = nil) async {
-        await checkExplicitModelReadiness(for: identities, onVerified: { _ in })
+        await checkExplicitModelReadiness(for: identities, requiresVerification: false, onVerified: { _, _ in })
     }
 
     /// nil means the target changed. An empty result keeps the new draft
@@ -686,11 +694,14 @@ extension ProjectSession {
             return result
         }
         guard let (identity, file) = unique(checked) else { return [:] }
-        let verified = await verifyPictureTarget(identity)
+        var receipt: WorkflowModelReadiness.Receipt?
+        await checkExplicitModelReadiness(for: [identity]) { valid, proof in
+            if valid == identity { receipt = proof }
+        }
         guard current() else { return nil }
         let latest = await library.checkAvailability(ids: ids)
         guard refresh(latest), latest.uniqueRunnableResource(identity: identity)?.record.id == file else { return nil }
-        guard verified, explicitModelReadiness[identity] == .available,
+        guard receipt?.matches(file, in: latest) == true,
               let (confirmed, copy) = unique(latest), confirmed == identity, copy == file else { return [:] }
         return [identity: file]
     }
@@ -718,37 +729,52 @@ extension ProjectSession {
         guard current() else { return [] }
         let offered = offers(in: initial)
         guard !offered.isEmpty else { return [] }
-        let ids = Set(offered.map(\.installation))
+        // Check all copies of a proposed identity. An unmounted sibling can
+        // return during the check, invalidating an implicit unique choice.
+        let identities = Set(offered.map(\.identity))
+        let catalogIDs = Set(initial.catalog.filter { $0.workflowIdentity.map(identities.contains) == true }.map(\.id))
+        func relevant(_ snapshot: ModelLibrarySnapshot) -> Set<ModelID> {
+            Set(snapshot.resources.compactMap { resource in
+                let record = resource.record
+                guard catalogIDs.contains(record.catalogID), record.registrationState == .registered,
+                      record.state == .installed, resource.control.fileState == .verified else { return nil }
+                return record.id
+            })
+        }
+        let ids = relevant(initial)
+        guard ids.isSuperset(of: offered.map(\.installation)) else { return [] }
         let checked = await library.checkAvailability(ids: ids)
         guard current(), checked.connectedRootID == initial.connectedRootID,
-              checked.revision >= modelAvailabilityRevision else { return [] }
+              relevant(checked) == ids, checked.revision >= modelAvailabilityRevision else { return [] }
         let matched = offers(in: checked).filter(offered.contains)
         guard !matched.isEmpty else { return [] }
-        var verified = Set<String>()
-        for option in matched where !verified.contains(option.identity) {
+        var proofs: [String: WorkflowModelReadiness.Receipt] = [:]
+        for option in matched where proofs[option.identity] == nil {
             guard current() else { return [] }
-            await checkExplicitModelReadiness(for: [option.identity]) { verified.insert($0) }
+            await checkExplicitModelReadiness(for: [option.identity]) { valid, proof in
+                guard valid == option.identity, let proof, proof.key.installation == option.installation else { return }
+                proofs[valid] = proof
+            }
         }
-        guard current(), !verified.isEmpty else { return [] }
+        guard current(), !proofs.isEmpty else { return [] }
         let latest = await library.checkAvailability(ids: ids)
-        guard current(), latest.connectedRootID == initial.connectedRootID,
+        guard current(), latest.connectedRootID == initial.connectedRootID, relevant(latest) == ids,
               latest.revision >= max(checked.revision, modelAvailabilityRevision) else { return [] }
         return offers(in: latest).filter { offer in
-            matched.contains(offer) && verified.contains(offer.identity) &&
-            explicitModelReadiness[offer.identity] == .available &&
-            !explicitModelChecking.contains(offer.identity)
+            matched.contains(offer) && proofs[offer.identity]?.matches(offer.installation, in: latest) == true
         }
     }
 
     /// A previous .available observation is not a result of this check.
     public func verifyPictureTarget(_ identity: String) async -> Bool {
         var verified = false
-        await checkExplicitModelReadiness(for: [identity]) { verified = $0 == identity }
+        await checkExplicitModelReadiness(for: [identity]) { valid, _ in verified = valid == identity }
         return verified
     }
 
     private func checkExplicitModelReadiness(for identities: Set<String>?,
-                                             onVerified: @MainActor (String) -> Void) async {
+                                             requiresVerification: Bool = true,
+                                             onVerified: @MainActor (String, WorkflowModelReadiness.Receipt?) -> Void) async {
         guard let session, let capturedStore = store, !isChangingProject, !closePending else { return }
         let generation = modelReadinessGeneration
         var choices = explicitModelChoices.filter { identities?.contains($0.id) ?? true }
@@ -779,6 +805,9 @@ extension ProjectSession {
                 }
             }
             var rawNeedsPreparation = false
+            // The panel owns its progress token. An independent caller can still use
+            // this exact installation's result after the panel starts another check.
+            var receipt: WorkflowModelReadiness.Receipt?
             var checkedInstallation: ModelID?
             var checkedBookmark: Data?
             do {
@@ -802,33 +831,44 @@ extension ProjectSession {
                     let key = WorkflowModelReadiness.Key(library: ObjectIdentifier(library),
                                                          installation: installation, identity: choice.id)
                     let cached = WorkflowModelReadiness.hasSuccess(key, stamps: stamps)
-                    guard modelReadinessRequests[choice.id] == request,
+                    guard !Task.isCancelled,
                           workflowBindingMatches(choice, installation: installation, bookmark: nil),
                           store === capturedStore, modelReadinessGeneration == generation, !isChangingProject,
                           !closePending else { return }
-                    rememberModelAvailability(identity: choice.id, installation: installation, snapshot: snapshot)
-                    if !cached || identities == nil {
+                    let ownsProgress = modelReadinessRequests[choice.id] == request
+                    guard ownsProgress || requiresVerification else { return }
+                    if ownsProgress {
+                        rememberModelAvailability(identity: choice.id, installation: installation, snapshot: snapshot)
+                    }
+                    if ownsProgress && (!cached || identities == nil) {
                         explicitModelChecking.insert(choice.id)
                         explicitModelReadiness[choice.id] = .unknown
                         modelIssue(DIssue(code: "state.model.checkingFiles"), identity: choice.id)
                     }
-                    try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
-                        let binding = try await self.resolveWorkflowModel(choice.kind, identity: choice.id, session: session)
+                    let proof = try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
+                        let binding = try await self.resolveInstalledWorkflowModel(installation, kind: choice.kind,
+                            identity: choice.id, session: session, library: library)
                         await binding.release()
                     }
                     let current = await library.checkAvailability(ids: [installation])
-                    guard modelReadinessRequests[choice.id] == request,
-                          workflowBindingMatches(choice, installation: installation, bookmark: nil) else { return }
-                    guard current.revision >= modelAvailabilityRevision,
+                    guard !Task.isCancelled, workflowBindingMatches(choice, installation: installation, bookmark: nil),
+                          store === capturedStore, modelReadinessGeneration == generation,
+                          !isChangingProject, !closePending else { return }
+                    guard snapshot.connectedRootID == current.connectedRootID,
+                          current.revision >= max(modelAvailabilityRevision, snapshot.revision),
                           current.records.contains(where: { $0.id == installation && $0.state == .installed &&
                               $0.availability == .available }),
                           let currentRecord = current.records.first(where: { $0.id == installation }),
                           currentRecord.registrationState == .registered,
                           (try? WorkflowModelReadiness.stamps(for: currentRecord, in: current)) == stamps else {
-                        WorkflowModelReadiness.invalidate(key, matching: stamps)
+                        WorkflowModelReadiness.invalidate(key, token: proof)
                         throw DIssue(code: "state.failure.modelFilesOrInstallationChangedDuringVerification")
                     }
-                    modelAvailabilityRevision = max(modelAvailabilityRevision, current.revision)
+                    guard WorkflowModelReadiness.isCurrent(key, token: proof) else { return }
+                    receipt = .init(key: key, token: proof)
+                    if modelReadinessRequests[choice.id] == request {
+                        modelAvailabilityRevision = max(modelAvailabilityRevision, current.revision)
+                    }
                 } else if let entry = try bookmarks.entries().first(where: {
                     $0.identity == choice.id && $0.kind == choice.kind
                 }) {
@@ -851,13 +891,13 @@ extension ProjectSession {
                         explicitModelReadiness[choice.id] = .unknown
                         modelIssue(DIssue(code: "state.model.checkingFiles"), identity: choice.id)
                     }
-                    try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
+                    let proof = try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
                         let binding = try await self.resolveWorkflowModel(choice.kind, identity: choice.id, session: session)
                         await binding.release()
                     }
                     guard modelReadinessRequests[choice.id] == request else { return }
                     guard workflowBindingMatches(choice, installation: nil, bookmark: entry.bookmark) else {
-                        WorkflowModelReadiness.invalidate(key, matching: stamps)
+                        WorkflowModelReadiness.invalidate(key, token: proof)
                         throw DIssue(code: "state.failure.modelAccessChangedDuringVerification")
                     }
                     let current = try await access.restore(entry.bookmark)
@@ -868,8 +908,9 @@ extension ProjectSession {
                     }
                     catch { await access.release(current); throw error }
                     await access.release(current)
+                    guard WorkflowModelReadiness.isCurrent(key, token: proof) else { return }
                     guard currentStamps == stamps else {
-                        WorkflowModelReadiness.invalidate(key, matching: stamps)
+                        WorkflowModelReadiness.invalidate(key, token: proof)
                         throw DIssue(code: "state.failure.modelFilesChangedDuringVerification")
                     }
                 } else if let library = modelLibrary, let resource = await library.snapshot().uniqueRunnableResource(identity: choice.id) {
@@ -878,18 +919,24 @@ extension ProjectSession {
                     guard let record = checked.records.first(where: { $0.id == id }) else { throw DIssue("Model record changed.", code: "modelManagement.recordChanged") }
                     let stamps = try WorkflowModelReadiness.stamps(for: record, in: checked)
                     let key = WorkflowModelReadiness.Key(library: ObjectIdentifier(library), installation: id, identity: choice.id)
-                    explicitModelChecking.insert(choice.id)
-                    try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
+                    let ownsProgress = modelReadinessRequests[choice.id] == request
+                    guard ownsProgress || requiresVerification else { return }
+                    if ownsProgress { explicitModelChecking.insert(choice.id) }
+                    let proof = try await WorkflowModelReadiness.check(key, stamps: stamps, force: identities == nil) {
                         let binding = try await self.resolveInstalledWorkflowModel(id, kind: choice.kind, identity: choice.id, session: session, library: library)
                         await binding.release()
                     }
                     let latest = await library.checkAvailability(ids: [id])
-                    guard latest.uniqueRunnableResource(identity: choice.id)?.record.id == id,
+                    guard latest.connectedRootID == checked.connectedRootID,
+                          latest.revision >= max(checked.revision, modelAvailabilityRevision),
+                          latest.uniqueRunnableResource(identity: choice.id)?.record.id == id,
                           let current = latest.records.first(where: { $0.id == id }),
                           (try? WorkflowModelReadiness.stamps(for: current, in: latest)) == stamps else {
-                        WorkflowModelReadiness.invalidate(key, matching: stamps)
+                        WorkflowModelReadiness.invalidate(key, token: proof)
                         throw DIssue("Model files changed during validation.", code: "modelManagement.recordChanged")
                     }
+                    guard WorkflowModelReadiness.isCurrent(key, token: proof) else { return }
+                    receipt = .init(key: key, token: proof)
                 } else {
                     guard modelReadinessRequests[choice.id] == request,
                           workflowBindingMatches(choice, installation: installation, bookmark: checkedBookmark) else { return }
@@ -901,11 +948,13 @@ extension ProjectSession {
                         await binding.release()
                     }
                 }
-                guard !Task.isCancelled, modelReadinessRequests[choice.id] == request,
+                guard !Task.isCancelled, !isChangingProject, !closePending,
                       workflowBindingMatches(choice, installation: checkedInstallation, bookmark: checkedBookmark),
                       store === capturedStore, modelReadinessGeneration == generation else { return }
-                explicitModelReadiness[choice.id] = .available; modelIssue(nil, identity: choice.id)
-                onVerified(choice.id)
+                if modelReadinessRequests[choice.id] == request {
+                    explicitModelReadiness[choice.id] = .available; modelIssue(nil, identity: choice.id)
+                } else if receipt == nil { return }
+                onVerified(choice.id, receipt)
             } catch is CancellationError { return
             } catch {
                 guard !Task.isCancelled, modelReadinessRequests[choice.id] == request,

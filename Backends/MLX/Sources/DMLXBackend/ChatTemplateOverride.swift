@@ -191,6 +191,40 @@ enum ChatTemplateOverride {
         .invalidRequest("Unsupported editable chat template: \(detail). Restore the installed template to use full model syntax.")
     }
 
+    // Both the preview and Tokenizers render the template. The built-in Jinja
+    // JSON filter does not fix object order, even when the input Value is ordered.
+    // Keep array order, argument checking and the pinned filter's UTF-16 escaping.
+    static func renderingContext(_ input: [String: any Sendable]?,
+                                 messages: [[String: any Sendable]],
+                                 tools: [[String: any Sendable]]?) -> [String: any Sendable]? {
+        guard input?["tojson"] == nil,
+              tools?.isEmpty == false || messages.contains(where: { $0["tool_calls"] != nil }) else {
+            return input
+        }
+        var context = input ?? [:]
+        context["tojson"] = Value.function { args, kwargs, environment in
+            guard let object = args.first else { return .string("null") }
+            // Delegate keyword, position and duplicate argument checks to the same parser.
+            _ = try Jinja.Filters.tojson([.null] + args.dropFirst(), kwargs: kwargs, env: environment)
+            let indent = kwargs["indent"] ?? args.dropFirst().first
+            let ascii = kwargs["ensure_ascii"] ?? args.dropFirst(2).first ?? .boolean(true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            if case let .int(spaces)? = indent, spaces > 0 { encoder.outputFormatting.insert(.prettyPrinted) }
+            guard let bytes = try? encoder.encode(object) else { return .string("null") }
+            let text = String(decoding: bytes, as: UTF8.self)
+            guard ascii.isTruthy, !text.utf8.allSatisfy({ $0 < 128 }) else { return .string(text) }
+            var escaped = ""
+            escaped.reserveCapacity(bytes.count)
+            for unit in text.utf16 {
+                if unit < 128 { escaped.append(Character(Unicode.Scalar(UInt8(unit)))) }
+                else { escaped.append(String(format: "\\u%04x", unit)) }
+            }
+            return .string(escaped)
+        }
+        return context
+    }
+
     static func render(_ source: String, config: Config,
                        messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
                        additionalContext: [String: any Sendable]?) throws -> String {
@@ -199,9 +233,8 @@ enum ChatTemplateOverride {
             "add_generation_prompt": .boolean(true),
         ]
         if let tools { context["tools"] = try .array(tools.map { try Value(any: $0) }) }
-        if let additionalContext {
-            for (key, value) in additionalContext { context[key] = try Value(any: value) }
-        }
+        let extras = renderingContext(additionalContext, messages: messages, tools: tools)
+        for (key, value) in extras ?? [:] { context[key] = try Value(any: value) }
         for (key, value) in config.dictionary(or: [:]) {
             guard ["bos_token", "eos_token", "unk_token", "sep_token", "pad_token",
                    "cls_token", "mask_token", "additional_special_tokens"].contains(key.string),

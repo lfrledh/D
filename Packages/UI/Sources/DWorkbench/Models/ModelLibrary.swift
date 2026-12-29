@@ -563,6 +563,13 @@ public actor ModelLibrary {
     }
     func checkAvailabilityNow(ids: Set<ModelID>?) {
         availabilityCheckCount += 1
+        // A prepared copy can be offline even when its source is accessible, or
+        // vice versa. Refresh both records before judging a selected installation.
+        let ids = ids.map { selected in
+            selected.union(disk.records.compactMap { item in
+                selected.contains(item.record.id) ? item.control?.executionCopyID : nil
+            })
+        }
         for index in disk.records.indices {
             let stored = disk.records[index]
             guard ids == nil || ids!.contains(stored.record.id) else { continue }

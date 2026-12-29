@@ -36,10 +36,8 @@ struct DocumentInvocation {
         }
         guard let id = fields["--declaration"], let size = UInt64(fields["--memory-budget-mib"] ?? ""),
               size > 0 && size <= UInt64.max >> 20 else { throw bad }
-        let matches = try CompiledEngines.entries().filter { $0.models.contains { $0.id == id && $0.allowsCommand } }
-        guard matches.count == 1, let entry = matches.first,
-              let spec = entry.models.first(where: { $0.id == id }),
-              let provider = entry.implementation as? any DocumentCommandProvider.Type else { throw CLIArgumentError("not a signed document command") }
+        let (spec, entry) = try CompiledEngines.commandEntry(modelID: id)
+        guard let provider = entry.implementation as? any DocumentCommandProvider.Type else { throw CLIArgumentError("not a signed document command") }
         let output = try path("--artifacts", directory: true)
         guard try FileManager.default.contentsOfDirectory(atPath: output.path).isEmpty else { throw CLIArgumentError("workspace must be empty") }
         let input = try path(first)
@@ -57,8 +55,10 @@ struct DocumentInvocation {
         (backend, request) = try provider.openCommand(config, declaration: spec)
         guard case .declared(let invocation) = request.input,
               let kind = [CLICapability.audio, .video, .image, .text].first(where: { $0.task == invocation.task }),
+              entry.registration.tasks.contains(invocation.task), request.memoryBudgetBytes == config.budget,
               request.model == config.model, invocation.modelID == spec.id,
               invocation.outputDirectory == output else { throw CLIArgumentError("request scope mismatch") }
+        _ = try spec.checkedInvocation(invocation)
         var value = CLIOptions(declaration: id, model: config.model.directory.path, prompt: "")
         value.capability = kind
         value.memoryBudgetMiB = size
