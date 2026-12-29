@@ -19,6 +19,7 @@ import DAdapterGemma
 import DAdapterSpeechEngine
 #elseif D_EXTENSION_QA
 import DAdapterAccompanimentEngine
+import DAdapterTurbo
 import DAdapterNarrationEngine
 import DAdapterGemma
 #endif
@@ -49,6 +50,7 @@ extension CompiledEngines {
         #elseif D_EXTENSION_QA
         factories += [
         AccompanimentEngine.self,
+        TurboEngine.self,
         NarrationEngine.self,
         GemmaEngine.self,
         ]

@@ -7080,6 +7080,7 @@
         "id": "mlx.image.z-image",
         "minVersion": 1
       },
+      "extensionTrial": true,
       "files": [
         {
           "digestAlgorithm": "gitBlobSHA1",
@@ -7189,6 +7190,7 @@
         }
       ],
       "id": "z-image-turbo",
+      "manualLowMemoryMethod": "layered",
       "memory": {
         "baseBytes": 32848305533,
         "decoder": 167639366,
@@ -7267,7 +7269,7 @@
         }
       ],
       "verification": [
-        "D-ARCH-01 S7. Component fixtures only. No full-weight validation."
+        "D-MODELS-01. Isolated QA only. See the trial record for full-weight evidence and remaining checks."
       ]
     },
     {

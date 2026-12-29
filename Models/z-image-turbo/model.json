@@ -203,8 +203,10 @@
   },
   "preparation": [],
   "offered": false,
+  "manualLowMemoryMethod": "layered",
+  "extensionTrial": true,
   "verification": [
-    "D-ARCH-01 S7. Component fixtures only. No full-weight validation."
+    "D-MODELS-01. Isolated QA only. See the trial record for full-weight evidence and remaining checks."
   ],
   "acquisitionDisclosure": {
     "version": 2,

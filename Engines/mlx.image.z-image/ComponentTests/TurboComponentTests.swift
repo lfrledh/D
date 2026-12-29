@@ -1,4 +1,8 @@
+#if DEBUG
+@testable import DInference
+#else
 import DInference
+#endif
 import DMLXBackend
 import Flux2
 import Foundation
@@ -25,7 +29,16 @@ struct TurboComponentTests {
         let catalog = try SignedEngineIndex.catalog.get()
         let models = catalog.models.filter { $0.engine.id == TurboEngine.engineID }
         let spec = try #require(models.first)
-        #expect(models.count == 1 && !spec.offered)
+        #expect(models.count == 1)
+        #if DEBUG
+        #expect(!spec.offered)
+        #expect(catalog.forExtensionTrial.models.contains { $0.id == spec.id && $0.offered })
+        #else
+        #expect(spec.offered)
+        #endif
+        #expect(spec.extensionTrial == true)
+        #expect(spec.preparation.isEmpty && spec.manualLowMemoryMethod == .layered)
+        #expect(!catalog.projection(includingDevelopment: false).models.contains { $0.id == spec.id })
         #expect(spec.files.count == 19 && spec.files.reduce(UInt64(0)) { $0 + $1.size } == 32_848_305_533)
         let host = try TurboEngine.install(.init(models: models, artifacts: FileManager.default.temporaryDirectory,
             budget: 12 << 30, resources: nil, localConfiguration: nil, observer: { _ in }))
@@ -69,11 +82,12 @@ struct TurboComponentTests {
         let source = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_WEIGHTS"]), isDirectory: true)
         let destination = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_OUTPUT"]), isDirectory: true)
         let catalog = try SignedEngineIndex.catalog.get()
-        let item = try #require(catalog.models.first(where: { $0.engine.id == TurboEngine.engineID }))
-        let contract = try JSONEncoder().encode(item)
-        var record = try #require(try JSONSerialization.jsonObject(with: contract) as? [String: Any])
-        record["offered"] = true
-        let spec = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: record))
+        #if DEBUG
+        let trials = catalog.forExtensionTrial
+        #else
+        let trials = catalog
+        #endif
+        let spec = try #require(trials.models.first { $0.engine.id == TurboEngine.engineID && $0.offered })
         let engine = TurboEngine(root: destination)
         let model = ModelReference(directory: source, revision: spec.executionRevision, installationID: UUID())
         let requestID = UUID()
