@@ -19,6 +19,24 @@
 
 证据根 D-REL-01/run-20261229-arch-tail/downloads。download-final.json 摘要 f5352d57a592dc0ff9b74578090d2299b0ed4b191a4b5c57b0760f4151cbd82f。逐文件校验及固定修订见 plan-v2.json、receipts.jsonl、source-manifests，许可原文位置见 source-licenses-v2.json，张量形状、偏移和分片索引见 tensor-final.json，已有视频文件见 wan-local.jsonl。Qwen Image 2.1 使用官方 Turbo 版。没有把其他精度或普通版当作本次输入。
 
+## 试验进度 · 12 月 30 日
+
+50b40b68 已保留 403 行原支持，追加 58 行，其中一行是已有声明的低内存路线。logs/ext36-support.log 首次发现缺登记，logs/b36-support.log 核对了 28 份声明、461 行及删行拒绝。第三列仅列有成品的耗时与 MLX 峰值（秒、十进制 GB），启动方式、真实输入、单项读数和失败见下节。空白表示尚无三组完整结果。签名试验不改变源目录中的正式供应状态。
+
+| 模型 | 验到的位置与证据 | 三组真实输出 | 公共代码与缺口 |
+|---|---|---|---|
+| Z-Image-Turbo | 分层小样 z-small5/6，z-run1-memory 在核对完整输入时停止 | — | 通用模型声明及图像参考。修正读取缓冲后须重验整图和内存，尚无可验成品 |
+| ZONOS3-Mini | 内置音色、缓存及宿主逐字节对照，tests/zonos3/zo-host-live1 | 8.862 / .683 / .748，最高 1.955 | 共用签名进程、目录授权、声明与语言。英语多读、中文尾音仍需核验 |
+| Kandinsky ImageSR Flash | k32-input，真实卷积投影和异常输入 | — | 限隔离实验。未接通整图放大及与系统同一任务的选择 |
+| Unlimited-SVG | s32-project、svg-s33b，部分真实投影 | — | 限隔离实验。缺完整推理和通用矢量资产、清理、导出 |
+| Magenta RealTime 3 | 三个声部，tests/magenta/mrt-real1/N-result.wav | 9.273 / 6.306 / 7.117，最高 2.806 | 共用音频条件请求、签名进程、私有输入清理。仍须完整应用播放和复开 |
+| Gemma 4 12B 4-bit | tests/{gm-real1,gm-rewrite2,gm-look}/result.json | 122.97 / 162.03 / 129.99，最高 7.625 | 共用图文消息、聊天配置与试验投影。原 512 上限改写失败，保留受控对照 |
+| Wan2.2 TI2V 5B | wan22-vae1 与 wan34-real1 的 30 层单步 | — | 隔离实验。完整文字编码、调度、出片未串通 |
+| MOSS-Image-SFT | m32-grid 时间格点与积分 | — | 隔离实验。整塔分层读取与完整图像推理未接入 |
+| Qwen-Image 2.1 Turbo | q32-clock，真实分片头、时间表和步进 | — | 隔离实验。完整编码、带参考图执行仍缺 |
+| ACE Music V1 Flash | a32-verify，注入及重复层映射 | — | 隔离实验。缺三组件完整串联与通用署名链接 |
+| Qwen4-35B-A3B 4-bit | 依任务第 2 节只做小模型及估算，见下文 | 不要求 | 隔离实验。没有下载完整权重或改变供应 |
+
 ## 扩展线实跑与反例 · 12 月 29 日
 
 - Z-Image-Turbo 在 5f8a2810 用固定夹具核分层选择、数值及坏请求。第一次合成夹具把共享词表写成不共享，按所选分片索引修正输入后通过，参考值与容差未动。日志 z-small1、z-small4。
