@@ -296,6 +296,7 @@
 				"$(SRCROOT)/scripts/check-model-support.py",
 				"$(SRCROOT)/docs/model-support.tsv",
 				"$(SRCROOT)/Backends/MLX/Package.swift",
+				"$(SRCROOT)/Backends/MLX/Sources/DInferenceCLI/CommandInvocation.swift",
 				"$(SRCROOT)/Backends/MLX/EnginePackages",
 				"$(SRCROOT)/Backends/MLX/Registry",
 				"$(SRCROOT)/scripts/engine-catalog.swift",
