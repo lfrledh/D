@@ -375,12 +375,12 @@ extension ChatTests {
         external.sessions[0].title = "Writer three"
         let latest = try JSONEncoder().encode(external)
         try latest.write(to: file, options: .atomic)
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(first) }
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([first]) }
         #expect(chat.hasUnsavedResult(answer.id) && chat.hasUnwrittenChanges)
         let saved = root.appendingPathComponent("last.dbackup")
         let ticket = try await chat.exportSessionPackage(sessionID: id, to: saved)
         let receipt = try #require(ticket)
-        try await chat.reloadExportedSession(receipt)
+        try await chat.reloadExportedSessions([receipt])
         try await chat.prepareForTermination()
         try await store.close(preserveExternalChanges: true)
         #expect(try Data(contentsOf: file) == latest)
@@ -523,7 +523,7 @@ extension ChatTests {
             let reopened = try await ProjectStore.open(at: restoredURL)
             #expect(try await reopened.chatState().sessions.first?.draft == "continue")
             try await reopened.close()
-            try await chat.reloadExportedSession(receipt)
+            try await chat.reloadExportedSessions([receipt])
             #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil && !chat.hasUnwrittenChanges)
             #expect(chat.selectedSession?.attempts.first?.status == .interrupted)
             #expect(try await store.chatState() == original)

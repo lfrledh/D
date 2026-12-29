@@ -502,7 +502,30 @@ extension ModelVideoPreparationTests {
         let release = frozen.filter { entry in !CompiledTextRegistration.all.contains { $0.id == entry.id } }
         #expect(release.filter { !$0.localPreparedOnly }.count == 18)
         let catalog = try ModelCatalog.entries()
-        #expect(release.allSatisfy { catalog.contains($0) })
+        // A previously download-only row can now have an executable declaration.
+        // Compare its entire original acquisition contract, and require that the
+        // only added fields are the exact registered task and workflow identity.
+        for original in release {
+            let matches = catalog.filter { $0.id == original.id }
+            try #require(matches.count == 1)
+            let actual = try #require(matches.first)
+            if original.workflowProfileID == nil, original.workflowIdentity == nil, original.imageProfile == nil,
+               let declared = original.installationDeclaration, declared.offered, declared.commandOnly != true {
+                let task = try #require(declared.tasks.first)
+                let expected = DeclaredModel(model: declared, schema: task)
+                #expect(actual.workflowProfileID == expected.id)
+                #expect(actual.workflowIdentity == expected.identity)
+                #expect(actual.installationDeclaration == declared)
+                #expect(actual == ModelCatalogEntry(id: original.id, title: original.title,
+                    repository: original.repository, revision: original.revision, files: original.files,
+                    workflowProfileID: expected.id, workflowIdentity: expected.identity, preparation: original.preparation,
+                    modelSpec: original.modelSpec, memoryGuidance: original.memoryGuidance,
+                    provenance: original.provenance, acquisitionDisclosure: original.acquisitionDisclosure,
+                    localPreparedOnly: original.localPreparedOnly))
+            } else {
+                #expect(actual == original)
+            }
+        }
         let extras = DeclaredModel.supplied.filter { spec in spec.commandOnly != true && !frozen.contains { $0.id == spec.id } }
         for offline in DeclaredModel.supplied where offline.commandOnly == true {
             #expect(!catalog.contains { $0.id == offline.id } && offline.allowsCommand && !offline.offered)

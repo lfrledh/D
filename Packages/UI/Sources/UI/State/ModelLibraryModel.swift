@@ -1163,17 +1163,17 @@ public final class ModelLibraryModel {
         } catch { if localInspectionID == intent, !Task.isCancelled, acceptsResult() { report(error, context: managementText("importFailed")) } }
     }
     public func chooseLocalTextEncoder(acceptsResult: @MainActor () -> Bool = { true }) async {
-        guard !isChoosingLocation, globalOperation == nil, let selection = localFileSelection, selection.splitVideoSource else { return }
+        guard !isChoosingLocation, globalOperation == nil, let selection = localFileSelection, (selection.splitVideoSource || selection.requiresComponent) else { return }
         let intent = localInspectionID
         isChoosingLocation = true
         defer { isChoosingLocation = false }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
-        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.TextEncoder")
-        panel.allowsMultipleSelection = false; panel.title = managementText("local.chooseTextEncoder")
+        panel.identifier = NSUserInterfaceItemIdentifier(selection.requiresComponent ? "D.Models.Component" : "D.Models.TextEncoder")
+        panel.allowsMultipleSelection = false; panel.title = managementText(selection.requiresComponent ? "local.chooseComponent" : "local.chooseTextEncoder")
         guard await panel.begin() == .OK, let url = panel.url, acceptsResult(),
               localInspectionID == intent, localFileSelection == selection else { return }
         do {
-            let updated = try await library.selectLocalTextEncoder(selection, at: url)
+            let updated = try await library.selectCompanion(selection, at: url)
             guard acceptsResult(), localInspectionID == intent, localFileSelection == selection else { return }
             localFileSelection = updated; errorMessage = nil
         } catch { if acceptsResult(), localInspectionID == intent { report(error, context: managementText("importFailed")) } }
@@ -1191,7 +1191,7 @@ public final class ModelLibraryModel {
         return .unavailable("Preparation validator unavailable.", presentationCode: "model.failure.preparedValidationUnavailable")
     }
     func captureLocalSubmission(matching source: ProjectRestoredModel? = nil) -> LocalSubmission? {
-        guard let selection = localFileSelection, !selection.needsTextEncoder else { return nil }
+        guard let selection = localFileSelection, !selection.needsTextEncoder, !selection.needsComponent else { return nil }
         if let source {
             guard source.directory?.standardizedFileURL == selection.directory.standardizedFileURL,
                   source.catalogID == selection.catalogID, source.revision == selection.revision else { return nil }

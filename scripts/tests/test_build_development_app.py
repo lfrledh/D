@@ -607,6 +607,46 @@ class ReleaseResourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(mod.BuildError, "drift"):
                     mod._edit_test_imports(root, name, rows, drops)
 
+    def test_offline_filter_requires_identical_inputs_and_keeps_nonempty_parents(self):
+        import hashlib
+        import json
+        mod = _load_coordinator(TARGET, "offline_filter")
+        prefix = "python/lib/python3.12/"
+        rel = prefix + "site-packages/hf_xet/bin.so"
+        inventory = {"files": [{"path": rel, "sha256": "a"*64},
+                               {"path": prefix + "site-packages/pipeline/x.py", "sha256": "b"*64}]}
+        digest = hashlib.sha256(json.dumps([(rel, "a"*64)], separators=(",", ":")).encode()).hexdigest()
+        data = {"engines": {"stub": inventory}}
+        self.assertEqual(mod._offline_exclusions(data), {})
+        with mock.patch.object(mod, "_REVIEWED_OFFLINE", {"stub": [mod._test_digest(inventory), digest]}):
+            self.assertEqual(mod._offline_exclusions(data), {"stub": {rel}})
+            path = mod.Path("Engines/stub") / rel
+            self.assertEqual(mod._without_excluded_slices({path}, mod._offline_exclusions(data)), set())
+            inventory["files"][1]["sha256"] = "c"*64
+            self.assertEqual(mod._offline_exclusions(data), {})
+            inventory["files"][1]["sha256"] = "b"*64
+            inventory["files"].append({"path": "new_runner.py", "sha256": "d"*64})
+            self.assertEqual(mod._offline_exclusions(data), {})
+            inventory["files"].pop()
+            inventory["symlinks"] = ["new-link"]
+            self.assertEqual(mod._offline_exclusions(data), {})
+            inventory.pop("symlinks")
+            inventory["files"][0]["sha256"] = "e"*64
+            self.assertEqual(mod._offline_exclusions(data), {})
+            inventory["files"][0]["sha256"] = "a"*64
+            inventory["files"].append({"path": prefix+"ensurepip/__init__.py", "sha256": "b"*64})
+            self.assertEqual(mod._offline_exclusions(data), {})
+        with tempfile.TemporaryDirectory() as folder:
+            root = mod.Path(folder).resolve()
+            parent = (root / rel).parent
+            parent.mkdir(parents=True)
+            sibling = parent.parent/"other"
+            sibling.write_bytes(b"keep")
+            inventory["directories"] = [d.relative_to(root).as_posix() for d in (root / rel).parents if root in d.parents]
+            mod._prune_offline_folders(root, inventory, {rel})
+            self.assertFalse(parent.exists())
+            self.assertEqual(sibling.read_bytes(), b"keep")
+
     def test_private_release_filter_rejects_drift_and_retains_runtime_imports(self):
         mod = _load_coordinator(TARGET, "release_filter")
         prefix = "python/lib/python3.12/site-packages/"

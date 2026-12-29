@@ -699,7 +699,7 @@ struct ChatTests {
         await #expect(throws: (any Error).self) { try await chat.prepareForTermination() }
         try checkRetained()
         if scenario == .editB {
-            await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(a) }
+            await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([a]) }
             try checkRetained()
             let second = try #require(bID)
             let b = try #require(try await chat.exportSessionPackage(sessionID: second, to: bURL, following: a))
@@ -707,7 +707,7 @@ struct ChatTests {
             try checkRetained()
             try await chat.reloadExportedSessions([a, b])
         } else {
-            try await chat.reloadExportedSession(a)
+            try await chat.reloadExportedSessions([a])
         }
         #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil && !chat.hasUnwrittenChanges)
         #expect(chat.state.sessions.first(where: { $0.id == aID })?.attempts.first?.status == .interrupted)

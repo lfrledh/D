@@ -297,7 +297,7 @@ struct ProjectMigrationTests {
                 _ = try await ProjectStore.open(at: fixture.project, expectedInstanceID: UUID())
             }
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.manifestFilename)) == original)
-            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename).path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("project.v1.backup.json").path))
         }
     }
 
@@ -316,14 +316,14 @@ struct ProjectMigrationTests {
                 })
             }
             #expect(try Data(contentsOf: file) == changed)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == original)
         }
     }
 
     @Test func r5MigrationBackupChangedBeforePublication() async throws {
         try await withFixture { fixture in
             let (original, _) = try await prepareLegacy(fixture)
-            let backup = fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)
+            let backup = fixture.project.appendingPathComponent("project.v1.backup.json")
             let changed = Data("foreign backup".utf8)
             await #expect(throws: ProjectStoreError.externalModification) {
                 _ = try await ProjectStore.open(at: fixture.project, migrationCheckpoint: { point in
@@ -344,7 +344,7 @@ struct ProjectMigrationTests {
             let original = try JSONEncoder().encode(legacy)
             let file = fixture.project.appendingPathComponent(ProjectStore.manifestFilename)
             try original.write(to: file)
-            let backup = fixture.project.appendingPathComponent(ProjectStore.versionNineteenBackupFilename)
+            let backup = fixture.project.appendingPathComponent("project.v19.backup.json")
             await #expect(throws: POSIXError.self) {
                 _ = try await ProjectStore.open(at: fixture.project, migrationCheckpoint: { point in
                     if point == .beforePublication { throw POSIXError(.ENOSPC) }
@@ -395,7 +395,7 @@ struct ProjectMigrationTests {
             #expect(after.schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(after.name.utf8.elementsEqual(legacy.name.utf8))
             #expect(try Data(contentsOf: file).count <= limit)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionNineteenBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v19.backup.json")) == original)
             try await migrated.close()
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().revision == legacy.revision + 1)
@@ -550,7 +550,7 @@ struct ProjectMigrationTests {
             #expect(!after.assets[0].isFavorite)
             #expect(after.assets[0].note.isEmpty)
             #expect(try Data(contentsOf: image) == imageBytes)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == original)
             let migratedBytes = try Data(contentsOf: manifestURL)
             try await migrated.close()
             let reopened = try await ProjectStore.open(at: fixture.project)
@@ -570,7 +570,7 @@ struct ProjectMigrationTests {
                 })
             }
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.manifestFilename)) == original)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == original)
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().activeDocumentID == identity)
             #expect(await reopened.snapshot().documents.count == 1)
@@ -592,7 +592,7 @@ struct ProjectMigrationTests {
                 })
             }
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.manifestFilename)) == original)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == original)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.project.path)
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
@@ -623,7 +623,7 @@ struct ProjectMigrationTests {
     func preexistingBackupIsNeverOverwrittenOrFollowed(kind: String) async throws {
         try await withFixture { fixture in
             let (original, _) = try await prepareLegacy(fixture)
-            let backup = fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)
+            let backup = fixture.project.appendingPathComponent("project.v1.backup.json")
             let outside = fixture.directory.appendingPathComponent("outside-original")
             let outsideBytes = Data("Keep this user's file".utf8)
             try outsideBytes.write(to: outside)
@@ -648,7 +648,7 @@ struct ProjectMigrationTests {
             defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.project.path) }
             await #expect(throws: ProjectStoreError.self) { try await ProjectStore.open(at: fixture.project) }
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.manifestFilename)) == original)
-            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename).path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("project.v1.backup.json").path))
         }
     }
 
@@ -665,7 +665,7 @@ struct ProjectMigrationTests {
                 })
             }
             #expect(try Data(contentsOf: file) == changed)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == original)
             // Retrying cannot silently replace an older immutable backup with this edit.
             await #expect(throws: ProjectStoreError.self) { try await ProjectStore.open(at: fixture.project) }
             #expect(try Data(contentsOf: file) == changed)
@@ -685,7 +685,7 @@ struct ProjectMigrationTests {
             try original.write(to: file)
             await #expect(throws: ProjectStoreError.self) { try await ProjectStore.open(at: fixture.project) }
             #expect(try Data(contentsOf: file) == original)
-            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename).path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("project.v1.backup.json").path))
         }
     }
 

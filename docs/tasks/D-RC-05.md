@@ -131,3 +131,15 @@ Small Music、Small SFX、Medium 的生成、变体、重绘都由各自声明�
 - ps2cpu、scorefull2 及 tests/singing/measurements2.json 为隔离签名组件。真声库与声码器组合副本 34 件。默认示例 CPU 29.058 秒、MPS 25.589 秒，换八字词及两个音高 CPU 34.622 秒、MPS 27.147 秒。时间含验签相关文件核验与收尾。声学 ONNX 均 CPU，BigVGAN 均 FP32。44.1 kHz 单声道浮点 WAV 分别 264600、352800 帧，全数值有限，峰值 0.236–0.260。组件未证明普通窗口和听感。scoreui2 42 项通过，ps2cpu 另含 13 项 XCTest 通过、1 项需隔离宿主跳过、29 项 Swift Testing 通过。
 
 - 独立复核命中 ecbb723a 的实际装配缺口。entries-song-pre 的 signedIndexHasOneImplementationPerEntry 抛出 unknownBackend(audio.singing.qixuan)，该次制包在资源阶段终止，未交付。声明、宿主、命令行均改为子进程模式，入口移至引擎目录，按原始字节与签名副本比对。entries-song-post 六项装配、29 项歌声及旋律测试通过。scoreprobe3 在修后的隔离沙盒宿主用 MPS 真实输出通过（23.458 秒）。普通 App 仍需独立走查。
+
+## 12 月 29 日 · 1.0 音频入口与隔离包
+
+- 交接以 D-exchange 5a3a7f0c 为准。AgentTrials/D-REL-01/run-20261229-arch-tail 下文简称本轮。首次启动本轮 candidates/qa/4711c2dfe39f1ff6c9c99baef86637e9ab8653be/D.app，Release 2026.12.29-1545，first-test.D.preview.archqav4711c2df。源码同目录 SHA。资源 9b426a3e9afdab0e9f7ade0d11486134e9e05a80b08605a00edf08a78b4b0510，详情见同目录 prelaunch.json、release-facts.json、verify.out。此包是验收包，未替换桌面。
+- 普通界面分别选完整声库、Small Music、Medium 的原目录，等校验完成。三者分别显示 1.03、1.92、6.88 GB 和“已校验完整 · 已添加”。提前关面板仍能继续校验，未将“未准备”当成功。证据 review/rc05-4711c2df-{original-score,original-smusic,original-smedium,allthree}。
+- 空白工作流通过音频筛选添加歌声节点。原示例 CPU 成功，运行详情打开播放预览，进度 75344 → 106390。通过正常键盘输入“春风吹过山间小路”，自动读音，前两个音改为 F4、G4。CPU、MPS 分别完成，核对保存的冻结请求。三次应用事件流秒数依次为 28.185、33.530、28.531，非纯推理时长。音频原件、摘要与结果记录在 tests/native-rc05-4711c2df，界面见 review/rc05-4711c2df-{cpu-done,play-default-cpu,tuned-eight,cpu8-done,mps-8-done,post-score-8}。不据此判断听感。单用辅助功能设值只改变原生输入框，未当作编辑成功。退出前标题显示未保存，已正常退出，另核对重开。
+- 历史试验分支只做离线保护。舟/D-Archive/D-local-heads-20261229-c3c28b15.bundle，SHA-256 211be5510d016ab46ba996ff45aa379856930320e747adfa284af885de9962fd，415 个本地分支，核分支列表及 bundle verify。历史 54721d91 是 d-audio-project-01 的祖先，直接查分支尖端未命中，另用祖先检查确认。未推旧分支，未删工作树。
+
+### 双目录安装与旧记录
+
+- 声库和声码器来自两个目录时，通过声明指定主件和配件目录。分别取只读授权，恢复后核目录身份、文件树和摘要，明确复制后同批发布。两端拒绝私有存储区，提交前复查发布身份。端到端组件测试只移动自建样本，断源重开全量复核。原位完整包不创建权重副本。选择单独 .pt 及仅下载配件尚未覆盖。
+- parts-test1 首次对照失败。原核对假定下载条目永远没有可执行路由。保留完整获取合同对照，仅原无执行路由且有完全匹配声明者，要求两个新增字段精确匹配。parts-test2 三组列出 50 / 32 / 312，5 跳过，0 失败。收紧配套目录后 parts-test3 列出 48 / 32 / 3，跳过固定外部资源 LTX 2.5，0 失败。以上为组件，双目录入口尚待新包。

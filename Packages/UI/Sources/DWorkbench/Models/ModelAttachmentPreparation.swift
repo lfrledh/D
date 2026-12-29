@@ -556,6 +556,25 @@ public extension ModelLibrary {
                 retained = try size(Self.preparedFiles(in: directory, entry: entry), in: directory)
             }
             additional = existing == nil ? retained : 0
+        } else if let components = selection.components {
+            guard let other = components.other, let bookmark = components.secondaryGrant else { return nil }
+            let grant = try ModelScopedLocation.restore(bookmark, readOnly: true)
+            guard grant.url == other else { throw ModelLibraryError.unsupportedLocalFiles }
+            defer { withExtendedLifetime(grant) {} }
+            let directory = try ModelDirectory(grant.url)
+            try requireOutsideLibraryStorage(source)
+            try requireOutsideLibraryStorage(directory)
+            try checkAttachmentSelection(directory, reusingCopyFor: entry.id)
+            guard directory.identity == components.identity, let names = Self.componentNames(entry),
+                  names.0 == components.primary, names.1 == components.supplemental else {
+                throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged")
+            }
+            let primary = try size(Self.componentFiles(entry, prefix: names.0 + "/"), in: source)
+            retained = try add(primary, size(Self.componentFiles(entry, prefix: names.1 + "/"), in: directory))
+            if let existing = matchingComponentCopy(entry, roots: [source.identity, directory.identity]) {
+                _ = try size(entry.files, in: resolved(existing))
+                additional = 0
+            } else { additional = retained }
         } else if Self.localVideoProfile(entry) != nil {
             guard !selection.needsTextEncoder, let packBytes = Self.preparedPackBytes(for: entry) else { return nil }
             let companionScope = try selection.textEncoderDirectory.map(ModelScopedLocation.init)

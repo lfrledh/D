@@ -80,7 +80,6 @@ public final class ProjectAudioController {
         }
         return nil
     }
-    public var navigationBlockMessage: String? { navigationBlockIssue?.reason }
 
     @ObservationIgnored private let store: ProjectStore
     @ObservationIgnored private let recordingEnabled: Bool

@@ -45,19 +45,6 @@ public actor ProjectStore {
         isTemporaryChatStorage = true
     }
     public static let manifestFilename = "project.json"
-    public static let versionOneBackupFilename = "project.v1.backup.json"
-    public static let versionTwoBackupFilename = "project.v2.backup.json"
-    public static let versionThreeBackupFilename = "project.v3.backup.json"
-    public static let versionFourBackupFilename = "project.v4.backup.json"
-    public static let versionFiveBackupFilename = "project.v5.backup.json"
-    public static let versionSixBackupFilename = "project.v6.backup.json"
-    public static let versionSevenBackupFilename = "project.v7.backup.json"
-    public static let versionEightBackupFilename = "project.v8.backup.json"
-    public static let versionNineBackupFilename = "project.v9.backup.json"
-    public static let versionTenBackupFilename = "project.v10.backup.json"
-    public static let versionSeventeenBackupFilename = "project.v17.backup.json"
-    public static let versionEighteenBackupFilename = "project.v18.backup.json"
-    public static let versionNineteenBackupFilename = "project.v19.backup.json"
     private let rootFD: Int32
     private let lockFD: Int32
     private var manifest: ProjectManifest

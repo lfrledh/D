@@ -20,7 +20,7 @@ struct TextSourcesStoreTests {
             object["documents"] = docs; object["schemaVersion"] = 8
             let original = try JSONSerialization.data(withJSONObject: object)
             try original.write(to: file)
-            let backup = url.appendingPathComponent(ProjectStore.versionEightBackupFilename)
+            let backup = url.appendingPathComponent("project.v8.backup.json")
             if conflict {
                 let existing = Data("another backup".utf8); try existing.write(to: backup)
                 await #expect(throws: ProjectStoreError.self) { try await ProjectStore.open(at: url) }
@@ -161,7 +161,7 @@ struct TextSourcesStoreTests {
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(await reopened.snapshot().activeDocument?.textDraft?.text == "旧原稿")
             #expect(await reopened.snapshot().activeDocument?.textSources?.records.isEmpty == true)
-            #expect(try Data(contentsOf: url.appendingPathComponent(ProjectStore.versionEightBackupFilename)) == eight)
+            #expect(try Data(contentsOf: url.appendingPathComponent("project.v8.backup.json")) == eight)
             try await reopened.close()
         }
     }

@@ -239,17 +239,17 @@ extension ChatTests {
         edited.sessions[0].draft = "other writer, same revision"
         let changed = try JSONEncoder().encode(edited)
         try changed.write(to: sidecar, options: .atomic)
-        await #expect(throws: ProjectStoreError.externalModification) { try await chat.reloadExportedSession(receipt) }
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.reloadExportedSessions([receipt]) }
         #expect(try Data(contentsOf: sidecar) == changed)
         try original.write(to: sidecar, options: .atomic)
         let moved = root.appendingPathComponent("moved.dbackup")
         try FileManager.default.moveItem(at: backup, to: moved)
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([receipt]) }
         #expect(chat.selectedSession?.draft == "rescue this draft" && chat.hasUnwrittenChanges)
         try FileManager.default.moveItem(at: moved, to: backup)
-        try await chat.reloadExportedSession(receipt)
+        try await chat.reloadExportedSessions([receipt])
         #expect(chat.selectedSession?.draft == "saved" && !chat.hasUnwrittenChanges && chat.saveIssue == nil)
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([receipt]) }
         #expect(await owner.requestClose())
         #expect(owner.currentStore == nil)
         #expect(try Data(contentsOf: url) == external)
@@ -340,7 +340,7 @@ extension ChatTests {
         let aURL = folder.appendingPathComponent("A.dbackup")
         let bURL = folder.appendingPathComponent("B.dbackup")
         let a = try #require(try await chat.exportSessionPackage(sessionID: aID, to: aURL))
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(a) }
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([a]) }
         try #require(await owner.requestClose() == false)
         try #require(owner.currentStore != nil && owner.chat === chat)
         try #require(chat.state.sessions.first(where: { $0.id == aID })?.draft == "local A")

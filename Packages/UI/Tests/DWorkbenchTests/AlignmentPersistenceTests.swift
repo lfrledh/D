@@ -36,7 +36,7 @@ struct AlignmentPersistenceTests {
                 })
             }
             #expect(try Data(contentsOf: file) == raw)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionSixBackupFilename)) == raw)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v6.backup.json")) == raw)
             let opened = try await ProjectStore.open(at: fixture.project)
             let restored = await opened.snapshot()
             #expect(restored.schemaVersion == ProjectManifest.currentSchemaVersion)

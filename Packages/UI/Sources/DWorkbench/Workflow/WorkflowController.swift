@@ -1174,10 +1174,6 @@ import Observation
         _ = try await services.store.updateAsset(id: id, tags: tags)
         await refreshAssets(); await onChange()
     }
-    public func deleteSelected() {
-        guard let id = selectedNodeID, let target = canvasInsertionTarget() else { return }
-        _ = deleteNode(id: id, target: target)
-    }
     /// The card owns an explicit identity; selection may belong to another card.
     @discardableResult
     public func deleteNode(id: UUID, target: WorkflowCanvasInsertionTarget) -> Bool {

@@ -113,7 +113,7 @@ struct ChatSessionPackageTests {
         let snapshot = chat.state
         let ticket = try await chat.exportSessionPackage(sessionID: id, to: root.appendingPathComponent("one.dbackup"))
         let receipt = try #require(ticket)
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([receipt]) }
         #expect(chat.state == snapshot && chat.hasUnwrittenChanges && chat.saveIssue != nil)
         #expect(try Data(contentsOf: path) == changed)
         try await store.close(preserveExternalChanges: true)
@@ -217,7 +217,7 @@ struct ChatSessionPackageTests {
         let receipt = try #require(ticket)
         #expect(receipt.needsReload && chat.hasUnwrittenChanges)
         await #expect(throws: (any Error).self) { try await chat.retireArchivedSession(receipt) }
-        try await chat.reloadExportedSession(receipt)
+        try await chat.reloadExportedSessions([receipt])
         #expect(chat.selectedSession?.draft == "" && !chat.hasUnwrittenChanges && chat.saveIssue == nil)
         try await chat.prepareForTermination()
         #expect(try Data(contentsOf: path) == changed)

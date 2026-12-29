@@ -1064,7 +1064,7 @@ struct ProjectSessionTests {
         let requests = await backend.requests
         #expect(requests == [first.request, second.request])
         let sourceAsset = try #require(subject.manifest?.jobs.first(where: { $0.id == first.id })?.artifactIDs.first)
-        #expect(subject.forkCompatibilityWarning(for: sourceAsset) != nil) // Legacy model revision is unknown.
+        #expect(subject.forkCompatibilityIssue(for: sourceAsset)?.code == "workbench.native.fork.mismatch") // Legacy model revision is unknown.
         await subject.forkDocument(from: sourceAsset)
         #expect(subject.prompt == "Unsaved next draft")
         subject.clearError()

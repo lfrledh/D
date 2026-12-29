@@ -33,7 +33,7 @@ struct TextSourcesPromptVersionTests {
             #expect(current.schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(current.activeDocument?.textSources?.records.count == 1)
             try await store.close()
-            #expect(try Data(contentsOf: root.appendingPathComponent(ProjectStore.versionTenBackupFilename)) == original)
+            #expect(try Data(contentsOf: root.appendingPathComponent("project.v10.backup.json")) == original)
         }
     }
 

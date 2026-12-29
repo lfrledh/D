@@ -445,7 +445,7 @@ extension WorkflowLifecycleTests {
         c.connect(source: g.nodes[0].id, sourcePort: "output", target: g.nodes[1].id, targetPort: "input")
         c.toggleCollapsed(g.nodes[0].id); c.moveNode(id: g.nodes[0].id, x: 999, y: 999)
         c.moveNodes([.init(nodeID: g.nodes[0].id, x: 999, y: 999)], target: target)
-        c.copySelected(); c.deleteSelected(); c.addNode(operationID: "d.text.input")
+        c.copySelected(); if let id = c.selectedNodeID, let target = c.canvasInsertionTarget() { c.deleteNode(id: id, target: target) }; c.addNode(operationID: "d.text.input")
         c.addBlankGraph(); c.addExample("template"); c.addLanguageExample(.data)
         #expect(!c.deleteNode(id: g.nodes[0].id, target: target))
         c.undo(); c.redo()

@@ -3332,10 +3332,6 @@ public final class ProjectSession {
         catch { report(error, context: "取消采用未能保存", contextCode: "state.context.revokeAdoptionSaveFailed") }
     }
 
-    public func forkCompatibilityWarning(for assetID: UUID) -> String? {
-        forkCompatibilityIssue(for: assetID)?.reason
-    }
-
     public func forkCompatibilityIssue(for assetID: UUID) -> DIssue? {
         guard let asset = manifest?.assets.first(where: { $0.id == assetID }),
               let job = manifest?.jobs.first(where: { $0.id == asset.jobID }),

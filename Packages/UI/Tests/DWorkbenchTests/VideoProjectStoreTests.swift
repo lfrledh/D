@@ -220,7 +220,7 @@ struct VideoProjectStoreTests {
         let original = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         try original.write(to: file)
         let upgraded = try await ProjectStore.open(at: project)
-        #expect(try Data(contentsOf: project.appendingPathComponent(ProjectStore.versionSevenBackupFilename)) == original)
+        #expect(try Data(contentsOf: project.appendingPathComponent("project.v7.backup.json")) == original)
         #expect(await upgraded.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
         let created = try await upgraded.createVideoCreation()
         var draft = VideoProjectFixture.draft(); draft.widthText = "未完成"; draft.memoryBudgetMiBText = "-"

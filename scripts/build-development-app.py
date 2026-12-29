@@ -1650,6 +1650,79 @@ _REVIEWED_TESTS = {
 }
 
 
+# D-ARCH-01 U7. Only omit inventoried installer, GUI and remote-transfer
+# dependencies from offline Release copies. Any new path, changed hash or
+# unreviewed environment keeps the complete runtime until independently checked.
+_OFFLINE_ONLY = re.compile(r"^(?:python/(?:bin/pip(?:3(?:\.\d+)?)?|lib/(?:libtcl[^/]*\.dylib|libtk[^/]*\.dylib|python3\.\d+/(?:ensurepip/.+|tkinter/.+|lib-dynload/_tkinter\..+\.so|site-packages/(?:pip(?:-[^/]+\.dist-info)?/.+|hf_xet(?:-[^/]+\.dist-info)?/.+|PIL/(?:_imagingtk\..+|_tkinter_finder\.py|ImageTk\.py))))))$")
+# [entire consumer and dependency tree, exact omission list]
+_REVIEWED_OFFLINE = {
+    "ACEMusicEngine.dengine": [
+        "fb0d05d6007f480478030ab3e3397af89ed147afe7cd48ade70d05eaa20ec161",
+        "2758813d23c48fa5ca812a49abddbcb39f4f1f5e0b7cc0ca8ad0f2c885267cad"
+    ],
+    "AudioEngine.dengine": [
+        "beb55940aa395f05f8bd36d20ee9e59bcb8a0dce4454283bff9ce5bd96ec2a63",
+        "f59edbed5fa5962cd0400d219bbb808beebbe64bddccdcdee6a0b8625b2f4a97"
+    ],
+    "ExternalVideoEngine.dengine": [
+        "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
+        "c7d88f6fef2c491719ef30809aa481227c5bd7f90795476957e80f27ec90a067"
+    ],
+    "MRT2MusicEngine.dengine": [
+        "2679bd68239d52ed6dfddcf41af3038198bac6a6becc9b821775a1e549f5110b",
+        "17e1f7f7523ca39651ca4c28bb2a984ef0f6879fca9ed820f1da4ac43e029097"
+    ],
+    "PitchEngine.dengine": [
+        "37f83b137b7d622b70e47c8dfb62d7953079c1ea1ce14d0ca980b5dfd94c6387",
+        "8c9bf19ec43ee86fbcfd477b344be8868e0a2ffb0fdf82bc8c9fc6b217d483c5"
+    ],
+    "SingingEngine.dengine": [
+        "f0965cd0a727e123a99b831158e776dcc0c3794dc355f6edfe9ced773dd93528",
+        "8ad0689f9eaefdf589bee0bbc125cceda73b53584ca65b7471e50bcfa52d3f6b"
+    ],
+    "VideoEngine.dengine": [
+        "f26d510d81224fb32960abe523faa29302dcbc3267dcdbe28a59584b04cb3637",
+        "062cc271ff16da0849e5c77827544f684fe98a2be53f99d4ffdfde56236b2bad"
+    ]
+}
+
+
+def _offline_inventory(inventory):
+    return sorted((f["path"], f["sha256"]) for f in inventory["files"]
+                  if _OFFLINE_ONLY.fullmatch(f["path"]))
+
+
+def _offline_exclusions(manifest):
+    result = {}
+    for name, inventory in manifest["engines"].items():
+        if name not in _REVIEWED_OFFLINE or inventory.get("symlinks"):
+            continue
+        full, omitted = _REVIEWED_OFFLINE[name]
+        if _test_digest(inventory) != full:
+            continue
+        pairs = _offline_inventory(inventory)
+        if pairs and hashlib.sha256(json.dumps(pairs, separators=(",", ":")).encode()).hexdigest() == omitted:
+            result[name] = {path for path, _ in pairs}
+    return result
+
+
+def _without_excluded_slices(universal, offline):
+    return {rel for rel in universal if Path(*rel.parts[2:]).as_posix() not in offline.get(rel.parts[1], set())}
+
+
+def _prune_offline_folders(root, inventory, omitted):
+    affected = {d.as_posix() for f in omitted for d in Path(f).parents if d != Path(".")}
+    removed = set()
+    for rel in sorted(affected, key=lambda x: -len(Path(x).parts)):
+        path = root / rel
+        if rel not in inventory["directories"] or not path.is_relative_to(root) or path != path.resolve():
+            raise BuildError("Unreviewed runtime directory")
+        if not any(path.iterdir()):
+            path.rmdir()
+            removed.add(rel)
+    inventory["directories"] = [rel for rel in inventory["directories"] if rel not in removed]
+
+
 def _release_exclusions(manifest):
     excluded = {}
     for name, review in _REVIEWED_TESTS.items():
@@ -1709,7 +1782,9 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
     """Work only on a private copy. Keep the original arm64 signature and verify it."""
     expected = copy.deepcopy(original)
     exclusions = _release_exclusions(original)
-    changed = {name: set() for name in exclusions}
+    offline = _offline_exclusions(original)
+    universal = _without_excluded_slices(universal, offline)
+    changed = {name: set() for name in exclusions.keys() | offline.keys()}
     for relative in universal:
         directory, name, *parts = relative.parts
         if directory != core.ENGINE_DIRECTORY or name not in expected["engines"] or not parts:
@@ -1735,12 +1810,16 @@ def _thin_release_engines(core, stage: Path, original: dict, universal: list[Pat
         _trim_source_inventories(core, root, rows, drop)
         if drop and name in _REVIEWED_DROPS:
             _edit_test_imports(root, name, rows, drop)
+        omitted = offline.get(name, set())
+        drop = drop | omitted
         for relative in sorted(drop):
             path = root / relative
             if (not path.is_file() or path.resolve() != path or not path.is_relative_to(root)
                     or _sha256(path) != rows[relative]["sha256"] or relative in paths):
                 raise BuildError("Release exclusion no longer matches the reviewed file")
             path.unlink()
+        if omitted:
+            _prune_offline_folders(root, inventory, omitted)
         inventory["files"] = [row for row in inventory["files"] if row["path"] not in drop]
         manifest["files"] = [row for row in inventory["files"] if row["path"] != "engine.json"]
         updated = stage / "engine.json"
@@ -1955,21 +2034,23 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         allocations = [(derived, {"compileAndLinkPeak": compile_peak, "resourceStaging": resource_size["bytes"]}),
                        (output, {"publicationFallback": app_estimate, "metadata": resource_size["entries"] * 8192})]
         exclusions = _release_exclusions(original) if release else {}
-        if scan and (scan.universal or exclusions):
+        if scan and (scan.universal or exclusions or _offline_exclusions(original)):
             allocations.append((run_root, {"releaseCopy": resource_size["bytes"], "metadata": resource_size["entries"] * 8192,
                                            "thinOutput": max(((resources / p).stat().st_size for p in scan.universal), default=0)}))
         if archive: allocations.append((archive, {"archiveApp": app_estimate, "symbols": max(source_size["bytes"] * 4, existing_size // 4)}))
         report["capacityPreflight"] = core.require_space(allocations)
         report["capacityBasis"] = {"measuredCacheBytes": existing_size, "referenceCacheBytes": reference_size,
                                    "sourceBytes": source_size["bytes"], "packageBytes": package_size["bytes"], "compileFactor": 16}
-        if scan and (scan.universal or exclusions):
+        if scan and (scan.universal or exclusions or _offline_exclusions(original)):
             release_stage = Path(tempfile.mkdtemp(prefix="release-", dir=run_root))
             report["releaseCopy"] = _copy_prepared_app(
                 core, resources / core.ENGINE_DIRECTORY, release_stage / core.ENGINE_DIRECTORY,
                 run_root, timeout, report["stages"], prefix="copy-release-engines-")
             manifest = _thin_release_engines(core, release_stage, original, scan.universal)
             report["excludedTestResources"] = {k: sorted(v) for k, v in exclusions.items()}
-            report["thinnedResources"] = sorted(map(str, scan.universal))
+            offline = _offline_exclusions(original)
+            report["excludedOfflineResources"] = {k: sorted(v) for k, v in offline.items()}
+            report["thinnedResources"] = sorted(map(str, _without_excluded_slices(scan.universal, offline)))
             report["originalResourceManifestSHA256"] = resource_digest
             report["resourceManifestSHA256"] = hashlib.sha256(
                 json.dumps(manifest, sort_keys=True).encode()).hexdigest()

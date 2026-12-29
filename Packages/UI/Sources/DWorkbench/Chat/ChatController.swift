@@ -716,10 +716,6 @@ public enum ChatGenerationPhase: String, Sendable {
 
     /// Called only after a second, explicit user action. Other sessions and
     /// project-wide edits stay in memory and must still pass the usual save gate.
-    public func reloadExportedSession(_ receipt: RecoveryReceipt) async throws {
-        try await reloadExportedSessions([receipt])
-    }
-
     /// Only a complete set from one generation can resolve a conflict. No
     /// session is released while another archive can still fail verification.
     public func reloadExportedSessions(_ receipts: [RecoveryReceipt]) async throws {
