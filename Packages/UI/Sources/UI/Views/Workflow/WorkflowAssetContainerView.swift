@@ -439,8 +439,12 @@ struct ContainerProjectionIdentity: Equatable {
                     if rows.isEmpty { Text(t("empty")).foregroundStyle(palette.secondaryColor) }
                 } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.workbenchDetail).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
-                    LazyVGrid(columns: [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)], spacing: 8 * scale) {
-                        ForEach(rows) { row($0) }
+                    let columns: [GridItem] = compactNode ? Array(
+                        repeating: GridItem(.flexible(minimum: 0), spacing: 8 * scale),
+                        count: rows.count == 1 ? 1 : 2
+                    ) : [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)]
+                    LazyVGrid(columns: columns, spacing: 8 * scale) {
+                        ForEach(rows) { row($0, tile: compactNode) }
                     }
                 } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
@@ -621,24 +625,31 @@ struct ContainerProjectionIdentity: Equatable {
             }
     }
 
-    private func row(_ item: ContainerItem) -> some View {
+    @ViewBuilder private func selectionBox(_ item: ContainerItem) -> some View {
+        if !projectAsset {
+            Toggle(isOn: Binding(
+                get: { selected(item) },
+                set: { value in if value != selected(item) { toggle(item) } }
+            )) { EmptyView() }.labelsHidden().toggleStyle(WorkbenchCheckboxStyle())
+                .frame(minWidth: WorkbenchDesign.Height.control * scale, minHeight: WorkbenchDesign.Height.control * scale)
+                .workflowNodeControl(node.id)
+                .accessibilityLabel(name(item))
+                .accessibilityIdentifier("container-select-" + item.id)
+                .disabled(item.value == nil || item.failure != nil || (review && (!mutable || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true)))
+        }
+    }
+
+    private func row(_ item: ContainerItem, tile: Bool = false) -> some View {
         let shape = WorkbenchControlShape.rounded(6 * scale)
-        return HStack(alignment: .top, spacing: 6 * scale) {
-            if !projectAsset {
-                Toggle(name(item), isOn: Binding(
-                    get: { selected(item) },
-                    set: { value in if value != selected(item) { toggle(item) } }
-                )).labelsHidden().toggleStyle(WorkbenchCheckboxStyle())
-                    .frame(minWidth: WorkbenchDesign.Height.control * scale, minHeight: WorkbenchDesign.Height.control * scale)
-                    .workflowNodeControl(node.id)
-                    .accessibilityLabel(name(item))
-                    .accessibilityIdentifier("container-select-" + item.id)
-                    .disabled(item.value == nil || item.failure != nil || (review && (!mutable || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true)))
-            }
+        let bodyLayout = tile ? AnyLayout(VStackLayout(spacing: 5 * scale))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 6 * scale))
+        let tools = tile ? AnyLayout(HStackLayout(spacing: 4 * scale)) : AnyLayout(VStackLayout(spacing: 4 * scale))
+        return bodyLayout {
+            if !tile { selectionBox(item) }
             VStack(alignment: .leading, spacing: 5 * scale) {
-                if compactNode {
+                if compactNode && !tile {
                     Text(name(item)).fontWeight(currentItem == item.id || selected(item) ? .semibold : .medium).lineLimit(2).help(name(item))
-                } else {
+                } else if !compactNode {
                     Text(name(item)).fontWeight(currentItem == item.id || selected(item) ? .semibold : .medium).lineLimit(2).help(name(item)).textSelection(.enabled)
                 }
                 if let value = item.value {
@@ -649,11 +660,18 @@ struct ContainerProjectionIdentity: Equatable {
                         let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
                         let preview = WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
                             try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
-                        }, exactVersion: reference.sha256).frame(minWidth: grid ? 140 * scale : nil, minHeight: grid ? 105 * scale : 38 * scale, maxHeight: grid ? 105 * scale : 38 * scale)
+                        }, exactVersion: reference.sha256)
                         // On the canvas the thumbnail moves the card. The hand
                         // remains the asset drag source in both presentations.
-                        if compactNode { preview }
-                        else { preview.workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) } }
+                        if tile {
+                            preview.frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
+                            Text(name(item)).fontWeight(currentItem == item.id || selected(item) ? .semibold : .medium)
+                                .lineLimit(1).truncationMode(.tail).help(name(item))
+                        } else {
+                            let thumbnail = preview.frame(minWidth: grid ? 140 * scale : nil, minHeight: grid ? 105 * scale : 38 * scale, maxHeight: grid ? 105 * scale : 38 * scale)
+                            if compactNode { thumbnail }
+                            else { thumbnail.workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) } }
+                        }
                         if reference.kind == .audio { audioControls(reference).workflowNodeControl(node.id) }
                         else if reference.kind == .video {
                             Button { open(item) } label: { Label(workspaceText(language, "play"), systemImage: "play.fill") }
@@ -677,7 +695,8 @@ struct ContainerProjectionIdentity: Equatable {
                 }
                 if let failure = item.failure { WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:]).foregroundStyle(.red) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 4 * scale) {
+            tools {
+                if tile { selectionBox(item) }
                 Image(systemName: "hand.draw").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
                     .contentShape(Rectangle()).workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) }
                     .help(t("dragAsset")).accessibilityLabel(t("dragAsset"))
