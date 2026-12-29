@@ -1314,11 +1314,11 @@ struct ProjectSessionTests {
         #expect(subject.activeDocumentID == second)
         #expect(subject.activeDocument?.selectedAssetID == nil)
         await subject.updateCandidate(assetID: asset.id, name: "Chosen concept", isFavorite: true, note: "Keep the silhouette")
-        await subject.adoptAsset(id: asset.id)
+        await subject.adoptAsset(.adopt(assetID: asset.id))
         #expect(subject.documents.first(where: { $0.id == first })?.adoptedAssetID == asset.id)
-        await subject.clearAdoptedAsset(documentID: first)
+        await subject.adoptAsset(.clear(documentID: first))
         #expect(subject.documents.first(where: { $0.id == first })?.adoptedAssetID == nil)
-        await subject.adoptAsset(id: asset.id)
+        await subject.adoptAsset(.adopt(assetID: asset.id))
         // Independent metadata edits merge rather than copying stale values of other fields.
         async let favoriteUpdate: Void = subject.updateCandidate(assetID: asset.id, isFavorite: false)
         async let noteUpdate: Void = subject.updateCandidate(assetID: asset.id, note: "Keep the silhouette and lighting")
@@ -1437,17 +1437,17 @@ struct ProjectSessionTests {
         var issued = 0
         let firstAdoption = Task { @MainActor in
             issued += 1
-            await subject.adoptAsset(id: assets[0].id)
+            await subject.adoptAsset(.adopt(assetID: assets[0].id))
         }
         try await waitUntil { issued == 1 }
         let clearing = Task { @MainActor in
             issued += 1
-            await subject.clearAdoptedAsset(documentID: document)
+            await subject.adoptAsset(.clear(documentID: document))
         }
         try await waitUntil { issued == 2 }
         let secondAdoption = Task { @MainActor in
             issued += 1
-            await subject.adoptAsset(id: assets[1].id)
+            await subject.adoptAsset(.adopt(assetID: assets[1].id))
         }
         let favorite = Task { @MainActor in
             issued += 1

@@ -955,12 +955,9 @@ import Foundation
         let binding = try model(for: context)
         guard input.noteSequence != nil, let capability = session.musicCapability else { throw DIssue(code: "workflow.issue.mrt2RecipeRequired") }
         try input.validate(); try capability.validateDuration(input.durationSeconds)
-        if let call = try binding.noteCall(input, under: (session.artifactStore ?? store).artifactDirectory, owner: context.stepID) {
-            let request = try binding.freezeMedia(.declared(call), context: context)
-            return try await performDeclaredMedia(request, route: call.outputRoute(),
-                binding: binding, context: context, parents: parents)
-        }
-        return try await generateMedia(.audio(input), mediaType: "audio/wav", parents: parents, binding: binding, context: context)
+        let call = try binding.noteCall(input, under: (session.artifactStore ?? store).artifactDirectory, owner: context.stepID)
+        return try await generateMedia(call.map(InferenceInput.declared) ?? .audio(input), mediaType: "audio/wav",
+                                       parents: parents, binding: binding, context: context)
     }
     public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
@@ -1048,7 +1045,8 @@ import Foundation
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
         let input = try await pitchInput(reference, context: context)
-        let analysis = try binding.analysisInput(input, directory: (session.artifactStore ?? store).artifactDirectory)
+        let folder = (session.artifactStore ?? store).artifactDirectory.reservingOutput(for: context.stepID)
+        let analysis = try binding.analysisInput(input, directory: folder)
         return try await generateMedia(analysis, mediaType: PitchAnalysisResult.mediaType,
                                        parents: [reference], binding: binding, context: context)
     }
@@ -1056,12 +1054,19 @@ import Foundation
                                binding: WorkflowModelBinding, context: WorkflowExecutionContext,
                                frames: [PreparedVideoFrame] = []) async throws -> WorkflowAssetReference {
         let frozen = try binding.freezeMedia(input, context: context)
-        let request = try input.capability == .audioPitchAnalysis ? frozen : binding.installedMedia(frozen, in: session,
-            operation: context.node.operationID, root: (session.artifactStore ?? store).artifactDirectory)
-        let route: DeclaredModel?
-        if case .declared(let call) = request.input, call.task != .pitch { route = try call.outputRoute() }
-        else { route = nil }
-        return try await publishMediaRequest(request, route: route, binding: binding, context: context,
+        let request: InferenceRequest
+        switch frozen.input {
+        case .audio, .video:
+            request = try binding.installedMedia(frozen, in: session, operation: context.node.operationID,
+                                                 root: (session.artifactStore ?? store).artifactDirectory)
+        default:
+            request = frozen
+        }
+        if case .declared(let call) = request.input {
+            return try await performDeclaredMedia(request, route: call.outputRoute(), binding: binding,
+                                                  context: context, frames: frames, parents: parents)
+        }
+        return try await publishMediaRequest(request, route: nil, binding: binding, context: context,
                                               parents: parents, mediaType: mediaType, frames: frames)
     }
 

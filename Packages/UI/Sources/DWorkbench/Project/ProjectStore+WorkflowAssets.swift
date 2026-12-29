@@ -612,6 +612,10 @@ extension ProjectStore {
         }
         let path = try ProjectFiles.declaredArtifact(file, request: request, call: call, root: rootURL)
         let bytes = try ProjectFiles.read(relative: path, in: borrowedRootDescriptor, limit: format.maximumBytes)
+        if call.task == .pitch {
+            let source = try request.documentAnalysis(directory: call.outputDirectory)
+            try Self.validatePitchResult(PitchResultFile.decode(bytes), request: source, runID: request.id)
+        }
         var metadata = MediaMetadata()
         if call.task == .image {
             metadata.width = try call.positive("width")

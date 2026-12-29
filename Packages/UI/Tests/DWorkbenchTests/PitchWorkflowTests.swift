@@ -31,6 +31,60 @@ struct PitchWorkflowTests {
         }
     }
 
+    @Test(arguments: [false, true]) func reservedPitchFolderRequiresBothFrozenOwners(shared: Bool) async throws {
+        try await withPitchFixture { root, store, document, _ in
+            let id = UUID()
+            let owner = shared ? try await ProjectStore.create(at: root.appendingPathComponent("Shared.dproject"), name: "QA") : store
+            let installation = ModelID()
+            let model = ModelReference(directory: pitchModel.directory, revision: pitchModel.revision,
+                                       installationID: installation.rawValue)
+            let input = try await store.preparePitchInput(documentID: document.id, runID: id)
+            let spec = try #require(DeclaredModel.supplied.first {
+                $0.executionRevision == model.revision && $0.tasks.contains { $0.task == .pitch }
+            })
+            let directory = owner.artifactDirectory.reservingOutput(for: id)
+            let frozen = try await MainActor.run {
+                let identity = "pitch:" + spec.workflowRevision
+                let stale = WorkflowModelBinding(identity: identity, reference: model,
+                    backendID: spec.engine.id, installationID: ModelID())
+                #expect(throws: InferenceFailure.self) {
+                    try stale.analysisInput(input, directory: directory)
+                }
+                let binding = WorkflowModelBinding(identity: identity, reference: model,
+                    backendID: spec.engine.id, installationID: installation)
+                return try binding.analysisInput(input, directory: directory)
+            }
+            guard case .declared(let invocation) = frozen else { Issue.record("Missing declaration"); return }
+            let request = try InferenceRequest.freeze(id: id, model: model, input: frozen)
+            let route = try invocation.outputRoute()
+            func result(_ directory: URL) -> InferenceResult {
+                .init(artifacts: [.init(url: directory.appendingPathComponent("pitch.json"),
+                                        mediaType: PitchAnalysisResult.mediaType)])
+            }
+            let other = owner.artifactDirectory.reservingOutput(for: id)
+            let bytes = try JSONEncoder().encode(pitchResult(request: input, id: id))
+            for target in [directory, other] {
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+                try bytes.write(to: target.appendingPathComponent("pitch.json"))
+            }
+            let checked = try await owner.readDeclaredOutput(result(directory), request: request, route: route)
+            #expect(checked.1 == bytes)
+            await #expect(throws: ProjectStoreError.self) {
+                try await owner.readDeclaredOutput(result(other), request: request, route: route)
+            }
+            let wrongRun = try JSONEncoder().encode(pitchResult(request: input, id: UUID()))
+            var wrongSource = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            wrongSource["inputSHA256"] = String(repeating: "c", count: 64)
+            for changed in [wrongRun, try JSONSerialization.data(withJSONObject: wrongSource)] {
+                try changed.write(to: directory.appendingPathComponent("pitch.json"))
+                await #expect(throws: ProjectStoreError.self) {
+                    try await owner.readDeclaredOutput(result(directory), request: request, route: route)
+                }
+            }
+            if shared { try await owner.close() }
+        }
+    }
+
     @Test(arguments: [false, true]) func installedAnalysisUsesDeclarationChecksScopeAndSurvivesReopen(shared: Bool) async throws {
         try await withPitchFixture { root, store, document, original in
             let project = root.appendingPathComponent("Pitch.dproject"), id = UUID()

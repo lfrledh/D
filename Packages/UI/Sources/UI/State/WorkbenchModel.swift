@@ -162,7 +162,7 @@ public final class WorkbenchModel {
     public func updateAsset(id: UUID, name: String? = nil, note: String? = nil, isFavorite: Bool? = nil) async {
         await projectSession.updateCandidate(assetID: id, name: name, isFavorite: isFavorite, note: note)
     }
-    public func adoptAsset(_ id: UUID) async { await projectSession.adoptAsset(id: id) }
+    public func adoptAsset(_ id: UUID) async { await projectSession.adoptAsset(.adopt(assetID: id)) }
     public var errorMessage: String? {
         get { projectSession.errorMessage }
         set { projectSession.errorMessage = newValue }
