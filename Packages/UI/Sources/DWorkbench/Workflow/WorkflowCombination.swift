@@ -184,7 +184,16 @@ public enum WorkflowCombination: String, CaseIterable, Sendable {
         case .subtitles:
             // Both the transcript and SRT stay selectable on the same final step.
             let recording = try make("d.asset.reference", 0)
-            wire(recording, try make("d.audio.transcribe", 1))
+            let op = CreativeSpeech.id
+            let language = text("workflow.combination.narrationLanguage", "")
+            var fields: [String: WorkflowScalar] = [:]
+            if !language.isEmpty,
+               let field = registry.operation(op)?.definition.fields.first(where: { $0.id == "locale" }),
+               case .choice(let locales) = field.kind,
+               let code = locales.first(where: { $0.hasPrefix(language + "-") }) {
+                fields[field.id] = .text(code)
+            }
+            wire(recording, try make(op, 1, 0, fields))
         case .animatePhoto, .narratedClip:
             let narrate = self == .narratedClip
             let first = narrate ? try singleImage(prompt("workflow.combination.scene", 0), 0) : try make("d.asset.reference", 0)

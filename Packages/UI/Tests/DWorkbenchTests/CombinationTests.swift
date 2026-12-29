@@ -12,6 +12,23 @@ struct CombinationTests {
         #expect(WorkflowCombination.narrationFields([], code: "zh").isEmpty)
     }
 
+    @Test func subtitlesUseASupportedCreationLanguageWithoutChangingStandaloneDefaults() async throws {
+        let store = try await CreativeWorkflowTests.makeStore()
+        let controller = CreativeWorkflowTests.controller(store)
+        for (language, expected) in [("zh", "zh-CN"), ("en", "en-US"), ("fr", "en-US")] {
+            let graph = try WorkflowCombination.subtitles.graph(in: controller.registry, choices: []) {
+                $0 == "workflow.combination.narrationLanguage" ? language : $1
+            }
+            let speech = try #require(graph.nodes.first { $0.operationID == CreativeSpeech.id })
+            #expect(try CreativeSpeech.language(speech) == expected)
+            #expect(CreativeSystemComponent.request(for: speech, controller: controller) == .recognition(expected))
+        }
+        let standalone = CreativeSpeech.operation.definition.makeNode()
+        #expect(try CreativeSpeech.language(standalone) == "en-US")
+        try await controller.close()
+        try await store.close()
+    }
+
     @Test func templatesKeepOneReachableOutputAndReopenWithoutSelectingModels() async throws {
         let store = try await CreativeWorkflowTests.makeStore()
         let controller = CreativeWorkflowTests.controller(store)
