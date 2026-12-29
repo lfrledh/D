@@ -509,7 +509,6 @@ public final class WorkbenchModel {
         viewers.reconcile()
         return !projectSession.isChangingProject && projectSession.workflowOpeningID == opened && projectSession.errorMessage == nil
     }
-    public func closeProject() async { _ = await requestClose() }
     public func requestClose() async -> Bool {
         guard !refuseEditorClose() else { return false }
         guard !isChoosingLocation else { return false }

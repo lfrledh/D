@@ -282,7 +282,7 @@ struct ProjectFilesPresentationTests {
             }, refreshOverview: {})
         #expect(owner.manifest?.revision == (await store.snapshot()).revision)
         #expect(owner.errorMessage == nil)
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 
     @Test @MainActor func manualBackupFlushesCanvasAndQuickAndRejectsFailedOrStaleSave() async throws {
@@ -365,14 +365,14 @@ struct ProjectFilesPresentationTests {
                 isActive: { owner.currentStore === store && owner.manifest?.effectiveInstanceID == instanceID },
                 saveDrafts: { captured, id in
                     try await owner.saveWorkflowForBackup(store: captured, instanceID: id)
-                    await owner.closeProject()
+                    _ = await owner.requestClose()
                     await owner.createProject(at: otherURL)
                 })
             Issue.record("Stale instance must block backup")
         } catch {}
         #expect(owner.currentStore !== store)
         #expect(!FileManager.default.fileExists(atPath: staleURL.path))
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 }
 

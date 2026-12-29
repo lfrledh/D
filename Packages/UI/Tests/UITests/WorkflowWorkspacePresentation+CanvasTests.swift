@@ -473,7 +473,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(throws: SharedLibraryError.staleAnnotation) { try wrongValue.saveAnnotation(in: c, library: library, expected: nil, value: annotation) }
         #expect(c.runs == runs && c.selectedNodeID == selected && c.canUndo == undo)
         #expect(await f.store.snapshot() == manifest)
-        await f.owner.closeProject()
+        _ = await f.owner.requestClose()
         #expect(!context.isCurrent(in: c))
         #expect(throws: SharedLibraryError.staleAnnotation) { try value.saveAnnotation(in: c, library: library, expected: annotation, value: .init(name: "late")) }
         try await f.close()

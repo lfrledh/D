@@ -407,7 +407,7 @@ extension WorkflowLifecycleTests {
         first.addExample("text")
         let id = try #require(first.graph?.nodes[1].id)
         first.setParameter(nodeID: id, key: "modelID", value: .text("text:A"))
-        await owner.closeProject(); #expect(owner.manifest == nil)
+        _ = await owner.requestClose(); #expect(owner.manifest == nil)
         let reopened = ProjectSession(sessionFactory: factory, settings: settings)
         await reopened.openProject(at: project); await reopened.openWorkflow()
         let c = try #require(reopened.workflow)
@@ -417,7 +417,7 @@ extension WorkflowLifecycleTests {
         #expect(await engine.requests.last?.model.revision == "A")
         #expect(c.modelChoices.contains { $0.id == "text:A" })
         #expect(c.modelChoices.contains { $0.id == "text:B" })
-        await reopened.closeProject(); #expect(reopened.manifest == nil)
+        _ = await reopened.requestClose(); #expect(reopened.manifest == nil)
     }
 
     @Test func explicitReplacementCopySurvivesRefreshOfOldDefault() async throws {
@@ -446,7 +446,7 @@ extension WorkflowLifecycleTests {
         print("BOUNDARY_RELOCATED_MODEL=\(actual.absoluteString), expected=\(b.absoluteString)")
         #expect(actual.resolvingSymlinksInPath().path == b.resolvingSymlinksInPath().path)
         #expect(actual.resolvingSymlinksInPath().path != a.resolvingSymlinksInPath().path)
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 
     @Test func publicationAndRunningCopyShareAdmissionWithoutReleasingExternalBusy() async throws {

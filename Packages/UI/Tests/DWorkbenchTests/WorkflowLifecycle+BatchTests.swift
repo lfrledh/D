@@ -44,7 +44,7 @@ extension WorkflowLifecycleTests {
         #expect(c.batchStages.first?.attempts.map(\.state) == [.waiting, .waiting, .waiting, .waiting])
         let parents = [c.runs[0].id, c.runs[2].id]
         for (i, id) in parents.enumerated() {
-            let record = try #require(c.callRecords(runID: id).first { $0.step.node.id == first.id })
+            let record = try #require((c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).first { $0.step.node.id == first.id })
             #expect(record.address.path.count == (nested ? 3 : 1))
             await c.decideHuman(stepID: record.id, value: .text("selected-\(i)"), expectedTask: try #require(record.step.humanTask))
             try #require(c.errorMessage == nil, Comment(rawValue: c.errorMessage ?? ""))

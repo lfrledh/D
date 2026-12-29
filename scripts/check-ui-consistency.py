@@ -281,7 +281,7 @@ def plain_buttons():
 
 def specialized_branches():
     hits = []
-    for path in swift_files(UI / "Views", UI / "State", DESIGN / "Views"):
+    for path in swift_files(UI / "Views", UI / "State", UI / "Localization", DESIGN / "Views"):
         for number, line in code_lines(path):
             if SPECIALIZED.search(line):
                 hits.append(f"{rel(path)}:{number}")

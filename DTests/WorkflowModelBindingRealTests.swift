@@ -42,7 +42,7 @@ struct WorkflowModelBindingRealTests {
         c.connect(source: first, sourcePort: "output", target: second, targetPort: "input")
         // Change the ordinary editor default after both explicit node bindings exist.
         await owner.registerTextModel(at: b)
-        await owner.closeProject(); try #require(owner.manifest == nil)
+        _ = await owner.requestClose(); try #require(owner.manifest == nil)
         await owner.openProject(at: project); await owner.openWorkflow()
         let reopened = try #require(owner.workflow); reopened.selectedGraphID = reopened.graphs.first?.id
         await reopened.run(target: second, only: false)
@@ -64,7 +64,7 @@ struct WorkflowModelBindingRealTests {
         }
         print("D_BOUNDARY_REAL_PROJECT=\(project.path)")
         print("D_BOUNDARY_REAL_MODELS=\(identityA),\(identityB)")
-        await owner.closeProject(); #expect(owner.manifest == nil)
+        _ = await owner.requestClose(); #expect(owner.manifest == nil)
         } catch { _ = await owner.cancelAndCloseProject(); throw error }
     }
 }

@@ -394,7 +394,7 @@ extension WorkflowLifecycleTests {
         archive.runs[0].planCheckpoint?.state = .paused; archive.runs[0].status = .waiting
         _ = try await store.saveWorkflow(graphs: archive.graphs, runs: archive.runs, expectedRevision: archive.revision)
         await c.load()
-        let id = try #require(c.runs.first?.id), before = c.callRecords(runID: id)
+        let id = try #require(c.runs.first?.id), before = (c.runs.first { $0.id == id }?.planCheckpoint?.records ?? [])
         let gate = WorkflowSaveSwitch()
         c.beforeHistorySave = { if gate.fails { throw DIssue("paused stop save failed") } }
         await c.stopPausedRun(runID: id)
@@ -404,13 +404,13 @@ extension WorkflowLifecycleTests {
         #expect(c.pendingPausedStopRunID == id && c.runs.first?.planCheckpoint?.state == .cancelled)
         await c.retryRunSaving(runID: id) // A second failure must keep the exact terminal intent.
         #expect(c.pendingPausedStopRunID == id && c.runs.first?.planCheckpoint?.state == .cancelled)
-        #expect(c.callRecords(runID: id) == before); #expect(await engine.requests.count == 1)
+        #expect((c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []) == before); #expect(await engine.requests.count == 1)
         gate.fails = false; await c.retryRunSaving(runID: id)
         #expect(c.pendingPausedStopRunID == nil && !c.hasPendingSaves && c.errorMessage == nil)
         c.deactivateAfterClose()
         let reopened = WorkflowController(services: c.services); await reopened.load()
         #expect(reopened.runs.first?.planCheckpoint?.state == .cancelled && reopened.runs.first?.status == .cancelled)
-        #expect(reopened.callRecords(runID: id) == before); #expect(await engine.requests.count == 1)
+        #expect((reopened.runs.first { $0.id == id }?.planCheckpoint?.records ?? []) == before); #expect(await engine.requests.count == 1)
         try await reopened.close(); try await store.close()
     }
 

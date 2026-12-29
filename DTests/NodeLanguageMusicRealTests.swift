@@ -295,7 +295,7 @@ struct NodeLanguageMusicRealTests {
         var decisions = 0
         while c.runs.last?.status == .waiting {
             decisions += 1; try #require(decisions <= 2)
-            let record = try #require(c.callRecords(runID: id).first { $0.step.status == .waiting })
+            let record = try #require((c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).first { $0.step.status == .waiting })
             let human = try #require(record.step.humanTask)
             var value = human.materials
             if human.resultSchema == WorkflowNoteSequence.schema(clock: .seconds) {

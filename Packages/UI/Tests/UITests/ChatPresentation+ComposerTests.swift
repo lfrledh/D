@@ -710,8 +710,8 @@ extension ChatPresentationTests {
             #expect(chat.state.sessions.first(where: { $0.id == sessionA })?.draft == "Draft A")
             #expect(chat.state.sessions.first(where: { $0.id == sessionB })?.draft == "")
             try await chat.flush()
-        } catch { await project.closeProject(); throw error }
-        await project.closeProject()
+        } catch { _ = await project.requestClose(); throw error }
+        _ = await project.requestClose()
         try FileManager.default.removeItem(at: root)
     }
 }

@@ -19,46 +19,6 @@ struct AudioBoundaryEditor: View {
     }
 }
 
-extension WorkflowCanvasPresentation {
-    @MainActor static func choiceTitle(fieldID: String, value: String, language: UILanguageStore?) -> String {
-        if ["thinking", "preserveThinking", "reasoningEffort"].contains(fieldID),
-           ["model", "on", "off", "low", "medium", "high", "xhigh"].contains(value) {
-            return workflowText(language, "chat.configurationValue." + value)
-        }
-        if fieldID == "memoryStrategySelection" {
-            return workflowText(language, value == "automatic" ? "memory.automatic" : "memory.fixed")
-        }
-        if fieldID == "mode" {
-            switch value {
-            case "generate": return workflowText(language, "workflow.audioMode.generate")
-            case "variation": return workflowText(language, "workflow.audioMode.variation")
-            case "inpaint": return workflowText(language, "workflow.audioMode.inpaint")
-            default: return value
-            }
-        }
-        guard fieldID == "loadingStrategy" else { return value }
-        if value == "automatic" { return workflowText(language, "memory.automatic") }
-        if value == "resident" { return workflowText(language, "memory.resident") }
-        if value == "ssdLayered" { return workflowText(language, "memory.layered") }
-        guard value == "staged" else { return value }
-        return workflowText(language, "workflow.loading.staged")
-    }
-
-    @MainActor static func fieldTitle(
-        operationID: String,
-        field: WorkflowFieldDefinition,
-        language: UILanguageStore?
-    ) -> String {
-        if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) { return workflowText(language, "memory.loading") }
-        return workflowText(language, "workflow.operation.\(operationID).field.\(field.id)", fallback: field.title)
-    }
-
-    @MainActor static func fieldHelp(operationID: String, field: WorkflowFieldDefinition, language: UILanguageStore?) -> String? {
-        guard field.id == "referenceAutoFit" || field.id == "thinkingBudgetTokens" else { return nil }
-        return workflowText(language, "workflow.operation.\(operationID).field.\(field.id).help")
-    }
-
-}
 struct WorkflowFieldEditor: View {
     let field: WorkflowFieldDefinition
     let operationID: String

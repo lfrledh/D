@@ -242,8 +242,8 @@ import XCTest
         #expect(receiver.selectedSegment == 1 && receiver.convert(receiver.bounds, to: host) == initial)
         print("CATEGORY_RELEASE localGlass=\(localGlass) commit=1 root=\(rootUpdates) retained=\(retainedUpdates) observedAfterMs=\((ProcessInfo.processInfo.systemUptime-releaseStart)*1000) phases=\(phases) visibleFrame=NOT_MEASURED")
         #expect(chat.state == before)
-        } catch { await project.closeProject(); throw error }
-        await project.closeProject()
+        } catch { _ = await project.requestClose(); throw error }
+        _ = await project.requestClose()
     }
 
     #endif

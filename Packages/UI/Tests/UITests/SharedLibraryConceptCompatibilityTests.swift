@@ -51,9 +51,20 @@ struct SharedLibraryConceptCompatibilityTests {
             #expect(SharedLibraryConcept(wireValue: token) == .operation(module.operation))
             if module.offered { expected[token, default: []].append(module.id) }
         }
+        // Explicit additions to the frozen inventory. Do not derive this
+        // expectation from the registry being tested.
+        for id in ["stable-audio-small-music", "stable-audio-small-sfx", "stable-audio-medium", "qixuan-2.7.0-bigvgan"] {
+            let operation = "d.engine.music.generate." + id
+            let key = "d.concept.operation." + operation
+            #expect(SharedLibraryConcept(wireValue: key) == .operation(operation))
+            expected[key] = [id]
+        }
         for key in expected.keys { expected[key]?.sort() }
         // The group node is an internal container, not a library row.
         #expect(SharedLibraryConcept(wireValue: "d.concept.operation.d.asset.group") == .operation("d.asset.group"))
+        for key in Set(sets.keys).union(expected.keys) {
+            #expect(sets[key] == expected[key], Comment(rawValue: key))
+        }
         #expect(sets == expected)
         #expect(Set(SharedLibraryConcept.operationWireValues.keys) == Set(WorkflowRegistry.standard.definitions.map(\.id)))
 

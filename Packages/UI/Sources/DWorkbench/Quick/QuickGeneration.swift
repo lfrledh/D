@@ -262,12 +262,6 @@ import Observation
         scheduleSave()
     }
     /// Restore an existing exact draft; never recreate simplified defaults or execute it.
-    public func resumeAudioDraft(_ captured: QuickDraft) throws {
-        guard QuickCategory.category(for: captured.node.operationID) == .audio else {
-            throw DIssue("This creation has changed.", code: "quick.audio.draftChanged")
-        }
-        try resumeMediaDraft(captured)
-    }
     public func resumeMediaDraft(_ captured: QuickDraft) throws {
         guard isLoaded, allowsSubmission(), !isRunning, !isImporting, saveIssue == nil, pendingSaveRunID == nil,
               let category = QuickCategory.category(for: captured.node.operationID), !switchPausesAutosave,

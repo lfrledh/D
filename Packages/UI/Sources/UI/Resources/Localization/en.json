@@ -3,6 +3,12 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "melody.default": "Example phrase",
+    "melody.values": "Lyrics, notes and rests",
+    "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.title": "Synthesize Singing",
+    "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.detail": "Sing Mandarin lyrics to a melody.",
+    "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.field.modelID": "Model",
+    "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.output.output": "Singing",
     "melody.rest": "Rest",
     "melody.removeRest": "Remove Rest",
     "melody.pause": "Add Rest",

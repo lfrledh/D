@@ -62,7 +62,7 @@ struct ProjectSessionTests {
         #expect(!owner.supportsQuick(operationID: operation, identity: id, category: .text, conversation: true))
         #expect(owner.supportsQuick(operationID: operation, identity: id, category: .text, conversation: false))
         #expect(WorkflowModelRoutes.draftChoice(operationID: "d.text.rewrite", modelID: id)?.id == id)
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 
     @Test func r53PanelHintCannotGrantFolderAccessOrSurviveForget() async throws {
@@ -105,13 +105,13 @@ struct ProjectSessionTests {
         #expect(verified.status == .available && verified.originalExists == true)
         #expect(verified.filename == "Garden (3).png")
         #expect(await session.forgetWorkflowDestination())
-        await session.closeProject()
+        _ = await session.requestClose()
         await session.openProject(at: project.url)
         let next = try #require(session.currentStore)
         session.noteSuccessfulPanelExport(first, suggested: name, ordinal: 1, suggestion: ticket, from: store)
         #expect(await session.suggestExport(filename: name, from: next).directory == nil)
         #expect(try Data(contentsOf: first) == Data([1]))
-        await session.closeProject()
+        _ = await session.requestClose()
     }
 
     @Test func r52SuggestBeforeQuickExport() async throws {
@@ -154,7 +154,7 @@ struct ProjectSessionTests {
         #expect(try original.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == before.contentModificationDate)
         await session.selectWorkflowDestination(at: root)
         #expect(await session.suggestExport(filename: first, from: store).status == .temporary)
-        await session.closeProject()
+        _ = await session.requestClose()
         #expect(await session.suggestExport(filename: first, from: store).status == .stale)
     }
 

@@ -188,13 +188,13 @@ extension WorkflowLifecycleTests {
         await c.run(target: second.id, only: false)
         let failed = try #require(c.runs.last), id = failed.id
         #expect(failed.status == .saving); #expect(await engine.requests.count == 1)
-        let firstCall = try #require(c.callRecords(runID: id).first { $0.step.node.id == first.id })
+        let firstCall = try #require((c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).first { $0.step.node.id == first.id })
         gate.fails = false
         await c.retryRunSaving(runID: id)
         #expect(c.errorMessage == nil && c.runs.last?.planCheckpoint?.state == .paused)
         #expect(await engine.requests.count == 1)
-        #expect(!c.callRecords(runID: id).contains { $0.step.node.id == second.id })
-        #expect(c.callRecords(runID: id).first { $0.step.node.id == first.id } == firstCall)
+        #expect(!(c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).contains { $0.step.node.id == second.id })
+        #expect((c.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).first { $0.step.node.id == first.id } == firstCall)
         #expect(c.runs.last?.graph == failed.graph)
         c.deactivateAfterClose()
         let reopened = WorkflowController(services: c.services); await reopened.load()
@@ -203,7 +203,7 @@ extension WorkflowLifecycleTests {
         await reopened.resume(runID: id)
         #expect(reopened.runs.last?.status == .completed && reopened.errorMessage == nil)
         #expect(await engine.requests.count == 2)
-        #expect(reopened.callRecords(runID: id).first { $0.step.node.id == first.id } == firstCall)
+        #expect((reopened.runs.first { $0.id == id }?.planCheckpoint?.records ?? []).first { $0.step.node.id == first.id } == firstCall)
         try await reopened.close(); try await store.close()
     }
 

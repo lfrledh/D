@@ -489,7 +489,6 @@ extension ProjectSession {
               !isChangingProject, !closePending else { throw DIssue(code: "state.failure.projectChangedBackupNotCreated") }
     }
 
-    public func closeProject() async { _ = await requestClose() }
 
     /// App-level Quit only: do not confuse a read-only model validation lease
     /// with an active inference. Reopen admission if any later save gate refuses.

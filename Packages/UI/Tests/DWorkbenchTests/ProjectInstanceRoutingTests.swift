@@ -85,7 +85,7 @@ struct ProjectInstanceRoutingTests {
         #expect(try Data(contentsOf: selectedCache) == Data("selected".utf8))
         #expect(try Data(contentsOf: unrelatedCache) == Data("unrelated".utf8))
         #expect(owner.errorMessage == nil)
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 
     @Test func restoredProjectKeepsLogicalHistoryButGetsDistinctRecentAndControllerTargets() async throws {
@@ -127,7 +127,7 @@ struct ProjectInstanceRoutingTests {
         try Data("later".utf8).write(to: laterSource)
         _ = try await store.importWorkflowMediaFile(at: laterSource, mode: .copy)
         let staleHighRevision = await store.snapshot()
-        await owner.closeProject()
+        _ = await owner.requestClose()
         let restoredURL = base.appendingPathComponent("Restored.dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: restoredURL)
         await owner.openProject(at: restoredURL)
@@ -162,7 +162,7 @@ struct ProjectInstanceRoutingTests {
         #expect(Set(recents.map(\.effectiveInstanceID)) == Set([original.effectiveInstanceID, restored.effectiveInstanceID]))
         #expect(await owner.openRecentProject(id: original.effectiveInstanceID))
         #expect(owner.manifest?.effectiveInstanceID == original.effectiveInstanceID)
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 
     @Test func r52LastProjectResistsReplacement() async throws {
@@ -184,7 +184,7 @@ struct ProjectInstanceRoutingTests {
         let originalURL = base.appendingPathComponent("Original.dproject")
         await owner.createProject(at: originalURL)
         let original = try #require(owner.manifest)
-        await owner.closeProject()
+        _ = await owner.requestClose()
         let remembered = settings.data(forKey: "workbench.projectBookmark.v1")
         let held = try await ProjectStore.open(at: originalURL)
         await owner.restoreLastProject(automatic: true)
@@ -197,7 +197,7 @@ struct ProjectInstanceRoutingTests {
         await owner.restoreLastProject(automatic: true)
         #expect(owner.lastProject.state == .available)
         #expect(owner.manifest?.instanceID == original.instanceID)
-        await owner.closeProject()
+        _ = await owner.requestClose()
         let file = originalURL.appendingPathComponent(ProjectStore.manifestFilename)
         var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         json["instanceID"] = UUID().uuidString
@@ -208,7 +208,7 @@ struct ProjectInstanceRoutingTests {
         #expect(owner.lastProject.state == .replaced)
         #expect(owner.lastProject.name == original.name)
         #expect(try Data(contentsOf: file) == changed)
-        await owner.closeProject()
+        _ = await owner.requestClose()
         let permission = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
         #expect(ProjectSession.LastProject.failure(permission, missingVolume: true) == .offline)
         #expect(ProjectSession.LastProject.failure(permission, missingVolume: false) == .needsAuthorization)
@@ -238,7 +238,7 @@ struct ProjectInstanceRoutingTests {
         let backup = base.appendingPathComponent("Backup.dbackup")
         let originalStore = try #require(owner.currentStore)
         _ = try await originalStore.createBackup(at: backup)
-        await owner.closeProject()
+        _ = await owner.requestClose()
         let restoredURL = base.appendingPathComponent("Restored.dproject")
         _ = try await ProjectStore.restoreBackup(at: backup, to: restoredURL)
         let bookmark = try originalURL.bookmarkData(options: [.withSecurityScope],
@@ -253,6 +253,6 @@ struct ProjectInstanceRoutingTests {
         #expect(owner.recentProjects.filter { $0.instanceID == nil }.isEmpty)
         #expect(Set(owner.recentProjects.map(\.effectiveInstanceID)) ==
             Set([original.effectiveInstanceID, restored.effectiveInstanceID]))
-        await owner.closeProject()
+        _ = await owner.requestClose()
     }
 }
