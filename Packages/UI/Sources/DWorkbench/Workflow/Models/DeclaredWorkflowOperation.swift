@@ -149,9 +149,7 @@ extension WorkflowOperationDefinition {
 
 extension WorkflowExecutionContext {
     func checkPublicationOwner(_ owner: Self?) throws {
-        let operations = [node.operationID, owner?.node.operationID].compactMap { $0 }
-        guard operations.contains(where: { $0 == "d.text.rewrite" || DeclaredModel.route($0) != nil }) else { return }
-        guard let owner, owner.node == node, owner.inputs == inputs, owner.address == address,
+        guard let owner, owner.stepID == stepID, owner.node == node, owner.inputs == inputs, owner.address == address,
               owner.graphID == graphID else {
             throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
         }

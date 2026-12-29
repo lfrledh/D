@@ -42,12 +42,13 @@ actor WorkflowEventCollector {
 
     init(maximumBytes: Int) { self.maximumBytes = maximumBytes }
 
-    func consume(_ run: InferenceRun,
-                 onVideo: (@MainActor @Sendable (WorkflowProgressMessage) -> Void)? = nil) async -> (any Error)? {
+    func consume(_ run: InferenceRun, candidate: (index: Int, count: Int)? = nil,
+                 deliver: (@MainActor @Sendable (WorkflowProgressMessage) -> Void)? = nil) async -> (any Error)? {
         do {
             for try await event in run.events {
                 switch event {
                 case .textDelta(let delta):
+                    guard candidate == nil else { continue }
                     let bytes = delta.utf8.count
                     guard bytes <= maximumBytes - retainedChannelBytes - byteCount else {
                         throw DIssue(code: "workflow.issue.textOutputBudget")
@@ -55,6 +56,7 @@ actor WorkflowEventCollector {
                     byteCount += bytes; deltaCount += 1
                     text += delta; revision += 1
                 case .textPartial(let rawDelta, let thoughtDelta, let bodyDelta):
+                    guard candidate == nil else { continue }
                     // Validate the whole event before changing any channel. Only
                     // deltas are queued; no cumulative copies accumulate in flight.
                     let bytes = rawDelta.utf8.count + thoughtDelta.utf8.count + bodyDelta.utf8.count
@@ -68,25 +70,27 @@ actor WorkflowEventCollector {
                     if !thoughtDelta.isEmpty { reasoningRevision += 1 }
                     if !bodyDelta.isEmpty { deltaCount += 1; revision += 1 }
                 case .progress(let completed, let total):
-                    guard let steps = WorkflowProgressMessage(completed: completed, total: total) else { continue }
-                    if let onVideo {
-                        await onVideo(steps)
+                    guard let steps = WorkflowProgressMessage(completed: completed, total: total, candidate: candidate) else { continue }
+                    if let deliver {
+                        await deliver(steps)
                     } else {
                         progress = steps
                         revision += 1
                     }
                 case .videoPhase(let phase):
-                    guard let onVideo else { continue }
+                    guard candidate == nil, let deliver else { continue }
                     switch phase {
-                    case .loading: await onVideo(.init("videoLoading"))
-                    case .decoding: await onVideo(.init("videoDecoding"))
-                    case .writing: await onVideo(.init("videoWriting"))
+                    case .loading: await deliver(.init("videoLoading"))
+                    case .decoding: await deliver(.init("videoDecoding"))
+                    case .writing: await deliver(.init("videoWriting"))
                     }
                 default: break
                 }
             }
             return nil
         } catch InferenceFailure.memoryPressureStopped {
+            // The separate candidate path never offered a pressure retry.
+            if candidate != nil { await run.cancel() }
             // This terminal event is sent after backend release. Calling cancel again
             // would revoke the user's sealed option to retry with low memory.
             return InferenceFailure.memoryPressureStopped

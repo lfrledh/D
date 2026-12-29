@@ -72,6 +72,15 @@ struct QuickPitchTests {
             #expect(services.hasPendingSaves)
             #expect(run.status == .failed)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: workflows.path)
+            var foreign = frozen.node
+            foreign.id = UUID()
+            do {
+                _ = try await services.retryQuickPublications(.init(node: foreign, stepID: run.id, inputs: frozen.inputs))
+                Issue.record("A different node published the saved pitch analysis")
+            } catch let failure as DIssue {
+                #expect(failure.code == "workflow.issue.noFrozenCallSave")
+            }
+            #expect(services.hasPendingSaves)
             run.outputs = try await services.retryQuickPublications(context)
             #expect(!services.hasPendingSaves)
             #expect(await engine.requests.count == 1)

@@ -553,6 +553,16 @@ extension WorkflowLifecycleTests {
         #expect(try Data(contentsOf: f.destination.rootURL.appendingPathComponent("project.json")) == before)
         // Exercise the service boundary too: a copied candidate UUID is insufficient.
         let history = c.services.candidatesChanged; c.services.candidatesChanged = { _, _ in }
+        let malformedID = UUID()
+        let malformed = WorkflowExecutionContext(node: record.step.node, stepID: malformedID, inputs: record.step.inputs,
+            retryCandidates: [.init(attemptID: malformedID, seed: items[0].seed)], address: record.address, graphID: run.graph.id)
+        let existingRequests = await f.engine.requests.count
+        try c.services.beginPlan()
+        do {
+            _ = try await c.services.executeCall(malformed)
+            Issue.record("Child attempt reused parent identity")
+        } catch let error as DIssue { #expect(error.code == "workflow.issue.candidateCallMismatch") }
+        #expect(await f.engine.requests.count == existingRequests)
         var wrongNode = record.step.node; wrongNode.id = UUID()
         let wrongInputs: [String: WorkflowValue] = ["prompt": .data(.text("changed frozen prompt"))]
         let contexts: [WorkflowExecutionContext] = [
@@ -568,6 +578,9 @@ extension WorkflowLifecycleTests {
             #expect(c.services.hasPendingSaves && f.probe.resolutions == 1)
             #expect(await f.destination.snapshot().assets.isEmpty)
         }
+        let original = try #require(c.services.retainedPublicationContext(stepID: record.step.id))
+        #expect(original.address == record.address && original.graphID == run.graph.id)
+        #expect(original.node == record.step.node && original.inputs == record.step.inputs)
         c.services.candidatesChanged = history
         c.selectedGraphID = run.graph.id
         await c.resume(runID: run.id)

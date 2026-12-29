@@ -168,17 +168,7 @@ import Foundation
               let definition = registry.operation(context.node.operationID)?.definition else {
             throw DIssue(code: "workflow.issue.noFrozenCallSave")
         }
-        if registry.operation(context.node.operationID)?.definition.usesImageCandidates == true {
-            let project = await store.snapshot()
-            guard let owner = imageCallOwners[context.stepID], owner.projectID == project.id,
-                  owner.instanceID == project.effectiveInstanceID, owner.node == context.node,
-                  owner.inputs == context.inputs, owner.address == context.address, owner.graphID == context.graphID,
-                  candidateProgress[context.stepID]?.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) == true else {
-                throw DIssue(code: "workflow.issue.candidateSaveOwnerChanged")
-            }
-            return try await retryQuickPublications(context)
-        }
-        if WorkflowModelRoutes.isLanguage(context.node.operationID) || context.node.operationID == "d.music.pitch"
+        if definition.usesImageCandidates || WorkflowModelRoutes.isLanguage(context.node.operationID) || context.node.operationID == "d.music.pitch"
             || DeclaredModel.route(context.node.operationID) != nil {
             return try await retryQuickPublications(context)
         }
@@ -193,6 +183,16 @@ import Foundation
         let node: WorkflowNode; let inputs: [String: WorkflowValue]
         let address: WorkflowExecutionAddress?; let graphID: UUID?
         let prompt: String; let reference: WorkflowAssetReference?
+        func matches(_ context: WorkflowExecutionContext) -> Bool {
+            node == context.node && inputs == context.inputs && address == context.address && graphID == context.graphID
+        }
+    }
+    private func checkImageOwner(_ context: WorkflowExecutionContext) throws {
+        // A child attempt identifies a file, never a callable parent step.
+        guard imageCandidateParents[context.stepID] == nil,
+              imageCallOwners[context.stepID]?.matches(context) != false else {
+            throw DIssue(code: "workflow.issue.candidateSaveOwnerChanged")
+        }
     }
     private var imageCallOwners: [UUID: ImageCallOwner] = [:]
     private var imageCandidateParents: [UUID: UUID] = [:]
@@ -457,6 +457,7 @@ import Foundation
         guard !languageCallActive, bindings.isEmpty, let operation = registry.operation(context.node.operationID) else { throw DIssue(code: "workflow.issue.operationOrModelActive") }
         try registry.validate(context.node)
         try registry.validateInputs(context.inputs, node: context.node, connectedPorts: Set(context.inputs.keys))
+        try checkImageOwner(context)
         if pending[context.stepID] != nil { try context.checkPublicationOwner(publicationContexts[context.stepID]) }
         languageCallActive = true
         if recordedExecutionStep != context.stepID {
@@ -643,9 +644,10 @@ import Foundation
         }
     }
 
-    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
+    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding,
+                       candidate: (index: Int, count: Int)? = nil, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
         let run = try await startInference(request, binding: binding, pressureRetry: pressureRetry) {
-            if !cancelled, request.input.capability != .textGeneration || pressureRetry != nil {
+            if candidate == nil, !cancelled, request.input.capability != .textGeneration || pressureRetry != nil {
                 reportProgress(.init("phase.preparing"))
             }
         }
@@ -656,8 +658,8 @@ import Foundation
         // Video transitions can be shorter than a text refresh. Forward these
         // sparse events in order and never replay them from a stale snapshot.
         let consumer = Task { [weak self] in
-            if request.input.capability == .videoGeneration {
-                return await collector.consume(run) { [weak self] message in
+            if candidate != nil || request.input.capability == .videoGeneration {
+                return await collector.consume(run, candidate: candidate) { [weak self] message in
                     self?.reportGeneration(message, requestID: request.id)
                 }
             }
@@ -671,6 +673,7 @@ import Foundation
         } else { false }
         let collectionStarted = ContinuousClock.now
         let display = Task { @MainActor [weak self] in
+            guard candidate == nil else { return }
             var reasoning = false, hasThought = false
             while !Task.isCancelled {
                 let snapshot = await collector.snapshot()
@@ -714,6 +717,11 @@ import Foundation
         }
         display.cancel()
         await display.value
+        if candidate != nil {
+            // A candidate stores its exact per-attempt metadata, with no language channel.
+            let outcome = await finishInference(run)
+            return (try checkedCompletion(outcome, failure: failure), "")
+        }
         // Flush the last prefix even for failure/cancellation, before caller persistence.
         let final = await collector.snapshot()
         let text = final.text
@@ -1147,6 +1155,7 @@ import Foundation
             if (error as? DIssue)?.code == "project.failure.imageDeclarationOrDecodeMismatch",
                content.request?.input.capability == .imageGeneration {
                 pending.removeValue(forKey: context.stepID)
+                imageCandidateParents.removeValue(forKey: context.stepID)
                 throw error
             }
             if ["audio/wav", "video/mp4", PitchAnalysisResult.mediaType].contains(content.mediaType) {
@@ -1230,6 +1239,16 @@ import Foundation
         return try await publish(context)
     }
 
+    private func publishCandidate(_ item: WorkflowCandidate, stepID: UUID) async throws -> WorkflowCandidate {
+        let attempt = item.attemptID
+        guard let owner = imageCallOwners[stepID], imageCandidateParents[attempt] == stepID,
+              item.asset == nil, pending[attempt] != nil else {
+            throw DIssue(code: "workflow.issue.candidateCallMismatch")
+        }
+        let ref = try await publish(.init(node: owner.node, stepID: attempt, inputs: owner.inputs))
+        return .init(id: item.id, attemptID: attempt, asset: ref, seed: item.seed)
+    }
+
     public func generateImages(prompt: String, reference: WorkflowAssetReference?, context: WorkflowExecutionContext) async throws -> [WorkflowCandidate] {
         let project = await store.snapshot()
         let owner = ImageCallOwner(projectID: project.id, instanceID: project.effectiveInstanceID,
@@ -1244,7 +1263,9 @@ import Foundation
             WorkflowCandidate(seed: String(seed &+ UInt64(offset)))
         }
         guard items.count == count else { throw DIssue(code: "workflow.issue.candidateRetryCountMismatch") }
-        guard items.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) else {
+        guard Set(items.map(\.attemptID)).count == items.count,
+              items.allSatisfy({ $0.attemptID != context.stepID &&
+                (pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID) }) else {
             throw DIssue(code: "workflow.issue.candidateCallMismatch")
         }
         let references = try context.inputs["ref"].map {
@@ -1266,8 +1287,7 @@ import Foundation
             try checkCancellation()
             let old = items[i]
             do {
-                let asset = try await publish(.init(node: context.node, stepID: old.attemptID, inputs: context.inputs))
-                items[i] = .init(id: old.id, attemptID: old.attemptID, asset: asset, seed: old.seed)
+                items[i] = try await publishCandidate(old, stepID: context.stepID)
             } catch {
                 items[i].error = error.localizedDescription; items[i].errorCode = DIssue.presentation(for: error)?.code; items[i].errorArguments = DIssue.presentation(for: error)?.arguments
                 candidateProgress[context.stepID] = items
@@ -1285,7 +1305,6 @@ import Foundation
             reportProgress(.init("generatingCandidate", ["index": String(i + 1), "count": String(count)]))
             let old = items[i]
             let attempt = pending[old.attemptID] == nil && old.error != nil ? UUID() : old.attemptID
-            let itemContext = WorkflowExecutionContext(node: context.node, stepID: attempt, inputs: context.inputs)
             let binding: WorkflowModelBinding
             do {
                 if bindings[context.node.id] == nil {
@@ -1320,19 +1339,7 @@ import Foundation
                     let request = try InferenceRequest.freeze(id: attempt, model: binding.reference, input: frozen,
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
                         loadingSelection: p["loadingStrategy"]?.string == "automatic" ? .automatic : nil)
-                    let run = try await startInference(request, binding: binding)
-                    var streamFailure: Error?
-                    do {
-                        for try await event in run.events {
-                            if cancelled || Task.isCancelled { await run.cancel() }
-                            if case .progress(let completed, let total) = event,
-                               let message = WorkflowProgressMessage(completed: completed, total: total, candidate: (i + 1, count)) {
-                                reportGeneration(message, requestID: request.id)
-                            }
-                        }
-                    } catch { streamFailure = error; await run.cancel() }
-                    let outcome = await finishInference(run)
-                    let result = try checkedCompletion(outcome, failure: streamFailure)
+                    let (result, _) = try await infer(request, binding: binding, candidate: (i + 1, count))
                     guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == "image/png" else {
                         throw DIssue(code: "workflow.issue.incompletePNG")
                     }
@@ -1345,8 +1352,8 @@ import Foundation
                         details: details.merging(ImageReferenceFit.record(prepared.fits)) { _, actual in actual }, taskName: input.prompt)
                     imageCandidateParents[attempt] = context.stepID
                 }
-                let asset = try await publish(itemContext)
-                items[i] = WorkflowCandidate(id: old.id, attemptID: attempt, asset: asset, seed: old.seed)
+                let fresh = WorkflowCandidate(id: old.id, attemptID: attempt, seed: old.seed)
+                items[i] = try await publishCandidate(fresh, stepID: context.stepID)
             } catch is CancellationError {
                 items[i] = WorkflowCandidate(id: old.id, attemptID: attempt, error: "已取消", seed: old.seed, errorCode: "workflow.stepStatus.cancelled")
                 candidateProgress[context.stepID] = items
@@ -1383,13 +1390,19 @@ import Foundation
     }
     /// Save-only recovery for the Quick caller. This path never resolves a model or submits inference.
     public func retryQuickPublications(_ context: WorkflowExecutionContext) async throws -> [String: WorkflowValue] {
+        try checkImageOwner(context)
         if registry.operation(context.node.operationID)?.definition.usesImageCandidates == true {
+            let project = await store.snapshot()
             guard var items = candidateProgress[context.stepID] else { throw DIssue(code: "workflow.issue.noPendingCandidate") }
+            guard let owner = imageCallOwners[context.stepID], owner.projectID == project.id,
+                  owner.instanceID == project.effectiveInstanceID, owner.matches(context),
+                  items.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) else {
+                throw DIssue(code: "workflow.issue.candidateSaveOwnerChanged")
+            }
             for index in items.indices {
                 let old = items[index]
                 if pending[old.attemptID] != nil {
-                    let ref = try await publish(.init(node: context.node, stepID: old.attemptID, inputs: context.inputs))
-                    items[index] = .init(id: old.id, attemptID: old.attemptID, asset: ref, seed: old.seed)
+                    items[index] = try await publishCandidate(old, stepID: context.stepID)
                     candidateProgress[context.stepID] = items
                 } else if old.asset == nil, old.error == nil {
                     items[index].error = "尚未执行；保存恢复不会自动开始新的推理。"; items[index].errorCode = "workflow.candidate.notExecutedDuringSaveRetry"
@@ -1397,19 +1410,14 @@ import Foundation
             }
             return ["output": .collection(items)]
         }
+        try context.checkPublicationOwner(publicationContexts[context.stepID])
         if context.node.operationID == "d.text.rewrite" {
             guard context.address == nil, context.graphID == nil else {
                 throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
             }
-            try context.checkPublicationOwner(publicationContexts[context.stepID])
             return ["output": .asset(try await publish(context))]
         }
         if let route = DeclaredModel.route(context.node.operationID) {
-            guard let frozen = publicationContexts[context.stepID], frozen.node == context.node,
-                  frozen.inputs == context.inputs, frozen.graphID == context.graphID,
-                  frozen.address == context.address else {
-                throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
-            }
             return try await route.outputs(publish(context), host: self)
         }
         guard WorkflowModelRoutes.isLanguage(context.node.operationID) || ([WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
