@@ -1600,7 +1600,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -1886,7 +1888,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -2154,7 +2158,9 @@
             }
           },
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 48000
           },
           "parameters": [
             {
@@ -2548,7 +2554,9 @@
             }
           ],
           "output": {
-            "format": "video/mp4"
+            "audio": true,
+            "format": "video/mp4",
+            "sampleRate": 32000
           },
           "parameters": [
             {
@@ -5447,6 +5455,7 @@
             }
           },
           "output": {
+            "audio": false,
             "format": "video/mp4"
           },
           "parameters": [

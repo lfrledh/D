@@ -146,7 +146,9 @@
         }
       },
       "output": {
-        "format": "video/mp4"
+        "format": "video/mp4",
+        "audio": true,
+        "sampleRate": 48000
       },
       "parameters": [
         {

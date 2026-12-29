@@ -67,7 +67,8 @@
         }
       },
       "output": {
-        "format": "video/mp4"
+        "format": "video/mp4",
+        "audio": false
       },
       "parameters": [
         {

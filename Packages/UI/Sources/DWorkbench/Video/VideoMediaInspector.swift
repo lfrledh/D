@@ -23,26 +23,25 @@ public enum VideoMediaInspector {
         try await inspectShape(at: url, expected: nil, policy: nil, timeoutSeconds: timeoutSeconds)
     }
 
+    static func inspectCopy(at url: URL, request: InferenceRequest?) async throws -> VideoAssetMetadata {
+        switch request?.input {
+        case .video(let video)?: return try await inspect(at: url, expected: video)
+        case .declared(let call)?: return try await inspect(at: url, call: call)
+        default: return try await inspectImported(at: url)
+        }
+    }
+
     private struct SoundTrack: Sendable { let requiredAudioSampleRate: Int? }
 
     static func inspect(at url: URL, call: EngineInvocation) async throws -> VideoAssetMetadata {
-        let output = try call.schema().output
-        guard let fps = try Int32(exactly: call.positive("frameRate")),
-              case .bool(let audio)? = output["audio"] else {
-            throw InferenceFailure.invalidRequest("Missing video policy")
-        }
-        let shape = try VideoMediaShape(width: call.positive("width"), height: call.positive("height"),
-            frameCount: call.positive("frameCount"), frameRate: VideoFrameRate(numerator: fps))
+        let format = try DeclaredVideoFormat(call)
+        let shape = VideoMediaShape(width: format.width, height: format.height, frameCount: format.frameCount,
+                                    frameRate: format.frameRate)
         try shape.validateImportBudget()
-        var rate: Int?
-        if audio {
-            guard case .int(let value)? = output["sampleRate"], value > 0, let exact = Int(exactly: value) else {
-                throw InferenceFailure.invalidRequest("Missing audio policy")
-            }
-            rate = exact
-        }
-        return try await inspectShape(at: url, expected: shape, policy: SoundTrack(requiredAudioSampleRate: rate),
-                                      timeoutSeconds: 60)
+        let inspected = try await inspectShape(at: url, expected: shape,
+            policy: SoundTrack(requiredAudioSampleRate: format.policy.requiredAudioSampleRate), timeoutSeconds: 60)
+        try inspected.validate(matching: format)
+        return inspected
     }
 
     private static func inspectShape(at url: URL, expected: VideoMediaShape?, policy: SoundTrack?,

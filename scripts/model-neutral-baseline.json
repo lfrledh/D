@@ -26,7 +26,7 @@
   "Packages/UI/Sources/DWorkbench/State/ProjectSession.swift": 31,
   "Packages/UI/Sources/DWorkbench/Text/TextGenerationSettings.swift": 1,
   "Packages/UI/Sources/DWorkbench/Video/VideoCreationDraft.swift": 1,
-  "Packages/UI/Sources/DWorkbench/Video/VideoOutputInspectionPolicy.swift": 15,
+  "Packages/UI/Sources/DWorkbench/Video/VideoOutputInspectionPolicy.swift": 1,
   "Packages/UI/Sources/DWorkbench/Workflow/Models/WorkflowModelBinding.swift": 3,
   "Packages/UI/Sources/DWorkbench/Workflow/Models/WorkflowModelRoutes.swift": 9,
   "Packages/UI/Sources/DWorkbench/Workflow/Models/WorkflowVideoRecipe.swift": 4,

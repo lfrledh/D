@@ -15,10 +15,13 @@ extension EngineInvocation {
     }
 
     func schema() throws -> EngineTaskSchema {
-        guard let route = DeclaredModel.routes.first(where: { $0.model.id == modelID && $0.task == task }) else {
+        // A frozen output remains inspectable even after withdrawal. This
+        // lookup grants neither an installation lease nor permission to run.
+        guard let model = try DeclaredModel.catalog.get().models.first(where: { $0.id == modelID }),
+              let schema = model.tasks.first(where: { $0.task == task }) else {
             throw InferenceFailure.invalidRequest("Unregistered output")
         }
-        return route.schema
+        return schema
     }
 
     func checkAudio(_ format: AudioFormatInfo) throws {

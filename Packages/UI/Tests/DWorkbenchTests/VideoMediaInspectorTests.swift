@@ -23,6 +23,17 @@ struct VideoMediaInspectorTests {
             let original = try Data(contentsOf: file)
             let metadata = try await VideoMediaInspector.inspect(at: file, expected: request)
 
+            let model = try #require(DeclaredModel.supplied.first { $0.id == "wan21-t2v-1.3b-bf16" })
+            let call = try model.invocation(for: .video, inputs: ["prompt": [.text("fixture")]],
+                parameters: ["width": .number(64), "height": .number(32), "frameCount": .number(5),
+                             "frameRate": .number(48000), "frameRateDenominator": .number(2002),
+                             "seed": .number(1)], outputDirectory: directory)
+            let frozen = InferenceRequest(model: .init(directory: directory, revision: model.executionRevision),
+                                          input: .declared(call))
+            let reprobed = try await VideoMediaInspector.inspectCopy(at: file, request: frozen)
+            #expect(reprobed == metadata)
+            try metadata.validate(matching: DeclaredVideoFormat(call))
+
             #expect(metadata.width == 64 && metadata.height == 32)
             #expect(metadata.frameCount == 5 && metadata.frameRate == rate)
             #expect(metadata.durationNumerator == 10_010)

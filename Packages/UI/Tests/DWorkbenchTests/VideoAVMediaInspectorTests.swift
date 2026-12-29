@@ -320,9 +320,47 @@ struct VideoAVMediaInspectorTests {
         #expect(throws: (any Error).self) { try badHash.validateStoredMedia() }
     }
 
+    @Test func declarationsPreserveOutputTracksAndRationalTimeBase() throws {
+        // The historical silent profile and catalog entry have different IDs.
+        let archived = VideoRequest(prompt: "fixture", negativePrompt: "", width: 320, height: 192,
+            frameCount: 17, frameRate: .init(numerator: 30000, denominator: 1001), steps: 50,
+            guidanceScale: 1, scheduleShift: 1, seed: 1, executionProfile: VideoExecutionCapability.wan21.profile)
+        let silent = try VideoOutputInspectionPolicy.resolve(for: archived)
+        #expect(silent.modelID == "wan21-t2v-1.3b-bf16")
+        #expect(silent.requiredAudioSampleRate == nil)
+        let samples: [String: Int] = [
+            "wan21-t2v-1.3b-bf16": 0, "minimax-h3-fl2va-bf16": 32000,
+            "local-ltx-2.3-dev-bf16-full-v1": 48000,
+            "local-ltx-2.3-dev-q8-gemma3-q4-test-v1": 48000, "ltx-2.5-bf16": 48000
+        ]
+        for (id, rate) in samples {
+            let model = try #require(DeclaredModel.supplied.first { $0.id == id })
+            var values: [String: EngineScalar] = ["seed": .number(42)]
+            if rate == 0 {
+                values["frameRate"] = .number(30000)
+                values["frameRateDenominator"] = .number(1001)
+            }
+            let invocation = try model.invocation(for: .video, inputs: ["prompt": [.text("test")]],
+                                                  parameters: values, outputDirectory: FileManager.default.temporaryDirectory)
+            let output = try DeclaredVideoFormat(invocation)
+            #expect(output.policy.modelID == id)
+            #expect(output.policy.requiredAudioSampleRate == (rate == 0 ? nil : rate))
+            if rate == 0 { #expect(output.frameRate == VideoFrameRate(numerator: 30000, denominator: 1001)) }
+        }
+        for bad: [String: TextJSONValue] in [[:], ["audio": .bool(true)],
+            ["audio": .bool(false), "sampleRate": .int(48000)],
+            ["audio": .bool(true), "sampleRate": .int(1)]] {
+            #expect(throws: (any Error).self) {
+                try VideoOutputInspectionPolicy(modelID: "probe", output: bad)
+            }
+        }
+    }
+
     @Test func unknownOrMismatchedProfilesCannotSelectMediaPolicy() throws {
         let valid = avRequest(.ltx23BF16Full, frames: 9)
-        #expect(try VideoOutputInspectionPolicy.resolve(for: valid) == .ltx23BF16)
+        let policy = try VideoOutputInspectionPolicy.resolve(for: valid)
+        #expect(policy.modelID == "local-ltx-2.3-dev-bf16-full-v1")
+        #expect(policy.requiredAudioSampleRate == 48_000)
         let unknown = VideoRequest(prompt: "fixture", negativePrompt: "", width: 64, height: 64,
             frameCount: 9, frameRate: .init(numerator: 24), steps: 2,
             guidanceScale: 1, scheduleShift: 1, seed: 1,
