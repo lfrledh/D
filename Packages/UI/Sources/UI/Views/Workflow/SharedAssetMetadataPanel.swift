@@ -102,7 +102,7 @@ struct SharedAssetMetadataPanel: View {
                     Text(t("unknownRule")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange) }
+            if snapshot.sourceIssue != nil { Label(workflowText(language, snapshot.sourceIssueCode ?? "workflow.stepStatus.failed", arguments: snapshot.sourceIssueArguments), systemImage: "exclamationmark.triangle").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange) }
             DisclosureGroup(t("source")) {
                 VStack(alignment: .leading, spacing: 7) {
                     if let model = snapshot.facts.model {

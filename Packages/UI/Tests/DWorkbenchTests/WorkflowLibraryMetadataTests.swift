@@ -147,7 +147,7 @@ struct WorkflowLibraryMetadataTests {
             #expect(migrated == expected)
             #expect(migrated.assets.allSatisfy { $0.tags.isEmpty })
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(
-                ProjectStore.versionSeventeenBackupFilename
+                "project.v17.backup.json"
             )) == legacyBytes)
             #expect(try Data(contentsOf: media) == mediaBytes)
             try await reopened.close()

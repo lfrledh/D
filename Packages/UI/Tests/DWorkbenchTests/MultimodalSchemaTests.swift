@@ -39,7 +39,7 @@ struct MultimodalSchemaTests {
             let afterText = try #require(current.documents.first { $0.id == textID }?.textDraft?.text)
             #expect(beforeText.utf8.elementsEqual(afterText.utf8))
             #expect(current.documents.first { $0.id == textID }?.textSources?.sources.isEmpty == true)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionNineBackupFilename)) == raw)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v9.backup.json")) == raw)
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(asset.relativePath)) == original)
             #expect(try Data(contentsOf: input.url) == inputBytes)
             try await reopened.close()
@@ -68,7 +68,7 @@ struct MultimodalSchemaTests {
             let oldBody = try #require(old.activeDocument?.textDraft?.text)
             let newBody = try #require(migrated.activeDocument?.textDraft?.text)
             #expect(oldBody.utf8.elementsEqual(newBody.utf8))
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionTenBackupFilename)) == rawTen)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v10.backup.json")) == rawTen)
             #expect(migrated.activeDocument?.textSources?.records.map(\.submission.promptTemplate) == [.v1, .v2])
             for (before, after) in zip(original.records, migrated.activeDocument?.textSources?.records ?? []) {
                 #expect(before.submission.request.prompt.utf8.elementsEqual(after.submission.request.prompt.utf8))
@@ -107,7 +107,7 @@ struct MultimodalSchemaTests {
             let file = fixture.project.appendingPathComponent("project.json")
             let original = try JSONEncoder().encode(old)
             let backup = fixture.project.appendingPathComponent(version == 9
-                ? ProjectStore.versionNineBackupFilename : ProjectStore.versionTenBackupFilename)
+                ? "project.v9.backup.json" : "project.v10.backup.json")
             try original.write(to: file)
             let sentinel = Data("独立备份，不允许覆盖".utf8)
             try sentinel.write(to: backup)
@@ -178,7 +178,7 @@ struct MultimodalSchemaTests {
             try raw.write(to: file)
             await #expect(throws: (any Error).self) { _ = try await ProjectStore.open(at: fixture.project) }
             #expect(try Data(contentsOf: file) == raw)
-            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionTenBackupFilename).path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("project.v10.backup.json").path))
         }
     }
 

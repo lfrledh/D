@@ -246,7 +246,7 @@ extension ChatTests {
             let savedSidecar = reopened.rootURL.appendingPathComponent("quick-chat.json")
             let disk = try Data(contentsOf: savedSidecar)
             let receipt = try await restored.exportSessionPackage(sessionID: id, to: url)
-            try await restored.reloadExportedSession(try #require(receipt))
+            try await restored.reloadExportedSessions([try #require(receipt)])
             try await restored.prepareForTermination()
             #expect(restored.selectedSession?.attempts.first?.status == .interrupted)
             #expect(restored.selectedSession?.attempts.first?.rawText == "partial")
@@ -562,7 +562,7 @@ extension ChatTests {
             let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
             defer { release.signal() }
             for await _ in entered { break }
-            let loading = Task { try await chat.reloadExportedSession(saved) }
+            let loading = Task { try await chat.reloadExportedSessions([saved]) }
             try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { chat.isBusy }
             try #require(chat.isBusy)
             // The store gate is held and the reload has entered its exclusive activity.
@@ -572,7 +572,7 @@ extension ChatTests {
             await #expect(throws: (any Error).self) { try await loading.value }
         } else {
             try Data("changed".utf8).write(to: raw)
-            await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(saved) }
+            await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([saved]) }
         }
         #expect(chat.selectedSession?.draft == draft && chat.hasUnwrittenChanges)
         try await store.close()
@@ -590,7 +590,7 @@ extension ChatTests {
         #expect(disk.sessions[1] == second)
         let dest = store.rootURL.deletingLastPathComponent().appendingPathComponent("selected.dbackup")
         let receipt = try #require(try await chat.exportSessionPackage(sessionID: first.id, to: dest))
-        try await chat.reloadExportedSession(receipt)
+        try await chat.reloadExportedSessions([receipt])
         #expect(!chat.hasUnwrittenChanges && chat.saveIssue == nil)
         #expect(await engine.requests.isEmpty)
         try await store.close()
@@ -630,7 +630,7 @@ extension ChatTests {
         #expect(live.selectedSession?.webOptions?.allowed == false)
         let target = store.rootURL.deletingLastPathComponent().appendingPathComponent("revocation.dbackup")
         let ticket = try await live.exportSessionPackage(sessionID: id, to: target)
-        try await live.reloadExportedSession(try #require(ticket))
+        try await live.reloadExportedSessions([try #require(ticket)])
         try await live.prepareForTermination()
         #expect(live.selectedSession?.webOptions?.allowed == false)
         try await store.close()
@@ -780,7 +780,7 @@ extension ChatTests {
                 let html = folder.appendingPathComponent("answer-\(exportID.uuidString).dexport/conversation.html")
                 #expect(try String(contentsOf: html, encoding: .utf8).contains(text))
                 #expect(await runtime.requests.count == 1)
-                try await live.reloadExportedSession(receipt)
+                try await live.reloadExportedSessions([receipt])
                 #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
                 try await live.prepareForTermination()
                 #expect(try await owner.chatState() == original)
@@ -813,7 +813,7 @@ extension ChatTests {
         #expect(await runtime.requests.count == 1)
         try await restored.close()
         await #expect(throws: (any Error).self) { try await live.prepareForTermination() }
-        try await live.reloadExportedSession(try #require(ticket))
+        try await live.reloadExportedSessions([try #require(ticket)])
         try await live.prepareForTermination()
         #expect(await runtime.requests.count == 1)
         #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
@@ -843,7 +843,7 @@ extension ChatTests {
         let automatic = Task { try? await live.flush() }
         try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { live.writingRevision != nil }
         try #require(live.writingRevision != nil)
-        let reload = Task { try await live.reloadExportedSession(receipt) }
+        let reload = Task { try await live.reloadExportedSessions([receipt]) }
         try await waitForTestState(.milliseconds(400), poll: .milliseconds(2), onTimeout: { Issue.record($0) }) { live.isBusy }
         try #require(live.isBusy && live.writingRevision != nil)
         release.signal()

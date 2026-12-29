@@ -82,8 +82,8 @@ struct AudioCreationStoreTests {
             try legacy.write(to: manifestURL)
             let reopened = try await ProjectStore.open(at: project)
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
-            let names = [ProjectStore.versionOneBackupFilename, ProjectStore.versionTwoBackupFilename,
-                         ProjectStore.versionThreeBackupFilename, ProjectStore.versionFourBackupFilename, ProjectStore.versionFiveBackupFilename]
+            let names = ["project.v1.backup.json", "project.v2.backup.json",
+                         "project.v3.backup.json", "project.v4.backup.json", "project.v5.backup.json"]
             #expect(try Data(contentsOf: project.appendingPathComponent(names[version - 1])) == legacy)
             #expect(try Data(contentsOf: project.appendingPathComponent(asset.relativePath)) == mediaBytes)
             try await reopened.close()

@@ -422,7 +422,7 @@ struct VideoAVMediaInspectorTests {
             let reopened = try await ProjectStore.open(at: project)
             // 540c51ff introduced schema 20. Migrations target the current manifest and preserve the v18 backup below.
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
-            #expect(try Data(contentsOf: project.appendingPathComponent(ProjectStore.versionEighteenBackupFilename)) == original)
+            #expect(try Data(contentsOf: project.appendingPathComponent("project.v18.backup.json")) == original)
             #expect(try await reopened.workflowData(published.record.reference) == Data("kept text".utf8))
             try await reopened.close()
             #expect(try Data(contentsOf: project.appendingPathComponent(published.asset.relativePath)) == Data("kept text".utf8))

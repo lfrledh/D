@@ -131,7 +131,10 @@ struct ChatOpenWebUIImportTests {
             c["history"] = ["currentId": "a/b~c", "messages": ["a/b~c": empty]]
             do { _ = try ChatInterchange.previewImport(data(c)); Issue.record("Empty message accepted") }
             catch let error as ChatInterchangeError {
-                #expect(done ? error.inputProblem == nil : error.inputProblem == .unfinished)
+                switch (done, error) {
+                case (true, .invalid), (false, .input(.unfinished, _)): break
+                default: Issue.record("Unexpected reason for empty message: \(error)")
+                }
             }
         }
     }

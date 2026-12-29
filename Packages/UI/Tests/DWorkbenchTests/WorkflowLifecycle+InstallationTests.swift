@@ -255,7 +255,7 @@ extension WorkflowLifecycleTests {
         c.bindModel("text:LATE", to: target)
         #expect(c.graph?.nodes.first { $0.id == a.id }?.parameters["modelID"] == .text("text:A"))
         c.selectedNodeID = b.id; let other = try #require(c.modelSelectionTarget())
-        c.deleteSelected(); c.bindModel("text:B", to: other)
+        if let id = c.selectedNodeID, let target = c.canvasInsertionTarget() { c.deleteNode(id: id, target: target) }; c.bindModel("text:B", to: other)
         #expect(c.graph?.nodes.contains { $0.id == b.id } == false)
         c.addExample("template"); c.bindModel("text:wrong-graph", to: target)
         #expect(c.graph?.nodes.allSatisfy { $0.parameters["modelID"] == nil } == true)
@@ -583,7 +583,7 @@ extension WorkflowLifecycleTests {
         let registration = Task { await owner.registerWorkflowModel(at: pending, target: target, controller: c) }
         try await waitForRepairGate(probe.gate)
         c.selectedNodeIDs = [node]
-        c.deleteSelected()
+        if let id = c.selectedNodeID, let target = c.canvasInsertionTarget() { c.deleteNode(id: id, target: target) }
         await probe.gate.open()
         await registration.value
         let kept = try #require(try bookmarks.entries().first { $0.identity == original.identity })
@@ -625,7 +625,7 @@ extension WorkflowLifecycleTests {
             #expect(!c.allowsSelection(target))
         } else {
             c.selectedNodeIDs = [target.nodeID]
-            c.deleteSelected() // A real target invalidation, not a rejected cross-model edit.
+            if let id = c.selectedNodeID, let target = c.canvasInsertionTarget() { c.deleteNode(id: id, target: target) } // A real target invalidation, not a rejected cross-model edit.
         }
         #expect(throws: DIssue.self) { try owner.checkWorkflowModelRegistration(target: target, controller: c) }
         let graphBefore = c.graph

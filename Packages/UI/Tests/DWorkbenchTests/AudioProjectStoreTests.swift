@@ -315,7 +315,7 @@ struct AudioProjectStoreTests {
             #expect(migrated.schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(migrated.pendingAudioCaptures.isEmpty)
             #expect(migrated.documents[0].audioDraft == nil)
-            let backupName = version == 2 ? ProjectStore.versionTwoBackupFilename : ProjectStore.versionThreeBackupFilename
+            let backupName = version == 2 ? "project.v2.backup.json" : "project.v3.backup.json"
             #expect(try Data(contentsOf: project.appendingPathComponent(backupName)) == original)
             try await reopened.close()
         }
@@ -330,7 +330,7 @@ struct AudioProjectStoreTests {
             let legacy = try legacyManifest(current, schemaVersion: 3)
             try legacy.write(to: file)
             let conflict = Data("different backup".utf8)
-            let backup = project.appendingPathComponent(ProjectStore.versionThreeBackupFilename)
+            let backup = project.appendingPathComponent("project.v3.backup.json")
             try conflict.write(to: backup)
             await #expect(throws: ProjectStoreError.self) { _ = try await ProjectStore.open(at: project) }
             #expect(try Data(contentsOf: file) == legacy)

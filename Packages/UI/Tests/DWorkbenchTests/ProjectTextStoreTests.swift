@@ -116,7 +116,7 @@ struct ProjectTextStoreTests {
             try original.write(to: file)
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionTwoBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v2.backup.json")) == original)
             try await reopened.close()
         }
     }
@@ -130,7 +130,7 @@ struct ProjectTextStoreTests {
             }
             let file = fixture.project.appendingPathComponent(ProjectStore.manifestFilename)
             #expect(try Data(contentsOf: file) == original)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionTwoBackupFilename)) == original)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v2.backup.json")) == original)
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
             try await reopened.close()
@@ -149,7 +149,7 @@ struct ProjectTextStoreTests {
             try damaged.write(to: file)
             await #expect(throws: ProjectStoreError.self) { try await ProjectStore.open(at: fixture.project) }
             #expect(try Data(contentsOf: file) == damaged)
-            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionTwoBackupFilename).path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("project.v2.backup.json").path))
         }
     }
 

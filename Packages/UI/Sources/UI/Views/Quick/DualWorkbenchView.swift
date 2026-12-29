@@ -17,7 +17,7 @@ public extension View {
 
 /// Two peers share real services and assets; navigation does not own inference.
 public struct DualWorkbenchView: View {
-    public enum Entry: String, CaseIterable { case quick, workflow }
+    public typealias Entry = WorkbenchEntry
     let model: WorkbenchModel
     let automaticQuickModel: WorkbenchModel
     let automaticQuick: QuickGenerationController

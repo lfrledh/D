@@ -110,7 +110,7 @@ struct ProjectStoreTests {
             let reopened = try await ProjectStore.open(at: fixture.project)
             #expect(await reopened.snapshot().draft == .init())
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename)) == bytes)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v1.backup.json")) == bytes)
             try await reopened.close()
         }
     }

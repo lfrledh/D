@@ -150,7 +150,7 @@ struct ImageReferenceProjectTests {
             #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(await reopened.snapshot().documents.allSatisfy { $0.draft.referenceImageAssetID == nil })
             #expect(await reopened.snapshot().assets.first?.metadata.imageContentSHA256 == nil)
-            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.versionEightBackupFilename)) == bytes)
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent("project.v8.backup.json")) == bytes)
             _ = try await reopened.setImageReference(original.id, documentID: old.activeDocumentID)
             #expect(await reopened.snapshot().documents.first?.draft.referenceImageAssetID == original.id)
             try await reopened.close()

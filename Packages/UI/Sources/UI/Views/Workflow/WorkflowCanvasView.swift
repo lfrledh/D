@@ -1974,7 +1974,7 @@ public struct WorkflowCanvasView: View {
     private var statusStrip: some View {
         HStack(spacing: 10) {
             if let reason = controller.readOnlyReason {
-                Label(ChatErrorText.display(reason, code: controller.readOnlyCode, arguments: controller.readOnlyArguments ?? [:], language: languageStore), systemImage: "lock.fill")
+                Label(workflowText(languageStore, controller.readOnlyCode ?? "workflow.stepStatus.failed", arguments: controller.readOnlyArguments ?? [:]), systemImage: "lock.fill")
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("workflow-read-only")
             }
@@ -3282,7 +3282,7 @@ struct WorkflowCandidatePreview: View {
                 }
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover)).disabled(onSelect == nil)
                 if let error = candidate.error {
-                    Label(ChatErrorText.display(error, code: candidate.errorCode, arguments: candidate.errorArguments ?? [:], language: languageStore), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Label(workflowText(languageStore, candidate.errorCode ?? "workflow.stepStatus.failed", arguments: candidate.errorArguments ?? [:]), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             }
             .padding(7)

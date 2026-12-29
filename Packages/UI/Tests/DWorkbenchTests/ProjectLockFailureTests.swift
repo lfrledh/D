@@ -39,7 +39,7 @@ struct ProjectLockFailureTests {
             }
             #expect(duplicate.withLock { $0 >= 0 })
             #expect(try Data(contentsOf: file) == raw)
-            let backup = version == 6 ? ProjectStore.versionSixBackupFilename : ProjectStore.versionEightBackupFilename
+            let backup = version == 6 ? "project.v6.backup.json" : "project.v8.backup.json"
             #expect(try Data(contentsOf: fixture.project.appendingPathComponent(backup)) == raw)
             // The descriptor copy is still alive: the failed opener must release its lock,
             // not wait for every pre-exec copy of that file description to disappear.

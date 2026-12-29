@@ -8,11 +8,6 @@ public enum ChatInterchangeError: Error, LocalizedError, Sendable, Equatable {
     }
     case input(InputProblem, String)
 
-    public var inputProblem: InputProblem? {
-        if case .input(let code, _) = self { return code }
-        return nil
-    }
-
     public var presentation: DIssue {
         switch self {
         case .invalid(let reason, let code, let arguments):

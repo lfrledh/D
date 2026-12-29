@@ -14,7 +14,7 @@ public final class WorkbenchModel {
 
     // A Finder document event can temporarily detach the singleton window's view.
     // Its destination belongs to the window's model across that transition.
-    var workbenchEntry: DualWorkbenchView.Entry = .quick
+    var workbenchEntry: WorkbenchEntry = .quick
     var usesProjectQuick = true
 
     @discardableResult public func beginNavigationIntent() -> UUID {
