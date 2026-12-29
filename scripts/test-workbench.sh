@@ -42,6 +42,7 @@ done
 python3 "$PROJECT_ROOT/scripts/check-architecture.py"
 python3 "$PROJECT_ROOT/scripts/check-model-neutral.py"
 python3 -B "$PROJECT_ROOT/scripts/check-engine-catalog.py"
+python3 -B "$PROJECT_ROOT/scripts/check-model-support.py"
 python3 "$PROJECT_ROOT/scripts/check-ui-consistency.py"
 python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
 # Exercise both accepted and rejected registrations before compiling a host.

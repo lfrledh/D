@@ -2896,6 +2896,10 @@
       "engine": {
         "config": {
           "channels": 1,
+          "profiles": [
+            "qixuan-2.7.0-bigvgan-44k-approx-v1",
+            "qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1"
+          ],
           "sampleRate": 44100,
           "vocoderRevision": "95a9d1dcb12906c03edd938d77b9333d6ded7dfb"
         },

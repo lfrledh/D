@@ -15,6 +15,8 @@ public struct SingingEngine: ModelEngine {
         guard model == score.model, residency == .full, declaration.id == invocation.modelID,
               declaration.engine.config["vocoderRevision"] == .string(SingingBackendConfiguration.vocoderRevision),
               declaration.engine.config["sampleRate"] == .int(44100),
+              case .array(let profiles) = declaration.engine.config["profiles"],
+              profiles.contains(.string(score.score.profileID)),
               declaration.engine.config["channels"] == .int(1) else {
             throw InferenceFailure.inputIntegrityChanged("Changed vocal recipe")
         }

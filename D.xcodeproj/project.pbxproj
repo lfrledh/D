@@ -293,6 +293,9 @@
 			files = ();
 			inputPaths = (
 				"$(SRCROOT)/scripts/check-engine-catalog.py",
+				"$(SRCROOT)/scripts/check-model-support.py",
+				"$(SRCROOT)/docs/model-support.tsv",
+				"$(SRCROOT)/Backends/MLX/Package.swift",
 				"$(SRCROOT)/Backends/MLX/EnginePackages",
 				"$(SRCROOT)/Backends/MLX/Registry",
 				"$(SRCROOT)/scripts/engine-catalog.swift",
@@ -317,7 +320,7 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\nexport D_CATALOG_SCRATCH=\"$TEMP_DIR/EngineCatalogCheck\"\n/usr/bin/python3 \"$SRCROOT/scripts/check-engine-catalog.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
+			shellScript = "set -eu\nexport PYTHONDONTWRITEBYTECODE=1\nexport D_CATALOG_SCRATCH=\"$TEMP_DIR/EngineCatalogCheck\"\n/usr/bin/python3 \"$SRCROOT/scripts/check-engine-catalog.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/check-model-support.py\"\n/usr/bin/python3 \"$SRCROOT/scripts/verify-development-resources.py\" --prepared \"$D_DEVELOPMENT_RESOURCES\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
