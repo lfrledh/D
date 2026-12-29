@@ -60,7 +60,7 @@ extension ProjectSession {
     }
     public var pitchIsBusy: Bool {
         !pitchAdmissions.isEmpty || documentJobs.contains { job in
-            if case .pitch = job.request.input { return activeJobIDs.contains(job.id) || pendingSaves[job.id] != nil }
+            if job.request.input.pitchSource != nil { return activeJobIDs.contains(job.id) || pendingSaves[job.id] != nil }
             return false
         }
     }
@@ -106,7 +106,8 @@ extension ProjectSession {
                 try Task.checkCancellation()
                 guard self.audio?.contextID == contextID, activeDocumentID == documentID else { throw CancellationError() }
                 let saved = Task<ProjectManifest, Error> { await store.snapshot() }
-                await admit(id: id, model: reference, input: .pitch(input), documentID: documentID,
+                let analysis = try binding.analysisInput(input, directory: (session.artifactStore ?? store).artifactDirectory)
+                await admit(id: id, model: reference, input: analysis, documentID: documentID,
                             savedDraft: saved, store: store, session: session, backendID: binding.backendID)
             } catch {
                 let cancelled = error is CancellationError
@@ -122,7 +123,7 @@ extension ProjectSession {
 
     public func cancelPitchAnalysis() async {
         let ids = Set(pitchAdmissions.keys).union(documentJobs.compactMap { job in
-            if case .pitch = job.request.input, activeJobIDs.contains(job.id) { return job.id }
+            if job.request.input.pitchSource != nil, activeJobIDs.contains(job.id) { return job.id }
             return nil
         })
         for id in ids { await cancel(id) }
@@ -204,7 +205,8 @@ extension ProjectSession {
             if case .video = input { capturedVideo = saved.documents.first { $0.id == documentID } } else { capturedVideo = nil }
             applyManifest(try await store.enqueue(request: request, documentID: documentID,
                                                  capturedVideoDocument: capturedVideo,
-                                                 capturedImageReferenceAssetID: imageReferenceAssetID))
+                                                 capturedImageReferenceAssetID: imageReferenceAssetID,
+                                                 artifactOwner: session.artifactStore))
             if cancellationRequests.contains(request.id) {
                 await finish(id: request.id, outcome: .cancelled, store: store)
                 return

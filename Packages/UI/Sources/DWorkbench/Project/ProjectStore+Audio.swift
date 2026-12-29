@@ -106,7 +106,7 @@ extension ProjectStore {
     public func readPitchAnalysis(assetID: UUID) throws -> PitchAnalysisResult {
         guard let asset = manifest.assets.first(where: { $0.id == assetID }), let metadata = asset.metadata.pitch,
               let jobID = asset.jobID, let job = manifest.jobs.first(where: { $0.id == jobID }),
-              case .pitch(let request) = job.request.input else { throw ProjectStoreError.missingAsset }
+              let request = job.request.input.pitchSource else { throw ProjectStoreError.missingAsset }
         try checkLocation()
         let data = try readAssetData(asset, limit: PitchAnalysisResult.maximumJSONBytes)
         guard DChecksum.sha256(data) == metadata.contentSHA256 else {
@@ -151,7 +151,7 @@ extension ProjectStore {
     public func invalidatePitchCandidates(documentID: UUID) throws -> ProjectManifest {
         let index = try documentIndex(documentID)
         for job in manifest.jobs where job.documentID == documentID && !job.state.isTerminal {
-            if case .pitch = job.request.input { invalidatePitch(job.id) }
+            if job.request.input.pitchSource != nil { invalidatePitch(job.id) }
         }
         guard var state = manifest.documents[index].pitchAnalysis, let id = state.selectedAssetID,
               !state.acceptedAssetIDs.contains(id), !state.expiredAssetIDs.contains(id) else { return manifest }

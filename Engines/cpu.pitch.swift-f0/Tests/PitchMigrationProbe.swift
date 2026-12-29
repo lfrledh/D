@@ -62,6 +62,22 @@ struct PitchMigrationProbe {
             let file = try #require(result.artifacts.first)
             let data = try Data(contentsOf: file.url)
             try data.write(to: target.appendingPathExtension("run\(count)"), options: .withoutOverwriting)
+            // Compare a genuine installed declaration and a separately reserved output,
+            // without removing or reusing the original run directory.
+            let installed = ModelReference(directory: model, revision: reference.revision, installationID: UUID())
+            let folder = root.appendingPathComponent(owner.uuidString + "-" + UUID().uuidString, isDirectory: true)
+            let spec = try #require(host.declarations.first { $0.id == call.modelID })
+            let invocation = try spec.invocation(for: .pitch, inputs: ["audio": [.analysis(pitch)]],
+                                                 parameters: [:], outputDirectory: folder)
+            let direct = try InferenceRequest.freeze(id: owner, model: installed, input: .declared(invocation))
+            #expect(try await host.estimate(direct) == estimate)
+            let produced = try await host.execute(direct) { _ in }
+            await host.release()
+            let separate = try #require(produced.artifacts.first)
+            #expect(separate.url.deletingLastPathComponent().path == folder.path)
+            #expect(try Data(contentsOf: separate.url) == data)
+            let wrongOwner = try InferenceRequest.freeze(id: UUID(), model: installed, input: .declared(invocation))
+            await #expect(throws: InferenceFailure.self) { try await host.estimate(wrongOwner) }
         }
         try record.write(to: target, options: .withoutOverwriting)
     }

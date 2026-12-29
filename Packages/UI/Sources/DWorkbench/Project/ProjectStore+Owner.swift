@@ -425,7 +425,7 @@ public actor ProjectStore {
         for name in taskNames.sorted() {
             guard let jobID = ProjectFiles.taskOwner(name),
                   let index = candidate.jobs.firstIndex(where: { $0.id == jobID }) else { continue }
-            if case .pitch = candidate.jobs[index].request.input { continue }
+            if candidate.jobs[index].request.input.pitchSource != nil { continue }
             let isAudio: Bool, isVideo: Bool
             switch candidate.jobs[index].request.input {
             case .audio: isAudio = true; isVideo = false

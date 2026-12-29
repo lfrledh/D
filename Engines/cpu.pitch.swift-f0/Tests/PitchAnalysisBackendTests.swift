@@ -108,7 +108,7 @@ struct PitchBackendLifecycleTests {
         defer { fixture.remove() }
         let backend = try PitchAnalysisBackend(configuration: fixture.configuration)
         let admission = try PitchAdmission.inspect(
-            fixture.request, configuration: fixture.configuration)
+            backend.projected(fixture.request), configuration: fixture.configuration)
         #expect(admission.pythonExecutable == fixture.configuration.pythonExecutable.standardizedFileURL)
         #expect(admission.pythonResolvedURL
                 == fixture.configuration.pythonExecutable.resolvingSymlinksInPath().standardizedFileURL)

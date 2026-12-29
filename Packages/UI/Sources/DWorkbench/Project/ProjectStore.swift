@@ -208,9 +208,8 @@ extension ProjectFiles {
                 throw ProjectStoreError.invalidProject("任务缺少文档。", presentationCode: "project.failure.jobDocumentMissing")
             }
             switch job.request.input {
-            case .declared:
-                throw ProjectStoreError.invalidTransition
-            case .pitch(let request):
+            case .pitch, .declared:
+                let request = try job.request.documentAnalysis()
                 guard value.schemaVersion >= 12, let draft = document.audioDraft, document.kind == .audio,
                       request.source.documentID == document.id, request.source.assetID == draft.assetID,
                       request.source.documentRevision <= draft.revision, job.artifactIDs.count <= 1,
@@ -218,7 +217,6 @@ extension ProjectFiles {
                       request.source.contentSHA256 == media.contentSHA256,
                       request.source.sampleRate == media.format.sampleRate,
                       request.source.frameCount == media.format.frameCount, media.format.channelCount == 1,
-                      job.request.model.revision == PitchAnalysisRequest.modelSHA256,
                       request.inputURL.path.hasSuffix("/PitchInputs/\(job.id.uuidString)/input.f32") else {
                     throw ProjectStoreError.invalidProject("音高分析任务不属于原声文档。", presentationCode: "project.failure.pitchJobDocumentMismatch")
                 }
@@ -332,7 +330,7 @@ extension ProjectFiles {
             } else if asset.mediaType == PitchAnalysisResult.mediaType || asset.metadata.pitch != nil {
                 guard value.schemaVersion >= 12, asset.mediaType == PitchAnalysisResult.mediaType,
                       asset.role == .result, let metadata = asset.metadata.pitch, let jobID = asset.jobID,
-                      let job = jobs[jobID], case .pitch(let request) = job.request.input,
+                      let job = jobs[jobID], let request = job.request.input.pitchSource,
                       asset.relativePath == "Tasks/\(jobID.uuidString)/pitch.json", metadata.source == request.source,
                       PitchSourceIdentity.isDigest(metadata.contentSHA256),
                       metadata.interpretationVersion == "equal-tempered-contiguous-5-v1",
@@ -569,14 +567,14 @@ extension ProjectStore {
     /// draft edits cannot replace this immutable admission snapshot.
     public func enqueue(request: InferenceRequest, documentID: UUID? = nil,
                         capturedVideoDocument: ProjectDocument? = nil,
-                        capturedImageReferenceAssetID: UUID? = nil) throws -> ProjectManifest {
+                        capturedImageReferenceAssetID: UUID? = nil,
+                        artifactOwner: ProjectStore? = nil) throws -> ProjectManifest {
         try request.validate()
         let index = try documentIndex(documentID ?? manifest.activeDocumentID)
         let document = manifest.documents[index]
         switch request.input {
-        case .declared:
-            throw ProjectStoreError.invalidTransition
-        case .pitch(let pitch):
+        case .pitch, .declared:
+            let pitch = try request.documentAnalysis(directory: (artifactOwner ?? self).artifactDirectory)
             guard document.kind == .audio, let draft = document.audioDraft,
                   preparedPitchInputs[request.id] == pitch, pitch.source.documentID == document.id,
                   draft.revision == pitch.source.documentRevision, draft.assetID == pitch.source.assetID else {

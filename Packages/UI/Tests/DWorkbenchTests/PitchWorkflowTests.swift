@@ -31,6 +31,64 @@ struct PitchWorkflowTests {
         }
     }
 
+    @Test(arguments: [false, true]) func installedAnalysisUsesDeclarationChecksScopeAndSurvivesReopen(shared: Bool) async throws {
+        try await withPitchFixture { root, store, document, original in
+            let project = root.appendingPathComponent("Pitch.dproject"), id = UUID()
+            let owner = shared ? try await ProjectStore.create(at: root.appendingPathComponent("Shared.dproject"), name: "QA") : store
+            let installation = ModelID()
+            let model = ModelReference(directory: pitchModel.directory, revision: pitchModel.revision,
+                                       installationID: installation.rawValue)
+            let input = try await store.preparePitchInput(documentID: document.id, runID: id)
+            let spec = try #require(DeclaredModel.supplied.first {
+                $0.executionRevision == model.revision && $0.tasks.contains { $0.task == .pitch }
+            })
+            let frozen = try await MainActor.run {
+                let identity = "pitch:" + spec.workflowRevision
+                let stale = WorkflowModelBinding(identity: identity, reference: model,
+                    backendID: spec.engine.id, installationID: ModelID())
+                #expect(throws: InferenceFailure.self) {
+                    try stale.analysisInput(input, directory: owner.artifactDirectory)
+                }
+                let binding = WorkflowModelBinding(identity: identity, reference: model,
+                    backendID: spec.engine.id, installationID: installation)
+                return try binding.analysisInput(input, directory: owner.artifactDirectory)
+            }
+            guard case .declared(let invocation) = frozen else { Issue.record("Missing declaration"); return }
+            #expect(invocation.modelID == spec.id)
+            let request = try InferenceRequest.freeze(id: id, model: model, input: frozen)
+            #expect(try request.documentAnalysis() == input)
+            #expect(throws: ProjectStoreError.self) { try request.documentAnalysis(directory: root) }
+            let bytes = try JSONEncoder().encode(request)
+            let dormant = try JSONDecoder().decode(InferenceRequest.self, from: Data(
+                String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: spec.id, with: "withdrawn.analysis").utf8))
+            #expect(try dormant.documentAnalysis() == input)
+            #expect(throws: ProjectStoreError.self) { try dormant.documentAnalysis(directory: owner.artifactDirectory) }
+            let unaffiliated = InferenceRequest(id: id, model: pitchModel, input: frozen)
+            #expect(throws: ProjectStoreError.self) { try unaffiliated.documentAnalysis() }
+            if shared {
+                await #expect(throws: ProjectStoreError.self) {
+                    try await store.enqueue(request: request, documentID: document.id)
+                }
+            }
+            _ = try await store.enqueue(request: request, documentID: document.id, artifactOwner: owner)
+            _ = try await store.updateJob(id: id, state: .generating)
+            let output = owner.rootURL.appendingPathComponent("Tasks/\(id.uuidString)/pitch.json")
+            try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(pitchResult(request: input, id: id)).write(to: output)
+            let runtime = InferenceResult(artifacts: [.init(url: output, mediaType: PitchAnalysisResult.mediaType)])
+            let local = try await store.copyRuntimeResult(runtime, request: request, from: owner)
+            let completed = try await store.complete(id: id, result: local)
+            if shared { try await owner.close() }
+            let asset = try #require(completed.assets.last)
+            let saved = try await store.decidePitchAnalysis(assetID: asset.id, documentID: document.id, accept: true)
+            try await store.close()
+            let reopened = try await ProjectStore.open(at: project)
+            #expect(await reopened.snapshot() == saved)
+            #expect(try Data(contentsOf: root.appendingPathComponent("source.wav")) == original)
+            try await reopened.close()
+        }
+    }
+
     @Test func bundledModelURLAllowsCompletionAndDurableDecision() async throws {
         try await withPitchFixture { root, store, document, original in
             let project = root.appendingPathComponent("Pitch.dproject"), id = UUID()
