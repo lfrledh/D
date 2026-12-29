@@ -148,21 +148,6 @@ public struct ChatAssistanceOptions: Codable, Sendable, Equatable {
         }
         return budget
     }
-
-    /// Preflight only the enabled assistance kinds; disabled defaults need not fit a smaller model.
-    public func validateEnabledBudgets(capability: TextExecutionCapability,
-                                       requestMaximumOutputTokens: Int) throws {
-        try validate()
-        guard requestMaximumOutputTokens > 0,
-              requestMaximumOutputTokens <= capability.maximumOutputTokens else {
-            throw DIssue("The selected text request output limit is invalid.", code: "chat.error.invalidTextOutputLimit")
-        }
-        for kind in ChatAssistanceKind.allCases where isEnabled(kind) {
-            guard outputTokenBudgets.value(for: kind) <= requestMaximumOutputTokens else {
-                throw DIssue("Enabled assistance output token budget exceeds the selected text request or model capability.", code: "chat.error.enabledAssistanceBudgetExceeded")
-            }
-        }
-    }
 }
 
 /// Parsed values only; recording, review and use belong to the caller.

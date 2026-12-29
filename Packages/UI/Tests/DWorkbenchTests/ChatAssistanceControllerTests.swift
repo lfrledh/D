@@ -263,6 +263,22 @@ struct ChatAssistanceControllerTests {
         try chat.updateConfiguration(node, sessionID: id)
         return (store, engine, chat, id)
     }
+    @Test func enabledAssistanceMustFitTheActualSession() async throws {
+        let (store, _, chat, id) = try await fixture()
+        var node = try #require(chat.selectedSession?.configuration)
+        node.parameters["maximumOutputTokens"] = .integer(256)
+        try chat.updateConfiguration(node, sessionID: id)
+        try chat.setAssistanceOptions(.init(), sessionID: id)
+        let titleOnly = ChatAssistanceOptions(title: true)
+        try chat.setAssistanceOptions(titleOnly, sessionID: id)
+        #expect(throws: DIssue.self) {
+            try chat.setAssistanceOptions(.init(summary: true), sessionID: id)
+        }
+        #expect(chat.selectedSession?.assistanceOptions == titleOnly)
+        try await chat.prepareForTermination()
+        try await store.close()
+    }
+
     private func send(_ chat: ChatController, _ id: UUID) async throws {
         try chat.updateDraft("Question", sessionID: id); try await chat.send(sessionID: id)
         await chat.waitForCompletion(); await chat.assistanceTask?.value

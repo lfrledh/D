@@ -5858,8 +5858,6 @@
     "chat.error.invalidMemoryProject": "记忆所属项目的编号无效。",
     "chat.error.missingAssistanceMemoryScope": "开启记忆辅助需要目标范围。",
     "chat.error.assistanceRequestBudgetExceeded": "辅助输出 token 预算超过所选文字请求或模型能力。",
-    "chat.error.invalidTextOutputLimit": "所选文字请求的输出上限无效。",
-    "chat.error.enabledAssistanceBudgetExceeded": "已开启辅助任务的输出 token 预算超过所选文字请求或模型能力。",
     "chat.error.assistanceRequiredFieldMissing": "辅助响应缺少必需字段。",
     "chat.error.assistanceResponseTypeMismatch": "辅助响应类型与任务种类不符。",
     "chat.error.invalidAssistanceSummary": "辅助摘要为空或超过 65536 个 UTF-8 字节。",
