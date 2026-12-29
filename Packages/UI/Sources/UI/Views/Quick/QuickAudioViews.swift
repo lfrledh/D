@@ -82,14 +82,22 @@ struct QuickAudioSettings: View {
         .frame(minHeight: WorkbenchDesign.Height.row)
     }
 
-    private func vocalRow(_ draft: QuickDraft) -> some View {
-        let title = audioText(language, "vocal")
-        let vocal = Binding(get: { draft.node.parameters["vocal"]?.string ?? "instrumental" },
-                            set: { quick.setParameter("vocal", value: .text($0), draftID: draft.id) })
-        return row(title) {
-            WorkbenchGlassSegments(title: title, selection: vocal,
-                choices: [("instrumental", audioText(language, "instrumental")), ("lyrics", audioText(language, "lyricsMode"))],
-                owner: AnyHashable(draft.id))
+    @ViewBuilder private func vocalRow(_ draft: QuickDraft) -> some View {
+        if let spec = QuickAudioPresentation.choice("vocal", in: draft) {
+            let title = audioText(language, "vocal")
+            let vocal = Binding(get: { draft.node.parameters["vocal"]?.string ?? spec.initial },
+                                set: { quick.setParameter("vocal", value: .text($0), draftID: draft.id) })
+            row(title) {
+                WorkbenchGlassSegments(title: title, selection: vocal,
+                    choices: spec.options.map { value in
+                        switch value {
+                        case "instrumental": return (value, audioText(language, "instrumental"))
+                        case "lyrics": return (value, audioText(language, "lyricsMode"))
+                        default: return (value, audioText(language, value))
+                        }
+                    },
+                    owner: AnyHashable(draft.id))
+            }
         }
     }
 

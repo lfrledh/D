@@ -86,6 +86,14 @@ struct QuickAudioTests {
     }
     @Test func aceModesLyricsAndInactiveDefaults() throws {
         var value = try draft(WorkflowModelRoutes.ace)
+        let spec = try #require(QuickAudioPresentation.choice("vocal", in: value))
+        #expect(spec.options == ["instrumental", "lyrics"])
+        #expect(spec.initial == "instrumental")
+        for invalid in [nil, "unknown"] as [String?] {
+            var copy = value
+            copy.node.parameters["vocal"] = invalid.map { .text($0) }
+            #expect(QuickAudioPresentation.validationIssue(copy)?.code == "quick.audio.vocalInvalid")
+        }
         #expect(!QuickAudioPresentation.requiresWorkflow(value))
         #expect(QuickGenerationController.validationIssue(value) == nil)
         for mode in ["cover", "repaint"] {
