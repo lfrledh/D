@@ -7,6 +7,15 @@ enum LibraryWireTokens {
 
     static let operations: [String: String] = [
         // Added after the legacy wire set; never derive identity from a translated title.
+        "d.image.addText": "d.concept.operation.d.image.addText",
+        "d.image.foreground": "d.concept.operation.d.image.foreground",
+        "d.image.superResolution": "d.concept.operation.d.image.superResolution",
+        "d.image.layer": "d.concept.operation.d.image.layer",
+        "d.video.trim": "d.concept.operation.d.video.trim",
+        "d.video.join": "d.concept.operation.d.video.join",
+        "d.video.score": "d.concept.operation.d.video.score",
+        "d.video.superResolution": "d.concept.operation.d.video.superResolution",
+        "d.audio.transcribe": "d.concept.operation.d.audio.transcribe",
         "d.asset.group": "d.concept.operation.d.asset.group",
         "d.asset.filter": "d.concept.operation.d.asset.filter",
         "d.asset.preview": "d.concept.operation.d.asset.preview",
