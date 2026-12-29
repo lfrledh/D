@@ -91,3 +91,5 @@ Existing Package.resolved files lock transitive dependencies, including the upst
 | `UI/TableView.swift` | 在包含表头和正文的同一层着底色，并以配置值裁切边框和内容。 |
 
 D 的 `ChatMarkdownView` 给两者传入 10 pt 与调色板 `F.block`。升级时先检查上游等价配置。仍需本地补丁时，在仓库根目录运行 `git diff 1192a81c^ 1192a81c -- Vendor/SwiftStreamingMarkdown/Sources/MarkdownText > /tmp/d-markdown-appearance.patch`，核查四项路径，先执行 `git apply --check /tmp/d-markdown-appearance.patch` 再应用。若上下文有改动，按表逐项移植。更新来源摘要，并在普通 App 对照同一条含代码与表格的消息在中英深浅下的外观；同时保留已有代码复制、表格复制、语法高亮及换行验证。
+
+**原样显示标点（D-RC-05 T13）。** 在 MarkdownParserImpl 构建 Document 时传入 disableSmartOpts，使未围栏 JSON、直引号、连续点和连字符在增量及最终解析后与原输出一致。升级时在上游生产子集目录检查并应用 patches/markdown-code-wrap.patch 中相应差异，核对 provenance 中的两份摘要，运行 ChatPunctuationTests。不要对渲染结果做反向替换，以免改变模型本身输出的弯引号或省略号。

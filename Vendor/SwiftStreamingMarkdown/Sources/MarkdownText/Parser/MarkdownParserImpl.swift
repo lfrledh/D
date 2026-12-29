@@ -27,7 +27,7 @@ public final class MarkdownParserImpl: MarkdownParser {
     let targetString = latexPreprocessor.process(input: text, matchingRules: option.latexMatchingRules)
 
     var result: MarkdownParseResult = MarkdownParseResult(
-      document: Document(parsing: targetString),
+      document: Document(parsing: targetString, options: [.disableSmartOpts]),
       speculativeRewritten: false
     )
 

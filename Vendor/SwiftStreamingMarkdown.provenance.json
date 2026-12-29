@@ -212,7 +212,7 @@
     {
       "path": "Sources/MarkdownText/Parser/MarkdownParserImpl.swift",
       "upstreamSHA256": "e04cd6e7d4b4363fd1fe4d94f850bb51158497f2aaa06213a10d05337a506f19",
-      "currentSHA256": "e04cd6e7d4b4363fd1fe4d94f850bb51158497f2aaa06213a10d05337a506f19"
+      "currentSHA256": "d887a8ca2e93f2dedad7b7cd07d413b950a1c70e8f71b360fb2ea3f80e4d1547"
     },
     {
       "path": "Sources/MarkdownText/Parser/Rewriters/ImageBlockRewriter.swift",

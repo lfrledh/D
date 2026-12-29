@@ -91,3 +91,10 @@
    }
  
    var body: some View {
+--- a/Sources/MarkdownText/Parser/MarkdownParserImpl.swift
++++ b/Sources/MarkdownText/Parser/MarkdownParserImpl.swift
+@@ -29,3 +29,3 @@ public final class MarkdownParserImpl: MarkdownParser {
+     var result: MarkdownParseResult = MarkdownParseResult(
+-      document: Document(parsing: targetString),
++      document: Document(parsing: targetString, options: [.disableSmartOpts]),
+       speculativeRewritten: false
