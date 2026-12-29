@@ -205,3 +205,9 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - 在 c98b204e 确认和 faf89e4c 仅文档有差异。独占运行 `scripts/test-workbench.sh`，logs/whole11.log、tests/whole11-logs，2,911 项中通过 2,868，失败 0，跳过 43。随机 6 种任务均能选择、运行和重开，已撤引擎的历史仍能读。此前 whole9 的两个前台等待失败、whole10 的声明音高参数失败原样保留。
 - s28-clean1 打包后段与扩展线的 b2-ui3 定向编译重叠，未遵守打包独占。两者结束后单独复验已生成的两个包及两份归档（logs/s28-exclusive.log），核对签名、沙盒、版本、主程序摘要、二进制与调试符号 UUID、8 份运行资源、发布范围与 403 行支持清单。未把独占复核记为重新打包，不用当时时长作性能依据。
 - 快盘仅退役 c3c28b15 和 a12164e7 两个独立 QA 标识的旧 DerivedData。核验挂载、版本、回退、引用、打开文件、锁与前后目录身份，保留 App、归档、符号、测试资料及全部模型。logs/s28-caches-review.log、s28-caches-final.log。卷与容器可用字节 60,637,753,344 → 62,592,155,648 → 64,582,676,480，净增 3,944,923,136。
+
+### S29 · Small Music 在预览容器实跑
+
+- 沿用 S28 的 2026.12.29-2222 普通 QA，产品 `faf89e4cd7f4937484e4b2ec3c791f1823778301`。独立工作区经文件选择器直接使用 Small Music、Medium 和绮萱，未操作桌面包。原图在本轮 `review/rc05-faf89e4c-` 前缀下，安装见 `original-{small,medium,voice}` 和 `three-installed`，连线见 `mwire2`。6 秒、8 步、种子 42，运行到音频预览容器。44.1 kHz 双声道 Float32 WAV 各 2,116,844 字节，生成后播放并收录，见 `small-container-play`、`small-library`。
+- 在下一次运行中以收录件为原声。强度 1 的变体与生成字节相同，不能用来证明输入有效。改为 0.65 后三个 2 秒区间均变化。对原声重绘第 2 到第 4 秒，帧 [88200,176400) 变化，区间外逐字节相同。四次应用事件流依次 21.359、3.311、2.985、3.187 秒。见 `sm-var065-out`、`range24`、`sm-inpaint-out`、`tests/native-rc05.jsonl` 的 cmp-sm。正常退出、重开后图和运行保留，四份音频标识和摘要一一相同，重开播放游标 62093 → 129831。见 `restart-sm`、`rsp0`、`rsp1` 和 `tests/native-rc05-faf89e4c/rc05-s29-sm{,-cold}.json`。已正常退出。未据此判断听感或其他规格。
+- 变体未接原声时仍显示“先接一段声音”，点击提交前后运行数均为 1，但 AXEnabled 仍报 1。见 `var-missing`、`var-try-missing`。此处需要校正辅助功能的禁用状态。
