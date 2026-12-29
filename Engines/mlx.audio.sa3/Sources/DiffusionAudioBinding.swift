@@ -83,6 +83,13 @@ extension DiffusionAudioEngine {
         return audio
     }
 
+    static func checkFiles(_ inventory: AudioModelInventory, _ spec: EngineDeclaration) throws {
+        guard spec.files.count == inventory.weights.count,
+              inventory.weights.allSatisfy({ weight in spec.files.contains {
+                  $0.path == weight.path && $0.size == weight.size && $0.sha256 == weight.sha256 && $0.digestAlgorithm != .gitBlobSHA1
+              } }) else { throw InferenceFailure.inputIntegrityChanged("Audio manifest differs from declaration") }
+    }
+
     static func seal(_ ref: ModelReference, _ inventory: AudioModelInventory) throws -> String {
         try ModelExecutionSeal.capture(ref, backend: descriptor, names: inventory.weights.map(\.path)).token
     }
@@ -90,19 +97,25 @@ extension DiffusionAudioEngine {
     public func inspect(_ model: ModelReference, residency: EngineResidency,
                         declaration: EngineDeclaration) throws -> EngineInspection {
         try Task.checkCancellation()
-        guard declaration.engine.id == Self.descriptor.id,
+        var memory: [String: UInt64] = ["baseBytes": 1073741824, "perSecondBytes": 67108864]
+        if configuration.profile == .smMusic {
+            memory["layeredTextBytes"] = 407379584
+            memory["layeredDiTBytes"] = 71502368
+        }
+        guard declaration.residency == (configuration.profile == .smMusic ? [.full, .low] : [.full]),
+              declaration.residency.contains(residency), declaration.engine.id == Self.descriptor.id,
               declaration.repository == AudioModelInventory.repository,
               declaration.revision == AudioModelInventory.revision,
               model.revision == declaration.executionRevision,
               declaration.engine.config == ["channels": .int(2), "sampleRate": .int(44100),
                                              "profile": .string(configuration.profile.rawValue)],
-              declaration.memory == ["baseBytes": 1073741824, "perSecondBytes": 67108864,
-                                     "layeredTextBytes": 407379584, "layeredDiTBytes": 71502368]
+              declaration.memory == memory
         else { throw InferenceFailure.inputIntegrityChanged("Unexpected audio configuration") }
         try configuration.confirmDeployment?()
         let sample = AudioRequest(operation: .generate, prompt: "inventory check", durationSeconds: 1,
                                   seed: 0, steps: 8)
         let inventory = try AudioModelInventory.inspect(.init(model: model, input: .audio(sample)), configuration: configuration)
+        try Self.checkFiles(inventory, declaration)
         return try .init(seal: Self.seal(model, inventory), retainedBytes: inventory.weights.reduce(0) { $0 + $1.size },
                          requiredFreeBytes: 0, needsCopy: false)
     }
@@ -110,13 +123,15 @@ extension DiffusionAudioEngine {
     public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
         let audio = try Self.audio(job.invocation)
         guard let diffusion = audio.diffusion else { throw InferenceFailure.invalidRequest("Missing settings") }
-        return try [nil, LowMemoryMethod.layered].map { method in
+        return try declaration.residency.map { mode in
+            let method: LowMemoryMethod? = mode == .low ? .layered : nil
             let input = AudioRequest(operation: audio.operation, prompt: audio.prompt,
                 durationSeconds: audio.durationSeconds, seed: audio.seed, steps: diffusion.steps,
                 guidanceScale: diffusion.guidanceScale, strength: diffusion.strength, source: audio.source,
                 editRegion: audio.editRegion, loadingStrategy: method == nil ? .resident : .ssdLayered)
             let inventory = try AudioModelInventory.inspect(.init(model: job.model, input: .audio(input)),
                                                            configuration: configuration)
+            try Self.checkFiles(inventory, declaration)
             guard try Self.seal(job.model, inventory) == job.seal else {
                 throw InferenceFailure.inputIntegrityChanged("Changed audio weights")
             }

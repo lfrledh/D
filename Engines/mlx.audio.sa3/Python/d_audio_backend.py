@@ -404,6 +404,7 @@ def run(declaration, payload, emit):
     from d_engine import EngineFault
     if (declaration["revision"] != payload["revision"]
             or declaration["repository"] != "stabilityai/stable-audio-3-optimized"
+            or declaration["engine"]["config"]["profile"] != payload["profile"]
             or payload["profile"] not in ("sm-music", "sm-sfx", "medium")):
         raise ValueError("Incorrect music binding")
     writer = EventWriter(payload["runID"], emit)
@@ -423,7 +424,14 @@ def run(declaration, payload, emit):
         old_handlers[number] = signal.getsignal(number)
         signal.signal(number, handle_signal)
     try:
-        code = _execute(arguments, writer, run_inference, lambda: cancellation["requested"])
+        def verified(request, manifest, *rest):
+            actual = sorted((x.relative_path, x.size, x.sha256) for x in manifest.entries)
+            expected = sorted((x["path"], x["size"], x["sha256"]) for x in declaration["files"])
+            if actual != expected:
+                raise ContractError("Audio manifest differs from declaration", "configuration")
+            return run_inference(request, manifest, *rest)
+
+        code = _execute(arguments, writer, verified, lambda: cancellation["requested"])
     finally:
         for number, old in old_handlers.items():
             signal.signal(number, old)

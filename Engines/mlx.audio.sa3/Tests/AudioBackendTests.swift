@@ -8,12 +8,34 @@ import Testing
 
 @Suite("AUDIO1 inventory and owned provider process", .serialized)
 struct AudioBackendTests {
+    @Test(arguments: [AudioBackendProfile.smSFX, .medium])
+    func commandProfiles(profile: AudioBackendProfile) async throws {
+        let fixture = try AudioFixture(profile: profile, frames: 44_100)
+        defer { fixture.remove() }
+        let configuration = fixture.configuration(profile: profile)
+        let signed = try IsolatedDiffusionDriver(configuration: configuration)
+        await #expect(throws: InferenceFailure.self) { _ = try await signed.estimates(fixture.request()) }
+        let driver = try IsolatedDiffusionDriver(usingFixture: true, configuration: configuration)
+        for request in [fixture.request(duration: 1),
+                        try fixture.editRequest(operation: .variation, frames: 44_100, duration: 1),
+                        try fixture.editRequest(operation: .inpaint, frames: 44_100, duration: 1)] {
+            let estimates = try await driver.estimates(request)
+            #expect(estimates.count == 1 && estimates[0].method == nil)
+            let result: InferenceResult
+            do { result = try await driver.execute(request) { _ in } }
+            catch { await driver.release(); throw error }
+            await driver.release()
+            #expect(result.metadata["profile"] == profile.rawValue)
+            #expect(result.artifacts.count == 1)
+        }
+    }
+
     @Test("A withdrawn declaration cannot run through application registration")
     func retiredProductDoesNotRun() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
         let host = try MLXAudioBackend(configuration: fixture.configuration())
-        #expect(host.declarations.count == 1 && host.declarations.first?.offered == false)
+        #expect(host.declarations.count == AudioBackendProfile.allCases.count && host.declarations.allSatisfy { !$0.offered })
         await #expect(throws: InferenceFailure.self) {
             try await host.execute(fixture.request()) { _ in }
         }
@@ -34,7 +56,7 @@ struct AudioBackendTests {
                 .replacingOccurrences(of: "# before return", with:
                     "open(os.path.join(a.job_directory,'provider-finished'),'x').close()")
             try script.write(to: fixture.script, atomically: false, encoding: .utf8)
-            let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(deployment: {
+            let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration(deployment: {
                 if finished() { throw expected }
             }))
             do {
@@ -193,7 +215,7 @@ struct AudioBackendTests {
                 try fixture.editRequest(operation: .variation, duration: 44.500_001 / 44_100),
                 configuration: fixture.configuration())
         }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let generation = try await backend.execute(fixture.request(duration: 2.5 / 44_100)) { _ in }
         await backend.release()
         #expect(generation.artifacts.count == 1)
@@ -268,7 +290,7 @@ struct AudioBackendTests {
             vendorDirectory: fixture.vendor, modelManifest: fixture.manifest,
             artifactDirectory: fixture.artifacts, profile: .smMusic,
             modelUseAcknowledged: { Issue.record("Obsolete rights callback was invoked"); return false })
-        let backend = try IsolatedDiffusionDriver(configuration: configuration)
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: configuration)
         let result = try await backend.execute(fixture.request()) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -280,7 +302,7 @@ struct AudioBackendTests {
     func validProcess() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let request = fixture.request(prompt: "stderr")
         let recorder = AudioEventRecorder()
         let result = try await backend.execute(request) { await recorder.append($0) }
@@ -301,7 +323,7 @@ struct AudioBackendTests {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
         let acknowledgement = fixture.root.appendingPathComponent("progress-ack-\(mode)")
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(timeout: 6))
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration(timeout: 6))
         let recorder = AudioEventRecorder()
         let prompt = "live-progress-\(mode)|\(acknowledgement.path)"
 
@@ -333,7 +355,7 @@ struct AudioBackendTests {
     func requestReplacement() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         do {
             _ = try await backend.execute(fixture.request(prompt: "changed-request")) { event in
                 if case .artifact = event { Issue.record("Published after request mutation") }
@@ -350,7 +372,7 @@ struct AudioBackendTests {
     func controlledFailures(mode: String) async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let reason = ["excess-stdout": "Engine stream exceeds limit", "long-line": "Oversize d-engine/1 message"][mode]
         await expectBackendFailure(containing: reason) { try await backend.execute(fixture.request(prompt: mode)) { _ in } }
         await backend.release()
@@ -366,7 +388,7 @@ struct AudioBackendTests {
     func metadataCounterexamples(mode: String) async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let request = mode == "bad-source-digest"
             ? try fixture.editRequest(operation: .variation, prompt: mode)
             : fixture.request(prompt: mode)
@@ -380,7 +402,7 @@ struct AudioBackendTests {
         let fixture = try AudioFixture(frames: 8192)
         defer { fixture.remove() }
         let sourceBefore = try Data(contentsOf: fixture.source)
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let request = try fixture.editRequest(operation: .inpaint, prompt: mode,
                                              frames: 8192, duration: 8192.0 / 44_100.0)
         await expectBackendFailure { try await backend.execute(request) { _ in } }
@@ -395,7 +417,7 @@ struct AudioBackendTests {
     func partialMeasurementMetadata() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let result = try await backend.execute(fixture.request(prompt: "partial-measurements")) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -405,7 +427,7 @@ struct AudioBackendTests {
     func semanticResultCopies() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let result = try await backend.execute(fixture.request(prompt: "semantic-number")) { _ in }
         await backend.release()
         #expect(result.artifacts.count == 1)
@@ -416,7 +438,7 @@ struct AudioBackendTests {
     func emitFailureThenNextJob() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         await expectBackendFailure {
             try await backend.execute(fixture.request(prompt: "slow-after-progress")) { _ in
                 throw FixtureError.consumer
@@ -433,7 +455,7 @@ struct AudioBackendTests {
     func cancellationThenNextJob() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let started = AudioEventRecorder()
         let running = Task { try await backend.execute(fixture.request(prompt: "slow")) { await started.append($0) } }
         let deadline = ContinuousClock.now + .seconds(2)
@@ -456,7 +478,7 @@ struct AudioBackendTests {
     func timeoutIgnoringTERM() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration(timeout: 0.1, grace: 0.1))
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration(timeout: 0.1, grace: 0.1))
         await expectBackendFailure(containing: "timed out") {
             try await backend.execute(fixture.request(prompt: "ignore-term")) { _ in }
         }
@@ -473,7 +495,7 @@ struct AudioBackendTests {
             try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
             try fixture.installAccessAssertions()
             let originalSource = try Data(contentsOf: fixture.source)
-            let backend = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
+            let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.accessConfiguration(
                 root: bootstrap, timeout: mode == "ignore-term" ? 0.2 : 5))
             if mode == "valid" {
                 let result = try await backend.execute(fixture.request()) { _ in }
@@ -495,7 +517,7 @@ struct AudioBackendTests {
         let bootstrap = fixture.root.appendingPathComponent("private-access")
         try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
         try fixture.installAccessAssertions()
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(root: bootstrap))
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.accessConfiguration(root: bootstrap))
         let started = AudioEventRecorder()
         let task = Task {
             try await backend.execute(fixture.request(prompt: "slow")) { await started.append($0) }
@@ -521,14 +543,14 @@ struct AudioBackendTests {
         let fixture = try AudioFixture(); defer { fixture.remove() }
         let bootstrap = fixture.root.appendingPathComponent("private-access")
         try FileManager.default.createDirectory(at: bootstrap, withIntermediateDirectories: false)
-        let invalid = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
+        let invalid = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.accessConfiguration(
             root: bootstrap, deployment: { throw FixtureError.consumer }))
         do { _ = try await invalid.execute(fixture.request()) { _ in }; Issue.record("Expected deployment refusal") }
         catch {}
         await invalid.release()
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.artifacts.path).isEmpty)
         try fixture.installAccessAssertions()
-        let granted = try IsolatedDiffusionDriver(configuration: fixture.accessConfiguration(
+        let granted = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.accessConfiguration(
             root: bootstrap, acknowledged: false, check: { Issue.record("Obsolete rights callback was invoked"); return false }))
         _ = try await granted.execute(fixture.request()) { _ in }
         await granted.release()
@@ -543,7 +565,7 @@ struct AudioBackendTests {
         let sourceBefore = try Data(contentsOf: fixture.source)
         let weight = fixture.model.appendingPathComponent("MLX/dit_sm-music_f16.npz")
         let weightBefore = try Data(contentsOf: weight)
-        let backend = try IsolatedDiffusionDriver(configuration: fixture.configuration())
+        let backend = try IsolatedDiffusionDriver(usingFixture: true, configuration: fixture.configuration())
         let result = try await backend.execute(try fixture.editRequest(operation: .variation)) { _ in }
         await backend.release()
         #expect(try Data(contentsOf: fixture.source) == sourceBefore)

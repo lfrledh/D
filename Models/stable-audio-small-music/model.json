@@ -303,5 +303,6 @@
   "id": "stable-audio-small-music",
   "repository": "stabilityai/stable-audio-3-optimized",
   "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+  "commandLine": true,
   "offered": false
 }

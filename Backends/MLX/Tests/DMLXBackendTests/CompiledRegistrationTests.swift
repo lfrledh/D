@@ -11,7 +11,7 @@ struct CompiledRegistrationTests {
         for task in EngineTask.allCases {
             #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task, modelID: "missing") }
             for spec in catalog.models {
-                guard spec.offered, spec.tasks.contains(where: { $0.task == task }),
+                guard spec.allowsCommand, spec.tasks.contains(where: { $0.task == task }),
                       let selected = entries.first(where: { $0.registration.id == spec.engine.id }),
                       selected.implementation is any EngineCommandProvider.Type else {
                     #expect(throws: InferenceFailure.self) { try CompiledEngines.command(for: task, modelID: spec.id) }

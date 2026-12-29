@@ -16,3 +16,7 @@
 - score-b1.log 留存 Swift 匹配语法错误，score-cpu1.log 暴露参数个数判断错误，改用精确键集合。score-b4.log 编译成功。score-test1.log 暴露临时根未指定，改用本次显式根，score-test2.log 中歌声 XCTest 11、Swift Testing 28 项通过，含取消排空、释放、旧记录还原和换根拒绝。
 - 原始 6 秒乐句 SHA-256 为 a446b36f38e946f021b09bd72d428f52a25aa94f8735081489e5833760cf5aab。MPS 只改 profileID，同一旋律和发音。两次均为 8192 MiB 预算、真实声源与声码器、7/7 阶段、单声道 44.1 kHz、264600 帧、0 饱和样本。CPU 路线 38.591 秒，MPS 路线 28.083 秒，声学网络均为 ONNX CPU。原件前后摘要和文件身份不变。未试听。
 - 对照 9fee58c8 保留的同乐句历史路径证据 D-SINGING-BACKEND-01/run-20260915T163855Z-render/lead/backend-real-baseline 与 D-SINGING-DEVICE-01/run-20260916T143605Z/lead/source-real。投影相对残差 CPU 0.034391→0.031585，MPS 0.037770→0.036056。历史实现不支持固定种子，不按音频字节相同判定。复用原检查器，仅证据写入根改为本轮；首次 CPU 指标报告因旧根保护拒写，复用同一输出复验。证据在本轮 tests/singing/{cpu/probe2,mps/probe1}/{process,metrics}.json，含原输入、进程状态与数值结果。历史二进制未重新执行。
+
+### Stable Audio 3 开发入口
+
+Small Music、Small SFX、Medium 均保留生成、变体和重绘。命令按声明及显式目录创建单次权限，普通应用仍不供应。仅 Small Music 有已实现的分层路线。增加声明与实际清单逐文件核对，三个规格沿用同仓同修订，不能用错清单。profiles-g1.log 校验 13 个引擎、25 个声明。profiles-t1.log 的 commandProfiles 两个参数各覆盖三种操作、错误清单拒绝、常驻估算、受控子进程与释放；未运行真实音频权重，独立参数导出探针按原环境条件跳过。

@@ -22,7 +22,7 @@ import Testing
         var result = Data()
         for item in cases {
             let catalog = try MLXAudioBackend.catalog(id: DiffusionAudioEngine.descriptor.id, mode: .subprocess)
-            let declaration = try #require(catalog.1.first)
+            let declaration = try #require(catalog.1.first(where: { $0.engine.config["profile"] == .string("sm-music") }))
             let call = try DiffusionAudioEngine.invocation(item, declaration, directory)
             let audio = try DiffusionAudioEngine.audio(call)
             #expect(audio == item)

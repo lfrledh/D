@@ -40,6 +40,7 @@ public actor DiffusionAudioEngine: ModelEngine {
 
         try configuration.confirmDeployment?()
         let inventory = try AudioModelInventory.inspect(request, configuration: configuration)
+        try Self.checkFiles(inventory, declaration)
         if try Self.seal(task.model, inventory) != task.seal {
             throw InferenceFailure.inputIntegrityChanged("Approved SA3 files changed before execution.")
         }
