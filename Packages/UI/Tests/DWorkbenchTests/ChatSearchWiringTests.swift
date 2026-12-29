@@ -139,15 +139,26 @@ struct ChatSearchWiringTests {
                 .init(sourceTemplate: "template", renderedTemplate: "test",
                       templateTokenIDs: Array(repeating: 1, count: await engine.previewSize()), diagnostics: [])
             }, imageCapability: .scalableKlein4B)
-        let service = WorkflowServices(store: store, session: runtime,
-            installationBookmark: { $0 == offer.identity ? offer.installation : nil }) { kind, key in
-            guard kind == .image, key == offer.identity else { throw DIssue("capture bypassed") }
-            return .init(identity: key, reference: .init(directory: root, revision: spec.executionRevision,
-                installationID: offer.installation.rawValue), backendID: spec.engine.id,
-                installationID: offer.installation, operationID: offer.operationID,
-                imageRecipe: .klein(capability: .scalableKlein4B))
+        // Match ProjectSession.makeChatController: keep the execution owner but
+        // give each preview and run a fresh operation-local cancellation state.
+        @MainActor final class PublicationProbe {
+            var checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)?
+            var latest: WorkflowServices?
         }
-        let chat = ChatController(store: store) { service }
+        let publication = PublicationProbe()
+        let chat = ChatController(store: store) {
+            let service = WorkflowServices(store: store, session: runtime,
+                installationBookmark: { $0 == offer.identity ? offer.installation : nil }) { kind, key in
+                guard kind == .image, key == offer.identity else { throw DIssue("capture bypassed") }
+                return .init(identity: key, reference: .init(directory: root, revision: spec.executionRevision,
+                    installationID: offer.installation.rawValue), backendID: spec.engine.id,
+                    installationID: offer.installation, operationID: offer.operationID,
+                    imageRecipe: .klein(capability: .scalableKlein4B))
+            }
+            service.publicationCheckpoint = publication.checkpoint
+            publication.latest = service
+            return service
+        }
         chat.captureModel = { key in
             guard key == tid else { throw DIssue("wrong identity") }
             return { _, id in
@@ -201,25 +212,62 @@ struct ChatSearchWiringTests {
         #expect(await pictures.requests.isEmpty)
         if stop {
             await pictures.configure(action: { try await waitForTestCancellation(within: .seconds(30)) })
-            let run = Task { try await chat.confirmMedia(job, sessionID: id) }
+            let privateEdit = "edited only for the cancelled image"
+            let run = Task { try await chat.confirmMedia(job, sessionID: id, prompt: privateEdit) }
             try await waitForTestState(.seconds(10)) { await pictures.requests.count == 1 }
             let current = try #require(chat.stopRequestID)
             #expect(chat.mediaRunID == current && chat.activeToolSessionID == id)
             #expect(!chat.requestStop(for: UUID()))
             #expect(chat.requestStop(for: current))
             #expect(!chat.requestStop(for: current))
-            await chat.cancelTool()
+            // A second cancel must not make a broken Stop action look successful.
+            do {
+                try await waitForTestState(.seconds(10)) {
+                    chat.mediaRunID == nil && chat.stopRequestID == nil && !chat.isCancelling
+                }
+            } catch {
+                await chat.cancelTool()
+                _ = await run.result
+                throw error
+            }
             _ = await run.result
             #expect(chat.mediaRunID == nil && chat.stopRequestID == nil && !chat.isCancelling)
             #expect(chat.selectedSession?.toolActivities?.last?.status == .cancelled)
             #expect(chat.selectedSession?.toolActivities?.last?.output == nil)
+            let cancelled = await pictures.requests
+            let previous = try #require(try cancelled.first?.input.frozenImage())
+            #expect(previous.prompt == privateEdit)
+
+            // Ask again on the same branch with tools still on. An edit made on
+            // a cancelled card must never become part of the next model input.
+            chat.mediaOfferProvider = { [weak chat] target in
+                chat?.includingPreviousImage([offer], sessionID: target) ?? []
+            }
+            try chat.updateDraft("改画一棵树", sessionID: id)
+            try await chat.send(sessionID: id)
+            await chat.waitForCompletion()
+            let following = try #require(chat.selectedSession?.attempts.last)
+            #expect(following.id != a.id && following.mediaOffers == [offer])
+            guard case .text(let newRequest)? = await engine.requests.last?.input else {
+                throw DIssue("missing follow-up")
+            }
+            #expect(newRequest.messages?.last?.role == .user)
+            #expect(newRequest.messages?.last?.parts == [.text("改画一棵树")])
+            #expect(!following.messagesJSON.contains(privateEdit))
+            #expect(!following.messagesJSON.contains("<tool_call>"))
+            let fresh = try #require(try await chat.mediaProposal(following.id, sessionID: id))
+            #expect(fresh.references.isEmpty && fresh.sourceAttemptID == following.id)
+            try await chat.declineMedia(fresh, sessionID: id)
+            #expect(await pictures.requests.count == 1)
         } else {
-            service.publicationCheckpoint = { stage in
+            publication.checkpoint = { stage in
                 if case .assetDurable = stage { throw ProjectStoreError.io("fixture") }
             }
             _ = try? await chat.confirmMedia(job, sessionID: id)
             let before = try #require(chat.selectedSession?.toolActivities?.last)
+            let service = try #require(publication.latest)
             try #require(chat.pendingSaveAttemptID == before.id && service.hasPendingSaves)
+            publication.checkpoint = nil
             service.publicationCheckpoint = nil
             await chat.retrySave()
             await chat.retrySave()
