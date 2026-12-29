@@ -756,7 +756,7 @@ import Observation
     }
 
     public func insertQuickSettings(_ draft: QuickDraft, target: WorkflowCanvasInsertionTarget) async throws {
-        if let issue = QuickGenerationController.validationIssue(draft, forCanvas: true) { throw issue }
+        if let issue = WorkflowDraftValidation.issue(draft) { throw issue }
         guard isCurrent(target) else { throw DIssue(code: "workflow.issue.workflowChangedNotAdded") }
         try registry.validate(draft.node)
         var model = draft.node; model.id = UUID()
@@ -1441,10 +1441,5 @@ import Observation
     }
     public func saveExplicitEdits() async throws { try await persist(); await onChange() }
 
-    @discardableResult public func revealRunForPresentation(_ runID: UUID) -> Bool {
-        guard !closed, let root = presentationRootGraphID(for: runID) else { return false }
-        selectedGraphID = root; bodyPath = []; selectedNodeID = nil; selectedNodeIDs = []
-        return true
-    }
 
 }

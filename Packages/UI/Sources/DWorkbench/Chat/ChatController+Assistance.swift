@@ -161,7 +161,6 @@ extension ChatController {
         }
         _ = try index(sessionID); scheduleAssistance(sessionID: sessionID)
     }
-    public func waitForAssistance() async { await assistanceTask?.value }
     public func cancelAssistance() async {
         guard isAssisting || assistanceRetryTask != nil || pendingAssistanceSaveID != nil else { return }
         assistanceCancelled = true
