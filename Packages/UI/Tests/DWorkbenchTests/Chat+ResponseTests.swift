@@ -129,6 +129,45 @@ extension ChatTests {
         let ids = await engine.requests.map(\.model.installationID)
         #expect(ids == [a.rawValue, b.rawValue])
         #expect(released == [a, b])
+        // The engine omits execution receipts but the published asset still has its request.
+        let original = try #require(chat.selectedSession?.attempts.first)
+        try #require(original.executionRecords?.isEmpty != false)
+        let ref = try #require(original.output)
+        let asset = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).record
+        try #require(asset?.request?.model.installationID == a.rawValue)
+        try chat.updateDraft("keep", sessionID: sid)
+        var target = original.id
+        for _ in 0..<2 {
+            try await chat.reproduce(target, sessionID: sid)
+            await chat.waitForCompletion()
+            let bad = try #require(chat.selectedSession?.attempts.last)
+            #expect(bad.status == .failed && bad.issueCode == "workflow.issue.modelIdentityMismatch")
+            #expect(await engine.requests.count == 2)
+            target = bad.id
+        }
+        selected = a
+        try await chat.reproduce(target, sessionID: sid)
+        await chat.waitForCompletion()
+        #expect(chat.selectedSession?.attempts.last?.status == .completed)
+        #expect(chat.selectedSession?.draft == "keep")
+        #expect(await engine.requests.map(\.model.installationID) == [a.rawValue, b.rawValue, a.rawValue])
+        #expect(released == [a, b, b, b, a])
+        // The fork keeps its selected answer but not the original sibling. Its own asset
+        // pins A even without the optional execution receipt.
+        let replay = try #require(chat.selectedSession?.attempts.last)
+        let fork = try chat.forkSession(sid, leafID: replay.assistantMessageID)
+        try #require(chat.selectedSession?.attempts.map(\.id) == [replay.id])
+        selected = b
+        try await chat.reproduce(replay.id, sessionID: fork)
+        await chat.waitForCompletion()
+        #expect(chat.selectedSession?.attempts.last?.issueCode == "workflow.issue.modelIdentityMismatch")
+        #expect(await engine.requests.count == 3)
+        selected = a
+        try await chat.reproduce(replay.id, sessionID: fork)
+        await chat.waitForCompletion()
+        #expect(chat.selectedSession?.attempts.last?.status == .completed)
+        #expect(await engine.requests.map(\.model.installationID) == [a.rawValue, b.rawValue, a.rawValue, a.rawValue])
+        #expect(released == [a, b, b, b, a, b, a])
         try await chat.prepareForTermination()
         try await store.close()
     }

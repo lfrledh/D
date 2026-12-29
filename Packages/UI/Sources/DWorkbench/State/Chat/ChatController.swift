@@ -1178,9 +1178,10 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         // A rejected replay may not have reached the engine. Follow its replay
         // links to the original receipt, never a comparison or a nearby reply.
-        let replayModels: [ModelReference]? = try replayedAttemptID.map { source in
+        let replayChain: [ChatAttempt]? = try replayedAttemptID.map { source in
             let attempts = state.sessions[i].attempts
             var id = source, seen = Set<UUID>()
+            var lineage: [ChatAttempt] = []
             while true {
                 guard seen.insert(id).inserted,
                       let original = attempts.last(where: { $0.id == id }),
@@ -1188,9 +1189,16 @@ public enum ChatGenerationPhase: String, Sendable {
                       original.node == prepared.0, original.inputs == prepared.2 else {
                     throw DIssue(code: "workflow.issue.modelIdentityMismatch")
                 }
-                let models = (original.executionRecords ?? []).map(\.model)
-                if !models.isEmpty { return models }
-                guard let parent = original.replayedAttemptID else { return [] }
+                lineage.append(original)
+                guard let parent = original.replayedAttemptID else { return lineage }
+                // A fork contains the chosen path only, not its sibling answers.
+                if !attempts.contains(where: { $0.id == parent }) {
+                    guard state.sessions[i].originSessionID != nil,
+                          lineage.contains(where: { $0.output != nil || $0.executionRecords?.isEmpty == false }) else {
+                        throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+                    }
+                    return lineage
+                }
                 id = parent
             }
         }
@@ -1282,8 +1290,19 @@ public enum ChatGenerationPhase: String, Sendable {
                     self.changed()
                 }
                 if isCancelling { throw CancellationError() }
-                if let replayModels {
-                    try service.beginQuickPlan(node: prepared.0, installationID: nil, originals: replayModels)
+                if let replayChain {
+                    var originals: [ModelReference] = []
+                    for source in replayChain {
+                        try Task.checkCancellation()
+                        guard !isCancelling else { throw CancellationError() }
+                        originals += try await frozenModelReferences(for: source)
+                    }
+                    if replayChain.last?.replayedAttemptID != nil && !originals.contains(where: { $0.installationID != nil }) {
+                        throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+                    }
+                    try Task.checkCancellation()
+                    guard !isCancelling else { throw CancellationError() }
+                    try service.beginQuickPlan(node: prepared.0, installationID: nil, originals: originals)
                 } else {
                     try service.beginPlan()
                 }

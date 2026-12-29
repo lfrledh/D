@@ -278,9 +278,12 @@ extension ChatTests {
         let draft = "B saved automatically before A completes"
         try chat.updateDraft(draft, sessionID: b)
         // No flush or completion here. Only the production autosave can advance B.
+        // Poll the atomic index, not pages belonging to a revision that autosave may be retiring.
+        // No other writer is active while A is gated. Decode and verify the published revision below.
         let deadline = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < deadline {
-            if try r51DiskChat(file).sessions.first(where: { $0.id == b })?.draft == draft { break }
+            let published = try JSONDecoder().decode(ChatLedger.Index.self, from: Data(contentsOf: file))
+            if published.header.sessions.first(where: { $0.id == b })?.draft == draft { break }
             try await Task.sleep(for: .milliseconds(20))
         }
         let autosaved = try r51DiskChat(file)
