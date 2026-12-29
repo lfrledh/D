@@ -525,19 +525,24 @@ import Foundation
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
         let owner = session.artifactStore ?? store
-        let root = owner.artifactDirectory.appendingPathComponent(
-            (context.stepID.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)
+        let root = owner.artifactDirectory.reservingOutput(for: context.stepID)
         let request = try await route.request(context, binding: binding, host: self, directory: root)
         guard case .declared(let call) = request.input else { throw InferenceFailure.invalidRequest("Missing invocation") }
-        let prompt = call.prompt
         if route.task == .text {
-            return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
+            return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: call.prompt)
         }
+        return try await performDeclaredMedia(request, route: route, binding: binding, context: context,
+            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] })
+    }
+
+    private func performDeclaredMedia(_ request: InferenceRequest, route: DeclaredModel, binding: WorkflowModelBinding,
+                                     context: WorkflowExecutionContext, parents: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
+        guard case .declared(let call) = request.input else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
         let (result, _) = try await infer(request, binding: binding)
-        let (file, data, metadata) = try await owner.readDeclaredOutput(result, request: request, route: route)
+        let (file, data, metadata) = try await (session.artifactStore ?? store).readDeclaredOutput(result, request: request, route: route)
         let details = result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new }
         pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: file.mediaType, metadata: metadata,
-            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }, request: request, details: details, taskName: prompt)
+            parents: parents, request: request, details: details, taskName: call.prompt)
         return try await publish(context)
     }
 
@@ -973,6 +978,11 @@ import Foundation
         let binding = try model(for: context)
         guard input.noteSequence != nil, let capability = session.musicCapability else { throw DIssue(code: "workflow.issue.mrt2RecipeRequired") }
         try input.validate(); try capability.validateDuration(input.durationSeconds)
+        if let call = try binding.noteCall(input, under: (session.artifactStore ?? store).artifactDirectory, owner: context.stepID) {
+            let request = try binding.freezeMedia(.declared(call), context: context)
+            return try await performDeclaredMedia(request, route: call.outputRoute(),
+                binding: binding, context: context, parents: parents)
+        }
         return try await generateMedia(.audio(input), mediaType: "audio/wav", parents: parents, binding: binding, context: context)
     }
     public func generateACE(context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
@@ -1068,12 +1078,7 @@ import Foundation
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
                                binding: WorkflowModelBinding, context: WorkflowExecutionContext,
                                frames: [PreparedVideoFrame] = []) async throws -> WorkflowAssetReference {
-        let budget = try context.node.operationID == "d.video.generate"
-            ? WorkflowVideoDraftParameters.memoryBudgetBytes(context.node.parameters)
-            : WorkflowLanguageMessageForm.memoryBudgetBytes(context.node.parameters)
-        let request = try InferenceRequest.freeze(id: context.stepID, model: binding.reference, input: input,
-            memoryBudgetBytes: budget,
-            loadingSelection: context.node.parameters["loadingStrategy"]?.string == "automatic" || context.node.parameters["memoryStrategySelection"]?.string == "automatic" ? .automatic : nil)
+        let request = try binding.freezeMedia(input, context: context)
         let (result, _) = try await infer(request, binding: binding)
         guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == mediaType else { throw DIssue(code: "workflow.issue.incompleteSingleMedia") }
         let data = try await (session.artifactStore ?? store).readWorkflowBackendMedia(artifact, request: request)

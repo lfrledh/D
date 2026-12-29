@@ -56,6 +56,24 @@ struct MusicMigrationProbe {
             }
             let file = try #require(result.artifacts.first)
             try Data(contentsOf: file.url).write(to: target.appendingPathExtension("run\(i)"), options: .withoutOverwriting)
+            let previous = try Data(contentsOf: file.url)
+            let owner = UUID()
+            let reserved = out.appendingPathComponent((owner.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)
+            let installed = ModelReference(directory: model, revision: source.revision, installationID: UUID())
+            let declaration = try #require(host.declarations.first { $0.executionRevision == source.revision })
+            let call = try declaration.noteInvocation(sample, directory: reserved)
+            let current = try InferenceRequest.freeze(id: owner, model: installed, input: .declared(call))
+            let next = try await runtime.submit(current, backendID: host.descriptor.id)
+            for try await _ in next.events {}
+            guard case .completed(let output) = await next.outcome() else {
+                Issue.record("Installed generation failed: \(await next.outcome())")
+                return
+            }
+            let wave = try #require(output.artifacts.first)
+            #expect(wave.url.standardizedFileURL == reserved.appendingPathComponent("job/output.wav").standardizedFileURL)
+            let bytes = try Data(contentsOf: wave.url)
+            try bytes.write(to: target.appendingPathExtension("installed\(i)"), options: .withoutOverwriting)
+            #expect(bytes == previous)
             let state = await runtime.snapshot()
             #expect(state.reservedBytes == 0 && state.activeRunID == nil)
         }

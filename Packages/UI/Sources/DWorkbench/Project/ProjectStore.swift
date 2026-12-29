@@ -759,6 +759,9 @@ extension ProjectStore {
                         throw DIssue(code: "project.failure.aceSavedMediaSpecificationsMismatch")
                     }
                     policy = .aceGenerated
+                } else if case .declared(let call) = record.request?.input,
+                          call.task == .music, call.parameters["durationFrames"] != nil {
+                    try call.checkAudio(metadata.format)
                 }
                 try ProjectFiles.validateAudioFormat(metadata.format, policy: policy)
             }

@@ -1,6 +1,12 @@
 import DInference
 import Foundation
 
+extension URL {
+    func reservingOutput(for owner: UUID) -> URL {
+        appendingPathComponent((owner.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)
+    }
+}
+
 extension EngineInvocation {
     var prompt: String? {
         if case let .text(value)? = (inputs["prompt"] ?? inputs["text"])?.first { return value }
@@ -14,23 +20,33 @@ extension EngineInvocation {
         return int
     }
 
-    func schema() throws -> EngineTaskSchema {
+    func schema() throws -> EngineTaskSchema { try outputRoute().schema }
+
+    func outputRoute() throws -> DeclaredModel {
         // A frozen output remains inspectable even after withdrawal. This
         // lookup grants neither an installation lease nor permission to run.
         guard let model = try DeclaredModel.catalog.get().models.first(where: { $0.id == modelID }),
               let schema = model.tasks.first(where: { $0.task == task }) else {
             throw InferenceFailure.invalidRequest("Unregistered output")
         }
-        return schema
+        return DeclaredModel(model: model, schema: schema)
     }
 
     func checkAudio(_ format: AudioFormatInfo) throws {
-        let output = try schema().output
+        let route = try outputRoute()
+        let output = route.schema.output
         guard case .int(let rate)? = output["sampleRate"], rate > 0,
               case .int(let channels)? = output["channels"], channels > 0,
               format.container == .wav, format.sampleRate == Double(rate),
               format.channelCount == channels, format.floatingPoint, format.bitDepth == 32 else {
             throw InferenceFailure.backendFailed("Audio output format mismatch")
+        }
+        if route.schema.parameters.contains(where: { $0.id == "durationFrames" }) {
+            let frames = try positive("durationFrames")
+            guard case .int(let clock)? = route.model.engine.config["frameRate"], clock > 0,
+                  Decimal(format.frameCount) * Decimal(clock) == Decimal(frames) * Decimal(rate) else {
+                throw InferenceFailure.backendFailed("Audio frame count mismatch")
+            }
         }
         if case .number(let seconds)? = parameters["durationSeconds"] {
             guard Decimal(format.frameCount) == seconds * Decimal(rate) else {
