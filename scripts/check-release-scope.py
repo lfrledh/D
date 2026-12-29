@@ -40,7 +40,13 @@ def verify(bundle):
         source = deployment.read_text()
         name, = re.findall(r"^extension (\w+): EngineFactory \{", source, re.M)
         forbidden.update([name, "DAdapter" + deployment.name[:-len("Deployment.swift")]])
-        for directory in re.findall(r'\.init\(directory: "([^"]+\.dengine)"', source):
+        directories = set(re.findall(r'(?:\.init|EnginePackageLayout)\(\s*directory:\s*"([^"]+\.dengine)"', source))
+        recipe = sources.parent / "process.json"
+        if recipe.exists() or recipe.is_symlink():
+            if recipe.is_symlink() or directories != {name + ".dengine"} or json.loads(
+                    recipe.read_bytes()).get("factory") != name:
+                raise ValueError("invalid experimental process package")
+        for directory in directories:
             if any(resources.rglob(directory)):
                 raise ValueError("unexpected runtime " + directory)
     binaries = [contents / "MacOS" / info["CFBundleExecutable"]]

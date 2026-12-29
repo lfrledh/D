@@ -53,7 +53,7 @@ python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
     scripts.tests.test_text_nodes scripts.tests.test_model_materials \
     scripts.tests.test_registered_backends scripts.tests.test_registered_text \
     scripts.tests.test_workbench_summary scripts.tests.test_architecture scripts.tests.test_model_neutral \
-    scripts.tests.test_engine_catalog scripts.tests.test_model_support
+    scripts.tests.test_engine_catalog scripts.tests.test_model_support scripts.tests.test_process_scope
 )
 # Installer and backend must accept the same exact pinned model files. Keep the
 # resource in both standalone packages, and reject drift at the integration gate.
