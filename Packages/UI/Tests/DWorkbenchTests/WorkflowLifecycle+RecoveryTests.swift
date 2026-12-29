@@ -90,9 +90,13 @@ extension WorkflowLifecycleTests {
         #expect(c.runs.last?.steps.last?.outputs["output"]?.asset != nil)
         #expect(c.runs.last?.steps.last?.status == .completed)
         #expect(c.services.activity.current?.phase == "completed" && c.services.activity.current?.finished == true)
+        #expect(c.savePresentation == "saved")
+        #expect(try await store.workflowState().archive?.runs == c.runs)
         #expect(await engine.requests.count == 1)
         await c.resume(runID: try #require(c.runs.last?.id))
         #expect(c.runs.last?.status == .completed)
+        #expect(c.savePresentation == "saved")
+        #expect(try await store.workflowState().archive?.runs == c.runs)
         #expect(await engine.requests.count == 1)
         try await c.close(); try await store.close()
     }

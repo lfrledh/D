@@ -503,19 +503,23 @@ extension WorkflowController {
     }
     func capture(_ checkpoint: WorkflowPlanCheckpoint, runIndex: Int) {
         registerCollectionEvents(checkpoint.records, previous: runs[runIndex].planCheckpoint?.records ?? [])
-        runs[runIndex].planCheckpoint = checkpoint
+        var updated = runs[runIndex]
+        updated.planCheckpoint = checkpoint
         // Top-level compatibility projection; nested records remain in the checkpoint.
-        runs[runIndex].steps = checkpoint.records.filter { $0.address.path.count == 1 }.map(\.step)
+        updated.steps = checkpoint.records.filter { $0.address.path.count == 1 }.map(\.step)
         switch checkpoint.state {
-        case .ready: runs[runIndex].status = .queued
-        case .running: runs[runIndex].status = cancelled ? .cancelling : .running
-        case .paused, .waiting: runs[runIndex].status = .waiting
-        case .completed: runs[runIndex].status = .completed
-        case .failed: runs[runIndex].status = .failed
-        case .cancelled: runs[runIndex].status = checkpoint.records.contains { $0.step.status == .rejected } ? .rejected : .cancelled
-        case .saving: runs[runIndex].status = .saving
-        case .interrupted: runs[runIndex].status = .interrupted
+        case .ready: updated.status = .queued
+        case .running: updated.status = cancelled ? .cancelling : .running
+        case .paused, .waiting: updated.status = .waiting
+        case .completed: updated.status = .completed
+        case .failed: updated.status = .failed
+        case .cancelled: updated.status = checkpoint.records.contains { $0.step.status == .rejected } ? .rejected : .cancelled
+        case .saving: updated.status = .saving
+        case .interrupted: updated.status = .interrupted
         }
+        // The executor returns its last persisted checkpoint. Replaying it must
+        // not mark the project dirty or acknowledge a newer edit as saved.
+        if updated != runs[runIndex] { runs[runIndex] = updated }
     }
     func executePlan(runID: UUID, force: UUID? = nil, confirmedExportStep: UUID? = nil) async throws {
         guard let ri = runs.firstIndex(where: { $0.id == runID }), let checkpoint = runs[ri].planCheckpoint else { throw DIssue(code: "workflow.issue.structuredCheckpointMissing") }

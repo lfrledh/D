@@ -60,9 +60,11 @@ extension DualWorkbenchView {
     }
 
     var saveCommand: WorkbenchGenerationCommand {
-        let session = model.projectSession
+        let source = entry
+        let destination = source == .workflow ? canvasModel : model
+        let session = destination.projectSession
         let title = consistencyText(language, "FLOW-SAVE")
-        guard let instance = model.manifest?.effectiveInstanceID, let store = session.currentStore else {
+        guard let instance = destination.manifest?.effectiveInstanceID, let store = session.currentStore else {
             return .init(title: title, isEnabled: false) {}
         }
         let opening = session.workflowOpeningID, intent = navigationIntent
@@ -71,7 +73,8 @@ extension DualWorkbenchView {
             controller?.isSaving != true && session.canEditLibraryMetadata
         return .init(title: title, isEnabled: enabled) {
             @MainActor func current() -> Bool {
-                model.manifest?.effectiveInstanceID == instance && session.currentStore === store &&
+                entry == source && (entry == .workflow ? canvasModel : model) === destination &&
+                    destination.manifest?.effectiveInstanceID == instance && session.currentStore === store &&
                     session.workflowOpeningID == opening && navigationIntent == intent &&
                     session.canEditLibraryMetadata
             }
@@ -79,7 +82,7 @@ extension DualWorkbenchView {
                   session.workflow === controller else { return }
             savedTicket = nil
             Task { @MainActor in
-                guard current() else { return }
+                guard current(), session.workflow === controller else { return }
                 // Only explicitly project-owned drafts belong to this save.
                 if entry == .quick, displayedOwner === model {
                     do {
@@ -97,7 +100,7 @@ extension DualWorkbenchView {
                         return
                     }
                 }
-                guard current() else { return }
+                guard current(), session.workflow === controller else { return }
                 if controller == nil { await session.openWorkflow() }
                 guard current() else { return }
                 guard let workflow = session.workflow else { issueValue = session.workflowOpenIssue; return }
