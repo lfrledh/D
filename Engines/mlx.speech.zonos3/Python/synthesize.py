@@ -7,7 +7,7 @@ import stat
 import sys
 from pathlib import Path
 from d_audio_contract import float32_wave_payload
-from d_audio_process import local, verify, destination, publish
+from d_audio_process import local, verify, destination, publish, with_access
 
 REVISION = "c3b1320037be83fdbe57586bd6678573de1789f4"
 
@@ -63,10 +63,11 @@ def settings(root, declaration, call):
             or type(seed) is not int or not 0 <= seed <= 0xFFFFFFFF):
         raise ValueError("Invalid speech parameters")
     codec = control_file(root, files, "codec/config.json")
-    return config, text, voice, language, seed, control_file(root, files, "voices/" + voices[voice]), codec
+    return (config, text, voice, language, seed, control_file(root, files, "voices/" + voices[voice]),
+            codec, control_file(root, files, "tokenizer.json"))
 
 
-def render(root, config, text, voice, language, seed, embedding, codec):
+def render(root, config, text, voice, language, seed, embedding, codec, tokenizer):
     import mlx.core as mx
     import numpy as np
     from zonos import Model, ModelConfig
@@ -75,7 +76,7 @@ def render(root, config, text, voice, language, seed, embedding, codec):
     recipe.model_path = str(root)
     engine = Model(recipe)
     engine.load_weights(str(root / "model.safetensors"), strict=True)
-    Model.post_load_hook(engine, root, voice, embedding, codec)
+    Model.post_load_hook(engine, tokenizer, voice, embedding, codec)
     sample = next(engine.generate(text, voice=voice, lang_code=language, seed=seed))
     mx.eval(sample.audio)
     pcm = np.asarray(sample.audio, dtype="<f4")
@@ -92,6 +93,7 @@ def release():
         mx.clear_cache()
 
 
+@with_access
 def run(declaration, payload, emit):
     from d_engine import EngineFault
     call, model = payload["invocation"], payload["model"]

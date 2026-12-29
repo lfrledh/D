@@ -1,5 +1,5 @@
 // Generated from process.json by scripts/check-engine-catalog.py. Do not edit.
-#if DEBUG
+#if DEBUG || D_EXTENSION_QA
 import DCore
 import DInference
 import DMLXBackend

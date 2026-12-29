@@ -20,6 +20,7 @@ class BuiltInVoiceTests(unittest.TestCase):
         self.voices = {p["path"].split("/")[1].split("_")[0].lower(): p["path"].split("/")[1]
                        for p in self.spec["files"] if p["path"].startswith("voices/")}
         (self.root / "voices.json").write_text(json.dumps(self.voices))
+        (self.root / "tokenizer.json").write_bytes(b"tokenizer")
         self.codec = self.root / "codec/config.json"
         self.codec.parent.mkdir()
         self.codec.write_bytes(b'{"version":1}')
@@ -32,6 +33,15 @@ class BuiltInVoiceTests(unittest.TestCase):
         for name in self.voices.values():
             (self.root / "voices" / name).write_bytes(name.encode())
         self.pin_fixture()
+
+    def test_tokenizer_snapshot(self):
+        path = self.root / "tokenizer.json"
+        before = path.read_bytes()
+        frozen = synthesize.settings(self.root, self.spec, self.call)
+        path.write_bytes(before[::-1])
+        self.assertEqual(frozen[7], before)
+        with self.assertRaises(ValueError):
+            synthesize.settings(self.root, self.spec, self.call)
 
     def pin_fixture(self):
         for row in self.spec["files"]:

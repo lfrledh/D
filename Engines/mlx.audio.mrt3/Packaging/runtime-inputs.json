@@ -1,0 +1,15 @@
+{
+  "base": "MRT2Music",
+  "packages": {
+    "MRT2Music": [
+      "numpy",
+      "sentencepiece",
+      "ai_edge_litert"
+    ],
+    "Singing": [
+      "scipy"
+    ]
+  },
+  "sha256": "e6c28af1b158db5a28cf7e19be83ebb58e935c534bcd4df97c0185df6cb3d343",
+  "count": 2085
+}

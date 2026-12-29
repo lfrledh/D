@@ -1,5 +1,9 @@
 import CryptoKit
+#if DEBUG
+@testable import DInference
+#else
 import DInference
+#endif
 import DMLXBackend
 import Foundation
 import MLX
@@ -41,12 +45,17 @@ struct GemmaComponentTests {
     }
 
     private func trialSpec() throws -> EngineDeclaration {
-        let models = try SignedEngineIndex.catalog.get().models
-        let entry = try #require(models.first { $0.engine.id == GemmaEngine.engineID })
-        let data = try JSONEncoder().encode(entry)
-        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        json["offered"] = true
-        return try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: json))
+        let source = try SignedEngineIndex.catalog.get()
+        #if DEBUG
+        let spec = try #require(source.forExtensionTrial.models.first {
+            $0.engine.id == GemmaEngine.engineID && $0.offered
+        })
+        #else
+        let spec = try #require(source.models.first { $0.engine.id == GemmaEngine.engineID })
+        #endif
+        #expect(spec.extensionTrial == true)
+        #expect(!source.projection(includingDevelopment: false).models.contains { $0.id == spec.id })
+        return spec
     }
 
     @Test func declaredOrderAndImages() throws {

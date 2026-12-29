@@ -2,7 +2,7 @@
 import gc
 import sys
 import hashlib
-from d_audio_process import local, verify, destination, publish
+from d_audio_process import local, verify, destination, publish, with_access
 from d_audio_contract import ContractError, float32_wave_payload
 
 REVISION = "d432ee581d834114ee99e1b11cca1b1d91f5b61b"
@@ -57,6 +57,7 @@ def release():
         mx.clear_cache()
 
 
+@with_access
 def run(declaration, payload, emit):
     from d_engine import EngineFault
     from d_mrt3_export import generate

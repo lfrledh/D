@@ -272,6 +272,7 @@
   },
   "preparation": [],
   "offered": false,
+  "extensionTrial": true,
   "verification": [
     "D-MODELS-01. Three reference renders on pinned MLX weights. QA and quality review pending."
   ],

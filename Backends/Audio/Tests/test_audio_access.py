@@ -507,5 +507,56 @@ class AudioAccessTests(unittest.TestCase):
         loader.assert_not_called()
 
 
+class ProcessScopeTests(unittest.TestCase):
+    def test_exact_private_workspace_grants_and_no_existing_output(self):
+        import contextlib
+        import d_audio_process as provider
+        from uuid import uuid4
+
+        with tempfile.TemporaryDirectory(dir=TASK_TMP) as tmp:
+            root = Path(tmp).resolve()
+            output = root / "tasks"
+            foreign = root / "private"
+            model = root / "model"
+            for folder in (output, foreign, model):
+                folder.mkdir()
+            source = foreign / "original.wav"
+            source.write_bytes(b"source")
+            for has_input in (False, True):
+                task = output / (RUN_ID + "-" + str(uuid4()))
+                task.mkdir()
+                inputs = {}
+                if has_input:
+                    (task / "input.wav").write_bytes(source.read_bytes())
+                    inputs["sourceAudio"] = [{"audioSource": {"_0": {"url": source.as_uri()}}}]
+                request = dict(id=RUN_ID, model=dict(directory=model.as_uri()),
+                               invocation=dict(outputDirectory=task.as_uri(), inputs=inputs))
+                calls = []
+
+                @provider.with_access
+                def execute(declaration, payload, emit):
+                    calls.append(True)
+                    self.assertEqual(task, Path.cwd())
+                    if has_input:
+                        url = payload["invocation"]["inputs"]["sourceAudio"][0]["audioSource"]["_0"]["url"]
+                        self.assertEqual(provider.local(url), task / "input.wav")
+                    return provider.publish(provider.destination(task.as_uri(), RUN_ID), b"test")
+
+                env = dict(D_AUDIO_TASK_URL=task.as_uri(), D_AUDIO_ACCESS_MANIFEST=str(root / "scope.json"))
+                with mock.patch.dict(os.environ, env), contextlib.chdir(root), mock.patch.object(
+                        access, "acquire_file_access", return_value=contextlib.nullcontext()) as grant:
+                    wav = execute({}, request, None)
+                    self.assertEqual(wav, task / "job/output.wav")
+                    self.assertEqual(set(grant.call_args.kwargs["allowed_paths"]), {model, task})
+                    with self.assertRaises(ValueError):
+                        execute({}, request, None)
+                    request["invocation"]["outputDirectory"] = foreign.as_uri()
+                    with self.assertRaises(ValueError):
+                        execute({}, request, None)
+                    self.assertEqual(wav.read_bytes(), b"test")
+                    self.assertEqual(source.read_bytes(), b"source")
+                    self.assertEqual(calls, [True])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,8 @@ CONTRACTS = {
     "AudioEngine.dengine": (
         "d-audio-engine", "provider/d_audio_backend.py", "vendor",
         ("python/bin/python3", "provider/d_audio_backend.py", "provider/d_audio_access.py",
-         "provider/d_audio_contract.py", "model-manifests/sm-music.json", "provider/d_audio_sa3.py"),
+         "provider/d_audio_contract.py", "model-manifests/sm-music.json", "model-manifests/sm-sfx.json",
+         "model-manifests/medium.json", "provider/d_audio_sa3.py"),
     ),
     "MRT2MusicEngine.dengine": (
         "d-mrt2-music-engine", "provider/d_audio_mrt2_backend.py", "vendor",
@@ -794,8 +795,10 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertEqual(settings["Release"]["ARCHS"], "arm64")
         self.assertNotIn("ARCHS", settings["Debug"])
         self.assertNotIn("INFOPLIST_KEY_NSHumanReadableCopyright", settings["Release"])
+        identity = self.build._identity_settings(REPOSITORY, "preview")
         with patch.object(subprocess, "check_output", return_value="1798156800"):
-            info = self.build._prepared_info(REPOSITORY / "D/Info.plist", "a" * 40, "b" * 40)
+            info = self.build._prepared_info(REPOSITORY / "D/Info.plist", "a" * 40, "b" * 40,
+                                             settings=identity)
         self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.graphics-design")
         self.assertEqual(info["NSHumanReadableCopyright"], "© 2026 D")
         self.assertNotIn("ITSAppUsesNonExemptEncryption", info)
@@ -811,6 +814,37 @@ class CapacityAndCloneTests(unittest.TestCase):
         self.core = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.core)
         self.temporary = tempfile.TemporaryDirectory(); self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
+
+    def test_trial_copy_requires_a_matching_isolated_target(self):
+        from unittest.mock import patch
+        core = self.core
+        names = dict.fromkeys(core.ENGINE_CONTRACTS, {})
+        manifest = {"engines": dict(names, trial={})}
+        validate = core.validate_trial_destination
+        validate({"engines": names}, {})
+        sha = "1234abcd" * 5
+        file = self.root / "Info.plist"
+        info = dict(DBuildConfiguration="Release", DDeliveryChannel="local-preview", DSourceCommit=sha,
+                    DResourceManifestSHA256=hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest())
+        file.write_bytes(plistlib.dumps(info))
+        env = dict(CONFIGURATION="Release", INFOPLIST_FILE=str(file),
+                   SWIFT_ACTIVE_COMPILATION_CONDITIONS="D_EXTENSION_QA",
+                   PRODUCT_BUNDLE_IDENTIFIER="first-test.D.preview.extqav" + sha[:8])
+        with patch.object(core, "trial_processes", return_value={"trial": ()}):
+            validate(manifest, env)
+            for changes in [dict(CONFIGURATION="Debug"), dict(SWIFT_ACTIVE_COMPILATION_CONDITIONS=""),
+                            dict(PRODUCT_BUNDLE_IDENTIFIER="first-test.D"),
+                            dict(PRODUCT_BUNDLE_IDENTIFIER="first-test.D.preview.extqav11111111")]:
+                with self.assertRaises(core.ResourceError):
+                    validate(manifest, {**env, **changes})
+            with self.assertRaises(core.ResourceError):
+                validate(manifest, {})
+            with self.assertRaises(core.ResourceError):
+                validate({"engines": names}, env)
+            for changes in [dict(DResourceManifestSHA256=""), dict(DDeliveryChannel="store")]:
+                file.write_bytes(plistlib.dumps({**info, **changes}))
+                with self.assertRaises(core.ResourceError):
+                    validate(manifest, env)
 
     def test_shared_container_adds_peaks_before_any_write(self):
         from unittest.mock import patch

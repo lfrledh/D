@@ -1,7 +1,7 @@
 """Signed d-engine/1 provider for the pinned CustomVoice recipe."""
 import gc
 import json
-from d_audio_process import local, verify, destination, publish
+from d_audio_process import local, verify, destination, publish, with_access
 from d_audio_contract import float32_wave_payload
 
 REVISION = "85e237c12c027371202489a0ec509ded67b5e4b5"
@@ -48,6 +48,7 @@ def release():
     gc.collect()
 
 
+@with_access
 def run(declaration, payload, emit):
     from d_engine import EngineFault
     call = payload["invocation"]

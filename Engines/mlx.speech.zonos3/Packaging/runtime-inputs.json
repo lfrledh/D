@@ -1,0 +1,11 @@
+{
+  "base": "ACEMusic",
+  "packages": {
+    "ACEMusic": [
+      "numpy",
+      "tokenizers"
+    ]
+  },
+  "sha256": "000fbe7c4c3e7a706c3427d24b6aa70d76b7329457847dcb68d12c41da267cf9",
+  "count": 1247
+}

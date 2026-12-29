@@ -8,6 +8,11 @@ public struct EngineRegistration: Codable, Sendable, Equatable {
     public let version: Int
     public let implementationVersion: String?
     public let developmentOnly: Bool?
+    public let signedTrialProcess: Bool?
+    fileprivate var permitsTrial: Bool {
+        developmentOnly == true && (mode == .native ||
+            (mode == .subprocess && signedTrialProcess == true && converters.isEmpty))
+    }
     public let mode: Mode
     public let tasks: [EngineTask]
     public let converters: [String: Int]
@@ -41,7 +46,7 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
     // Keep unaccepted siblings invisible even if a different model from the
     // same adapter is being exercised. Do not change the signed source data.
     var forExtensionTrial: Self {
-        let allowed = Set(engines.filter { $0.developmentOnly == true && $0.mode == .native }.map(\.id))
+        let allowed = Set(engines.filter { $0.permitsTrial }.map(\.id))
         let trials = models.filter { $0.extensionTrial == true && !$0.offered && $0.commandOnly != true
             && allowed.contains($0.engine.id) && $0.preparation.isEmpty }
         let selected = Set(trials.map(\.engine.id))
@@ -69,6 +74,11 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
                 && (!engine.tasks.isEmpty || !engine.converters.isEmpty)
                 && Set(engine.tasks).count == engine.tasks.count
                 && engine.converters.allSatisfy { EngineDeclaration.identifier($0.key) && $0.value > 0 }, "engine")
+            if let selected = engine.signedTrialProcess {
+                try requireModel(selected && engine.mode == .subprocess && engine.permitsTrial &&
+                    models.contains { $0.engine.id == engine.id && $0.extensionTrial == true },
+                    "invalid signed trial process")
+            }
             implementations[engine.id] = engine
         }
         let versions = implementations.mapValues(\.version)
@@ -86,8 +96,8 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
             let internalEngine = implementations[spec.engine.id]?.developmentOnly == true
             try requireModel(!internalEngine || !spec.offered, "development-only engine cannot be offered")
             try requireModel(spec.extensionTrial == nil || (spec.extensionTrial == true && internalEngine &&
-                implementations[spec.engine.id]?.mode == .native && spec.commandOnly != true &&
-                spec.preparation.isEmpty), "ineligible native engine trial")
+                implementations[spec.engine.id]?.permitsTrial == true && spec.commandOnly != true &&
+                spec.preparation.isEmpty), "ineligible engine trial")
             try requireModel(internalEngine || !spec.preparation.contains {
                 implementations[$0.engine]?.developmentOnly == true
             }, "shipping model depends on a development converter")

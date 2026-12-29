@@ -7,6 +7,54 @@ from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 
+def _path(value):
+    uri = urlsplit(value)
+    raw = unquote(uri.path, errors="strict")
+    path = Path(raw)
+    if (uri.scheme != "file" or uri.netloc or uri.query or uri.fragment or not path.is_absolute()
+            or ".." in path.parts or str(path) != raw.rstrip("/") or path == Path("/")):
+        raise ValueError("invalid grant location")
+    return path
+
+
+def with_access(run):
+    def scoped(declaration, payload, emit):
+        manifest = os.environ.get("D_AUDIO_ACCESS_MANIFEST")
+        if not manifest:
+            # Standalone numerical checks do not have a containing application.
+            import sys
+            if any(p.suffix == ".dengine" for p in Path(sys.executable).parents):
+                raise ValueError("missing access manifest")
+            return run(declaration, payload, emit)
+        from d_audio_access import acquire_file_access
+        roots = {_path(payload["model"]["directory"])}
+        sources = payload["invocation"]["inputs"].get("sourceAudio", [])
+        expected = ["input.wav"] if sources else []
+        if len(sources) > 1:
+            raise ValueError("invalid audio source count")
+        task = _path(os.environ["D_AUDIO_TASK_URL"])
+        requested = _path(payload["invocation"]["outputDirectory"])
+        if (requested not in (task, task.parent) or len(task.name) != 73 or
+                task.name[:37].lower() != str(UUID(payload["id"])) + "-"):
+            raise ValueError("invalid output grant")
+        UUID(task.name[37:])
+        roots.add(task)
+        with acquire_file_access(Path(manifest), run_id=payload["id"], allowed_paths=sorted(roots)):
+            fd = os.open(task, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fchdir(fd)
+                if Path.cwd() != task or os.listdir(fd) != expected:
+                    raise ValueError("changed output grant")
+            finally:
+                os.close(fd)
+            if sources:
+                # This process owns only a decoded job packet, not the frozen request.
+                # The adapter still verifies the original digest and sample geometry.
+                sources[0]["audioSource"]["_0"]["url"] = (task / "input.wav").as_uri()
+            return run(declaration, payload, emit)
+    return scoped
+
+
 def local(value):
     uri = urlsplit(value)
     if uri.scheme != "file" or uri.netloc or uri.query or uri.fragment:
@@ -47,6 +95,11 @@ def destination(url, job):
     output = urlsplit(url)
     here = Path.cwd()
     target = Path(unquote(output.path))
+    if os.environ.get("D_AUDIO_ACCESS_MANIFEST"):
+        task = _path(os.environ["D_AUDIO_TASK_URL"])
+        if here != task or _path(url) not in (task, task.parent) or task.name[:37].lower() != name + "-":
+            raise ValueError("changed audio destination")
+        return task
     if target == here:
         target = target / (name + "-" + str(UUID(bytes=os.urandom(16))))
     if (output.scheme != "file" or output.netloc or output.query or output.fragment or target.name != target.name.lower() or
@@ -60,7 +113,12 @@ def destination(url, job):
 def publish(target, raw):
     # Reject even an empty directory belonging to an earlier request.
     task = target.name
-    os.mkdir(task, mode=0o700)
+    if os.environ.get("D_AUDIO_ACCESS_MANIFEST"):
+        if target != Path.cwd() or target != _path(os.environ["D_AUDIO_TASK_URL"]):
+            raise ValueError("changed publication directory")
+        task = "."
+    else:
+        os.mkdir(task, mode=0o700)
     parent = os.open(task, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.mkdir("job", mode=0o700, dir_fd=parent)

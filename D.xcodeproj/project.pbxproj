@@ -307,6 +307,7 @@
 				"$(SRCROOT)/Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json",
 				"$(SRCROOT)/Packages/UI/Sources/DWorkbench/Models/Resources/release-model-catalog.json",
 				"$(SRCROOT)/Backends/MLX/Sources/DMLXBackend/Resources/",
+				"$(INFOPLIST_FILE)",
 				"$(SRCROOT)/scripts/verify-development-resources.py",
 				"$(SRCROOT)/scripts/prepare-development-resources.py",
 				"$(SRCROOT)/scripts/check-zero-model-weights.py",

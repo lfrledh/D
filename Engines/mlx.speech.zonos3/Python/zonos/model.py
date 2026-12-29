@@ -45,10 +45,9 @@ class Model(nn.Module):
         return sorted(self._voices)
 
     @classmethod
-    def post_load_hook(cls, model, model_path, voice, embedding, codec):
-        root = Path(model_path)
+    def post_load_hook(cls, model, tokenizer, voice, embedding, codec):
         c = model.backbone.config
-        model._tokenizer = TextTokenizer(root, c.text_tokenizer_spec, c.text_vocab)
+        model._tokenizer = TextTokenizer(tokenizer, c.text_tokenizer_spec, c.text_vocab)
         model._voices = {voice: embedding}
         model._codec_config = codec
         return model

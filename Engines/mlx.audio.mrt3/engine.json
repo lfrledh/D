@@ -1,6 +1,7 @@
 {
   "id": "mlx.audio.mrt3",
   "developmentOnly": true,
+  "signedTrialProcess": true,
   "mode": "subprocess",
   "version": 1,
   "tasks": [

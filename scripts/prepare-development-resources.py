@@ -129,14 +129,75 @@ ENGINE_CONTRACTS["ChatPython.dengine"] = {
 }
 
 
+def trial_processes(root):
+    helper = Path(__file__).resolve().with_name("check-engine-catalog.py")
+    _regular_info(helper, "catalog validator")
+    spec = importlib.util.spec_from_file_location("d_build_catalog", helper)
+    if spec is None or spec.loader is None:
+        raise ResourceError("catalog validator missing")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    try:
+        catalog = m.collect(root)["catalog"]
+        return m.trial_processes(root, catalog)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, IndexError) as exc:
+        raise ResourceError(f"invalid signed trial recipe: {exc}") from exc
+
+
+def validate_trial_destination(manifest, env):
+    """Check Xcode settings before copying experimental code into an app."""
+    extra = set(manifest["engines"]) - ENGINE_CONTRACTS.keys()
+    bundle = env.get("PRODUCT_BUNDLE_IDENTIFIER", "")
+    trial = bundle.startswith("first-test.D.preview.extqav")
+    flag = "D_EXTENSION_QA" in env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+    if not extra and not trial and not flag:
+        return
+    if not (trial and flag and env.get("CONFIGURATION") == "Release"):
+        raise ResourceError("trial configuration does not match destination")
+    path = Path(env.get("INFOPLIST_FILE", ""))
+    if not path.is_absolute() or path.resolve() != path or not path.is_file():
+        raise ResourceError("missing trial build identity")
+    data = plistlib.loads(path.read_bytes())
+    sha = data.get("DSourceCommit", "")
+    if (data.get("DDeliveryChannel") != "local-preview" or data.get("DBuildConfiguration") != "Release"
+            or not re.fullmatch(r"[0-9a-f]{40}", sha)
+            or bundle != "first-test.D.preview.extqav" + sha[:8]
+            or extra != set(trial_processes(Path(__file__).resolve().parents[1]))
+            or data.get("DResourceManifestSHA256") != hashlib.sha256(
+                json.dumps(manifest, sort_keys=True).encode()).hexdigest()):
+        raise ResourceError("trial package or identity mismatch")
+
+
+def contracts_for(names):
+    extra = set(names) - ENGINE_CONTRACTS.keys()
+    if not extra:
+        return ENGINE_CONTRACTS
+    root = Path(__file__).resolve().parents[1]
+    result = dict(ENGINE_CONTRACTS)
+    for name, (_, recipe, model_id) in trial_processes(root).items():
+        if name.casefold() in {s.casefold() for s in result}:
+            raise ResourceError("duplicate engine package")
+        if name not in extra:
+            continue
+        required = ("python/bin/python3", recipe["script"], "model.json",
+                    "provider/d_audio_access.py", *recipe["dependencies"])
+        if len(required) != len({p.casefold() for p in required}):
+            raise ResourceError("duplicate signed dependency")
+        result[name] = dict(kind=recipe["kind"], providerScript=recipe["script"],
+            vendorDirectory="provider", required=required,
+            modelSHA=_hash_regular(root / "Models" / model_id / "model.json", "trial model")[0])
+    return result
+
+
 def engine_names(value: dict[str, Any]) -> tuple[str, ...]:
     """Four existing engines remain mandatory; the new deployment is explicit."""
     names = set(value)
     missing = set(ENGINE_NAMES) - names
-    unknown = names - set(ENGINE_NAMES + OPTIONAL_ENGINE_NAMES)
+    optional = OPTIONAL_ENGINE_NAMES + tuple(sorted(contracts_for(names).keys() - ENGINE_CONTRACTS.keys()))
+    unknown = names - set(ENGINE_NAMES + optional)
     if missing or unknown:
         raise ResourceError(f"engine fields differ; missing={sorted(missing)}, unknown={sorted(unknown)}")
-    return ENGINE_NAMES + tuple(name for name in OPTIONAL_ENGINE_NAMES if name in names)
+    return ENGINE_NAMES + tuple(name for name in optional if name in names)
 
 
 MAXIMUM_ENGINE_MANIFEST_BYTES = 4 * 1024 * 1024
@@ -386,7 +447,8 @@ def _strict_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
 
 
 def inspect_engine(root: Path, name: str) -> dict[str, Any]:
-    if name not in ENGINE_CONTRACTS:
+    contracts = contracts_for([name])
+    if name not in contracts:
         raise ResourceError(f"unknown engine name: {name}")
     root = _absolute_directory(str(root), f"engine {name}")
     maximum_files = 40_000 if name == "ACEMusicEngine.dengine" else (20_000 if name == "VideoEngine.dengine" else MAXIMUM_FILES_PER_ENGINE)
@@ -401,11 +463,11 @@ def inspect_engine(root: Path, name: str) -> dict[str, Any]:
     else:
         exact = {
             "schemaVersion": 1,
-            "kind": ENGINE_CONTRACTS[name]["kind"],
+            "kind": contracts[name]["kind"],
             "pythonABI": "3.12",
             "pythonExecutable": "python/bin/python3",
-            "providerScript": ENGINE_CONTRACTS[name]["providerScript"],
-            "vendorDirectory": ENGINE_CONTRACTS[name]["vendorDirectory"],
+            "providerScript": contracts[name]["providerScript"],
+            "vendorDirectory": contracts[name]["vendorDirectory"],
             "modelManifestsDirectory": "model-manifests",
         }
     _strict_keys(manifest, set(exact) | {"files"}, f"{name} engine manifest")
@@ -444,12 +506,14 @@ def inspect_engine(root: Path, name: str) -> dict[str, Any]:
             raise ResourceError(f"{name} engine declarations exceed the aggregate size limit")
         aggregate += size
         declared[path] = entry
-    for required in ENGINE_CONTRACTS[name]["required"]:
+    for required in contracts[name]["required"]:
         if required not in declared:
             raise ResourceError(f"{name} engine manifest lacks required file: {required}")
 
+    if "modelSHA" in contracts[name] and declared["model.json"]["sha256"] != contracts[name]["modelSHA"]:
+        raise ResourceError("invalid embedded trial declaration")
     inventory = _walk_engine(root, maximum_files, manifest_limit)
-    vendor_directory = ENGINE_CONTRACTS[name]["vendorDirectory"]
+    vendor_directory = contracts[name]["vendorDirectory"]
     if vendor_directory not in inventory["directories"]:
         raise ResourceError(f"{name} engine vendorDirectory is not a real directory: {vendor_directory}")
     actual_files = [item for item in inventory["files"] if item["path"] != "engine.json"]

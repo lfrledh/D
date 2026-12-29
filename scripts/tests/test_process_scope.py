@@ -65,6 +65,22 @@ class ProcessScopeTests(unittest.TestCase):
                 plist.write_bytes(plistlib.dumps(info))
                 with self.assertRaisesRegex(ValueError, "OneFactory"):
                     verify(root)
+                for channel in ["local-preview", "store"]:
+                    options = {}
+                    if channel == "store":
+                        options["store_commit"] = info["DSourceCommit"]
+                        with self.assertRaisesRegex(ValueError, "store package"):
+                            verify(root, **options)
+                        info = dict(CFBundleExecutable=info["CFBundleExecutable"], CFBundleIdentifier="example.Studio")
+                    plist.write_bytes(plistlib.dumps(info))
+                    binary.write_text(programs)
+                    verify(root, **options)
+                    binary.write_text(programs.replace("d.image.layer", ""))
+                    with self.assertRaisesRegex(ValueError, "missing extension operations"):
+                        verify(root, **options)
+                    binary.write_text(programs + " OneFactory")
+                    with self.assertRaisesRegex(ValueError, "OneFactory"):
+                        verify(root, **options)
             finally:
                 verify.__globals__["ROOT"] = old
 
@@ -85,7 +101,7 @@ class ProcessScopeTests(unittest.TestCase):
                 (contents / "Info.plist").write_bytes(plistlib.dumps(
                     dict(DBuildConfiguration="Release", CFBundleExecutable="App", DSourceCommit="probe")))
                 (contents / "MacOS").mkdir()
-                (contents / "MacOS/App").write_bytes(b"unrelated")
+                (contents / "MacOS/App").write_text(" ".join(sorted(SCOPE["EXTENSION_PROGRAMS"])))
                 index = dict(models=[], engines=[dict(id="probe", developmentOnly=True)])
                 for name in ("engine-catalog.json", "declared-engine-index.json"):
                     (resources / name).write_text(json.dumps(index))

@@ -5,13 +5,12 @@ from __future__ import annotations
 import bisect
 import hashlib
 import math
-from pathlib import Path
 
 import mlx.core as mx
 
 
 class TextTokenizer:
-    def __init__(self, root, spec, text_vocab):
+    def __init__(self, raw, spec, text_vocab):
         from tokenizers import Tokenizer
 
         if (spec["kind"], spec["offset"], spec["bos"], spec["eos"]) != (
@@ -23,7 +22,6 @@ class TextTokenizer:
             raise ValueError("unsupported SuperBPE ID convention")
         if text_vocab != spec["vocab_size"] + 4:
             raise ValueError("SuperBPE vocabulary mismatch")
-        raw = (Path(root) / spec["path"]).read_bytes()
         if hashlib.sha256(raw).hexdigest() != spec["sha256"]:
             raise ValueError("SuperBPE SHA mismatch")
         self.tokenizer = Tokenizer.from_str(raw.decode())

@@ -1599,7 +1599,37 @@ def _validate_shared_providers(root: Path, manifest: dict, contracts: dict) -> N
                 raise BuildError(f"prepared shared provider missing or stale in {name}: {rel}")
 
 
-def _validate_providers(root: Path, manifest: dict, *, release: bool = False) -> None:
+def _check_trial_providers(root, manifest, private, qa):
+    selected = set()
+    for name, (key, recipe, model_id) in private.items():
+        if (name in manifest["engines"]) != qa:
+            raise BuildError("trial package does not match channel: " + name)
+        if not qa:
+            continue
+        records = manifest["engines"][name]["files"]
+        actual = {r["path"]: r["sha256"] for r in records
+                  if r["path"].startswith("provider/") or r["path"] == "model.json"}
+        expected = {"model.json": _sha256(root / "Models" / model_id / "model.json")}
+        for rel in [recipe["script"], *recipe["dependencies"], "provider/d_audio_access.py"]:
+            suffix = rel.removeprefix("provider/")
+            candidates = [root / "Backends/Audio/Python" / suffix]
+            candidates.extend((root / "Engines").glob("*/Python/" + suffix))
+            sources = [p for p in candidates if os.path.lexists(p)]
+            if len(sources) != 1 or rel in expected:
+                raise BuildError("missing or ambiguous process dependency: " + rel)
+            src, = sources
+            _reject_symlink_ancestors(src.parent, rel)
+            _regular(src, rel)
+            if rel == recipe["script"] and src != root / "Engines" / key / "Python" / suffix:
+                raise BuildError("foreign process entry point")
+            expected[rel] = _sha256(src)
+        if actual != expected:
+            raise BuildError("unexpected, missing or stale trial provider: " + name)
+        selected.add(key)
+    return selected
+
+
+def _validate_providers(root: Path, manifest: dict, *, release: bool = False, selected=frozenset()) -> None:
     """An older resource set can still be internally consistent but speak a different protocol."""
     packages = [{row["path"]: row["sha256"] for row in engine["files"] if row["path"].startswith("provider/")}
                 for engine in manifest["engines"].values()]
@@ -1609,14 +1639,16 @@ def _validate_providers(root: Path, manifest: dict, *, release: bool = False) ->
         engine = json.loads(descriptor.read_bytes())
         if engine["mode"] != "subprocess":
             continue
-        scripts = sorted((descriptor.parent / "Python").glob("*.py"))
+        provider = descriptor.parent / "Python"
+        private = engine.get("developmentOnly") is True
+        scripts = sorted(provider.rglob("*.py") if private else provider.glob("*.py"))
         if not scripts:
             raise BuildError(f"missing provider source for {descriptor.parent.name}")
         expected = {}
         for script in scripts:
             _regular(script, "provider source")
-            expected["provider/" + script.name] = _sha256(script)
-        if release and engine.get("developmentOnly") is True:
+            expected["provider/" + script.relative_to(provider).as_posix()] = _sha256(script)
+        if private and descriptor.parent.name not in selected and (release or engine.get("signedTrialProcess")):
             excluded.update(expected)
             continue
         required.update(expected)
@@ -1973,8 +2005,15 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         original = manifest = core.validate_prepared(resources, inspect_macho=scan)
     except core.ResourceError as exc:
         raise BuildError(str(exc)) from exc
-    _validate_providers(root, manifest, release=release)
-    _validate_shared_providers(root, manifest, core.ENGINE_CONTRACTS)
+    qa = (release and channel == "preview" and
+          cfg["bundleID"] == "first-test.D.preview.extqav" + identity["production"][:8])
+    if cfg["bundleID"].startswith("first-test.D.preview.extqav") and not qa:
+        raise BuildError("invalid isolated QA identity")
+    private = core.trial_processes(root)
+    selected = _check_trial_providers(root, manifest, private, qa)
+    _validate_providers(root, manifest, release=release, selected=selected)
+    stable = {k: v for k, v in manifest["engines"].items() if k not in private}
+    _validate_shared_providers(root, {"engines": stable}, core.ENGINE_CONTRACTS)
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
     info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"],
@@ -2112,8 +2151,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
             if _check_candidate_payload(core, staged_app, release, product) != native:
                 raise BuildError("copied Release Mach-O inventory differs")
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged_app)], check=True)
-            if release and channel == "preview" and cfg["bundleID"].startswith("first-test.D.preview.extqav"):
-                # Compare both immutable source indexes before publishing this isolated QA package.
+            if release:
+                # Check every staged Release against both source indexes before publication.
                 for catalog_path in ("Backends/MLX/Sources/DMLXBackend/Resources/engine-catalog.json",
                                      "Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json"):
                     source_index = root / catalog_path
@@ -2121,7 +2160,8 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
                     if len(indexes) != 1 or _sha256(indexes[0]) != _sha256(source_index):
                         raise BuildError("extension catalog differs from source")
                 subprocess.run([sys.executable, "-B", str(root / "scripts/check-release-scope.py"),
-                                str(staged_app)], cwd=root, check=True)
+                                str(staged_app), *(["--store-commit", cfg["productionCommit"]]
+                                                   if channel == "store" else [])], cwd=root, check=True)
             if ((staged_app / "Contents/Info.plist").read_bytes() != built_info
                     or (built / "Contents/Info.plist").read_bytes() != built_info
                     or _sha256(_candidate_executable(staged_app, product)) != executable_digest):

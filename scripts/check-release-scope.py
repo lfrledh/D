@@ -17,10 +17,17 @@ EXTENSION_PROGRAMS = {
 }
 
 
-def verify(bundle):
+def verify(bundle, *, store_commit=None):
     contents = bundle / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
-    if info.get("DBuildConfiguration") != "Release":
+    if store_commit is not None:
+        preview = {"DDeliveryChannel", "DSourceCommit", "DDeliveryCommit", "DProductInputSHA256",
+                   "DResourceManifestSHA256", "DBuildConfiguration"}
+        if (preview.intersection(info) or not re.fullmatch("[0-9a-f]{40}", store_commit)
+                or not info.get("CFBundleIdentifier")
+                or info["CFBundleIdentifier"].startswith("first-test.D.preview.")):
+            raise ValueError("store package contains preview identity or lacks provenance")
+    elif info.get("DBuildConfiguration") != "Release" or info.get("DDeliveryChannel") == "store":
         raise ValueError("expected ordinary Release")
     resources = contents / "Resources"
     native, = resources.rglob("engine-catalog.json")
@@ -33,28 +40,48 @@ def verify(bundle):
     frozen, = resources.rglob("release-model-catalog.json")
     if {m["id"] for m in json.loads(frozen.read_bytes())["entries"]} & models:
         raise ValueError("experimental entry in frozen release catalog")
-    # Only a separate 1.1 test package may expose the creative programs.
-    # A normal 1.0 build retains the previous deny-list, including the new layer node.
+    # This is the 1.1 line. Built-in creative operations are present on every
+    # channel. Only explicitly selected engines may enter the isolated preview.
+    # See CreativeRegistrationTests for the actual registry, not just its strings.
     trial = (info.get("DDeliveryChannel") == "local-preview" and
              re.fullmatch(r"first-test\.D\.preview\.extqav[0-9a-f]{8}", info.get("CFBundleIdentifier", "")))
     if trial and not info["CFBundleIdentifier"].endswith(info["DSourceCommit"][:8]):
         raise ValueError("extension preview identity does not match source")
     selected = set()
+    engines = {e["id"]: e for e in index["engines"]}
+    if len(engines) != len(index["engines"]):
+        raise ValueError("duplicate engine")
+    signed = set()
+    for key, e in engines.items():
+        if "signedTrialProcess" not in e:
+            continue
+        if (e["signedTrialProcess"] is not True or e.get("developmentOnly") is not True
+                or e.get("mode") != "subprocess" or e.get("converters") != {}):
+            raise ValueError("invalid trial process")
+        signed.add(key)
+    approved = set()
     for model in index["models"]:
         if "extensionTrial" not in model:
             continue
         engine = model["engine"]["id"]
         if (engine not in excluded or model["extensionTrial"] is not True or model.get("offered") is not False
                 or model.get("commandOnly") or model.get("preparation") != []
-                or not any(e["id"] == engine and e.get("mode") == "native" for e in index["engines"])):
-            raise ValueError("ineligible native trial declaration")
+                or (engines[engine].get("mode") != "native" and engine not in signed)):
+            raise ValueError("ineligible trial declaration")
+        if engine in signed and engine in approved:
+            raise ValueError("ambiguous trial process")
+        approved.add(engine)
         if trial:
             selected.add(engine)
     if trial and not selected:
         raise ValueError("no selected extension engine")
     required, compiled = set(), set()
-    forbidden = set() if trial else set(EXTENSION_PROGRAMS)
+    forbidden = set()
     found = set()
+    if signed - approved:
+        raise ValueError("trial process without eligible model")
+    claimed = set()
+    installed = list(contents.rglob("*.dengine"))
     for engine in excluded:
         sources = ROOT / "Engines" / engine / "Sources"
         deployment, = sources.glob("*Deployment.swift")
@@ -70,9 +97,28 @@ def verify(bundle):
             if recipe.is_symlink() or directories != {name + ".dengine"} or json.loads(
                     recipe.read_bytes()).get("factory") != name:
                 raise ValueError("invalid experimental process package")
+        if engine in signed:
+            if (not recipe.is_file() or recipe.is_symlink() or name.casefold() in claimed
+                    or f'BackendDescriptor(id: "{engine}",' not in source):
+                raise ValueError("invalid signed trial factory")
+            claimed.add(name.casefold())
         for directory in directories:
-            if any(resources.rglob(directory)):
-                raise ValueError("unexpected runtime " + directory)
+            matches = [p for p in installed if p.name.casefold() == directory.casefold()]
+            if engine not in selected or engine not in signed:
+                if matches:
+                    raise ValueError("unexpected runtime " + directory)
+                continue
+            expected = resources / "Engines" / directory
+            if (matches != [expected] or not expected.is_dir()
+                    or any(p.is_symlink() for p in (resources, expected.parent, expected))):
+                raise ValueError("missing, moved or duplicated trial runtime " + directory)
+            spec = json.loads(recipe.read_bytes())
+            for rel in ["python/bin/python3", "model.json", "provider/d_audio_access.py",
+                        spec["script"], *spec["dependencies"]]:
+                path = expected / rel
+                if (not path.is_file() or path.resolve() != expected.resolve() / rel
+                        or not path.resolve().is_relative_to(expected.resolve())):
+                    raise ValueError("missing or linked trial dependency " + rel)
     binaries = [contents / "MacOS" / info["CFBundleExecutable"]]
     for framework in (contents / "Frameworks").glob("*.framework"):
         binary = framework / framework.stem
@@ -87,13 +133,16 @@ def verify(bundle):
             raise ValueError(f"{path.name}: development operation or type in binary: {hits}")
     if compiled != required:
         raise ValueError(f"missing selected trial factories: {sorted(required - compiled)}")
-    if trial and found != EXTENSION_PROGRAMS:
+    if found != EXTENSION_PROGRAMS:
         raise ValueError(f"missing extension operations: {sorted(EXTENSION_PROGRAMS - found)}")
-    print("Release scope", info["DSourceCommit"], len(binaries), "binaries checked",
+    print("Release scope", store_commit or info["DSourceCommit"], len(binaries), "binaries checked",
           len(found), "extension operations, trial engines", sorted(selected), "excluded engines", sorted(excluded - selected))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: check-release-scope.py /path/to/D.app")
-    verify(Path(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("--store-commit")
+    args = parser.parse_args()
+    verify(args.bundle, store_commit=args.store_commit)

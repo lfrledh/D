@@ -1535,7 +1535,7 @@ D_USES_NON_EXEMPT_ENCRYPTION =
             with self.subTest(change=change), self.assertRaises(self.build.BuildError):
                 self.build._verify_built_info({**actual, **change}, expected, cfg)
 
-    def exercise_archive(self, *, corrupt_copy=False):
+    def exercise_archive(self, *, corrupt_copy=False, corrupt_catalog=False):
         """Drive the actual prepared coordinator, with synthetic resource, Xcode and signing boundaries."""
         run = self.root / "run"
         archive = self.root / "test.xcarchive"
@@ -1555,6 +1555,7 @@ D_USES_NON_EXEMPT_ENCRYPTION =
         core.ReleaseArchitectures.return_value.universal = []
         core.ReleaseArchitectures.return_value.arm64 = {Path("Contents/MacOS/Studio One")}
         core.ENGINE_CONTRACTS = {"fixture": {"required": []}}
+        core.trial_processes.return_value = {}
         core.validate_prepared.return_value = {"engines": {"fixture": {"files": []}}}
         core.inspect_engine.return_value = {"files": []}
         core.check_zero_weights.return_value = {}
@@ -1578,12 +1579,20 @@ D_USES_NON_EXEMPT_ENCRYPTION =
             info.update(CFBundleIdentifier=cfg["bundleID"], CFBundleExecutable="Studio One")
             contents = archive / "Products/Applications" / output.name / "Contents"
             (contents / "Resources/Engines/fixture").mkdir(parents=True)
+            for path in ("Backends/MLX/Sources/DMLXBackend/Resources/engine-catalog.json",
+                         "Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json"):
+                index = self.source / path
+                index.parent.mkdir(exist_ok=True, parents=True)
+                index.write_text(json.dumps({"test": index.name}))
+                shutil.copyfile(index, contents / "Resources" / index.name)
             (contents / "MacOS").mkdir()
             (contents / "MacOS/Studio One").write_bytes(b"fixture")
             (contents / "Info.plist").write_bytes(plistlib.dumps(info))
 
         def copy_app(module, built, target, *args):
             shutil.copytree(built, target)
+            if corrupt_catalog:
+                (target / "Contents/Resources/declared-engine-index.json").write_text("{}")
             if corrupt_copy:
                 (target / "Contents/MacOS/Studio One").write_bytes(b"different")
             return {}
@@ -1608,6 +1617,11 @@ D_USES_NON_EXEMPT_ENCRYPTION =
         self.assertRegex(report["bundleVersion"], r"^\d{4}\.\d{4}\.\d{4}$")
         info = plistlib.loads((Path(report["finalApp"]) / "Contents/Info.plist").read_bytes())
         self.assertFalse(set(self.build.PREVIEW_MARKERS).intersection(info))
+
+    def test_catalog_mismatch_never_publishes(self):
+        with self.assertRaisesRegex(self.build.BuildError, "extension catalog differs"):
+            self.exercise_archive(corrupt_catalog=True)
+        self.assertFalse((self.root / "Studio One.app").exists())
 
     def test_copy_mismatch_leaves_failed_receipt_and_archive_without_publication(self):
         with self.assertRaisesRegex(self.build.BuildError, "copied candidate identity"):

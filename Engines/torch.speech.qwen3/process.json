@@ -5,7 +5,8 @@
   "dependencies": [
     "provider/speech_core.py",
     "provider/d_audio_contract.py",
-    "provider/d_audio_process.py"
+    "provider/d_audio_process.py",
+    "provider/d_audio_access.py"
   ],
   "workspaceBytes": 4294967296,
   "configuration": {

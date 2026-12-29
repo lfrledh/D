@@ -24,7 +24,8 @@ def main() -> int:
         spec.loader.exec_module(core)
         prepared = core._absolute_directory(args.prepared, "prepared resource set")
         release = os.environ.get("CONFIGURATION") == "Release"
-        core.validate_prepared(prepared, inspect_macho=core.ReleaseArchitectures() if release else None)
+        manifest = core.validate_prepared(prepared, inspect_macho=core.ReleaseArchitectures() if release else None)
+        core.validate_trial_destination(manifest, os.environ)
         if not core._safe_report(sys.stdout, {"status": "verified", "runtimeVerification": "not-run"}):
             return 2
         return 0

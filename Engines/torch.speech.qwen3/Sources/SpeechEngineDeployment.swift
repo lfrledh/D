@@ -11,7 +11,7 @@ extension SpeechEngine: EngineFactory {
     public static var engineID: String { descriptor.id }
     private static let layout = EnginePackageLayout(
         directory: "SpeechEngine.dengine", kind: "speech", script: "provider/speech.py",
-        model: "model.json", vendor: "provider", dependencies: ["provider/speech_core.py", "provider/d_audio_contract.py", "provider/d_audio_process.py"])
+        model: "model.json", vendor: "provider", dependencies: ["provider/speech_core.py", "provider/d_audio_contract.py", "provider/d_audio_process.py", "provider/d_audio_access.py"])
     public static var package: EnginePackageLayout? { layout }
 
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {

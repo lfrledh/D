@@ -44,6 +44,7 @@
       "developmentOnly": true,
       "id": "mlx.audio.mrt3",
       "mode": "subprocess",
+      "signedTrialProcess": true,
       "tasks": [
         "music.generate"
       ],
@@ -91,6 +92,7 @@
       "developmentOnly": true,
       "id": "mlx.speech.zonos3",
       "mode": "subprocess",
+      "signedTrialProcess": true,
       "tasks": [
         "speech.generate"
       ],
@@ -2620,6 +2622,7 @@
         "id": "mlx.audio.mrt3",
         "minVersion": 1
       },
+      "extensionTrial": true,
       "files": [
         {
           "digestAlgorithm": "sha256",
@@ -7310,6 +7313,7 @@
         "id": "mlx.speech.zonos3",
         "minVersion": 1
       },
+      "extensionTrial": true,
       "files": [
         {
           "path": "codec/config.json",

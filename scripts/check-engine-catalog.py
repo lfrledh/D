@@ -164,7 +164,8 @@ extension {name}: EngineFactory {{
 }}
 '''
     if engine.get("developmentOnly"):
-        code = "#if DEBUG\n" + code + "#endif\n"
+        condition = "DEBUG || D_EXTENSION_QA" if engine.get("signedTrialProcess") is True else "DEBUG"
+        code = "#if " + condition + "\n" + code + "#endif\n"
     return name, PROCESS_HEADER + code
 
 
@@ -196,6 +197,34 @@ def bind_processes(root, catalog, generate=False):
         target.write_text(code)
 
 
+def trial_processes(root, catalog):
+    """Return only audited, source-built subprocesses. Never read recipes from installations."""
+    signed = {}
+    for engine in catalog["engines"]:
+        if "signedTrialProcess" not in engine:
+            continue
+        key = engine["id"]
+        if (engine["signedTrialProcess"] is not True or engine.get("developmentOnly") is not True or
+                engine.get("mode") != "subprocess" or engine.get("converters") != {}):
+            raise ValueError("invalid trial process")
+        models = [m for m in catalog["models"] if m["engine"]["id"] == key
+                  and m.get("extensionTrial") is True]
+        if (len(models) != 1 or models[0].get("offered") is not False or
+                models[0].get("commandOnly") or models[0].get("preparation") != []):
+            raise ValueError("invalid trial process declaration")
+        package = root / "Engines" / key
+        recipe = read(package / "process.json")
+        factory, source = process_binding(engine, recipe, catalog["models"])
+        target = package / "Sources" / (factory + "Deployment.swift")
+        if target.resolve() != target or target.read_text() != source:
+            raise ValueError("missing or stale trial registration")
+        name = factory + ".dengine"
+        if name.casefold() in {n.casefold() for n in signed}:
+            raise ValueError("duplicate trial factory")
+        signed[name] = (key, recipe, models[0]["id"])
+    return signed
+
+
 def factory_source(root, catalog):
     """A direct reference per compiled entry point. No dynamic lookup in the app."""
     names, modules = [], []
@@ -216,14 +245,15 @@ def factory_source(root, catalog):
         names.extend(found)
     shipping, experiments, trials = [], [], []
     selected = set()
+    private = {key for key, _, _ in trial_processes(root, catalog).values()}
     for model in catalog.get("models", []):
         if "extensionTrial" not in model:
             continue
         engine = next((e for e in catalog["engines"] if e["id"] == model["engine"]["id"]), None)
-        if (not engine or engine.get("developmentOnly") is not True or engine.get("mode") != "native"
+        if (not engine or engine.get("developmentOnly") is not True or (engine.get("mode") != "native" and engine["id"] not in private)
                 or model.get("extensionTrial") is not True or model.get("offered") is not False
                 or model.get("commandOnly") or model.get("preparation") != []):
-            raise ValueError("invalid native trial registration")
+            raise ValueError("invalid trial registration")
         selected.add(engine["id"])
     for engine, module, name in zip(catalog["engines"], modules, names):
         if engine["id"] in selected:

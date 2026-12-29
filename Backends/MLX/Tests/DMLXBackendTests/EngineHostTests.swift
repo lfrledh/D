@@ -1,9 +1,36 @@
+import Darwin
 import DInference
 import Foundation
 import Testing
 @testable import DMLXBackend
 
 @Suite(.serialized) struct EngineHostTests {
+    @Test func inputRetirementRequiresOwnedFileAndDirectory() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: folder) }
+        // Simulate the already opened private task directory used at cleanup.
+        let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        try #require(fd >= 0)
+        defer { Darwin.close(fd) }
+        func identity() throws -> AudioFileSystem.Identity {
+            var info = stat()
+            try #require(Darwin.fstatat(fd, "input.wav", &info, AT_SYMLINK_NOFOLLOW) == 0)
+            return AudioFileSystem.Identity(info)
+        }
+        let input = folder.appendingPathComponent("input.wav")
+        try Data([1]).write(to: input)
+        let original = try identity()
+        try Data([2,3]).write(to: input, options: .atomic)
+        #expect(!SignedAudioProcess.removeInput(original, in: fd))
+        #expect(try Data(contentsOf: input) == Data([2,3]))
+        let new = try identity()
+        #expect(!SignedAudioProcess.removeInput(new, in: -1))
+        #expect(SignedAudioProcess.removeInput(new, in: fd))
+        #expect(!fm.fileExists(atPath: input.path))
+    }
+
     @Test func isolatedFileProtocol() async throws {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -97,6 +97,8 @@ def _verify_existing(
 def embed(prepared: Path, destination: Path, destination_exists: bool, core: ModuleType) -> tuple[str, list[str]]:
     try:
         manifest = core.validate_prepared(prepared)
+        if set(manifest["engines"]) - core.ENGINE_CONTRACTS.keys():
+            raise core.ResourceError("trial engines require the isolated Xcode build")
     except core.ResourceError as error:
         raise EmbedError(f"prepared resource validation failed: {error}") from error
     if core._overlaps(prepared, destination):
