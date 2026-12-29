@@ -177,7 +177,7 @@ struct WorkbenchFacadeTests {
         facade.workbenchEntry = .quick
         #expect(!facade.applyFinderPresentation(b))
         #expect(facade.workbenchEntry == .quick)
-        await facade.closeProject()
+        _ = await facade.requestClose()
         #expect(!facade.ownsFinderPresentation(b))
     }
 

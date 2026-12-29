@@ -267,8 +267,8 @@ import UniformTypeIdentifiers
                 #expect(window.dragEvents.last === event)
             }
             #expect(window.dragEvents.count == 4)
-        } catch { await project.closeProject(); throw error }
-        await project.closeProject()
+        } catch { _ = await project.requestClose(); throw error }
+        _ = await project.requestClose()
     }
 
     @Test func floatingChromeOwnershipIsWindowLocalAndRestoresOnlyOwnedProperties() {

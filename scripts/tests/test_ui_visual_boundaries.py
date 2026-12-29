@@ -16,6 +16,7 @@ ROLE_PATHS = (
     VIEWS / "Workflow/WorkflowCanvasView+Panels.swift",
     VIEWS / "Workflow/WorkflowCanvasView+RunAndViewport.swift",
     VIEWS / "Workflow/WorkflowCanvasPresentation.swift",
+    VIEWS.parent / "Localization/WorkflowCanvasLabels.swift",
     VIEWS / "Workflow/WorkflowWorkspaceRunPlan.swift",
     VIEWS / "Workflow/WorkflowDockPresentation.swift",
 )

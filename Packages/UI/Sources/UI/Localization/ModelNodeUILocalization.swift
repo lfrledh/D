@@ -70,6 +70,13 @@ import Foundation
                         detail: isExternalVideo && input ? "" : t(original?.detail ?? ""))
                 }
                 let parameters = definition.fields.map { field -> ModelNodeParameter in
+                    if DeclaredFieldRules.editsMelody(field.id, operation: definition.id) {
+                        return .init(id: field.id,
+                            title: WorkflowCanvasPresentation.fieldTitle(operationID: definition.id, field: field, language: language),
+                            defaultValue: workflowText(language, "melody.default"),
+                            acceptedValues: workflowText(language, "melody.values"),
+                            detail: workflowText(language, "melody.tie"), isAdjustable: true)
+                    }
                     let original = operation.parameters.first { $0.id == field.id }
                     return .init(id: field.id, title: WorkflowCanvasPresentation.fieldTitle(operationID: definition.id, field: field, language: language),
                         defaultValue: original.map { t($0.defaultValue) } ?? String(describing: field.defaultValue),

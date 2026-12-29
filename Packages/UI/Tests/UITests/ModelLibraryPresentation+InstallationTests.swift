@@ -575,7 +575,7 @@ extension ModelLibraryPresentationTests {
         #expect(model.snapshot?.downloads == downloads)
         #expect(controller.graphs == graph && controller.canUndo == undo)
         #expect((await engine.submissions) == 0)
-        await owner.closeProject(); try await library.shutdown()
+        _ = await owner.requestClose(); try await library.shutdown()
     }
 
     @Test func explicitManagerDestinationsDoNotInheritLastPageOrSelectionTarget() async throws {

@@ -222,7 +222,7 @@ struct MetadataHostProbe: NSViewRepresentable {
         controller.setDataConfiguration(nodeID: node.id, value: .init(value: .text("用户原文 {seed} 🙂")))
         return try #require(controller.graph)
     }
-    func close() async throws { await owner.closeProject();settings.removePersistentDomain(forName:suite);try FileManager.default.removeItem(at:root) }
+    func close() async throws { _ = await owner.requestClose();settings.removePersistentDomain(forName:suite);try FileManager.default.removeItem(at:root) }
     func target(_ reference:WorkflowAssetReference)->WorkflowViewerTarget { .init(title:"Same human title",subtitle:"isolated",value:.asset(reference)) }
     func viewer(_ target:WorkflowViewerTarget)->WorkflowViewerSession { .init(owner:owner,store:store,projectID:manifest.id,instanceID:manifest.effectiveInstanceID,target:target) }
 }
@@ -342,7 +342,7 @@ extension WorkflowWorkspacePresentationTests {
         c.setParameter(nodeID: node.id, key: "promptText", value: .text("Tiny fixture, must never infer"))
         try await c.saveExplicitEdits()
         let graphID = try #require(c.graph?.id)
-        await f.owner.closeProject(); await f.owner.openProject(at: f.store.rootURL); await f.owner.openWorkflow()
+        _ = await f.owner.requestClose(); await f.owner.openProject(at: f.store.rootURL); await f.owner.openWorkflow()
         let reopened = try #require(f.owner.workflow)
         let stored = try #require(reopened.graphs.first { $0.id == graphID }?.nodes.first { $0.id == node.id })
         #expect(stored.parameters["modelID"] == .text(identity))

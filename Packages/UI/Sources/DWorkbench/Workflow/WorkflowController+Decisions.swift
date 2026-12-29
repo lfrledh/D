@@ -215,9 +215,6 @@ extension WorkflowController {
             } else { setProgress(.init("resultSaved")) }
         } catch { reportIssue(DIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
-    public func callRecords(runID: UUID) -> [WorkflowPlanCallRecord] {
-        runs.first { $0.id == runID }?.planCheckpoint?.records ?? []
-    }
     private func waitingSnapshotIsCurrent(_ run: WorkflowRun) -> Bool {
         if batchStages.contains(where: { $0.attempts.contains(where: { $0.runID == run.id }) }) {
             return (try? WorkflowArchiveInspection.validateRun(run, tools: tools, registry: registry)) != nil && (try? WorkflowBatchValidation.validateParents(runs, registry: registry)) != nil

@@ -166,7 +166,7 @@ extension WorkflowWorkspacePresentationTests {
         defer { window.close() }
         if registeredOwner {
             WorkbenchChildPanels.registerOwner(window)
-            await f.owner.closeProject()
+            _ = await f.owner.requestClose()
             #expect(!f.owner.canEditLibraryMetadata && f.owner.currentStore == nil)
         } else {
             #expect(!WorkbenchChildPanels.isOwner(window) && f.owner.canEditLibraryMetadata)
@@ -512,7 +512,7 @@ extension WorkflowWorkspacePresentationTests {
         let deduplicated = WorkflowLibraryValue.entries(f.controller, language: nil, excludingSaved: references, indexedSaved: try await f.store.libraryMetadataSnapshots())
         let expected = all.filter { entry in
             guard let runtime = entry.runtimeValue, runtime.reference != nil else { return true }
-            return f.controller.callRecords(runID: runtime.call.address.runID).first { $0.id == runtime.call.stepID && $0.address == runtime.call.address }?.step.status == .waiting
+            return (f.controller.runs.first { $0.id == runtime.call.address.runID }?.planCheckpoint?.records ?? []).first { $0.id == runtime.call.stepID && $0.address == runtime.call.address }?.step.status == .waiting
         }
         #expect(deduplicated.map(\.id) == expected.map(\.id))
         viewer.stop();try await f.close()
@@ -541,7 +541,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(viewer.metadata?.record?.reference == b.record.reference)
         let second=f.viewer(f.target(a.record.reference));await second.load()?.value
         viewer.stop();#expect(second.text == "A 原文" && second.canRead)
-        await f.owner.closeProject()
+        _ = await f.owner.requestClose()
         #expect(second.load() == nil && second.suspended && !second.canRead)
         var played=false;second.audioAction { played=true };#expect(!played)
         try await f.close()
@@ -601,7 +601,7 @@ extension WorkflowWorkspacePresentationTests {
         let read=try #require(old.load())
         for _ in 0..<100 where waiting == nil { try await Task.sleep(for:.milliseconds(5)) }
         let release=try #require(waiting)
-        await f.owner.closeProject();await f.owner.openProject(at:f.root.appendingPathComponent("Fixture.dproject"));await f.owner.openWorkflow()
+        _ = await f.owner.requestClose();await f.owner.openProject(at:f.root.appendingPathComponent("Fixture.dproject"));await f.owner.openWorkflow()
         let store=try #require(f.owner.currentStore),controller=try #require(f.owner.workflow)
         #expect(store !== f.store && controller !== f.controller)
         #expect(f.owner.manifest?.id == f.manifest.id && f.owner.manifest?.effectiveInstanceID == f.manifest.effectiveInstanceID)
@@ -764,7 +764,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(location.source == .sources([.runtime(source)]))
         #expect(location.isCurrent(in: c) && location.includes(entry))
         #expect(c.runs == before)
-        await f.owner.closeProject()
+        _ = await f.owner.requestClose()
         #expect(!location.isCurrent(in: c))
         try await f.close()
     }
@@ -870,7 +870,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(viewer.editingAnnotations && model.hasPendingEditor)
         viewer.replace(.init(title: "Other", subtitle: "", value: .data(.text("Other"))))
         #expect(viewer.load() == nil && viewer.target.call == target.call && viewer.target.value == target.value && viewer.generation == generation)
-        await f.owner.closeProject() // Simulate an owner becoming unavailable outside the normal gated UI.
+        _ = await f.owner.requestClose() // Simulate an owner becoming unavailable outside the normal gated UI.
         viewer.reconcile()
         #expect(viewer.runtimeAnnotationTarget == value && !viewer.canRead && viewer.editingAnnotations)
         viewer.endAnnotationEditing()

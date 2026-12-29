@@ -97,9 +97,9 @@ struct QuickAudioTests {
         #expect(c.visibleRuns.isEmpty)
         let allDrafts = c.state.drafts
         var stale = pitch; stale.node.title = "changed"
-        #expect(throws: DIssue.self) { try c.resumeAudioDraft(stale) }
+        #expect(throws: DIssue.self) { try c.resumeMediaDraft(stale) }
         #expect(c.draft?.id != pitch.id)
-        try c.resumeAudioDraft(pitch)
+        try c.resumeMediaDraft(pitch)
         #expect(c.draft == pitch); #expect(c.visibleRuns == [run]); #expect(c.state.drafts == allDrafts)
         #expect(c.state.navigation?.lastDrafts["audio"] == pitch.id)
         c.start(); c.retryAttempt(run.id); await c.waitForCompletion()
@@ -128,7 +128,7 @@ struct QuickAudioTests {
         c.select(operationID: WorkflowModelRoutes.ace, modelID: "fixture:ace")
         #expect(c.draft?.node.parameters["lyricsText"] == .text("keep me"))
         let previous = try #require(c.state.drafts.first { $0.id == mrt })
-        try c.resumeAudioDraft(previous)
+        try c.resumeMediaDraft(previous)
         #expect(c.draft == previous); #expect(c.state.runs.isEmpty)
         try await c.prepareForTermination(); try await store.close()
     }
