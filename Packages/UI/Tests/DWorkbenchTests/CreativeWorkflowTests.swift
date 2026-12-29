@@ -101,6 +101,7 @@ struct CreativeWorkflowTests {
             node.parameters["x"] = .decimal(0.08)
             node.parameters["y"] = .decimal(0.03)
             node.parameters["alignment"] = .text("left")
+            node.parameters["verticalAnchor"] = .decimal(0) // origin of the two measured lines is their top left
         }
         return node
     }
@@ -211,6 +212,26 @@ struct CreativeWorkflowTests {
         #expect(value(52, 24) == 0) // transparent half of the overlay
         #expect(value(16, 100) == 0)
         #expect(value(100, 24) == 0)
+    }
+
+    @Test func captionPreservesOldOriginAndPositionsTheWholeBlock() throws {
+        let input = try Self.still()
+        let id = CreativeImage.caption
+        var node = try imageTool(id)
+        node.parameters["y"] = .decimal(0.5)
+        func render() throws -> Data {
+            try WorkflowImageProcessor.process(input, operationID: id, parameters: node.parameters).data
+        }
+        let top = try render()
+        node.parameters.removeValue(forKey: "verticalAnchor")
+        try WorkflowRegistry.standard.validate(node)
+        #expect(try render() == top)
+        node.parameters["verticalAnchor"] = .decimal(0.5)
+        let middle = try render()
+        #expect(middle != top)
+        node.parameters["verticalAnchor"] = .decimal(1)
+        let bottom = try render()
+        #expect(bottom != middle && bottom != top)
     }
 
     @Test func captionRejectsInvalidAttributes() throws {

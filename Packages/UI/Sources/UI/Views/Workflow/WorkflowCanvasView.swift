@@ -1142,20 +1142,25 @@ struct WorkflowNodeInspector: View {
 
     @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode,
                                           definition: WorkflowOperationDefinition, model: WorkflowInspectorModel) -> some View {
-        WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
-            timingText: WorkflowVideoRecipe.isTimingField(field.id, operationID: node.operationID)
-                ? $videoFieldText[field.id] : nil,
-            modelIdentity: model.identity,
-            value: WorkflowParameterPresentation.value(field, node: node),
-            readOnly: readOnly || !controller.canEditCanvas,
-            modelName: field.id == "modelID" ? model.fieldName(definition: definition,
-                choices: controller.modelChoices, language: languageStore) : nil,
-            onChange: samplingFocus.guardingNumericEdit(field.id) {
-                controller.setParameter(nodeID: node.id, key: field.id, value: $0)
-            })
-            .id(node.id)
-            .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
-        QwenBudgetDescription(node: node, field: field)
+        if CreativeControl.role(for: node, field: field.id) != nil {
+            CreativeFieldEditor(node: node, field: field, controller: controller, readOnly: readOnly)
+                .accessibilityIdentifier("workflow-field-" + field.id)
+        } else {
+            WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
+                timingText: WorkflowVideoRecipe.isTimingField(field.id, operationID: node.operationID)
+                    ? $videoFieldText[field.id] : nil,
+                modelIdentity: model.identity,
+                value: WorkflowParameterPresentation.value(field, node: node),
+                readOnly: readOnly || !controller.canEditCanvas,
+                modelName: field.id == "modelID" ? model.fieldName(definition: definition,
+                    choices: controller.modelChoices, language: languageStore) : nil,
+                onChange: samplingFocus.guardingNumericEdit(field.id) {
+                    controller.setParameter(nodeID: node.id, key: field.id, value: $0)
+                })
+                .id(node.id)
+                .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
+            QwenBudgetDescription(node: node, field: field)
+        }
         // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
         if field.id == "frameCount", videoFieldText.allSatisfy({ Int($0.value) == node.parameters[$0.key]?.integer }) {
             VideoDurationDescription(node: node, raw: videoFieldText)

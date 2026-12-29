@@ -25,7 +25,7 @@ final class CreativeUpscaler {
         @unknown default: throw invalid
         }
     }
-    static func configuration(width: Int, height: Int, factor: Int, video: Bool) throws -> Config {
+    static func model(width: Int, height: Int, factor: Int, video: Bool) throws -> Config {
         guard Config.isSupported, Config.supportedScaleFactors.contains(factor) else {
             throw DIssue("Super resolution is unavailable on this device at the requested scale.", code: "creative.resolution.unsupported")
         }
@@ -35,7 +35,17 @@ final class CreativeUpscaler {
                        qualityPrioritization: .normal, revision: Config.defaultRevision),
               config.supportedPixelFormats.contains(kCVPixelFormatType_64RGBAHalf) else { throw invalid }
         try WorkflowImageProcessor.validateDimensions(width: width * factor, height: height * factor)
-        try requireReady(config.configurationModelStatus)
+        return config
+    }
+
+    static func configuration(width: Int, height: Int, factor: Int, video: Bool) throws -> Config {
+        let config = try model(width: width, height: height, factor: factor, video: video)
+        do { try requireReady(config.configurationModelStatus) }
+        catch var issue as DIssue {
+            // This is the actual processor input after image edge extension.
+            issue.arguments = ["width": String(width), "height": String(height), "factor": String(factor)]
+            throw issue
+        }
         return config
     }
     let context = CIContext(options: [.cacheIntermediates: false])
@@ -115,12 +125,16 @@ final class CreativeUpscaler {
         return out
     }
 
+    static func imagePadding(width: Int, height: Int) -> Int {
+        min(8, max(0, (1920 - max(width, height)) / 2))
+    }
+
     static func image(_ data: Data, factor: Int) async throws -> TransformedMedia {
         try Task.checkCancellation()
         let image = try WorkflowImageProcessor.decode(data, codecs: .standard).image
         // A constant background acquired a coloured single-pixel edge in the unpadded
         // output. Extend the source at the boundaries within the same model limits.
-        let pad = min(8, max(0, (1920 - max(image.width, image.height)) / 2))
+        let pad = imagePadding(width: image.width, height: image.height)
         let scaler = try CreativeUpscaler(configuration(width: image.width + 2*pad, height: image.height + 2*pad,
                                                         factor: factor, video: false))
         let original = CIImage(cgImage: image)

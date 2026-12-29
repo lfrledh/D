@@ -62,6 +62,30 @@ struct CreativeVideoTests {
 
     @Test(arguments: [MovieEdit.trim, .join, .score])
     func savedEditWithAudio(_ kind: MovieEdit) async throws {
+        try await savedEdit(kind, seconds: false)
+    }
+
+    @Test func trimBySecondsWithAudio() async throws {
+        try await savedEdit(.trim, seconds: true)
+    }
+
+    @Test func trimUsesVerifiedClockAndRejectsMixedOrEmptyIntervals() throws {
+        let period = CMTime(value: 1001, timescale: 30000)
+        func frames(_ start: Double, _ end: Double) throws -> Range<Int> {
+            try MovieEdit.trim.range(["startSeconds": .decimal(start), "endSeconds": .decimal(end)],
+                                     frameCount: 30, period: period)
+        }
+        #expect(try frames(0.1, 0.5) == 3..<15)
+        #expect(try frames(0, 1.001) == 0..<30)
+        #expect(throws: (any Error).self) { try frames(0, 1.01) }
+        #expect(throws: (any Error).self) { try frames(0.04, 0.043) }
+        #expect(throws: (any Error).self) { try frames(0, .infinity) }
+        #expect(throws: (any Error).self) {
+            try MovieEdit.trim.validate(["startFrame": .integer(0), "endSeconds": .decimal(1)])
+        }
+    }
+
+    private func savedEdit(_ kind: MovieEdit, seconds: Bool) async throws {
         let tmp = try MediaScratch()
         defer { try? FileManager.default.removeItem(at: tmp.url) }
         let input = tmp.url.appendingPathComponent("a.mp4")
@@ -73,7 +97,12 @@ struct CreativeVideoTests {
         var node = try #require(WorkflowRegistry.standard.operation(kind.rawValue)).definition.makeNode()
         switch kind {
         case .trim:
-            node.parameters = ["startFrame": .integer(6), "endFrame": .integer(18)]
+            if seconds {
+                #expect(Set(node.parameters.keys) == ["startSeconds", "endSeconds"])
+                node.parameters = ["startSeconds": .decimal(0.25), "endSeconds": .decimal(0.75)]
+            } else {
+                node.parameters = ["startFrame": .integer(6), "endFrame": .integer(18)]
+            }
         case .join:
             let b = tmp.url.appendingPathComponent("b.mp4")
             try await VideoTestMedia.writeMP4(to: b, width: 96, height: 128, frameCount: 15,

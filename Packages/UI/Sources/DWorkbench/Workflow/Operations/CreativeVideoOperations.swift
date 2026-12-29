@@ -31,8 +31,8 @@ extension CreativeOperations {
 
     static let video: [WorkflowOperation] = [
         movie(.trim, title: "Trim video", fields: [
-            .init("startFrame", "Start frame", .integer, .integer(0)),
-            .init("endFrame", "End frame (exclusive)", .integer, .integer(1))]),
+            .init("startSeconds", "Start (s)", .decimal, .decimal(0)),
+            .init("endSeconds", "End (s)", .decimal, .decimal(1))]),
         movie(.join, title: "Join videos", extra: .init("next", "Next video", kinds: [.video])),
         movie(.score, title: "Mix music", extra: .init("music", "Music", kinds: [.audio]), fields: [
             .init("volume", "Music volume", .decimal, .decimal(0.5)),

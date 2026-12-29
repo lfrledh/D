@@ -39,14 +39,20 @@ struct CreativeSpeech: Sendable {
             return .outputs(["output": .data(transcript), "subtitles": .data(subtitles)])
         })
 
-    static func transcribe(_ bytes: Data, code: String) async throws -> Self {
-        try Task.checkCancellation()
-        guard bytes.starts(with: "RIFF".utf8) || bytes.starts(with: "caff".utf8) else { throw invalid }
+    static func recognizer(code: String) async throws -> SpeechTranscriber {
         guard SpeechTranscriber.isAvailable,
               let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .init(identifier: code)) else {
             throw DIssue("Speech recognition is unavailable.", code: "creative.speech.unsupported")
         }
-        guard await SpeechTranscriber.installedLocales.contains(locale) else {
+        return SpeechTranscriber(locale: locale, transcriptionOptions: [],
+            reportingOptions: [], attributeOptions: [.audioTimeRange])
+    }
+
+    static func transcribe(_ bytes: Data, code: String) async throws -> Self {
+        try Task.checkCancellation()
+        guard bytes.starts(with: "RIFF".utf8) || bytes.starts(with: "caff".utf8) else { throw invalid }
+        let recognizer = try await recognizer(code: code)
+        guard await AssetInventory.status(forModules: [recognizer]) == .installed else {
             throw DIssue("Install the speech language first.", code: "creative.speech.notInstalled")
         }
         let dir = try MediaScratch()
@@ -54,8 +60,6 @@ struct CreativeSpeech: Sendable {
         let url = try dir.stage(bytes, name: bytes.starts(with: "caff".utf8) ? "clip.caf" : "clip.wav")
         let file = try AVAudioFile(forReading: url)
         guard file.length > 0 else { throw invalid }
-        let recognizer = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-            reportingOptions: [], attributeOptions: [.audioTimeRange])
         let analyzer = SpeechAnalyzer(modules: [recognizer])
         let consumer = Task {
             var segments: [Segment] = []

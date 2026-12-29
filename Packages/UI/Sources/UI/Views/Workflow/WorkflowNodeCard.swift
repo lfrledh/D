@@ -345,6 +345,12 @@ struct WorkflowNodeCard: View {
                             .accessibilityLabel(workflowText(languageStore, "semantics.nextRunTarget"))
                     }
                     WorkflowNodeActivityView(state: controller.services.activity, nodeID: node.id, graphID: graph.id, scale: scale, showsElapsed: !isContainer)
+                    if CreativeProgramGroup.group(for: node.operationID) != nil,
+                       let request = CreativeSystemComponent.request(for: node, controller: controller) {
+                        CreativeSystemButton(request: request) {
+                            !readOnly && scope.isCurrent(in: controller) && controller.canEditCanvas
+                        }.id(request).workflowNodeControl(node.id)
+                    }
                     WorkflowModelPreparationView(identity: modelIdentity, scale: scale,
                         fallbackReady: controller.modelSelection(for: node)?.blocker == nil && modelReadiness[modelIdentity] == .available,
                         onPrepare: !collapsed && downloadEntry != nil && prepareNode != nil ? {

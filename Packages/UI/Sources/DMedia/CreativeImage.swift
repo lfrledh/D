@@ -119,16 +119,16 @@ package enum CreativeImage {
         return result
     }
 
-    /// Normalized x is the selected horizontal anchor. y is the top of the
-    /// first line in image coordinates. Core Text substitutes missing glyphs.
+    /// Normalized anchors. Legacy captions place the first line's top at y.
+    /// Core Text supplies exact advances, including fallback glyphs.
     private struct Caption {
         let text: String
         let fontName: String
-        let size, x, y, anchor: CGFloat
+        let size, x, y, anchor, vertical: CGFloat
         let rgb: UInt32
 
         init(_ p: [String: WorkflowScalar]) throws {
-            try Processor.rejectUnknownParameters(p, allowed: ["text", "font", "size", "x", "y", "color", "alignment"])
+            try Processor.rejectUnknownParameters(p, allowed: ["text", "font", "size", "x", "y", "color", "alignment", "verticalAnchor"])
             guard let text = p["text"]?.string, text.utf8.count <= 16_384,
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let name = p["font"]?.string, !name.isEmpty, name.utf8.count <= 255,
@@ -142,6 +142,12 @@ package enum CreativeImage {
                   let rgb = UInt32(color.dropFirst(), radix: 16) else {
                 throw Failure.invalidParameters("Invalid caption.", code: "creative.image.caption")
             }
+            if let value = p["verticalAnchor"] {
+                guard let fraction = value.decimal, [0.0, 0.5, 1.0].contains(fraction) else {
+                    throw Failure.invalidParameters("Invalid caption anchor.", code: "creative.image.caption")
+                }
+                vertical = fraction
+            } else { vertical = 0 }
             self.text = text; self.fontName = name; self.size = CGFloat(size)
             self.x = x; self.y = y; self.anchor = anchor; self.rgb = rgb
         }
@@ -162,7 +168,17 @@ package enum CreativeImage {
             let result = try Processor.render(width: image.width, height: image.height) { ctx in
                 ctx.draw(image, in: rect)
                 ctx.textMatrix = .identity
-                var top = rect.height * (1 - y)
+                var total: CGFloat = 0
+                if vertical != 0 {
+                    for string in lines {
+                        if Task.isCancelled { return }
+                        let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes))
+                        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+                        _ = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+                        total += max(size, ascent + descent + leading)
+                    }
+                }
+                var top = rect.height * (1 - y) + total * vertical
                 for string in lines {
                     if Task.isCancelled || top <= 0 { break }
                     let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes))

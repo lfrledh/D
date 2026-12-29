@@ -16,6 +16,10 @@ enum MovieEdit: String, Sendable {
     func validate(_ p: [String: WorkflowScalar]) throws {
         switch self {
         case .trim:
+            if case .decimal(let start)? = p["startSeconds"], case .decimal(let end)? = p["endSeconds"] {
+                guard p.count == 2, start.isFinite, end.isFinite, start >= 0, start < end else { throw Self.invalid }
+                return
+            }
             guard p.count == 2, let first = p["startFrame"]?.integer, let last = p["endFrame"]?.integer,
                   first >= 0, first < last, last <= 7200 else { throw Self.invalid }
         case .join:
@@ -29,6 +33,32 @@ enum MovieEdit: String, Sendable {
                 guard let scalar = p[field]?.decimal, (0...upper).contains(scalar) else { throw Self.invalid }
             }
         }
+    }
+
+    /// Use the exact media time base. Round each boundary once, with an
+    /// exclusive end, and reject an empty or out-of-media selection.
+    func range(_ fields: [String: WorkflowScalar], frameCount: Int, period: CMTime) throws -> Range<Int> {
+        guard (1...7200).contains(frameCount), period.isNumeric, period.value > 0, period.timescale > 0 else {
+            throw Self.invalid
+        }
+        guard self == .trim else { return 0..<frameCount }
+        try validate(fields)
+        let first: Int, end: Int
+        if let a = fields["startSeconds"]?.decimal, let b = fields["endSeconds"]?.decimal {
+            let duration = CMTimeMultiply(period, multiplier: Int32(frameCount))
+            guard duration.isNumeric, b <= duration.seconds else { throw Self.invalid }
+            func index(_ value: Double) -> Int {
+                Int((value * Double(period.timescale) / Double(period.value)).rounded())
+            }
+            first = index(a)
+            end = index(b)
+        } else {
+            guard let a = fields["startFrame"]?.integer, let b = fields["endFrame"]?.integer else { throw Self.invalid }
+            first = a
+            end = b
+        }
+        guard first >= 0, first < end, end <= frameCount else { throw Self.invalid }
+        return first..<end
     }
 
     func process(_ inputs: [Data], parameters p: [String: WorkflowScalar]) async throws -> TransformedMedia {
@@ -66,9 +96,8 @@ enum MovieEdit: String, Sendable {
                 throw Self.invalid
             }
             let period = CMTime(value: Int64(media.frameRate.denominator), timescale: media.frameRate.numerator)
-            let first = p["startFrame"]?.integer ?? 0
-            let last = p["endFrame"]?.integer ?? media.frameCount
-            guard last <= media.frameCount else { throw Self.invalid }
+            let selection = try range(p, frameCount: media.frameCount, period: period)
+            let first = selection.lowerBound, last = selection.upperBound
             let clip = CMTimeRange(start: CMTimeMultiply(period, multiplier: Int32(first)),
                                    duration: CMTimeMultiply(period, multiplier: Int32(last - first)))
             if i == 0 {

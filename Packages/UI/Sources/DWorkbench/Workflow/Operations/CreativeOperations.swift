@@ -10,6 +10,23 @@ public enum CreativeProgramGroup: String, Sendable {
     }
 }
 
+/// Semantic UI hints for the built-in media operations. Do not identify
+/// controls by user-facing strings or by an unqualified "color"/"x" field.
+public enum CreativeControl: Sendable {
+    case font, color, position, secondaryPosition
+
+    public static func role(for node: WorkflowNode, field: String) -> Self? {
+        guard node.operationID == CreativeImage.caption else { return nil }
+        return switch field {
+        case "font": .font
+        case "color": .color
+        case "x": .position
+        case "y", "verticalAnchor": .secondaryPosition
+        default: nil
+        }
+    }
+}
+
 enum CreativeOperations {
     private static let images: [WorkflowOperation] = [
         image(CreativeImage.caption, title: "Add text", fields: [
@@ -19,6 +36,7 @@ enum CreativeOperations {
             .init("color", "Color", .text(multiline: false), .text("#FFFFFF")),
             .init("x", "X", .decimal, .decimal(0.5)),
             .init("y", "Y", .decimal, .decimal(0.5)),
+            .init("verticalAnchor", "Vertical anchor", .decimal, .decimal(0.5)),
             .init("alignment", "Alignment", .choice(["left", "center", "right"]), .text("center"))
         ]),
         image(CreativeImage.cutout, title: "Isolate foreground", fields: []), layer

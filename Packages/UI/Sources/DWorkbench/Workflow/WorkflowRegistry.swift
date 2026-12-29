@@ -77,6 +77,16 @@ public struct WorkflowRegistry: Sendable {
     /// Project the instance's typed interface; display strings never define validation.
     public func definition(for node: WorkflowNode, tools: [WorkflowToolDefinition] = []) -> WorkflowOperationDefinition? {
         guard var result = operation(node.operationID)?.definition else { return nil }
+        if CreativeControl.role(for: node, field: "x") == .position, node.parameters["verticalAnchor"] == nil {
+            result.fields.removeAll { $0.id == "verticalAnchor" }
+        }
+        // Preserve frozen, frame-accurate pre-release edits. Do not infer
+        // a frame rate from a filename or from an unrelated output.
+        if node.operationID == MovieEdit.trim.rawValue,
+           Set(node.parameters.keys) == ["startFrame", "endFrame"] {
+            result.fields = [.init("startFrame", "Start frame", .integer, .integer(0)),
+                             .init("endFrame", "End frame (exclusive)", .integer, .integer(1))]
+        }
         if result.modelKind == .text, let model = compiledText(node) {
             if node.operationID == "d.text.rewrite" {
                 // Project defaults and choices without changing any frozen node values.
