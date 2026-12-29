@@ -36,6 +36,7 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
         let modelIDs = Set(models.map(\.id))
         var seen = Set<String>()
         var descriptors = Set<String>()
+        var choices = Set<String>()
         for spec in models {
             for item in spec.display.specifications ?? [] {
                 try requireModel(descriptors.insert(item.descriptorID).inserted
@@ -46,6 +47,11 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
             try requireModel(seen.insert(spec.id).inserted
                 && Set(spec.tasks.map(\.task)).isSubset(of: implementations[spec.engine.id]?.tasks ?? []),
                 "model registration")
+            for task in spec.tasks {
+                let group = task.task == .speech ? EngineTask.music : task.task
+                try requireModel(choices.insert(group.rawValue + ":" + spec.workflowRevision).inserted,
+                                 "ambiguous workflow identity")
+            }
             for step in spec.preparation {
                 try requireModel(implementations[step.engine]?.converters[step.converter] == step.version,
                                  "converter version")

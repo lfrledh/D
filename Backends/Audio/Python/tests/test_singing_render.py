@@ -334,6 +334,17 @@ class SingingRenderTests(unittest.TestCase):
             )
         self.assertFalse(absent.exists())
 
+    def test_material_identity_without_legacy_assertions(self) -> None:
+        request = self._request()
+        request["qualification"]["confirmedApplicable"] = False
+        self.assertEqual(singing_render._load_request(json.dumps(request).encode()), request)
+        for name in ("confirmedApplicable", "purpose"):
+            del request["qualification"][name]
+        self.assertEqual(singing_render._load_request(json.dumps(request).encode()), request)
+        del request["qualification"]["bankArchiveSHA256"]
+        with self.assertRaises(singing_render.RenderInputError):
+            singing_render._load_request(json.dumps(request).encode())
+
     def test_request_versions_unknown_fields_uuid_qualification_and_material_identity(self) -> None:
         cases = []
         for version in (True, 1.0, 2):
@@ -342,7 +353,7 @@ class SingingRenderTests(unittest.TestCase):
             cases.append(value)
         value = self._request(); value["unknown"] = 1; cases.append(value)
         value = self._request(); value["runID"] = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"; cases.append(value)
-        value = self._request(); value["qualification"]["confirmedApplicable"] = False; cases.append(value)
+        value = self._request(); value["qualification"]["confirmedApplicable"] = "false"; cases.append(value)
         value = self._request(); value["qualification"]["purpose"] = "distribution"; cases.append(value)
         value = self._request(); value["profileID"] = "expired"; cases.append(value)
         for candidate in cases:

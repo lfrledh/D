@@ -39,12 +39,14 @@ import DWorkbench
         let entries = try ModelCatalog.entries()
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])
         #expect(entries.filter(\.localPreparedOnly).count == 2)
-        for entry in entries where !entry.localPreparedOnly {
-            let memoryKey = "modelManagement.catalog." + entry.id + ".memory"
-            #expect(en.text(memoryKey, fallback: "MISSING") != "MISSING")
-            #expect(zh.text(memoryKey, fallback: "MISSING") != "MISSING")
+        for entry in entries {
+            if !entry.localPreparedOnly {
+                let memoryKey = "modelManagement.catalog." + entry.id + ".memory"
+                #expect(en.text(memoryKey, fallback: "MISSING") != "MISSING")
+                #expect(zh.text(memoryKey, fallback: "MISSING") != "MISSING")
+            }
             let disclosure = try #require(entry.acquisitionDisclosure)
-            #expect(disclosure.version == 1)
+            #expect(disclosure.version == 2)
             let calendar = DateFormatter()
             calendar.locale = Locale(identifier: "en_US_POSIX")
             calendar.timeZone = TimeZone(secondsFromGMT: 0)
@@ -54,7 +56,7 @@ import DWorkbench
             #expect(calendar.string(from: date) == disclosure.checkedAt)
             if Self.firstGeneration.contains(entry.id) { #expect(disclosure.checkedAt == "2026-10-26") }
             #expect(!disclosure.components.isEmpty)
-            for key in [disclosure.summaryKey] + disclosure.components.map(\.summaryKey) {
+            for key in ["modelAcquisition.responsibility", "start.picker.license", "modelAcquisition.noLicense"] {
                 #expect(zh.text(key, fallback: "MISSING") != "MISSING")
                 #expect(en.text(key, fallback: "MISSING") != "MISSING")
             }
@@ -64,11 +66,11 @@ import DWorkbench
             }
         }
         let q8 = try #require(entries.first { $0.id == ModelCatalog.flux2ID }?.acquisitionDisclosure)
-        #expect(q8.commercialUse == .unverified && q8.access == .publicRepository)
+        #expect(q8.components.first?.license == nil && q8.access == .publicRepository)
         let pitch = try #require(entries.first { $0.id == "swift-f0-0.1.2-cpu-v1" }?.acquisitionDisclosure)
-        #expect(pitch.commercialUse == .unverified && pitch.access == .publicRepository)
+        #expect(pitch.components.first(where: { $0.id == "weights" })?.license == nil && pitch.access == .publicRepository)
         let gated = try #require(entries.first { $0.id == "flux2-dev-bf16" }?.acquisitionDisclosure)
-        #expect(gated.access == .sourceWebsiteApproval && gated.commercialUse == .separateCommercialLicense)
+        #expect(gated.access == .sourceWebsiteApproval && gated.components.first?.license == "FLUX Non-Commercial License v2")
     }
 
     @Test func acquisitionAndCardPurposeUsesCanonicalOperationTranslation() throws {
@@ -115,6 +117,17 @@ import DWorkbench
             #expect(ModelAcquisitionInformation.descriptor(changed) == nil)
         }
         for entry in entries {
+            // Before sibling profiles existed a repo/revision pair was unique.
+            // New siblings at the same revision must bind their own descriptor.
+            let siblings = entries.filter { $0.repository == entry.repository && $0.revision == entry.revision }
+            if siblings.count > 1, let operation = entry.workflowProfileID, let identity = entry.workflowIdentity {
+                let card = try #require(ModelAcquisitionInformation.descriptor(entry))
+                #expect(card.id == entry.id)
+                #expect(card.revision == entry.revision)
+                #expect(card.operations.contains { $0.id == operation })
+                #expect(siblings.filter { $0.workflowIdentity == identity }.count == 1)
+                continue
+            }
             let previous = ModelNodeCatalog.entries.first {
                 $0.revision == entry.revision && ($0.id == entry.workflowIdentity || $0.modelIdentity == entry.repository
                     || (entry.id == "stable-audio-small-music" && $0.id == "sm-music"))

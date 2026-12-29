@@ -74,7 +74,6 @@ struct ModelAcquisitionView: View {
     let returningToPicker: Bool
     let stayInManager: () -> Void
     let didChooseTarget: () -> Void
-    @State private var agreed = false
     @State private var submission: UUID?
     init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false, stayInManager: @escaping () -> Void = {},
          didChooseTarget: @escaping () -> Void = {}) {
@@ -170,17 +169,15 @@ struct ModelAcquisitionView: View {
                 }
             } else {
                 if request.target == nil && !returningToPicker {
-                    Button(t("back"), systemImage: "chevron.left") { agreed = false; confirming = false }
+                    Button(t("back"), systemImage: "chevron.left") { confirming = false }
                         .padding(.horizontal, 20).padding(.top, WorkbenchDesign.Space.inset)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(selected) { entry in
                             summary(entry, selected: false)
-                            let licenses = Set(entry.acquisitionDisclosure?.components.compactMap { $0.license } ?? [])
-                            DisclosureGroup(workflowText(language, "start.picker.license", arguments: [
-                                "license": licenses.isEmpty ? t("unverified") : licenses.sorted().joined(separator: ", ")
-                            ])) {
+                            ModelLicenseInformation(entry: entry)
+                            DisclosureGroup(CommonText.technicalInformation.text(language)) {
                                 ModelAcquisitionInformation(entry: entry, showsSummary: false)
                             }
                             if let extra = entry.additionalPreparationBytes {
@@ -206,10 +203,6 @@ struct ModelAcquisitionView: View {
                         }
                         DisclosureGroup(CommonText.technicalInformation.text(language)) {
                             Text(t("queueNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
-                        }
-                        if needsAgreement {
-                            Toggle(workflowText(language, "start.picker.agree"), isOn: $agreed)
-                                .toggleStyle(WorkbenchCheckboxStyle())
                         }
                         if held { Text(t("queuePaused")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                         if available.count != selected.count {
@@ -259,11 +252,6 @@ struct ModelAcquisitionView: View {
             }
         }.font(.callout)
     }
-    private var needsAgreement: Bool {
-        selected.contains { $0.acquisitionDisclosure?.access == .sourceWebsiteApproval }
-    }
-
-
     @ViewBuilder private var primary: some View {
         if !confirming {
             Button(t("review", ["count": String(selection.count)])) { confirming = true }
@@ -291,7 +279,7 @@ struct ModelAcquisitionView: View {
             let size = available.first.map { ModelLibraryModel.formatBytes($0.totalBytes) } ?? ""
             Button(!held && !partial && available.count == 1 ? workflowText(language, "start.picker.download", arguments: ["size": size]) : title) {
                 if let proposal { submit(available, queueOnly: held, credentialVersion: version, proposal: proposal) }
-            }.disabled(submission != nil || proposal == nil || (needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
+            }.disabled(submission != nil || proposal == nil || (model.rootURL == nil && !model.canChooseRoot))
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
         }
     }
@@ -316,7 +304,6 @@ struct ModelAcquisitionView: View {
                 if accessRequired(entry) { accessButtons(entry, primary: selected.count == 1 ? false : nil) }
                 if accessChecks.checking == scope { ProgressView().controlSize(.small) }
             }
-            if accessChecks.result(for: scope) == .verified { Text(t("accessVerified")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
             if case .failed(let error) = accessChecks.result(for: scope) {
                 ModelFailureText(failure: error).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
@@ -356,7 +343,7 @@ struct ModelAcquisitionView: View {
         let token = UUID(), use = useTarget, ids = selection
         submission = token
         func currentIntent() -> Bool {
-            !Task.isCancelled && submission == token && confirming && (!needsAgreement || agreed) &&
+            !Task.isCancelled && submission == token && confirming &&
             useTarget == use && selection == ids && held == queueOnly &&
             model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false &&
             !pending && model.downloadCredentialVersion == credentialVersion && entries == available
@@ -393,7 +380,6 @@ struct ModelAcquisitionInformation: View {
     let entry: ModelCatalogEntry
     var showsSummary = true
     @Environment(\.dLanguageStore) private var language
-    @State private var sourcesVisible = false
     static func descriptor(_ entry: ModelCatalogEntry) -> ModelNodeDescriptor? {
         if entry.workflowProfileID != nil || entry.workflowIdentity != nil {
             guard let operation = entry.workflowProfileID, let identity = entry.workflowIdentity,
@@ -414,37 +400,12 @@ struct ModelAcquisitionInformation: View {
             Text(entry.repository).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
             if showsSummary, let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
-            Text(t("licenseAccess")).font(.headline).padding(.top, 8)
-            field("commercial", "commercial." + disclosure.commercialUse.rawValue)
-            field("fee", "fee." + disclosure.licenseFee.rawValue)
             field("access", "access." + disclosure.access.rawValue)
-            Text(workflowText(language, disclosure.summaryKey)).font(.callout).textSelection(.enabled)
-            WorkbenchActionRow(t("sources") + "…", icon: "doc.text") { sourcesVisible = true }
             Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
         }.frame(maxWidth: .infinity, alignment: .leading)
-        .workbenchSheet(isPresented: $sourcesVisible, title: t("sources"), size: .read) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(t("sourceNotice")).font(.callout)
-                    ForEach(disclosure.components) { component in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(component.scopes.map { t("scope." + $0) }.joined(separator: " · ")).font(.headline)
-                            Text(component.license ?? t("unverified"))
-                            Text(workflowText(language, component.summaryKey)).textSelection(.enabled)
-                            ForEach(Array(component.sources.enumerated()), id: \.offset) { _, source in
-                                Text(t("evidence." + source.evidence)).workbenchSheetFont(WorkbenchDesign.Font.caption)
-                                Link(source.url.host ?? t("source"), destination: source.url)
-                                WorkflowTechnicalDetails(value: [source.url.absoluteString, source.revision, source.sha256].compactMap { $0 }.joined(separator: "\n"))
-                            }
-                        }
-                    }
-                    if disclosure.components.isEmpty { Text(t("unverified")) }
-                    WorkflowTechnicalDetails(value: [entry.id, entry.revision, disclosure.checkedAt].joined(separator: "\n"))
-                }.workbenchSheetTextPadding()
-            }
-        }
     }
+
     private func field(_ label: String, _ value: String) -> some View {
         (Text(t(label) + ": ").fontWeight(.medium) + Text(t(value))).font(.callout)
     }

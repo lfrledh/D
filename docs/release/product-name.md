@@ -14,6 +14,7 @@
 | `chat.organization.credentials.scope` | 搜索密钥的隐私说明，明确哪个应用读取密钥文件，以及项目备份和网络请求的范围。 |
 | `files.authorization.help` | 重新授权文件位置时，需说明获准访问所选文件的应用。 |
 | `files.issue.authorization` | 单个文件的授权失效后，需说明重新选择文件将向哪个应用恢复访问权。 |
+| `modelAcquisition.responsibility` | 标明 D 与发布模型的第三方各自的角色。 |
 | `modelManagement.fileAuthorization` | 模型文件无法访问时，需说明重新选择模型文件夹将向哪个应用授权。 |
 | `modelManagement.local.foreignHelp` | 外库只读引用的历史兼容提示，需明确无法打开含此引用索引的是旧版 D，避免与占用原库的其他应用混淆。 |
 | `modelManagement.tokenMessage` | 下载令牌的权限和隐私说明，明确哪个应用只保存文件授权、按需读取令牌。 |

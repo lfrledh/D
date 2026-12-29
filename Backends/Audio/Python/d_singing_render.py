@@ -99,7 +99,7 @@ _REQUEST_KEYS = {
     "vowelIndices", "qualification",
 }
 _QUALIFICATION_KEYS = {
-    "confirmedApplicable", "purpose", "bankArchiveSHA256", "bankTermsSHA256",
+    "bankArchiveSHA256", "bankTermsSHA256",
     "vocoderRevision", "vocoderLicenseSHA256",
 }
 _PROFILE_KEYS = {
@@ -425,11 +425,15 @@ def _load_request(raw: bytes) -> dict[str, Any]:
     _exact_int(request["schemaVersion"], SCHEMA_VERSION, "request.schemaVersion")
     _canonical_uuid(request["runID"], "request.runID")
     _profile_description(request["profileID"])
-    qualification = _exact_object(request["qualification"], _QUALIFICATION_KEYS, "qualification")
-    if qualification["confirmedApplicable"] is not True:
-        raise RenderInputError("qualification.confirmedApplicable must be true")
-    if type(qualification["purpose"]) is not str or qualification["purpose"] not in PURPOSES:
-        raise RenderInputError("qualification.purpose is unsupported")
+    qualification = request["qualification"]
+    if type(qualification) is dict and "confirmedApplicable" in qualification:
+        _exact_object(qualification, _QUALIFICATION_KEYS | {"confirmedApplicable", "purpose"}, "legacy qualification")
+        if type(qualification["confirmedApplicable"]) is not bool:
+            raise RenderInputError("malformed legacy qualification flag")
+        if type(qualification["purpose"]) is not str or qualification["purpose"] not in PURPOSES:
+            raise RenderInputError("malformed legacy purpose")
+    else:
+        _exact_object(qualification, _QUALIFICATION_KEYS, "qualification")
     for key in ("bankArchiveSHA256", "bankTermsSHA256", "vocoderLicenseSHA256"):
         _sha256_text(qualification[key], f"qualification.{key}")
     if type(qualification["vocoderRevision"]) is not str:

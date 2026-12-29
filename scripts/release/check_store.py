@@ -864,7 +864,7 @@ def check_payload(check, app, entries, tests, core):
 
 # Pinned DWorkbench catalog. Any change (including remote path or source)
 # needs a fresh review, even if its accompanying checksum was also changed.
-CATALOG_SHA = "20b64506c9c5ed26a95011a06fd35d477db860f112592db351dcf20f42111103"
+CATALOG_SHA = "820b3a755c165abf68e2e2700fd2df48ca85a1f5eaad6542cac861850f687257"
 WAN = "wan21-t2v-1.3b-bf16"
 ACE = "ace-step-1.5-xl-sft-f32-no-lm"
 MRT = "mrt2-small-export-v1"

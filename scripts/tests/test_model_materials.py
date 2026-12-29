@@ -79,19 +79,19 @@ class ModelMaterials(unittest.TestCase):
                     identity="image:" + revision,
                     filesSHA256=digest(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()))
         summary = "modelAcquisition.summary." + ident
-        component = dict(id="weights", scopes=["weights"], license=None, summaryKey=summary,
+        component = dict(id="weights", scopes=["weights"], license=None,
                          sources=[dict(url=f"https://huggingface.co/{repo}/tree/{revision}",
                                        revision=revision, sha256=None, evidence="unverified")])
         if local:
             component.pop("license")
-            component.update(scopes=["points.bin"], summaryKey=summary + ".training", sources=[
+            component.update(scopes=["points.bin"], sources=[
                 dict(url="https://storage.googleapis.com/cvdf-datasets/mnist/train-images-idx3-ubyte.gz",
                      evidence="MNIST IDX gzip MD5 f68b3c2dcbeaaa9fbdd348bbdeb94873"),
                 dict(url="https://storage.googleapis.com/cvdf-datasets/mnist/train-labels-idx1-ubyte.gz",
                      evidence="MNIST IDX gzip MD5 d53e105ee54ea40749a09fcbcd1e9432")])
-        disclosure = dict(version=1, commercialUse="unverified", licenseFee="notStated",
+        disclosure = dict(version=2,
                           checkedAt="2024-02-29", access="unverified" if local else "publicRepository",
-                          summaryKey=summary, components=[component])
+                          components=[component])
         title = name + " · F32"
         entry = dict(id=ident, title=title, repository=repo, revision=revision, files=files,
                      provenance=str(path), preparation="none", modelSpec=title, memoryGuidance="CPU",
@@ -111,22 +111,9 @@ class ModelMaterials(unittest.TestCase):
         dev = next(e for e in self.entries if e.get("workflowProfileID") == "d.image.flux2-dev")
         q8 = next(e for e in self.entries if e["id"] == "flux2-klein-4b-q8")
         bf16 = next(e for e in self.entries if e["id"] == "flux2-klein-4b-bf16")
-        apache = "modelAcquisition.summary.apache"
         for entry in (dev, q8):
-            key = entry["acquisitionDisclosure"]["summaryKey"]
-            location = ("entries", self.entries.index(entry), "acquisitionDisclosure")
-            with self.subTest(model=entry["id"], field="summaryKey"):
-                reviewed.reject(self.root / catalog, (*location, "summaryKey"), apache, "license")
-            for path in self.locales:
-                strings = read(path)["strings"]
-                with self.subTest(model=entry["id"], locale=path.name, field=key):
-                    reviewed.reject(path, ("strings", key), strings[apache], "license")
-
-        for path, extra in zip(self.locales, (" All terms for this copy are verified.", "该副本的全部条件现已核实。")):
-            for suffix in ("flux", "exactCopyUnknown"):
-                key = "modelAcquisition.summary." + suffix
-                with self.subTest(locale=path.name, claim=suffix):
-                    reviewed.reject(path, ("strings", key), read(path)["strings"][key] + extra, "license")
+            location = ("entries", self.entries.index(entry), "acquisitionDisclosure", "components", 0)
+            reviewed.reject(self.root / catalog, (*location, "license"), "Invented", "license|source")
 
         # Use real peer labels. A BF16 label alone does not identify Dev.
         for path in self.locales:
@@ -161,23 +148,21 @@ class ModelMaterials(unittest.TestCase):
                 (d, "licenseFee", "royaltyFreeWithinTerms"),
                 (d, "commercialUse", "permittedWithConditions"),
                 (d, "access", "unverified"), (d, "version", True)):
-            old = obj[key]
+            old = obj.get(key)
             obj[key] = wrong
             write(self.root / catalog, self.original)
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "license|source mismatch"):
                 generate(self.root)
-            obj[key] = old
+            if old is None: obj.pop(key)
+            else: obj[key] = old
 
-    def test_g04_real_words_under_unchanged_keys(self):
+    def test_g04_no_translated_license_assessments(self):
         generate(self.root, require_review=True)
         for path in self.locales:
-            original = read(path)
-            prefix = "modelAcquisition.summary."
-            for key, other in (("apache", "quantizedUnknown"), ("quantizedUnknown", "apache")):
-                self.localize(path, {prefix + key: original["strings"][prefix + other]})
-                with self.subTest(lang=path.name, key=key), self.assertRaisesRegex(ValueError, "license summary"):
-                    generate(self.root, require_review=True)
-                write(path, original)
+            strings = read(path)["strings"]
+            self.assertFalse(any(k.startswith(("modelAcquisition.summary.", "modelAcquisition.commercial",
+                                               "modelAcquisition.fee", "modelAcquisition.evidence.")) for k in strings))
+            self.assertTrue(strings["modelAcquisition.responsibility"])
 
     def test_g04_card_is_not_license_text(self):
         check = tools["check_license_evidence"]
@@ -192,14 +177,15 @@ class ModelMaterials(unittest.TestCase):
 
     def test_g04_unverified_module_cannot_claim_commercial_rights(self):
         entry, _ = self.module()
-        key = entry["acquisitionDisclosure"]["summaryKey"]
-        reviewed = fixture["ReviewedCatalog"](self, added=entry["id"])
-        disclosure = fixture["entries"](reviewed.control)[-1]["acquisitionDisclosure"]
-        self.assertEqual(disclosure["commercialUse"], "unverified")
+        disclosure = entry["acquisitionDisclosure"]
+        self.assertNotIn("commercialUse", disclosure)
         self.assertIsNone(disclosure["components"][0]["license"])
-        for path, extra in zip(self.locales, (" Commercial use is permitted.", "允许商用。")):
-            with self.subTest(lang=path.name):
-                reviewed.reject(path, ("strings", key), read(path)["strings"][key] + extra, "license summary")
+        for key in ("commercialUse", "summaryKey", "licenseFee"):
+            disclosure[key] = "invalid"
+            write(self.root / catalog, self.original)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "inconsistent license"):
+                generate(self.root)
+            disclosure.pop(key)
 
     def test_g05_rehashed_shards_after_review(self):
         for kind in ("q8", "bf16"):
@@ -379,12 +365,13 @@ class ModelMaterials(unittest.TestCase):
                                 (source, "evidence", "MNIST IDX gzip MD5 " + "a" * 32),
                                 (source, "url", "https://example.org/foreign.bin"),
                                 (component, "sources", [])):
-            old = obj[key]
+            old = obj.get(key)
             obj[key] = wrong
             self.store(first, spec)
             with self.subTest(field=key), self.assertRaisesRegex(ValueError, "source"):
                 generate(self.root)
-            obj[key] = old
+            if old is None: obj.pop(key)
+            else: obj[key] = old
 
 
 if __name__ == "__main__":

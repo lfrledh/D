@@ -104,12 +104,9 @@
       "workflowIdentity": "text:c202236235762e1c871ad0ccb60c8ee5ba337b9a",
       "workflowProfileID": "d.model.qwen35-9b",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.apache",
         "components": [
           {
             "id": "weights",
@@ -117,7 +114,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
@@ -216,12 +212,9 @@
       "workflowIdentity": "text:8b2b98c00a6b4d291155e4890773ca8f769aee53",
       "workflowProfileID": "d.model.qwen35-9b",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -229,7 +222,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/raw/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md",
@@ -245,7 +237,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
@@ -261,7 +252,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
             "sources": []
           }
         ]
@@ -467,12 +457,9 @@
       "workflowIdentity": "text:1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
       "workflowProfileID": "d.model.qwen38-27b",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.apache",
         "components": [
           {
             "id": "weights",
@@ -480,7 +467,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE",
@@ -591,12 +577,9 @@
       "workflowIdentity": "text:10c35caafbb80f7dc6a7a432cdd11af10a6d4818",
       "workflowProfileID": "d.model.qwen38-27b",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -604,7 +587,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen3.8-27B-4bit/raw/10c35caafbb80f7dc6a7a432cdd11af10a6d4818/README.md",
@@ -620,7 +602,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE",
@@ -763,12 +744,9 @@
       "workflowIdentity": "image:ef52ee019fd1d0e75ae4deb40476ba65989716d7",
       "workflowProfileID": "d.image.generate",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "unverified",
-        "licenseFee": "notStated",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedUnknown",
         "components": [
           {
             "id": "weights",
@@ -776,7 +754,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.quantizedUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/mzbac/FLUX.2-klein-4B-q8/tree/ef52ee019fd1d0e75ae4deb40476ba65989716d7",
@@ -911,12 +888,9 @@
       "workflowIdentity": "image:e7b7dc27f91deacad38e78976d1f2b499d76a294",
       "workflowProfileID": "d.image.generate",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.apache",
         "components": [
           {
             "id": "weights",
@@ -924,7 +898,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md",
@@ -1143,12 +1116,9 @@
       "workflowIdentity": "image:26afe3a78bb242c0a8bb181dcc8937bb16e5c66c",
       "workflowProfileID": "d.image.flux2-dev",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "separateCommercialLicense",
-        "licenseFee": "additionalLicenseMayRequireFee",
         "access": "sourceWebsiteApproval",
-        "summaryKey": "modelAcquisition.summary.flux",
         "components": [
           {
             "id": "base",
@@ -1158,7 +1128,6 @@
               "outputs"
             ],
             "license": "FLUX Non-Commercial License v2",
-            "summaryKey": "modelAcquisition.summary.flux",
             "sources": [
               {
                 "url": "https://raw.githubusercontent.com/black-forest-labs/flux2/main/model_licenses/LICENSE-FLUX-DEV",
@@ -1174,7 +1143,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.exactCopyUnknown",
             "sources": []
           }
         ]
@@ -1422,12 +1390,9 @@
       "workflowIdentity": "video:minimax-h3-fl2va-bf16-full-v1@42ed227ee7df40d41602854ae760620d6eb651fe",
       "workflowProfileID": "d.video.minimax-h3-fl2va-bf16-full-v1",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.minimax",
         "components": [
           {
             "id": "model",
@@ -1437,7 +1402,6 @@
               "outputs"
             ],
             "license": "MiniMax-H3 Community License",
-            "summaryKey": "modelAcquisition.summary.minimax",
             "sources": [
               {
                 "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/raw/42ed227ee7df40d41602854ae760620d6eb651fe/LICENSE",
@@ -1578,12 +1542,9 @@
       "workflowIdentity": "video:ltx-2.5-dev-bf16-full-v1@e378b7e1b50fcb1795fce74219b40bb0b1ede1e2",
       "workflowProfileID": "d.video.ltx-2.5-dev-bf16-full-v1",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "unverified",
-        "licenseFee": "additionalLicenseMayRequireFee",
         "access": "sourceWebsiteApproval",
-        "summaryKey": "modelAcquisition.summary.ltx",
         "components": [
           {
             "id": "base",
@@ -1593,7 +1554,6 @@
               "outputs"
             ],
             "license": "LTX-2.x Community License",
-            "summaryKey": "modelAcquisition.summary.ltx",
             "sources": [
               {
                 "url": "https://raw.githubusercontent.com/Lightricks/LTX-2/main/LICENSE-2_x",
@@ -1611,7 +1571,6 @@
               "vae"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.exactCopyUnknown",
             "sources": []
           }
         ]
@@ -1669,12 +1628,9 @@
       "workflowIdentity": "video:37ec512624d61f7aa208f7ea8140a131f93afc9a",
       "workflowProfileID": "d.video.generate",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.apache",
         "components": [
           {
             "id": "weights",
@@ -1682,7 +1638,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B/raw/37ec512624d61f7aa208f7ea8140a131f93afc9a/LICENSE.txt",
@@ -1745,12 +1700,9 @@
       "workflowIdentity": "music:010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
       "workflowProfileID": "d.music.generate",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.magenta",
         "components": [
           {
             "id": "model",
@@ -1760,7 +1712,6 @@
               "outputs"
             ],
             "license": "CC-BY-4.0 / Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.magenta",
             "sources": [
               {
                 "url": "https://huggingface.co/google/magenta-realtime-2/raw/010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc/README.md",
@@ -1958,12 +1909,9 @@
       "workflowIdentity": "music:d06de46b4622f781cf07f4a013a67d591ca52819",
       "workflowProfileID": "d.music.ace-step-1.5-xl-sft",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.ace",
         "components": [
           {
             "id": "main",
@@ -1972,7 +1920,6 @@
               "outputs"
             ],
             "license": "MIT",
-            "summaryKey": "modelAcquisition.summary.ace",
             "sources": [
               {
                 "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft/raw/d06de46b4622f781cf07f4a013a67d591ca52819/README.md",
@@ -1988,7 +1935,6 @@
               "vae"
             ],
             "license": "MIT",
-            "summaryKey": "modelAcquisition.summary.aceVAE",
             "sources": [
               {
                 "url": "https://huggingface.co/ACE-Step/Ace-Step1.5/raw/19671f406d603126926c1b7e2adc169acbcade22/README.md",
@@ -2004,7 +1950,6 @@
               "textEncoder"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/blob/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/README.md",
@@ -2091,12 +2036,9 @@
       "workflowIdentity": "text:a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
       "workflowProfileID": "d.model.language",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -2104,7 +2046,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen2.5-0.5B-Instruct-4bit/raw/a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3/README.md",
@@ -2120,7 +2061,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/raw/7ae557604adf67be50417f59c2c2f167def9a775/LICENSE",
@@ -2136,7 +2076,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
             "sources": []
           }
         ]
@@ -2216,12 +2155,9 @@
       "workflowIdentity": "text:8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
       "workflowProfileID": "d.model.language",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -2229,7 +2165,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit/raw/8b403126fc14f14cfc99bb4cfa72ecbc129ea677/README.md",
@@ -2245,7 +2180,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/LICENSE",
@@ -2261,7 +2195,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
             "sources": []
           }
         ]
@@ -2341,12 +2274,9 @@
       "workflowIdentity": "text:c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed",
       "workflowProfileID": "d.model.language",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -2354,7 +2284,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit/raw/c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed/README.md",
@@ -2370,7 +2299,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE",
@@ -2386,7 +2314,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
             "sources": []
           }
         ]
@@ -2484,12 +2411,9 @@
       "workflowIdentity": "text:2938092373e5f97b95538884112085364c2da315",
       "workflowProfileID": "d.model.language",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "royaltyFreeWithinTerms",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.quantizedApache",
         "components": [
           {
             "id": "weights",
@@ -2497,7 +2421,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.apache",
             "sources": [
               {
                 "url": "https://huggingface.co/mlx-community/Qwen2.5-32B-Instruct-4bit/raw/2938092373e5f97b95538884112085364c2da315/README.md",
@@ -2513,7 +2436,6 @@
               "weights"
             ],
             "license": "Apache-2.0",
-            "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
             "sources": [
               {
                 "url": "https://huggingface.co/Qwen/Qwen2.5-32B-Instruct/raw/5ede1c97bbab6ce5cda5812749b4c0bdf79b18dd/LICENSE",
@@ -2529,7 +2451,6 @@
               "weights"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
             "sources": []
           }
         ]
@@ -2567,12 +2488,9 @@
       "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
       "title": "Stable Audio Small Music",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "permittedWithConditions",
-        "licenseFee": "additionalLicenseMayRequireFee",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.stability",
         "components": [
           {
             "id": "main",
@@ -2582,7 +2500,6 @@
               "outputs"
             ],
             "license": "Stability AI Community License",
-            "summaryKey": "modelAcquisition.summary.stability",
             "sources": [
               {
                 "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE.md",
@@ -2598,7 +2515,6 @@
               "textEncoder"
             ],
             "license": "Gemma Terms",
-            "summaryKey": "modelAcquisition.summary.gemma",
             "sources": [
               {
                 "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE_GEMMA.md",
@@ -2632,12 +2548,9 @@
       "memoryGuidance": "CPU 音高分析；256 MiB 估计工作预算。",
       "provenance": "SwiftF0 0.1.2 · fixed code and model source; package MIT; separate weight/output terms not verified.",
       "acquisitionDisclosure": {
-        "version": 1,
+        "version": 2,
         "checkedAt": "2026-10-26",
-        "commercialUse": "unverified",
-        "licenseFee": "notStated",
         "access": "publicRepository",
-        "summaryKey": "modelAcquisition.summary.swift",
         "components": [
           {
             "id": "package",
@@ -2645,7 +2558,6 @@
               "code"
             ],
             "license": "MIT",
-            "summaryKey": "modelAcquisition.summary.swiftCode",
             "sources": [
               {
                 "url": "https://raw.githubusercontent.com/lars76/swift-f0/8e968fe53b818da318d46e14b84b3d0b41192ad1/LICENSE",
@@ -2662,7 +2574,6 @@
               "outputs"
             ],
             "license": null,
-            "summaryKey": "modelAcquisition.summary.swift",
             "sources": []
           }
         ]
@@ -2821,7 +2732,29 @@
       "localPreparedOnly": true,
       "modelSpec": "BF16",
       "memoryGuidance": "",
-      "provenance": "dgrauet/ltx-2.3-mlx@cfc837526e56abf8657823a0ae192eec3a40177d + mlx-community/gemma-3-12b-it-bf16@b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a"
+      "provenance": "dgrauet/ltx-2.3-mlx@cfc837526e56abf8657823a0ae192eec3a40177d + mlx-community/gemma-3-12b-it-bf16@b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a",
+      "acquisitionDisclosure": {
+        "version": 2,
+        "access": "unverified",
+        "checkedAt": "2026-12-29",
+        "components": [
+          {
+            "id": "base",
+            "scopes": [
+              "weights"
+            ],
+            "license": "LTX-2 Community License Agreement",
+            "sources": [
+              {
+                "url": "https://huggingface.co/dgrauet/ltx-2.3-mlx/blob/cfc837526e56abf8657823a0ae192eec3a40177d/LICENSE",
+                "revision": "cfc837526e56abf8657823a0ae192eec3a40177d",
+                "sha256": "e28ef68d90e17b06308e4c5cba5c9a967b70c3d67f87ddc3dfc46a312cb6a134",
+                "evidence": "fixedLicenseText"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "local-ltx-2.3-dev-q8-gemma3-q4-test-v1",
@@ -2966,7 +2899,29 @@
       "localPreparedOnly": true,
       "modelSpec": "Q8 / Gemma3 Q4",
       "memoryGuidance": "",
-      "provenance": "dgrauet/ltx-2.3-mlx-q8@6671a7572a530862d1d60ce393b5d93491e3f76b + mlx-community/gemma-3-12b-it-4bit@86cc6a8dedbc456dd0e4af01a9d09f396f77e558"
+      "provenance": "dgrauet/ltx-2.3-mlx-q8@6671a7572a530862d1d60ce393b5d93491e3f76b + mlx-community/gemma-3-12b-it-4bit@86cc6a8dedbc456dd0e4af01a9d09f396f77e558",
+      "acquisitionDisclosure": {
+        "version": 2,
+        "access": "unverified",
+        "checkedAt": "2026-12-29",
+        "components": [
+          {
+            "id": "base",
+            "scopes": [
+              "weights"
+            ],
+            "license": "LTX-2 Community License Agreement",
+            "sources": [
+              {
+                "url": "https://huggingface.co/dgrauet/ltx-2.3-mlx-q8/blob/6671a7572a530862d1d60ce393b5d93491e3f76b/LICENSE",
+                "revision": "6671a7572a530862d1d60ce393b5d93491e3f76b",
+                "sha256": "e28ef68d90e17b06308e4c5cba5c9a967b70c3d67f87ddc3dfc46a312cb6a134",
+                "evidence": "fixedLicenseText"
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "schemaVersion": 1

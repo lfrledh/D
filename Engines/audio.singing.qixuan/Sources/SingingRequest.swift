@@ -106,17 +106,17 @@ public enum SingingUsePurpose: String, Sendable, Codable, Equatable {
     case internalDevelopment, personalCreation, commercialCreation
 }
 
-/// A caller's explicit, purpose- and material-bound declaration. It does not grant
-/// rights or prove that D may redistribute someone else's models or materials.
+/// Identity pins. Earlier wire records may also contain a purpose and an
+/// acknowledgment. Neither determines access or execution.
 public struct SingingUseQualification: Sendable, Codable, Equatable {
-    public let confirmedApplicable: Bool
-    public let purpose: SingingUsePurpose
+    public let confirmedApplicable: Bool?
+    public let purpose: SingingUsePurpose?
     public let bankArchiveSHA256: String
     public let bankTermsSHA256: String
     public let vocoderRevision: String
     public let vocoderLicenseSHA256: String
 
-    public init(confirmedApplicable: Bool, purpose: SingingUsePurpose,
+    public init(confirmedApplicable: Bool? = nil, purpose: SingingUsePurpose? = nil,
                 bankArchiveSHA256: String, bankTermsSHA256: String,
                 vocoderRevision: String, vocoderLicenseSHA256: String) {
         self.confirmedApplicable = confirmedApplicable; self.purpose = purpose
@@ -194,8 +194,8 @@ private enum SingingValidation {
     static func validate(_ value: SingingRequest) throws {
         try identifier(value.profileID, maximum: 256, label: "profile identifier")
         let q = value.qualification
-        try require(q.confirmedApplicable && digest(q.bankArchiveSHA256) && digest(q.bankTermsSHA256)
-                    && digest(q.vocoderLicenseSHA256), "an applicable material-bound use declaration is required")
+        try require(digest(q.bankArchiveSHA256) && digest(q.bankTermsSHA256)
+                    && digest(q.vocoderLicenseSHA256), "singing material digests are required")
         try identifier(q.vocoderRevision, maximum: 256, label: "vocoder revision")
         try require(value.vocoder.directory.isFileURL && value.vocoder.directory.path.hasPrefix("/")
                     && [nil, "", "localhost"].contains(value.vocoder.directory.host)

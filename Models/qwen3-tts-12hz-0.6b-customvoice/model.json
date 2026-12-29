@@ -139,12 +139,9 @@
     "D-EXT-01. Component fixtures only. No full-weight validation."
   ],
   "acquisitionDisclosure": {
-    "version": 1,
+    "version": 2,
     "checkedAt": "2026-12-28",
-    "commercialUse": "unverified",
-    "licenseFee": "notStated",
     "access": "publicRepository",
-    "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
     "components": [
       {
         "id": "repository",
@@ -152,7 +149,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
         "sources": [
           {
             "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5",

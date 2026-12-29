@@ -96,8 +96,7 @@ struct SingingModelInventory: Sendable {
         }
         let parsedProfile = try parseProfile(profileData, deployment: deployment)
         let q = singing.qualification
-        guard q.confirmedApplicable,
-              q.bankArchiveSHA256 == parsedProfile.bankArchiveSHA256,
+        guard q.bankArchiveSHA256 == parsedProfile.bankArchiveSHA256,
               q.bankTermsSHA256 == parsedProfile.bankTermsSHA256,
               q.vocoderRevision == parsedProfile.vocoderRevision,
               q.vocoderLicenseSHA256 == parsedProfile.vocoderLicenseSHA256 else {

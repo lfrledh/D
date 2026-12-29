@@ -1,12 +1,9 @@
 {
   "manifest": "https://huggingface.co/Qwen/Qwen3.8-27B/tree/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
   "acquisition": {
-    "version": 1,
+    "version": 2,
     "checkedAt": "2026-10-26",
-    "commercialUse": "permittedWithConditions",
-    "licenseFee": "royaltyFreeWithinTerms",
     "access": "publicRepository",
-    "summaryKey": "modelAcquisition.summary.apache",
     "components": [
       {
         "id": "weights",
@@ -14,7 +11,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelAcquisition.summary.apache",
         "sources": [
           {
             "url": "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE",

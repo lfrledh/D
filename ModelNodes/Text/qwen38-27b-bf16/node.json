@@ -24,12 +24,9 @@
   "memoryGuidance": "文件版本固定；运行内存和设备支持需在目标配置验证。",
   "modelSpec": "原始 BF16 · 视觉语言",
   "acquisitionDisclosure": {
-    "version": 1,
+    "version": 2,
     "checkedAt": "2026-10-26",
-    "commercialUse": "permittedWithConditions",
-    "licenseFee": "royaltyFreeWithinTerms",
     "access": "publicRepository",
-    "summaryKey": "modelAcquisition.summary.apache",
     "components": [
       {
         "id": "weights",
@@ -37,7 +34,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelAcquisition.summary.apache",
         "sources": [
           {
             "url": "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE",

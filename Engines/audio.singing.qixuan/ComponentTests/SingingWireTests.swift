@@ -105,14 +105,27 @@ struct SingingWireTests {
         }
     }
 
-    @Test("Qualification cannot be absent, false, or defaulted")
+    @Test("Source digests are mandatory and legacy flags round trip without acting as gates")
     func qualificationRequired() throws {
         let request = makeSingingRequest()
-        let source = String(decoding: try SingingRequestWire.encode(request), as: UTF8.self)
-        expectInvalidWire(
-            Data(source.replacingOccurrences(of: "\"confirmedApplicable\":true",
-                                             with: "\"confirmedApplicable\":false").utf8),
-            model: request.model, vocoder: request.score.vocoder)
+        let data = try SingingRequestWire.encode(request)
+        let source = String(decoding: data, as: UTF8.self)
+        var root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var q = try #require(root["qualification"] as? [String: Any])
+        q["confirmedApplicable"] = false
+        for remove in [false, true] {
+            if remove { q.removeValue(forKey: "confirmedApplicable"); q.removeValue(forKey: "purpose") }
+            root["qualification"] = q
+            let bytes = try JSONSerialization.data(withJSONObject: root)
+            let decoded = try SingingRequestWire.decode(bytes, model: request.model, vocoder: request.score.vocoder)
+            #expect(decoded.score.qualification.confirmedApplicable == (remove ? nil : false))
+            let encoded = try SingingRequestWire.encode(decoded)
+            let roundTrip = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            #expect(roundTrip["qualification"] as? NSDictionary == q as NSDictionary)
+        }
+        q["confirmedApplicable"] = "false"
+        root["qualification"] = q
+        expectInvalidWire(try JSONSerialization.data(withJSONObject: root), model: request.model, vocoder: request.score.vocoder)
         let absent = source.replacingOccurrences(
             of: ",\"qualification\":{\"bankArchiveSHA256\"",
             with: ",\"qualificationMissing\":{\"bankArchiveSHA256\"")

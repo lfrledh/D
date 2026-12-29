@@ -152,16 +152,24 @@ enum SingingRequestWire {
     }
 
     private static func decodeQualification(_ value: AudioJSONValue) throws -> SingingUseQualification {
-        let object = try value.object(
-            exactKeys: ["confirmedApplicable", "purpose", "bankArchiveSHA256", "bankTermsSHA256",
-                        "vocoderRevision", "vocoderLicenseSHA256"], context: "singing qualification")
-        let confirmedValue = try object.required("confirmedApplicable", "qualification confirmedApplicable")
-        guard case .bool(let confirmed) = confirmedValue else {
-            throw InferenceFailure.invalidRequest("qualification confirmedApplicable must be Boolean.")
+        guard case .object(let object) = value else {
+            throw InferenceFailure.invalidRequest("Expected singing material sources.")
         }
-        let purposeText = try object.requiredString("purpose", "qualification purpose")
-        guard let purpose = SingingUsePurpose(rawValue: purposeText) else {
-            throw InferenceFailure.invalidRequest("Unsupported singing use purpose.")
+        let names: Set<String> = ["bankArchiveSHA256", "bankTermsSHA256", "vocoderRevision", "vocoderLicenseSHA256"]
+        let confirmed: Bool?
+        let purpose: SingingUsePurpose?
+        if Set(object.keys) == names {
+            confirmed = nil
+            purpose = nil
+        } else {
+            guard Set(object.keys) == names.union(["confirmedApplicable", "purpose"]),
+                  case .bool(let flag) = object["confirmedApplicable"],
+                  case .string(let text) = object["purpose"],
+                  let original = SingingUsePurpose(rawValue: text) else {
+                throw InferenceFailure.invalidRequest("Invalid legacy qualification.")
+            }
+            confirmed = flag
+            purpose = original
         }
         return SingingUseQualification(
             confirmedApplicable: confirmed, purpose: purpose,

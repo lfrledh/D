@@ -221,5 +221,45 @@
   "repository": "stabilityai/stable-audio-3-optimized",
   "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
   "commandLine": true,
-  "offered": false
+  "offered": false,
+  "acquisitionDisclosure": {
+    "version": 2,
+    "checkedAt": "2026-10-26",
+    "access": "publicRepository",
+    "components": [
+      {
+        "id": "main",
+        "scopes": [
+          "weights",
+          "code",
+          "outputs"
+        ],
+        "license": "Stability AI Community License",
+        "sources": [
+          {
+            "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE.md",
+            "sha256": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d",
+            "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      },
+      {
+        "id": "t5gemma",
+        "scopes": [
+          "textEncoder"
+        ],
+        "license": "Gemma Terms",
+        "sources": [
+          {
+            "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE_GEMMA.md",
+            "sha256": "e77acc0d3163bb7534675045c584b4d04b387b529239fc4b3647da0a01ba4745",
+            "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  },
+  "workflowNamespace": "stable-audio-medium"
 }

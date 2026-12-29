@@ -93,16 +93,27 @@ class EngineCatalogTests(unittest.TestCase):
         payload["catalog"]["engines"][0]["tasks"] = ["music.generate"]
         self.reject(payload)
 
+    def test_variants_of_one_revision_need_distinct_workflow_identities(self):
+        data = GATE["collect"](self.root)
+        models = data["catalog"]["models"]
+        variant = copy.deepcopy(models[0])
+        variant["id"] += "-sibling"
+        models.append(variant)
+        self.reject(data)
+        variant["workflowNamespace"] = variant["id"]
+        GATE["validate"](data, self.compiler)
+        variant["workflowNamespace"] = "other"
+        self.reject(data)
+
     def test_disclosure_uses_localized_facts_and_public_links(self):
         data = GATE["collect"](self.root)
-        data["keys"] += ["modelAcquisition.scope.weights", "modelAcquisition.evidence.fixedLicenseText"]
+        data["keys"] += ["modelAcquisition.scope.weights"]
         source = dict(url="https://example.org/LICENSE", evidence="fixedLicenseText")
-        component = dict(id="publication", scopes=["weights"], sources=[source], summaryKey="help")
+        component = dict(id="publication", scopes=["weights"], sources=[source])
         data["catalog"]["models"][0]["acquisitionDisclosure"] = dict(
-            version=1, checkedAt="2026-12-28", commercialUse="unverified",
-            licenseFee="notStated", access="unverified", summaryKey="help", components=[component])
+            version=2, checkedAt="2026-12-28",  access="unverified", components=[component])
         GATE["validate"](data, self.compiler)
-        for target, key, value in ((component, "scopes", ["missing"]), (source, "evidence", "untranslated"),
+        for target, key, value in ((component, "scopes", ["missing"]), (source, "evidence", ""),
                                    (source, "url", "file:///test"), (source, "url", "https://user@example.org")):
             original = target[key]
             target[key] = value

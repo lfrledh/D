@@ -130,13 +130,7 @@ def recipe_digest(entry):
 
 def check_sources(node, repo, rev, files, frozen, folder):
     ident, d = node["id"], node["acquisitionDisclosure"]
-    check(type(d["version"]) is int and d["version"] == 1, f"{ident}: disclosure version")
-    for key, allowed in {
-        "commercialUse": ("permittedWithConditions", "separateCommercialLicense", "nonCommercial", "unverified"),
-        "licenseFee": ("royaltyFreeWithinTerms", "additionalLicenseMayRequireFee", "notStated"),
-        "access": ACCESS_VALUES,
-    }.items():
-        check(d.get(key) in allowed, f"{ident}: invalid {key}")
+    check_terms(node, "publicRepository")
 
     def valid_repo(value):
         return len(value.split("/")) == 2 and all(
@@ -462,8 +456,7 @@ def definition(root, path, languages, frozen):
           and all(c["id"] == "readme-disagreement" or (c["sources"] and c["license"])
                   for c in disclosure["components"]),
           f"{ident}: missing source")
-    keys = [disclosure["summaryKey"]] + [c["summaryKey"] for c in disclosure["components"]]
-    keys.append(f"modelManagement.catalog.{ident}.memory")
+    keys = [f"modelManagement.catalog.{ident}.memory"]
     if not node["modelSpec"].isascii():
         keys.append(f"modelManagement.catalog.{ident}.spec")
     if not messages:
@@ -597,65 +590,20 @@ def valid_date(value, label):
         raise ValueError(label) from exc
 
 
-def check_terms(entry, commercial, fee, access):
+def check_terms(entry, access):
+    """Only publisher facts and actual network access belong to a current declaration."""
     d = entry["acquisitionDisclosure"]
-    check(type(d.get("version")) is int and d["version"] == 1 and
-          (d.get("commercialUse"), d.get("licenseFee"), d.get("access")) == (commercial, fee, access),
-          f'{entry["id"]}: inconsistent license or access')
-    valid_date(d.get("checkedAt"), f'{entry["id"]}: invalid checkedAt')
-
-
-# Reviewed full claims for the fixed Dev base and copy. The same keys may
-# be shared. Any editorial change needs review in both languages.
-DEV_CLAIM_DIGESTS = {
-    "flux": ("bea1c753a20b0bd54b6fbff84bc9586b09829ad36277fd09f1d76a8f1654a3d3",
-              "7066bb18d1fb5d030498adf14942b4640d19f04523f8dfd6e332c7e990599ca5"),
-    "exactCopyUnknown": ("98117ef6299f231b090603e19982b191a33347c9f6142637022c49f27c5528ae",
-                          "f6e2c787424552e96ec3da8e1a7dc9dd685cf65f083fd5bcbc3507ae4a2bfcea"),
-}
-
-
-def check_summary(entry, item, languages, key):
-    # Bind the semantic key AND its visible claims in each language. In
-    # particular a publisher declaration is not proof for a quantized copy.
-    claims = {
-        "flux": ("Official base terms restrict commercial use of the model and inference code; "
-                 "commercial operation requires a separate license",
-                 "官方基础条款限制模型及推理代码的商业使用，商业运行需另行授权"),
-        "exactCopyUnknown": ("The complete terms for this exact copy and its components are unverified",
-                             "此准确副本及配套组件的完整条件尚未核实"),
-        "quantizedUnknown": ("does not provide license terms", "未提供许可说明"),
-        "apache": ("publisher declares Apache-2.0 for these weights", "发布方声明权重采用 Apache-2.0"),
-        "quantizedApache": ("quantization publisher declares Apache-2.0", "量化发布方声明 Apache-2.0"),
-        "upstreamIdentityUnknown": ("not a verified conversion parent", "不是已证实的量化父提交"),
-        "baseNameDisagreement": ("base_model differs", "base_model 与正文所指模型不一致"),
-    }
-    label = "modelAcquisition.summary." + key
-    check(item.get("summaryKey") == label, f'{entry["id"]}: license summary key mismatch')
-    for index, (lang, claim) in enumerate(zip(languages, claims[key])):
-        text = lang.get(label)
-        check(isinstance(text, str) and claim in text and not commercial_claim(text) and
-              (key not in DEV_CLAIM_DIGESTS or
-               hashlib.sha256(text.encode()).hexdigest() == DEV_CLAIM_DIGESTS[key][index]) and
-              (key not in ("flux", "exactCopyUnknown", "quantizedUnknown") or
-               not re.search(r"apache|\bMIT\b|CC0", text, re.I)),
-              f'{entry["id"]}: misleading license summary {label}')
-
-
-def commercial_claim(text):
-    return re.search(r"(?:free|allowed|approved|licensed) for commercial use|commercial (?:use|rights?) "
-                     r"(?:(?:is|are) )?(?:permitted|allowed|verified|approved|granted|free)|"
-                     r"(?:允许|可以?|支持|免费|批准|准许|授权)(?:用于)?商(?:用|业使用)|商用(?:资格)?已(?:核实|验证|授权)",
-                     text, re.I)
-
-
-def check_unverified_summary(entry, languages, *, cards=False):
-    d = entry["acquisitionDisclosure"]
-    for lang, pattern in zip(languages, (r"commercial use.*(?:unverified|not verified|yet to be verified)",
-                                        r"商用.*(?:未核实|未验证|待核实)")):
-        text = lang[d["summaryKey"]]
-        check(re.search(pattern, text, re.I) and not commercial_claim(text) and
-              ("apache-2.0" in text.lower()) == cards, f'{entry["id"]}: unverified license summary mismatch')
+    ident = entry["id"]
+    valid_date(d.get("checkedAt"), f"{ident}: invalid checkedAt")
+    check(d.get("access") == access, f"{ident}: invalid access (inconsistent license or access)")
+    check(set(d) == {"version", "access", "checkedAt", "components"} and
+          type(d["version"]) is int and d["version"] == 2,
+          f"{ident}: inconsistent license or access")
+    for part in d["components"]:
+        check(set(part) <= {"id", "scopes", "license", "sources"} and
+              {"id", "scopes", "sources"} <= set(part) and
+              (part.get("license") is None or isinstance(part["license"], str) and part["license"].strip()),
+              f"{ident}: invalid license component")
 
 
 PRECISION_MARK = r"(?<![A-Za-z0-9.])(?:BF\d+|FP?\d+|Q\d+|\d+(?:[- ]?bits?|\s*位))(?![A-Za-z0-9])"
@@ -680,17 +628,7 @@ def check_text_materials(node, languages):
     for key, component in parts.items():
         if key != "readme-disagreement":
             check(component["license"] == "Apache-2.0", f'{node["id"]}: inconsistent license')
-        check_summary(node, component, languages, {
-            "weights": "apache", "declared-upstream": "upstreamIdentityUnknown",
-            "readme-disagreement": "baseNameDisagreement"}[key])
-    # A model card by itself cannot establish the license text.
-    authority = parts.get("declared-upstream", parts["weights"])
-    if any(s["evidence"] == "fixedLicenseText" for s in authority["sources"]):
-        check_terms(node, "permittedWithConditions", "royaltyFreeWithinTerms", "publicRepository")
-        check_summary(node, d, languages, "quantizedApache" if "declared-upstream" in parts else "apache")
-    else:
-        check_terms(node, "unverified", "notStated", "publicRepository")
-        check_unverified_summary(node, languages, cards=True)
+    check_terms(node, "publicRepository")
 
 
 def check_dev_materials(entry, languages):
@@ -702,9 +640,8 @@ def check_dev_materials(entry, languages):
               and "klein" not in label.casefold() and re.findall(PRECISION_MARK, label, re.I) == ["BF16"],
               f"{ident}: Dev model or precision mismatch")
 
-    check_terms(entry, "separateCommercialLicense", "additionalLicenseMayRequireFee", "sourceWebsiteApproval")
+    check_terms(entry, "sourceWebsiteApproval")
     disclosure = entry["acquisitionDisclosure"]
-    check_summary(entry, disclosure, languages, "flux")
     components = disclosure["components"]
     parts = {c["id"]: c for c in components}
     check(len(components) == 2 and parts.keys() == {"base", "exact-copy"}, f"{ident}: Dev license components")
@@ -718,18 +655,13 @@ def check_dev_materials(entry, languages):
           f"{ident}: Dev family license evidence mismatch")
     check(copy.get("scopes") == ["weights"] and copy.get("license") is None and copy.get("sources") == [],
           f"{ident}: Dev exact copy license must remain unverified")
-    check_summary(entry, base, languages, "flux")
-    check_summary(entry, copy, languages, "exactCopyUnknown")
 
 
 def check_klein_materials(entry, languages, q8):
-    if q8:
-        check_terms(entry, "unverified", "notStated", "publicRepository")
-    else:
-        check_terms(entry, "permittedWithConditions", "royaltyFreeWithinTerms", "publicRepository")
-    d = entry["acquisitionDisclosure"]
-    for item in (d, *d["components"]):
-        check_summary(entry, item, languages, "quantizedUnknown" if q8 else "apache")
+    check_terms(entry, "publicRepository")
+    for component in entry["acquisitionDisclosure"]["components"]:
+        check(component.get("license") == (None if q8 else "Apache-2.0"),
+              f'{entry["id"]}: unexpected license attribution')
 
 
 def check_training_sources(entry, component, languages, shared, files_digest):
@@ -748,8 +680,7 @@ def check_training_sources(entry, component, languages, shared, files_digest):
         match = re.fullmatch(r"([A-Za-z0-9_-]+) .*(?:MD5 [a-f0-9]{32}|SHA256 [a-f0-9]{64})", evidence)
         check(set(source) == {"url", "evidence"} and match and url not in urls and
               re.fullmatch(r"https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*", url)
-              and match[1].casefold() in url.casefold().split("/")[3:]
-              and all(match[1].casefold() in lang[component["summaryKey"]].casefold() for lang in languages),
+              and match[1].casefold() in url.casefold().split("/")[3:],
               f"{ident}: invalid training source evidence")
         urls.add(url)
         check(shared.setdefault(url, evidence) == evidence, f"{ident}: conflicting shared training source evidence")
@@ -765,13 +696,17 @@ def check_module_materials(entry, module, languages, shared):
         check(isinstance(label, str) and re.findall(PRECISION_MARK, label, re.I) == [precision],
               f"{ident}: module precision mismatch")
         check(name and name.casefold() in label.casefold(), f"{ident}: module title mismatch")
-    for text in [entry.get("memoryGuidance"), *(lang[prefix + "memory"] for lang in languages), *labels]:
+    memory = [entry.get("memoryGuidance"), *(lang[prefix + "memory"] for lang in languages)]
+    for text in memory:
+        check(isinstance(text, str) and re.search(rf"(?<![A-Za-z]){device}(?![A-Za-z])", text),
+              f"{ident}: module device mismatch")
+    for text in memory + labels:
         check(isinstance(text, str) and all(mark == device for mark in
               re.findall(r"(?<![A-Za-z])(?:CPU|GPU|NPU|ANE)(?![A-Za-z])", text, re.I)),
               f"{ident}: module device mismatch")
 
     local = repo.startswith("local-only/")
-    check_terms(entry, "unverified", "notStated", "unverified" if local else "publicRepository")
+    check_terms(entry, "unverified" if local else "publicRepository")
     d = entry["acquisitionDisclosure"]
     components = d["components"]
     check(len(components) == 1 and components[0].get("id") == "weights" and
@@ -785,11 +720,6 @@ def check_module_materials(entry, module, languages, shared):
                       sha256=None, evidence="unverified")
         check(component.get("scopes") == ["weights"] and component["sources"] == [source],
               f"{ident}: module source mismatch")
-    check_unverified_summary(entry, languages)
-    for lang in languages:
-        text = lang[component["summaryKey"]]
-        check(not commercial_claim(text) and not re.search(r"apache|MIT License|CC0", text, re.I),
-              f"{ident}: misleading component license summary")
 
 
 def check_klein(entry, languages, q8):
@@ -932,14 +862,13 @@ def check_text_module(path, entry, d, languages, shared):
           f"{ident}: invalid text module inventory")
     check_module_files(entry, d)
     disclosure = entry["acquisitionDisclosure"]
-    for key in [f"modelManagement.catalog.{ident}.{field}" for field in ("memory", "spec")] + [
-            disclosure["summaryKey"]] + [c["summaryKey"] for c in disclosure["components"]]:
+    for key in [f"modelManagement.catalog.{ident}.{field}" for field in ("memory", "spec")]:
         check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
               f"{ident}: text module localization missing: {key}")
     check_module_materials(entry, d, languages, shared)
     for label in (entry["title"], entry["modelSpec"], entry["memoryGuidance"],
                   *(lang[f"modelManagement.catalog.{ident}.{key}"] for lang in languages for key in ("spec", "memory"))):
-        check(label.strip() and not commercial_claim(label), f"{ident}: invalid text module label")
+        check(label.strip(), f"{ident}: invalid text module label")
 
 
 def text_modules(root, entries, qwen_ids, images, languages, shared):
@@ -1110,8 +1039,7 @@ def check_image_contracts(root, catalog, languages=None, *, shared=None):
     for entry, module in image_modules(root, entries):
         check(pending.pop((entry["repository"], entry["revision"]), None) == entry, "module collision")
         d = entry["acquisitionDisclosure"]
-        for key in [f'modelManagement.catalog.{entry["id"]}.{field}' for field in ("memory", "spec")] + [
-                d["summaryKey"]] + [c["summaryKey"] for c in d["components"]]:
+        for key in [f'modelManagement.catalog.{entry["id"]}.{field}' for field in ("memory", "spec")]:
             check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
                   f"image localization missing: {key}")
         check_module_materials(entry, module, languages, shared)
@@ -1134,7 +1062,6 @@ def check_image_contracts(root, catalog, languages=None, *, shared=None):
               f'{entry["id"]}: invalid image license disclosure')
         prefix = f'modelManagement.catalog.{entry["id"]}.'
         keys = [(prefix + "memory", "memory"), (prefix + "spec", "precision")]
-        keys.extend((item.get("summaryKey"), "license") for item in (disclosure, *disclosure["components"]))
         for key, field in keys:
             check(isinstance(key, str) and all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
                   f"image localization missing: {key} ({field})")

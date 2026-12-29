@@ -8,7 +8,9 @@
   "operation": "d.model.qwen35-9b",
   "bits": 4,
   "orderedMessages": true,
-  "additionalOperations": ["d.text.rewrite"],
+  "additionalOperations": [
+    "d.text.rewrite"
+  ],
   "offered": true,
   "previouslyVerified": false,
   "title": "Qwen3.5-9B · Q4",
@@ -26,12 +28,9 @@
   "memoryGuidance": "文件版本固定；运行内存和设备支持需在目标配置验证。",
   "modelSpec": "MLX 4-bit · 视觉语言",
   "acquisitionDisclosure": {
-    "version": 1,
+    "version": 2,
     "checkedAt": "2026-10-26",
-    "commercialUse": "permittedWithConditions",
-    "licenseFee": "royaltyFreeWithinTerms",
     "access": "publicRepository",
-    "summaryKey": "modelAcquisition.summary.quantizedApache",
     "components": [
       {
         "id": "weights",
@@ -39,7 +38,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelAcquisition.summary.apache",
         "sources": [
           {
             "url": "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/raw/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md",
@@ -55,7 +53,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
         "sources": [
           {
             "url": "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
@@ -71,7 +68,6 @@
           "weights"
         ],
         "license": null,
-        "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
         "sources": []
       }
     ]

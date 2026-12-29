@@ -201,12 +201,9 @@
     "D-ARCH-01 S7. Component fixtures only. No full-weight validation."
   ],
   "acquisitionDisclosure": {
-    "version": 1,
+    "version": 2,
     "checkedAt": "2026-12-28",
-    "commercialUse": "unverified",
-    "licenseFee": "notStated",
     "access": "publicRepository",
-    "summaryKey": "modelManagement.catalog.z-image-turbo.source",
     "components": [
       {
         "id": "repository",
@@ -214,7 +211,6 @@
           "weights"
         ],
         "license": "Apache-2.0",
-        "summaryKey": "modelManagement.catalog.z-image-turbo.source",
         "sources": [
           {
             "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/tree/f332072aa78be7aecdf3ee76d5c247082da564a6",

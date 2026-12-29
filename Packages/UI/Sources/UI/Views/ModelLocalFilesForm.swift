@@ -233,6 +233,7 @@ struct ModelLocalFilesForm: View {
             }
             if let selection = model.localFileSelection, let entry {
                 Text(entry.title).font(.headline)
+                ModelLicenseInformation(entry: entry)
                 Text(selection.directory.path).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                 if selection.splitVideoSource {
                     Text(t("local.textEncoderRequired"))

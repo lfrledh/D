@@ -103,7 +103,6 @@ struct CLIOptions: Sendable, Codable {
       --audio-edit-start-frame N --audio-edit-end-frame N --audio-strength FLOAT
       --audio-profile sm-music|sm-sfx|medium
       --audio-python PATH --audio-script PATH --audio-vendor PATH --audio-manifest PATH
-      --audio-license-acknowledged true
                                    Caller explicitly confirms it already has model rights
       --timeout-seconds FLOAT      Audio/video child timeout (default: 600/3600)
       --video-python PATH --video-script PATH [--video-tokenizer MODEL/tokenizer]
@@ -364,10 +363,10 @@ struct CLIOptions: Sendable, Codable {
         options.audioScript = script
         options.audioVendor = vendor
         options.audioManifest = manifest
-        guard values["--audio-license-acknowledged"] == "true" else {
-            throw CLIArgumentError("Audio mode requires --audio-license-acknowledged true from a caller that already has rights.")
+        if let raw = values["--audio-license-acknowledged"] {
+            guard let value = Bool(raw) else { throw CLIArgumentError("Invalid legacy acknowledgment value.") }
+            options.audioLicenseAcknowledged = value
         }
-        options.audioLicenseAcknowledged = true
         if let raw = values["--timeout-seconds"] {
             guard let value = Double(raw), value.isFinite, value > 0 else {
                 throw CLIArgumentError("--timeout-seconds must be finite and positive.")

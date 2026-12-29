@@ -224,5 +224,41 @@
     "SingingWireTests",
     "SingingContractTests",
     "SingingWAVContractTests"
-  ]
+  ],
+  "acquisitionDisclosure": {
+    "version": 2,
+    "checkedAt": "2026-12-29",
+    "access": "unverified",
+    "components": [
+      {
+        "id": "bank",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Qixuan Terms of Use",
+        "sources": [
+          {
+            "url": "https://github.com/yqzhishen/qixuan-diffsinger/blob/593bf442441cfa33a025f63a909b500c57a4a962/terms_of_use/Terms_of_Use.zh-CN.md",
+            "revision": "593bf442441cfa33a025f63a909b500c57a4a962",
+            "evidence": "publisherTerms"
+          }
+        ]
+      },
+      {
+        "id": "vocoder",
+        "scopes": [
+          "weights"
+        ],
+        "license": "MIT",
+        "sources": [
+          {
+            "url": "https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x/resolve/95a9d1dcb12906c03edd938d77b9333d6ded7dfb/LICENSE",
+            "revision": "95a9d1dcb12906c03edd938d77b9333d6ded7dfb",
+            "sha256": "90459cd52fc41bd723df7c0c76fac1e4dd60e6bfd644a7e2a93f325bed4f6d95",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -64,6 +64,12 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     /// Optional signed namespace for prepared packages that identify one
     /// particular execution recipe at the same upstream revision.
     public let executionNamespace: String?
+    /// Distinct configurations may execute at the same pinned repository revision.
+    /// Scope the workflow choice, never the source pin or the engine reference.
+    public let workflowNamespace: String?
+    public var workflowRevision: String {
+        (workflowNamespace.map { $0 + "@" } ?? "") + executionRevision
+    }
     public var executionRevision: String {
         if let executionNamespace { return executionNamespace + "@" + revision }
         guard let executionArtifact else { return revision }
@@ -94,6 +100,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && engine.minVersion > 0 && (engines[engine.id] ?? 0) >= engine.minVersion, "engine binding")
         try requireModel(!repository.isEmpty && Self.pin(revision)
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
+        if let workflowNamespace {
+            try requireModel(workflowNamespace == id, "workflow namespace must be the declaration id")
+        }
         if let executionNamespace {
             try requireModel(Self.identifier(executionNamespace) && executionArtifact == nil, "execution namespace")
         }
@@ -134,17 +143,16 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             }
         }
         if let info = acquisitionDisclosure {
-            try requireModel(info.version == 1 && !info.checkedAt.isEmpty && keys.contains(info.summaryKey)
+            try requireModel(info.version == 2 && !info.checkedAt.isEmpty
                 && !info.components.isEmpty && Set(info.components.map(\.id)).count == info.components.count,
                 "disclosure")
             for component in info.components {
                 try requireModel(!component.id.isEmpty && !component.scopes.isEmpty
                     && component.scopes.allSatisfy { keys.contains("modelAcquisition.scope." + $0) }
-                    && keys.contains(component.summaryKey)
+                    && component.license.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } != false
                     && !component.sources.isEmpty, "disclosure component")
                 for source in component.sources {
-                    try requireModel(keys.contains("modelAcquisition.evidence." + source.evidence)
-                        && source.url.scheme == "https" && source.url.host != nil && source.url.user == nil
+                    try requireModel(source.url.scheme == "https" && source.url.host != nil && source.url.user == nil
                         && source.url.password == nil && !source.evidence.isEmpty &&
                         source.sha256.map { $0.utf8.count == 64 && Self.pin($0) } != false, "disclosure source")
                 }

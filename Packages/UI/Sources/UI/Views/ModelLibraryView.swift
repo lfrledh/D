@@ -579,6 +579,7 @@ public struct ModelLibraryView: View {
                 LabeledContent(text("preparation", "准备"), value: preparation(resource))
             }
             ModelSpecificationSummary(descriptor: descriptor(entry))
+            if let entry { ModelLicenseInformation(entry: entry) }
             if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.workbenchDetail) }
             Text(entry.map { catalogText($0, field: "memory") } ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             WorkbenchSheetRows {

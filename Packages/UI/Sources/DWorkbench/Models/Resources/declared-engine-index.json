@@ -2886,6 +2886,42 @@
       ]
     },
     {
+      "acquisitionDisclosure": {
+        "access": "unverified",
+        "checkedAt": "2026-12-29",
+        "components": [
+          {
+            "id": "bank",
+            "license": "Qixuan Terms of Use",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "publisherTerms",
+                "revision": "593bf442441cfa33a025f63a909b500c57a4a962",
+                "url": "https://github.com/yqzhishen/qixuan-diffsinger/blob/593bf442441cfa33a025f63a909b500c57a4a962/terms_of_use/Terms_of_Use.zh-CN.md"
+              }
+            ]
+          },
+          {
+            "id": "vocoder",
+            "license": "MIT",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedLicenseText",
+                "revision": "95a9d1dcb12906c03edd938d77b9333d6ded7dfb",
+                "sha256": "90459cd52fc41bd723df7c0c76fac1e4dd60e6bfd644a7e2a93f325bed4f6d95",
+                "url": "https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x/resolve/95a9d1dcb12906c03edd938d77b9333d6ded7dfb/LICENSE"
+              }
+            ]
+          }
+        ],
+        "version": 2
+      },
       "commandLine": true,
       "display": {
         "family": "DiffSinger",
@@ -3895,7 +3931,6 @@
       "acquisitionDisclosure": {
         "access": "publicRepository",
         "checkedAt": "2026-12-28",
-        "commercialUse": "unverified",
         "components": [
           {
             "id": "repository",
@@ -3914,13 +3949,10 @@
                 "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
                 "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
               }
-            ],
-            "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source"
+            ]
           }
         ],
-        "licenseFee": "notStated",
-        "summaryKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.source",
-        "version": 1
+        "version": 2
       },
       "display": {
         "deviceKey": "modelManagement.catalog.qwen3-tts-12hz-0.6b-customvoice.device",
@@ -5455,6 +5487,45 @@
       ]
     },
     {
+      "acquisitionDisclosure": {
+        "access": "publicRepository",
+        "checkedAt": "2026-10-26",
+        "components": [
+          {
+            "id": "main",
+            "license": "Stability AI Community License",
+            "scopes": [
+              "weights",
+              "code",
+              "outputs"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedLicenseText",
+                "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+                "sha256": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d",
+                "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE.md"
+              }
+            ]
+          },
+          {
+            "id": "t5gemma",
+            "license": "Gemma Terms",
+            "scopes": [
+              "textEncoder"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedLicenseText",
+                "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+                "sha256": "e77acc0d3163bb7534675045c584b4d04b387b529239fc4b3647da0a01ba4745",
+                "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE_GEMMA.md"
+              }
+            ]
+          }
+        ],
+        "version": 2
+      },
       "commandLine": true,
       "display": {
         "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
@@ -5677,7 +5748,8 @@
       "verification": [
         "DiffusionParameterProbe",
         "AudioBackendTests"
-      ]
+      ],
+      "workflowNamespace": "stable-audio-medium"
     },
     {
       "commandLine": true,
@@ -5988,6 +6060,45 @@
       ]
     },
     {
+      "acquisitionDisclosure": {
+        "access": "publicRepository",
+        "checkedAt": "2026-10-26",
+        "components": [
+          {
+            "id": "main",
+            "license": "Stability AI Community License",
+            "scopes": [
+              "weights",
+              "code",
+              "outputs"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedLicenseText",
+                "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+                "sha256": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d",
+                "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE.md"
+              }
+            ]
+          },
+          {
+            "id": "t5gemma",
+            "license": "Gemma Terms",
+            "scopes": [
+              "textEncoder"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedLicenseText",
+                "revision": "da6edc54ddba10bfd79a077102ded687f80e882b",
+                "sha256": "e77acc0d3163bb7534675045c584b4d04b387b529239fc4b3647da0a01ba4745",
+                "url": "https://huggingface.co/stabilityai/stable-audio-3-optimized/raw/da6edc54ddba10bfd79a077102ded687f80e882b/LICENSE_GEMMA.md"
+              }
+            ]
+          }
+        ],
+        "version": 2
+      },
       "commandLine": true,
       "display": {
         "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
@@ -6202,7 +6313,8 @@
       "verification": [
         "DiffusionParameterProbe",
         "AudioBackendTests"
-      ]
+      ],
+      "workflowNamespace": "stable-audio-small-sfx"
     },
     {
       "display": {
@@ -6481,7 +6593,6 @@
       "acquisitionDisclosure": {
         "access": "publicRepository",
         "checkedAt": "2026-12-28",
-        "commercialUse": "unverified",
         "components": [
           {
             "id": "repository",
@@ -6500,13 +6611,10 @@
                 "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
                 "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
               }
-            ],
-            "summaryKey": "modelManagement.catalog.z-image-turbo.source"
+            ]
           }
         ],
-        "licenseFee": "notStated",
-        "summaryKey": "modelManagement.catalog.z-image-turbo.source",
-        "version": 1
+        "version": 2
       },
       "display": {
         "deviceKey": "modelManagement.catalog.z-image-turbo.device",

@@ -30,6 +30,11 @@
       "source": "D-DATA-01/B6.4 ACE data inventory",
       "added": {},
       "catalogSHA256": "20b64506c9c5ed26a95011a06fd35d477db860f112592db351dcf20f42111103"
+    },
+    {
+      "source": "D-RC-05/T18 publisher facts",
+      "added": {},
+      "catalogSHA256": "820b3a755c165abf68e2e2700fd2df48ca85a1f5eaad6542cac861850f687257"
     }
   ]
 }

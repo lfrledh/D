@@ -259,8 +259,8 @@ def main():
         del mutated["phrase"]["notes"][rest_index]["midiPitch"]
         altered("missing-rest-null", mutated, reason="singing note")
         mutated = copy.deepcopy(value)
-        mutated["qualification"]["confirmedApplicable"] = False
-        altered("qualification-false", mutated, reason="use declaration")
+        mutated["qualification"]["confirmedApplicable"] = "false"
+        altered("qualification-invalid-type", mutated, reason="legacy qualification")
         mutated = copy.deepcopy(value)
         mutated["unknown"] = 0
         altered("unknown-json-field", mutated, reason="singing request")

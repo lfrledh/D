@@ -60,15 +60,15 @@ class RegisteredText(unittest.TestCase):
         summary = "modelAcquisition.summary." + ident
         source = dict(url=f"https://huggingface.co/{repo}/tree/{revision}", revision=revision,
                       sha256=None, evidence="unverified")
-        component = dict(id="weights", scopes=["weights"], license=None, summaryKey=summary + ".weights",
+        component = dict(id="weights", scopes=["weights"], license=None,
                          sources=[source])
         if local:
             component.update(scopes=["transitions.bin"], sources=[
                 dict(url="https://example.org/TinyCorpus/tokens.txt",
                      evidence="TinyCorpus tokens SHA256 " + digest(b"ABAB"))])
-        disclosure = dict(version=1, checkedAt="2026-12-19", commercialUse="unverified", licenseFee="notStated",
+        disclosure = dict(version=2, checkedAt="2026-12-19",
                           access="unverified" if local else "publicRepository",
-                          summaryKey=summary, components=[component])
+                          components=[component])
         title = ident + " · F32"
         entry = dict(id=ident, repository=repo, revision=revision, title=title, provenance=path.as_posix(),
                      workflowIdentity=spec["identity"], workflowProfileID=spec["operation"],
@@ -83,7 +83,7 @@ class RegisteredText(unittest.TestCase):
                  "使用 TinyCorpus 训练。" if local else "权重许可未核实。")):
             doc = read(locale)
             doc["strings"].update({prefix + "spec": entry["modelSpec"], prefix + "memory": memory,
-                                   summary: terms, component["summaryKey"]: weights})
+                                   summary: terms, summary + ".weights": weights})
             write(locale, doc)
         write(self.root / path, spec)
         write(self.catalog, self.document)
@@ -290,7 +290,7 @@ class RegisteredText(unittest.TestCase):
                                        (prefix + "spec", "Other · BF16", "precision mismatch"),
                                        (prefix + "memory", "GPU", "device mismatch"),
                                        (prefix + "memory", "", "localization missing"),
-                                       (disclosure["summaryKey"], "Commercial use allowed", "license summary")):
+                                       (prefix + "memory", "Commercial use allowed", "device mismatch")):
                 with self.subTest(locale=path.name, key=key, value=value):
                     doc = read(path)
                     doc["strings"][key] = value
@@ -328,9 +328,10 @@ class RegisteredText(unittest.TestCase):
                 (disclosure, "checkedAt", "2026-02-29", "invalid checkedAt"),
                 (entry, "revision", self.document["entries"][0]["revision"], "ambiguous text revision")):
             with self.subTest(key=key):
-                previous = obj[key]
+                previous = obj.get(key)
                 obj[key] = wrong
                 write(self.catalog, self.document)
                 with self.assertRaisesRegex(ValueError, reason):
                     generate(self.root)
-                obj[key] = previous
+                if previous is None: obj.pop(key)
+                else: obj[key] = previous

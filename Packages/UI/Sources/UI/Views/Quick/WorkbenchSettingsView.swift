@@ -116,6 +116,10 @@ public struct WorkbenchSettingsView: View {
                     }
                 }
                 SwiftUI.Section {
+                    Text(workflowText(language, "modelAcquisition.about")).font(.headline)
+                    Text(workflowText(language, "modelAcquisition.responsibility")).workbenchSettingNote()
+                }
+                SwiftUI.Section {
                     WorkbenchActionRow(workflowText(language, "release.privacy"), icon: "shield") {
                         privacyVisible = true
                     }.accessibilityIdentifier("settings-privacy")

@@ -5,7 +5,6 @@
       "code"
     ],
     "license": "MIT",
-    "summaryKey": "modelAcquisition.summary.swiftCode",
     "sources": [
       {
         "url": "https://raw.githubusercontent.com/lars76/swift-f0/8e968fe53b818da318d46e14b84b3d0b41192ad1/LICENSE",
@@ -22,7 +21,6 @@
       "outputs"
     ],
     "license": null,
-    "summaryKey": "modelAcquisition.summary.swift",
     "sources": []
   }
 ]

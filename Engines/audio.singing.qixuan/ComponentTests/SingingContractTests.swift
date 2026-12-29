@@ -128,8 +128,8 @@ final class SingingContractTests: XCTestCase {
         XCTAssertThrowsError(try changePronunciation { $0["inventoryID"] = "bank\u{001c}name" }.validate())
     }
 
-    func testUseDeclarationCannotBeImplicitOrChangeMaterialRevision() throws {
-        XCTAssertThrowsError(try changed { root in
+    func testSourcePinsDoNotRequireAnEndorsementOrPermitChangingMaterialRevision() throws {
+        XCTAssertNoThrow(try changed { root in
             var q = root["qualification"] as! [String: Any]; q["confirmedApplicable"] = false; root["qualification"] = q
         }.validate())
         XCTAssertThrowsError(try changed { root in

@@ -474,10 +474,9 @@ class TextNodes(unittest.TestCase):
         component = "modelAcquisition.component." + ident
         source = dict(url=f"https://huggingface.co/{repository}/tree/{revision}", revision=revision,
                       evidence="unverified", sha256=None)
-        disclosure = dict(version=1, checkedAt="2024-02-29", commercialUse="unverified",
-                          licenseFee="notStated", access="publicRepository", summaryKey=summary,
+        disclosure = dict(version=2, checkedAt="2024-02-29",  access="publicRepository",
                           components=[dict(id="weights", scopes=["weights"], license=None,
-                                           summaryKey=component, sources=[source])])
+                                           sources=[source])])
         entry = dict(id=ident, repository=repository, revision=revision, files=contents,
                      workflowIdentity="image:" + revision, workflowProfileID="d.image.generate",
                      title="Study · F32", preparation="none", provenance=str(file.relative_to(self.root)),

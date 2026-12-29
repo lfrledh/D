@@ -181,11 +181,8 @@ extension SignedEngineIndex {
             for item in display.specifications ?? [] { keys.formUnion(item.languageKeys) }
             for task in spec.tasks { keys.formUnion(task.parameters.map(\.helpKey)) }
             guard let origin = spec.acquisitionDisclosure else { continue }
-            keys.insert(origin.summaryKey)
             for component in origin.components {
-                keys.insert(component.summaryKey)
                 keys.formUnion(component.scopes.map { "modelAcquisition.scope." + $0 })
-                keys.formUnion(component.sources.map { "modelAcquisition.evidence." + $0.evidence })
             }
         }
         return keys
