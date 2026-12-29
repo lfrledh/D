@@ -19,7 +19,8 @@ struct WorkflowJSONRepairToolTests {
         #expect(languageNodes.count == 2)
         #expect(languageNodes.allSatisfy { $0.parameters["modelID"] == .text("") })
         #expect(languageNodes.allSatisfy { $0.parameters["temperature"] == .decimal(0) })
-        #expect(languageNodes.allSatisfy { $0.parameters["maximumOutputTokens"] == .integer(768) })
+        #expect(languageNodes.allSatisfy { $0.parameters["maximumOutputTokens"] == .integer(2048) })
+        #expect(languageNodes.allSatisfy { $0.parameters["thinking"] == .text("off") })
         #expect(languageNodes.allSatisfy { $0.parameters["maximumPromptTokens"] == .integer(4_096) })
         for var language in languageNodes {
             language.parameters["maximumPromptTokens"] = .integer(32_768)
@@ -30,6 +31,35 @@ struct WorkflowJSONRepairToolTests {
         #expect(nodes.filter { $0.operationID == "d.value.validate" }.allSatisfy {
             $0.dataConfiguration?.validationInputFormat == .jsonText
         })
+    }
+
+    @Test func thinkingSelectionUsesSignedCapabilityAndPreservesOldMissingValue() throws {
+        let operation = "d.model.language"
+        let capable = try #require(DeclaredModel.supplied.first { spec in
+            spec.tasks.contains { $0.task == .text && $0.parameters.contains { $0.id == "thinking" } }
+        })
+        let basic = try #require(DeclaredModel.supplied.first { spec in
+            spec.tasks.contains { $0.task == .text && !$0.parameters.contains { $0.id == "thinking" } }
+        })
+        let first = "text:" + capable.executionRevision, other = "text:" + basic.executionRevision
+        #expect(WorkflowModelRoutes.exposesThinking(first))
+        #expect(!WorkflowModelRoutes.exposesThinking(other))
+        #expect(!WorkflowModelRoutes.exposesThinking(nil))
+        var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+        node.parameters["task"] = .text("Plan")
+        node.parameters["modelID"] = .text(first)
+        func enabled(_ node: WorkflowNode, _ id: String) throws -> Bool? {
+            try WorkflowLanguageMessageForm.requestedThinking(node.parameters, operation: operation, identity: id)?.enableThinking
+        }
+        #expect(try enabled(node, first) == false)
+        #expect(try enabled(node, other) == nil)
+        node.parameters["thinking"] = .text("on")
+        #expect(try enabled(node, first) == true)
+        #expect(throws: (any Error).self) { try enabled(node, other) }
+        node.parameters["thinking"] = nil
+        try WorkflowRegistry.standard.validate(node)
+        #expect(try enabled(node, first) == nil)
+        #expect(node.parameters["thinking"] == nil)
     }
 
     @Test func wrongListCountUsesVisibleRepairRatherThanPaddingOrTruncating() async throws {

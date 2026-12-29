@@ -934,7 +934,7 @@ import ImageIO
             execution: .init(profile: capability?.profile ?? TextExecutionCapability.qwen2Profile, maximumPromptTokens: p["maximumPromptTokens"]?.integer ?? 2048),
             images: messages == nil && !images.isEmpty ? images : nil, video: messages == nil ? videos.first : nil, visualProcessing: processing,
             messages: messages, tools: try WorkflowLanguageMessageForm.tools(p["toolsJSON"]?.string ?? ""),
-            thinking: try WorkflowLanguageMessageForm.thinking(p), seed: try WorkflowLanguageMessageForm.seed(p),
+            thinking: try WorkflowLanguageMessageForm.requestedThinking(p, operation: context.node.operationID, identity: binding.identity), seed: try WorkflowLanguageMessageForm.seed(p),
             loadingStrategy: try WorkflowLanguageMessageForm.loadingStrategy(p),
             chatTemplateOverride: (p["chatTemplateOverride"]?.string ?? "").isEmpty ? nil : p["chatTemplateOverride"]?.string,
             topK: p["topK"]?.integer, minP: p["minP"]?.decimal.map(Float.init),

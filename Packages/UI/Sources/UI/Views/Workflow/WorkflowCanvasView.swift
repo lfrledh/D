@@ -2686,7 +2686,7 @@ private struct WorkflowNodeInspector: View {
                     $0.targetNode == node.id && $0.targetPort == "ref"
                 } == true
                 let visible = definition.fields.filter {
-                    WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences)
+                    WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
                 }
                 ForEach(visible.filter { !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
                     fieldEditor(field, node: node, definition: definition, model: model)

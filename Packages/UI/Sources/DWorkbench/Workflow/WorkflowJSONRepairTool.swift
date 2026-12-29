@@ -253,7 +253,8 @@ public enum WorkflowJSONRepairTool {
         result.parameters["outputMode"] = .text("text")
         // A short editable recipe should not reserve the entire supported context by default.
         result.parameters["maximumPromptTokens"] = .integer(4_096)
-        result.parameters["maximumOutputTokens"] = .integer(768)
+        result.parameters["maximumOutputTokens"] = .integer(2048)
+        result.parameters["thinking"] = .text("off")
         result.parameters["temperature"] = .decimal(0)
         return result
     }

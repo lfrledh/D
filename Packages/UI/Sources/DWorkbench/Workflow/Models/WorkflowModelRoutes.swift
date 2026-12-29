@@ -40,6 +40,19 @@ public enum WorkflowModelRoutes {
     public static func acceptsOrderedMessages(_ id: String) -> Bool {
         DeclaredModel.route(id)?.ordered ?? CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
     }
+    public static func allowsThinkingField(for node: WorkflowNode, selection: String?) -> Bool {
+        node.operationID != "d.model.language" || exposesThinking(selection ?? node.parameters["modelID"]?.string)
+    }
+
+    public static func exposesThinking(_ identity: String?) -> Bool {
+        guard let identity else { return false }
+        let matching = DeclaredModel.supplied.filter {
+            $0.offered && identity == WorkflowModelKind.text.rawValue + ":" + $0.executionRevision
+        }
+        guard matching.count == 1, let task = matching[0].tasks.first(where: { $0.task == .text }) else { return false }
+        return task.parameters.contains { $0.id == "thinking" && $0.type == .boolean }
+    }
+
     public static func isLanguage(_ id: String) -> Bool {
         DeclaredModel.route(id)?.task == .text || id == "d.model.language" || TextModelProfiles.messageOperations.contains(id) ||
             CompiledTextRegistration.operation(id) != nil

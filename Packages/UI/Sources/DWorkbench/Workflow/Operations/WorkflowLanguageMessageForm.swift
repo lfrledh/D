@@ -16,6 +16,22 @@ enum WorkflowLanguageMessageForm {
         .init("seed", "文字随机种子（留空随机）", .text(multiline: false), .text("")),
     ]
     static let loadingFields = fields.filter { ["memoryBudgetGiB", "loadingStrategy"].contains($0.id) }
+    static let planningFields = loadingFields + [
+        WorkflowFieldDefinition("thinking", "思考", .choice(["model", "on", "off"]), .text("off"))
+    ]
+
+    static func requestedThinking(_ parameters: [String: WorkflowScalar], operation: String,
+                                  identity: String) throws -> TextThinkingOptions? {
+        let choice = try thinking(parameters)
+        guard operation == "d.model.language", !WorkflowModelRoutes.exposesThinking(identity) else { return choice }
+        // A disabled switch on a text-only planner does not add an unsupported
+        // template option. Never silently drop a request to enable reasoning.
+        if choice != nil, parameters["thinking"]?.string != "off" {
+            throw DIssue("未知的思考设置。", code: "workflow.issue.unknownThinkingSetting")
+        }
+        return nil
+    }
+
     static func loadingFields(layered: Bool) -> [WorkflowFieldDefinition] {
         guard !layered else { return loadingFields }
         return loadingFields.map { field in

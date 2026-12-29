@@ -48,6 +48,7 @@ enum WorkflowParameterPresentation {
     /// Project the existing execution fallback without migrating or editing that node.
     static func value(_ field: WorkflowFieldDefinition, node: WorkflowNode) -> WorkflowScalar {
         if let value = node.parameters[field.id] { return value }
+        if field.id == "thinking" { return .text("model") }
         if field.id == "thinkingBudgetTokens", let output = node.parameters["maximumOutputTokens"] {
             return output
         }
@@ -64,7 +65,9 @@ enum WorkflowParameterPresentation {
         }
         return field.defaultValue
     }
-    static func isVisible(_ field: WorkflowFieldDefinition, node: WorkflowNode, hasReferenceImages: Bool = false) -> Bool {
+    static func isVisible(_ field: WorkflowFieldDefinition, node: WorkflowNode, hasReferenceImages: Bool = false,
+                          selection: String? = nil) -> Bool {
+        if field.id == "thinking" { return WorkflowModelRoutes.allowsThinkingField(for: node, selection: selection) }
         if field.id == "referenceAutoFit" { return hasReferenceImages }
         guard !["projectImageProfile", "projectImageProfileRevision"].contains(field.id) else { return false }
         return field.id != "streamWeights" || node.parameters["memoryStrategySelection"]?.string != "automatic"

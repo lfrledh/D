@@ -159,6 +159,7 @@ public struct WorkflowRegistry: Sendable {
         }
         for field in definition.fields {
             guard let value = node.parameters[field.id] else {
+                if node.operationID == "d.model.language", field.id == "thinking" { continue }
                 // Earlier N11 v1 nodes predate the optional cardinality constraint.
                 // Preserve their stored parameters/signatures; missing means unrestricted.
                 if node.operationID == "d.value.validate", field.id == "expectedItemCount" { continue }

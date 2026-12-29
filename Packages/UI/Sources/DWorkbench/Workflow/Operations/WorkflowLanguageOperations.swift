@@ -167,7 +167,7 @@ enum WorkflowLanguageOperations {
             .init("outputMode", "输出", .choice(visual ? ["text", "json", "response"] : ["text", "json"]), .text("text")),
             .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(tokens.input)),
             .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(tokens.output)),
-            .init("temperature", "温度", .decimal, sampling["temperature"] ?? .decimal(0.7)), .init("topP", "Top P", .decimal, sampling["topP"] ?? .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text,
+            .init("temperature", "温度", .decimal, sampling["temperature"] ?? .decimal(0.7)), .init("topP", "Top P", .decimal, sampling["topP"] ?? .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.planningFields), modelKind: .text, quickCategory: .text,
                 skipsPriorReasoningForNewQuery: skipsPriorReasoningForNewQuery),
         validate: { node in
             guard (1...(visual ? 262144 : 32768)).contains(try WorkflowScalarReader.integer("maximumPromptTokens", in: node)),
