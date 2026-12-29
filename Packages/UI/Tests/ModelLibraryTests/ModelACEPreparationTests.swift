@@ -83,6 +83,29 @@ import Synchronization
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Installations").path).isEmpty)
         try await library.shutdown()
     }
+    @Test func refreshingSourceAlsoDetectsMissingAndReturningExecutionCopy() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let library = try await f.library()
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let lease = try await library.prepareModelFiles(proposal)
+        let copy = lease.reference, copyID = lease.modelID
+        await library.release(lease)
+        let snapshot = await library.snapshot()
+        let source = try #require(snapshot.resources.first { $0.control.executionCopyID == copyID })
+        let parked = copy.directory.deletingLastPathComponent().appendingPathComponent("offline-copy")
+        try FileManager.default.moveItem(at: copy.directory, to: parked)
+        let absent = await library.checkAvailability(ids: [source.record.id])
+        #expect(absent.records.first { $0.id == copyID }?.availability != .available)
+        try FileManager.default.moveItem(at: parked, to: copy.directory)
+        let remounted = await library.checkAvailability(ids: [source.record.id])
+        #expect(remounted.records.first { $0.id == copyID }?.availability == .available)
+        let reopenedCopy = try #require(await library.acquireKnownResource(f.request.model))
+        #expect(reopenedCopy.modelID == copyID)
+        await library.release(reopenedCopy)
+        try await library.shutdown()
+    }
+
     @Test func completeCopySurvivesSourceRemovalAndColdOpen() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         var library: ModelLibrary? = try await f.library(); try await library!.configureRoot(at: f.destination)

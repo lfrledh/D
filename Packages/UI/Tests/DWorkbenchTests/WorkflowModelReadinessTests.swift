@@ -22,6 +22,7 @@ private actor ReadinessValidator {
     var failSuspended = true
     var pending: [CheckedContinuation<Void, Never>] = []
     func arm(fail: Bool = true) { suspendNext = true; failSuspended = fail }
+    func unblock() { suspendNext = false; finish() }
     func finish() { if !pending.isEmpty { pending.removeFirst().resume() } }
     func validate() async throws {
         calls += 1
@@ -38,6 +39,74 @@ private actor ReadinessValidator {
 
 @Suite(.serialized) @MainActor
 struct WorkflowModelReadinessTests {
+    @Test(arguments: [false, true])
+    func sameStampDemandNeedsItsOwnValidation(invalidate: Bool) async throws {
+        try await withColdFixture(indexed: true) { f in
+            let a = await f.owner(at: "original"), b = await f.owner(at: "peer")
+            let id = f.identity
+            let file = try #require(a.workflowInstallationID(for: id))
+            let key = WorkflowModelReadiness.Key(library: ObjectIdentifier(f.library), installation: file, identity: id)
+            await f.validator.arm(fail: false)
+            let old = Task { await a.verifyPictureTarget(id) }
+            let end = ContinuousClock.now + .seconds(3)
+            while !(await f.validator.waiting), ContinuousClock.now < end { await Task.yield() }
+            #expect(await f.validator.waiting)
+            if invalidate { WorkflowModelReadiness.invalidate(key) }
+            let fresh = Task { await b.verifyPictureTarget(id) }
+            let limit = ContinuousClock.now + .seconds(3)
+            @MainActor func reached() -> Bool {
+                invalidate ? b.explicitModelReadiness[id] == .available : b.explicitModelChecking.contains(id)
+            }
+            while !reached(), ContinuousClock.now < limit { await Task.yield() }
+            #expect(reached())
+            await f.validator.unblock()
+            let accepted = await old.value
+            #expect(accepted == !invalidate)
+            #expect(await fresh.value)
+            #expect(await b.verifyPictureTarget(id))
+            #expect(await f.validator.calls == (invalidate ? 2 : 1))
+            #expect(await f.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await a.requestClose())
+            #expect(await b.requestClose())
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func concurrentPanelCheckMustNotLoseVerifiedDemand(changeFile: Bool) async throws {
+        try await withColdFixture(indexed: true) { f in
+            let owner = await f.owner(at: "same-owner")
+            let id = f.identity
+            owner.refreshWorkflowModels()
+            owner.observeModelAvailability(await f.library.snapshot(), demanded: [])
+            await f.validator.arm(fail: false)
+            let demand = Task { await owner.verifyPictureTarget(id) }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !(await f.validator.waiting) && ContinuousClock.now < deadline { await Task.yield() }
+            let reached = await f.validator.waiting
+            let old = owner.modelReadinessRequests[id]
+            let panel = Task { await owner.checkExplicitModelReadiness(for: [id]) }
+            let limit = ContinuousClock.now + .seconds(3)
+            while owner.modelReadinessRequests[id] == old && ContinuousClock.now < limit { await Task.yield() }
+            let joined = owner.modelReadinessRequests[id].map { $0 != old } ?? false
+            if changeFile {
+                do {
+                    try Data(repeating: 0x42, count: f.bytes.count + 1).write(to: f.model.appendingPathComponent("weights.bin"))
+                } catch { Issue.record("Fixture rewrite failed: \(error)") }
+            }
+            await f.validator.unblock()
+            let accepted = await demand.value
+            await panel.value
+            #expect(reached && joined)
+            #expect(accepted == !changeFile)
+            #expect(owner.explicitModelReadiness[id] == (changeFile ? .unavailable : .available))
+            #expect(!owner.explicitModelChecking.contains(id))
+            #expect(await f.validator.calls == 1)
+            #expect(await f.engine.submissions == 0)
+            #expect(await f.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await owner.requestClose())
+        }
+    }
+
     // Two installed Klein routes. A still appears in the inventory, but its
     // file disappeared, its recipe rejects layered loading, or it only fits 512.
     @Test(arguments: ["offline", "layered", "width", "both", "neither"])
@@ -497,13 +566,13 @@ struct WorkflowModelReadinessTests {
             let canvas = await fixture.owner(at: "canvas-binding")
             canvas.refreshWorkflowModels()
             await fixture.validator.arm(fail: oldFails)
-            let old = Task { await canvas.checkExplicitModelReadiness(for: [fixture.identity]) }
+            let old = Task { await canvas.verifyPictureTarget(fixture.identity) }
             let deadline = ContinuousClock.now + .seconds(3)
             while !(await fixture.validator.waiting) && ContinuousClock.now < deadline { await Task.yield() }
             try #require(await fixture.validator.waiting)
             _ = try await quick.selectWorkflowInstallation(id: newID)
             await fixture.validator.finish()
-            await old.value
+            #expect(!(await old.value))
             #expect(canvas.explicitModelReadiness[fixture.identity] != .available)
             #expect(!canvas.explicitModelChecking.contains(fixture.identity))
             await canvas.checkExplicitModelReadiness(for: [fixture.identity])
