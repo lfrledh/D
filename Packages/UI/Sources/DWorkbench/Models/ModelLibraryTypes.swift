@@ -196,7 +196,8 @@ extension ModelCatalogEntry {
     }
 
     var transferable: Bool {
-        guard !repository.hasPrefix("local-only/"), !localPreparedOnly, WorkbenchModelAvailability.offers(catalogID: id) else { return false }
+        guard !repository.hasPrefix("local-only/"), !localPreparedOnly, revision.utf8.count == 40,
+              WorkbenchModelAvailability.offers(catalogID: id) else { return false }
         if CompiledTextRegistration.claims(self) {
             return !repository.hasPrefix("local-only/") && CompiledTextRegistration.matchingEntry(self)?.offered == true
         }

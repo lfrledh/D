@@ -20,7 +20,9 @@ extension DeclaredModel {
             case "videos": kind = .video
             case "audio", "sourceAudio", "referenceAudio": kind = .audio
             case "files": kind = .document
-            case "notes": kind = .notes
+            case "notes":
+                if model.initialMelody != nil { return nil }
+                kind = .notes
             case "chords": kind = .chords
             default: return nil // Messages and tools have typed, ordered JSON fields.
             }
@@ -42,6 +44,11 @@ extension DeclaredModel {
             if schema.inputs["tools"] != nil { field("toolsJSON") }
         }
         for key in ["prompt", "lyrics", "text"] where schema.inputs[key] != nil && task != .text { field(key) }
+        if let initial = model.initialMelody, schema.inputs["notes"] != nil {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            field("notes", String(decoding: try encoder.encode(initial), as: UTF8.self))
+        }
         let controls = try schema.parameters.map { try $0.field() }
         let selectors = Set(schema.conditions?.flatMap { $0.when.keys } ?? [])
         fields.insert(contentsOf: controls.filter { selectors.contains($0.id) }, at: 0)
@@ -149,6 +156,18 @@ extension DeclaredModel {
                     }
                 }
             } else if let text, !text.isEmpty { values[port.id] = [.text(text)] }
+        }
+        if model.initialMelody != nil, schema.inputs["notes"] != nil {
+            guard let raw = node.parameters["notes"]?.string else { throw DIssue(code: "melody.unreadable") }
+            let grid = try JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8))
+            guard grid.rows.contains(where: { !$0.rest && !$0.tie }) else { throw DIssue(code: "melody.unreadable") }
+            for row in grid.rows where !row.rest && !row.tie {
+                guard row.lyric.count == 1, row.lyric.unicodeScalars.first?.properties.isIdeographic == true,
+                      !row.reading.isEmpty, MelodyGrid.key(row.reading).utf8.allSatisfy({ (97...122).contains($0) }) else {
+                    throw DIssue(code: "melody.reading")
+                }
+            }
+            values["notes"] = [.text(raw)]
         }
         if ordered, let json = node.parameters["messagesJSON"]?.string,
            let messages = try WorkflowLanguageMessageForm.messages(json, images: [], videos: []) {

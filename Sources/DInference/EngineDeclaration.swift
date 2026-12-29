@@ -67,6 +67,10 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     /// Distinct configurations may execute at the same pinned repository revision.
     /// Scope the workflow choice, never the source pin or the engine reference.
     /// Optional manual method. Absence preserves the earlier editor and automatic admission.
+    /// Nodes with inline note editing start with a signed, editable example.
+    public let initialMelody: MelodyGrid?
+    /// An offline archive is verified by digest, never treated as a Git revision.
+    public let localArchive: Bool?
     public let manualLowMemoryMethod: LowMemoryMethod?
     public let workflowNamespace: String?
     public var workflowRevision: String {
@@ -107,6 +111,14 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
         if commandOnly == true {
             try requireModel(!offered && allowsCommand, "command-only model cannot be offered")
+        }
+        if localArchive == true {
+            try requireModel(revision.utf8.count == 64 && assembly == nil && preparation.isEmpty
+                && files.allSatisfy { $0.digestAlgorithm != .gitBlobSHA1 }, "local archive")
+        }
+        if let initialMelody {
+            try requireModel(!initialMelody.rows.isEmpty && initialMelody.rows.count <= 4096
+                && tasks.contains(where: { $0.task == .music && $0.inputs["notes"] != nil }), "inline melody")
         }
         if manualLowMemoryMethod != nil {
             try requireModel(residency.contains(.low) && residency.contains(.full)

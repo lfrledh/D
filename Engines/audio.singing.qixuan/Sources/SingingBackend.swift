@@ -52,6 +52,7 @@ actor SingingBackend {
 
     public func execute(
         _ request: SingingJob,
+        workspace: String? = nil, accessRoot: URL? = nil, expectedSeal: String? = nil,
         emit: @escaping @Sendable (InferenceOutput) async throws -> Void
     ) async throws -> InferenceResult {
         guard !executing, !releasing, lease == nil else {
@@ -62,6 +63,13 @@ actor SingingBackend {
         try Task.checkCancellation()
         let inventory = try dependencies.inspect(request, configuration)
         let singing = request.score
+        if let expectedSeal {
+            let actual = try inventory.protectedInputs.modelSeal(bank: inventory.bankDirectory,
+                                                                 vocoder: inventory.vocoderDirectory)
+            guard expectedSeal == actual else {
+                throw InferenceFailure.inputIntegrityChanged("Score source changed after admission")
+            }
+        }
         try inventory.confirmUnchanged(cancellable: true)
         try Task.checkCancellation()
 
@@ -69,14 +77,14 @@ actor SingingBackend {
         try await MLXExecutionLease.shared.acquire(token)
         lease = token
         let runDirectory = try Self.makeRunDirectory(
-            root: inventory.configuration.artifactDirectory, requestID: request.id)
+            root: inventory.configuration.artifactDirectory, requestID: request.id, reserved: workspace)
         lastRunDirectory = runDirectory
         var requestSeal: SingingSealedFile?
 
         do {
             let temporary = runDirectory.appendingPathComponent("tmp", isDirectory: true)
             let cache = runDirectory.appendingPathComponent("cache", isDirectory: true)
-            let output = runDirectory.appendingPathComponent("output", isDirectory: true)
+            let output = runDirectory.appendingPathComponent(accessRoot == nil ? "output" : "job", isDirectory: true)
             let requestURL = runDirectory.appendingPathComponent("request.json")
             let requestData = try SingingRequestWire.encode(request)
             let requestSHA = DChecksum.sha256(requestData)
@@ -102,7 +110,6 @@ actor SingingBackend {
                 environment["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
             }
             let arguments = [
-                "-B", inventory.configuration.providerScript.path,
                 "--request", requestURL.path,
                 "--bank-directory", inventory.bankDirectory.path,
                 "--vocoder-directory", inventory.vocoderDirectory.path,
@@ -110,10 +117,28 @@ actor SingingBackend {
                 "--profile", inventory.configuration.profileManifest.path,
                 "--output-directory", output.path,
             ]
-            let terminal = try await dependencies.run(
-                inventory.configuration.pythonExecutable, arguments, environment, runDirectory,
-                inventory.configuration.timeoutSeconds, inventory.configuration.cancellationGraceSeconds,
-                request.id, emit)
+            let access = try accessRoot.map {
+                try AudioProviderAccess.prepare(root: $0, runID: request.id,
+                    directories: [inventory.bankDirectory, inventory.vocoderDirectory, runDirectory])
+            }
+            let script = inventory.configuration.providerScript.path
+            let prefix = access.map {
+                ["-I", "-S", "-B", script, "--access-manifest", $0.manifest.path,
+                 "--access-run-id", request.id.uuidString.lowercased(), "--"]
+            } ?? ["-B", script]
+            let terminal: SingingProviderTerminal
+            do {
+                terminal = try await dependencies.run(
+                    inventory.configuration.pythonExecutable, prefix + arguments, environment,
+                    access?.directory ?? runDirectory, inventory.configuration.timeoutSeconds,
+                    inventory.configuration.cancellationGraceSeconds, request.id, emit)
+            } catch {
+                let original = error
+                do { try access?.finish() }
+                catch { throw Self.protectionFailure(error, original: original) }
+                throw original
+            }
+            try access?.finish()
             guard terminal.resultPath == "result.json" else {
                 throw InferenceFailure.backendFailed("Singing terminal result path is invalid.")
             }
@@ -191,10 +216,14 @@ actor SingingBackend {
         }
     }
 
-    private static func makeRunDirectory(root: URL, requestID: UUID) throws -> URL {
+    private static func makeRunDirectory(root: URL, requestID: UUID, reserved: String?) throws -> URL {
         let rootFD = try AudioFileSystem.openDirectory(root, label: "Singing artifact directory")
         defer { Darwin.close(rootFD) }
-        let name = requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased()
+        let name = reserved ?? (requestID.uuidString.lowercased() + "-" + UUID().uuidString.lowercased())
+        guard name.utf8.count == 73, name.hasPrefix(requestID.uuidString.lowercased() + "-"),
+              !name.contains("/"), UUID(uuidString: String(name.suffix(36))) != nil else {
+            throw InferenceFailure.inputIntegrityChanged("Unexpected singing workspace")
+        }
         guard Darwin.mkdirat(rootFD, name, 0o700) == 0 else {
             throw InferenceFailure.backendFailed("Cannot create unique singing run directory: \(String(cString: strerror(errno)))")
         }

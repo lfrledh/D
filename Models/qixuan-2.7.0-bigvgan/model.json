@@ -178,7 +178,7 @@
     "name": "Qixuan 2.7.0 + BigVGAN",
     "family": "DiffSinger",
     "precision": "ONNX / FP32",
-    "purposeKey": "workflow.kind.audio"
+    "purposeKey": "modelManagement.catalog.qixuan-2.7.0-bigvgan.purpose"
   },
   "engine": {
     "id": "audio.singing.qixuan",
@@ -206,7 +206,19 @@
         "channels": 1,
         "sampleRate": 44100
       },
-      "parameters": [],
+      "parameters": [
+        {
+          "id": "device",
+          "type": "text",
+          "default": "CPU",
+          "oneOf": [
+            "CPU",
+            "MPS"
+          ],
+          "group": "basic",
+          "helpKey": "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.field.device"
+        }
+      ],
       "conditions": []
     }
   ],
@@ -217,14 +229,14 @@
     "modelBytes": 1029861422
   },
   "preparation": [],
-  "offered": false,
+  "offered": true,
   "commandLine": true,
-  "commandOnly": true,
   "verification": [
     "SingingBackendTests",
     "SingingWireTests",
     "SingingContractTests",
-    "SingingWAVContractTests"
+    "SingingWAVContractTests",
+    "MelodyGridTests"
   ],
   "acquisitionDisclosure": {
     "version": 2,
@@ -259,6 +271,60 @@
             "evidence": "fixedLicenseText"
           }
         ]
+      }
+    ]
+  },
+  "localArchive": true,
+  "initialMelody": {
+    "rows": [
+      {
+        "lyric": "",
+        "pitch": "",
+        "seconds": "0.5",
+        "pinyin": "",
+        "rest": true
+      },
+      {
+        "lyric": "啦",
+        "pitch": "C4",
+        "seconds": "1",
+        "pinyin": "",
+        "rest": false
+      },
+      {
+        "lyric": "-",
+        "pitch": "D4",
+        "seconds": "0.5",
+        "pinyin": "",
+        "rest": false
+      },
+      {
+        "lyric": "",
+        "pitch": "",
+        "seconds": "0.5",
+        "pinyin": "",
+        "rest": true
+      },
+      {
+        "lyric": "呀",
+        "pitch": "E4",
+        "seconds": "1.5",
+        "pinyin": "",
+        "rest": false
+      },
+      {
+        "lyric": "啦",
+        "pitch": "G4",
+        "seconds": "1.5",
+        "pinyin": "",
+        "rest": false
+      },
+      {
+        "lyric": "",
+        "pitch": "",
+        "seconds": "0.5",
+        "pinyin": "",
+        "rest": true
       }
     ]
   }

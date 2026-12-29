@@ -32,6 +32,11 @@ public enum DeclaredFieldRules {
         } || id == "recordedLoading"
     }
 
+    public static func editsMelody(_ id: String, operation: String) -> Bool {
+        guard id == "notes", let route = DeclaredModel.route(operation) else { return false }
+        return route.schema.inputs[id] != nil && route.model.initialMelody != nil
+    }
+
     public static func sampleRate(_ field: String, operation: String) -> Int? {
         guard ["startFrame", "endFrame"].contains(field), let route = DeclaredModel.route(operation),
               route.schema.inputs["sourceAudio"] != nil,

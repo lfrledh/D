@@ -53,7 +53,7 @@ struct SingingBackendTests {
             _ = try SingingModelInventory.parseProfile(
                 profileData, deployment: SingingBackendConfiguration.mpsProfile)
         }
-        #expect(try SingingModelInventory.parseSourceManifest(sourceData).count == 18)
+        #expect(try SingingModelInventory.parseSourceManifest(sourceData).count == 19)
         #expect(SingingModelInventory.requiredProviderHelpers == [
             "d_audio_contract.py", "d_singing_prepare.py", "d_singing_timing.py",
             "d_singing_qixuan.py",
@@ -172,6 +172,32 @@ struct SingingBackendTests {
                 Issue.record("Growth was not classified as inputIntegrityChanged: \(failure)")
                 return
             }
+        }
+    }
+
+    @Test("Same paths and bytes on replaced installation do not retain admission")
+    func replacedScoreComponent() throws {
+        let root = try makeOwnedTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bank = root.appendingPathComponent("bank", isDirectory: true)
+        let vocoder = root.appendingPathComponent("vocoder", isDirectory: true)
+        for directory in [bank, vocoder] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try Data("same".utf8).write(to: directory.appendingPathComponent("component"))
+        }
+        func binding() throws -> String {
+            var seal = SingingInputSeal()
+            for directory in [bank, vocoder] {
+                try seal.addDirectory(directory, label: "root")
+                _ = try seal.addFile(directory.appendingPathComponent("component"), label: "model", maximumBytes: 32)
+            }
+            return try seal.modelSeal(bank: bank, vocoder: vocoder)
+        }
+        for directory in [bank, vocoder] {
+            let approved = try binding()
+            #expect(try binding() == approved)
+            try Data("same".utf8).write(to: directory.appendingPathComponent("component"), options: .atomic)
+            #expect(try binding() != approved)
         }
     }
 

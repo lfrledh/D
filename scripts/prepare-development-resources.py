@@ -76,7 +76,7 @@ ENGINE_CONTRACTS: dict[str, dict[str, Any]] = {
     },
 }
 
-OPTIONAL_ENGINE_NAMES = ("ExternalVideoEngine.dengine", "ACEMusicEngine.dengine", "ChatPython.dengine")
+OPTIONAL_ENGINE_NAMES = ("SingingEngine.dengine", "ExternalVideoEngine.dengine", "ACEMusicEngine.dengine", "ChatPython.dengine")
 ENGINE_CONTRACTS["ExternalVideoEngine.dengine"] = {
     "kind": "d-external-video-engine",
     "providerScript": "provider/app_video_driver.py",
@@ -94,6 +94,16 @@ ENGINE_CONTRACTS["ExternalVideoEngine.dengine"] = {
     ),
 }
 
+
+ENGINE_CONTRACTS["SingingEngine.dengine"] = {
+    "kind": "d-singing-engine", "providerScript": "provider/d_singing_app.py",
+    "vendorDirectory": "SingingVendor", "required": (
+        "python/bin/python3", "provider/d_singing_app.py", "provider/d_singing_render.py",
+        "provider/d_audio_access.py", "provider/d_audio_contract.py", "provider/d_singing_qixuan.py",
+        "provider/d_singing_prepare.py", "provider/d_singing_timing.py", "SingingVendor/source-manifest.json",
+        "model-manifests/qixuan-bigvgan-profile-v1.json", "model-manifests/qixuan-bigvgan-mps-fp32-profile-v1.json",
+    ),
+}
 
 ENGINE_CONTRACTS["ACEMusicEngine.dengine"] = {
     "kind": "d-ace-music-engine", "providerScript": "provider/d_audio_ace_backend.py",
