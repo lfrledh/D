@@ -102,10 +102,13 @@ extension WorkflowController {
             try await services.checkPlannedModel(model, kind: kind, hasReference: run.draft.inputs["ref"] != nil, original: request)
         } catch {
             try checkTarget()
-            if (error as? DIssue)?.code == "workflow.issue.modelIdentityMismatch" {
+            switch DIssue.presentation(for: error)?.code {
+            case "workflow.issue.modelIdentityMismatch", "model.failure.modelRecordMissing",
+                 "model.failure.resourceNotRegistered", "model.failure.knownResourceRevisionMismatch",
+                 "state.failure.installationNodeModelIdentityMismatch", "state.failure.executionEngineInstallationVersionMismatch":
                 throw QuickRecipeFailure.installationChanged
+            default: throw error
             }
-            throw error
         }
         guard case .saved(_, let current, _)? = try await owner.quickCollectionReceipt(origin), current == result else {
             throw QuickRecipeFailure.notCollected
@@ -144,17 +147,30 @@ extension WorkflowController {
         }
         try registry.validate(model)
         let p = model.parameters
-        let promptPort = category == .text ? "task" : "prompt"
-        let promptField = category == .text ? "task" : "promptText"
+        let route = DeclaredModel.route(model.operationID)
+        let promptPort = route?.recipePromptPort ?? (category == .text ? "task" : "prompt")
+        let promptField = category == .text ? "task" : (route == nil ? "promptText" : promptPort)
         let bad = QuickRecipeFailure.incompleteParameters
         guard let prompt = p[promptField]?.string, run.draft.inputs[promptPort] == nil,
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw bad }
         let seed = p["seed"]?.string.flatMap(UInt64.init)
-        if category != .image {
+        let candidates = definition.usesImageCandidates
+        if !candidates {
             guard record.stepID == run.id, run.outputs.values.contains(where: { $0.asset == record.reference }) else { throw bad }
         }
         let output: WorkflowDataKind
         switch (category, input) {
+        case _ where route != nil:
+            guard let route, case .declared(let call) = input,
+                  record.request?.loadingSelection == route.loadingSelection(model), let key = route.recipePromptPort, key == promptPort,
+                  run.outputs["output"]?.asset == record.reference,
+                  call.matchesMediaOperation(model.operationID, revision: installation.revision),
+                  route.identity == installation.identity, route.task == call.task,
+                  route.output == record.reference.kind else { throw bad }
+            try route.checkStoredInputs(call, draft: run.draft, asset: record, prompt: prompt)
+            // A connected prompt and a literal must never be submitted together.
+            model.parameters[promptField] = .text("")
+            output = route.output
         case (.image, _) where input.capability == .imageGeneration:
             guard let image = try input.frozenImage() else { throw bad }
             guard let item = run.candidates.first(where: { $0.asset == record.reference }),
@@ -237,7 +253,7 @@ extension WorkflowController {
             graph.connections.append(.init(sourceNode: node.id, targetNode: model.id, targetPort: entry.key))
         }
         var tail = model.id
-        if category == .image {
+        if candidates {
             let list = try make("d.value.candidates")
             graph.nodes.append(list)
             graph.connections.append(.init(sourceNode: model.id, targetNode: list.id))
@@ -247,11 +263,60 @@ extension WorkflowController {
         var preview = try make(WorkflowAssetContainer.previewID)
         preview.parameters["kind"] = .text(output.rawValue)
         graph.nodes.append(preview)
-        graph.layout.append(.init(nodeID: preview.id, x: category == .image ? 870 : 620, y: 0, width: 300))
-        graph.connections.append(.init(sourceNode: tail, sourcePort: category == .image ? "successful" : "output",
+        graph.layout.append(.init(nodeID: preview.id, x: candidates ? 870 : 620, y: 0, width: 300))
+        graph.connections.append(.init(sourceNode: tail, sourcePort: candidates ? "successful" : "output",
                                        targetNode: preview.id))
         try registry.validate(graph)
         _ = try WorkflowPlanCompiler(registry: registry).compile(graph)
         return graph
+    }
+}
+
+private extension DeclaredModel {
+    var recipePromptPort: String? {
+        if schema.inputs["prompt"] != nil { return "prompt" }
+        if schema.inputs["text"] != nil { return "text" }
+        return nil
+    }
+
+    /// Reconstruct the request using the original port identities. Reuse the
+    /// recorded transformed frame only for comparison, never for the new graph.
+    func checkStoredInputs(_ call: EngineInvocation, draft: QuickDraft,
+                           asset: WorkflowAssetRecord, prompt: String) throws {
+        let bad = QuickRecipeFailure.incompleteParameters
+        guard let key = recipePromptPort, call.inputs[key] == [.text(prompt)] else { throw bad }
+        let node = draft.node
+        guard (node.parameters["messagesJSON"]?.string ?? "").isEmpty else {
+            throw QuickRecipeFailure.unsupportedOutput
+        }
+        var values: [String: [EngineInputValue]] = [key: [.text(prompt)]]
+        for port in ["lyrics", "text"] where port != key && schema.inputs[port] != nil {
+            if let value = node.parameters[port]?.string, !value.isEmpty { values[port] = [.text(value)] }
+        }
+        var sources: [WorkflowAssetReference] = []
+        for (port, input) in draft.inputs {
+            guard values[port] == nil, let datum = input.datum else { throw bad }
+            if case .text(let text) = datum { values[port] = [.text(text)]; continue }
+            let refs = datum.assetReferences
+            guard !refs.isEmpty, let frozen = call.inputs[port], frozen.count == refs.count else {
+                throw QuickRecipeFailure.missingInput
+            }
+            for (ref, item) in zip(refs, frozen) {
+                switch item {
+                case .frame(let normalized):
+                    guard asset.metadata[port + ".originalSHA256"] == ref.sha256,
+                          asset.metadata[port + ".originalAssetID"] == ref.assetID.uuidString,
+                          asset.metadata[port + ".originalVersion"] == ref.version.uuidString,
+                          asset.metadata[port + ".normalizedSHA256"] == normalized.contentSHA256 else { throw bad }
+                case .file(_, let hash): guard hash == ref.sha256 else { throw bad }
+                case .audioSource(let source): guard source.sha256 == ref.sha256 else { throw bad }
+                default: throw QuickRecipeFailure.unsupportedOutput
+                }
+                sources.append(ref)
+            }
+            values[port] = frozen
+        }
+        guard sources.count == asset.parents.count, Set(sources) == Set(asset.parents),
+              let rebuilt = try? invocation(node, inputs: values, directory: call.outputDirectory), rebuilt == call else { throw bad }
     }
 }

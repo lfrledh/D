@@ -253,7 +253,7 @@ import Foundation
                 throw DIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
-            if let original, original.input.capability == .imageGeneration {
+            if let original, original.input.capability == .imageGeneration, DeclaredModel.route(node.operationID) == nil {
                 try binding.checkFrozenImage(original, node: node)
             }
             try binding.imageRecipe?.preflight(node: node, hasReference: hasReference)

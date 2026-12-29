@@ -171,6 +171,20 @@ extension DeclaredModel {
                 }
             } else if let text, !text.isEmpty { values[port.id] = [.text(text)] }
         }
+        let invocation = try invocation(node, inputs: values, directory: directory)
+        return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,
+                                input: .declared(invocation), priority: task == .text ? host.languagePriority : nil,
+                                loadingSelection: loadingSelection(node))
+    }
+
+    func loadingSelection(_ node: WorkflowNode) -> InferenceLoadingSelection? {
+        let strategy = node.parameters["loadingStrategy"]?.string ?? "automatic"
+        return model.manualLowMemoryMethod == nil || strategy == "automatic" ? .automatic : nil
+    }
+
+    /// Rebuild the frozen arguments without touching paths from an old job.
+    func invocation(_ node: WorkflowNode, inputs: [String: [EngineInputValue]], directory: URL) throws -> EngineInvocation {
+        var values = inputs
         if model.initialMelody != nil, schema.inputs["notes"] != nil {
             guard let raw = node.parameters["notes"]?.string else { throw DIssue(code: "melody.unreadable") }
             let grid = try JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8))
@@ -194,11 +208,8 @@ extension DeclaredModel {
         let strategy = node.parameters["loadingStrategy"]?.string ?? "automatic"
         let manual = model.manualLowMemoryMethod
         let selected = manual == nil || strategy == "automatic" || strategy == "resident" ? nil : manual
-        let invocation = try model.invocation(for: task, inputs: values, parameters: arguments,
+        return try model.invocation(for: task, inputs: values, parameters: arguments,
             method: selected, outputDirectory: directory)
-        return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,
-                                input: .declared(invocation), priority: task == .text ? host.languagePriority : nil,
-                                loadingSelection: manual == nil || strategy == "automatic" ? .automatic : nil)
     }
 }
 

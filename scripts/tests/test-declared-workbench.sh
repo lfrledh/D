@@ -62,6 +62,8 @@ for task in ["text.generate","image.generate","video.generate","music.generate",
         engine=dict(id=engine,minVersion=1,config={}),
         tasks=[dict(task=task,inputs=inputs,output=output,parameters=fields)],
         memory={"peak":128}, residency=["full","low"],preparation=[],offered=True,verification=["test"]))
+    if task == "video.generate":
+        rows[-1]["manualLowMemoryMethod"] = "layered"
     engines.append(dict(id=engine,version=1,mode="native",tasks=[task],converters={}))
 index = root / "UI_DWorkbench.bundle/Contents/Resources/declared-engine-index.json"
 assert index.is_file() and index.resolve().is_relative_to(root.resolve())
