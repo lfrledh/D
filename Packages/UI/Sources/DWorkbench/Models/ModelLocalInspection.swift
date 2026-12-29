@@ -30,21 +30,6 @@ extension ModelLibrary {
         else { disk.records.append(publishedRecord); event(id, "prepared"); try persist(purpose: "prepared") }
         return id
     }
-    /// Only an explicit preparation/add command opts in. Old files-only download
-    /// intent is unchanged. Keep the preparation slot until validation and save end.
-    public func prepareAndRegisterVideo(_ id: ModelID, in parent: URL,
-        validate: @escaping @Sendable (URL) async throws -> ModelReference) async throws -> ModelResourceID {
-        if let child = try preparedAdditionResource(for: id) {
-            try await registerPreparedResource(child, validate: validate)
-            return child
-        }
-        let output = try await prepareVideo(id, in: parent, checkpoint: { _ in }, completeAddition: validate)
-        guard let child = try preparedAdditionResource(for: id), try stored(child.modelID).record.directory?.standardizedFileURL.path == output.standardizedFileURL.path else {
-            throw ModelLibraryError.integrity("Prepared model identity changed after addition.", presentationCode: "model.failure.preparedIdentityChangedAfterAddition")
-        }
-        return child
-    }
-
     /// A retry reuses a uniquely identified published child, never a latest row.
     public func preparedAdditionResource(for parentID: ModelID) throws -> ModelResourceID? {
         try requireAdmission(); try recoverPreparedPublication()
