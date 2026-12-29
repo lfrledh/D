@@ -238,7 +238,22 @@
     "distilled": true,
     "operationTitle": "MiniMax H3 Base FL2VA · BF16",
     "identityLabel": "MiniMaxAI/MiniMax-H3 · FL2VA",
-    "precisionKey": "modelNode.owned.c221"
+    "precisionKey": "modelNode.owned.c221",
+    "specifications": [
+      {
+        "descriptorID": "video.model.minimax-h3-fl2va-bf16-full-v1",
+        "weight": "BF16",
+        "scale": {
+          "publishedBillions": "33",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/42ed227ee7df40d41602854ae760620d6eb651fe/README.md"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.minimax"
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.video.external",

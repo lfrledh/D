@@ -29,7 +29,102 @@
     "family": "Stable Audio",
     "name": "Stable Audio Small Music",
     "precision": "FP16 / FP32",
-    "purposeKey": "modelNode.owned.extra8"
+    "purposeKey": "modelNode.owned.extra8",
+    "engineLabel": "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
+    "specifications": [
+      {
+        "descriptorID": "sm-music",
+        "weight": "FP16 · codec FP32",
+        "unknownKey": "model.spec.unknown.stableAudioConflict",
+        "archive": {
+          "title": "Stable Audio 3 · Small Music",
+          "maximumDuration": 120,
+          "availability": "workbench",
+          "validationKey": "modelNode.owned.c006",
+          "operations": [
+            {
+              "id": "audio.sa3.diffusion.generate",
+              "role": "generate",
+              "titleKey": "modelNode.owned.c079"
+            },
+            {
+              "id": "audio.sa3.diffusion.variation",
+              "role": "variation",
+              "titleKey": "modelNode.owned.c080"
+            },
+            {
+              "id": "audio.sa3.diffusion.inpaint",
+              "role": "inpaint",
+              "titleKey": "modelNode.owned.c081"
+            }
+          ]
+        }
+      },
+      {
+        "descriptorID": "sm-sfx",
+        "weight": "FP16 · codec FP32",
+        "unknownKey": "model.spec.unknown.stableAudioConflict",
+        "archive": {
+          "title": "Stable Audio 3 · Small SFX",
+          "maximumDuration": 120,
+          "availability": "evaluation",
+          "validationKey": "modelNode.owned.c007",
+          "operations": [
+            {
+              "id": "audio.sa3.diffusion.generate",
+              "role": "generate",
+              "titleKey": "modelNode.owned.c079"
+            },
+            {
+              "id": "audio.sa3.diffusion.variation",
+              "role": "variation",
+              "titleKey": "modelNode.owned.c080"
+            },
+            {
+              "id": "audio.sa3.diffusion.inpaint",
+              "role": "inpaint",
+              "titleKey": "modelNode.owned.c081"
+            }
+          ]
+        }
+      },
+      {
+        "descriptorID": "medium",
+        "weight": "FP16 · codec FP32",
+        "scale": {
+          "publishedBillions": "1.4",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://arxiv.org/html/2605.17991v1"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.stableAudio"
+        },
+        "archive": {
+          "title": "Stable Audio 3 · Medium",
+          "maximumDuration": 380,
+          "availability": "backend",
+          "validationKey": "modelNode.owned.c009",
+          "operations": [
+            {
+              "id": "audio.sa3.diffusion.generate",
+              "role": "generate",
+              "titleKey": "modelNode.owned.c079"
+            },
+            {
+              "id": "audio.sa3.diffusion.variation",
+              "role": "variation",
+              "titleKey": "modelNode.owned.c080"
+            },
+            {
+              "id": "audio.sa3.diffusion.inpaint",
+              "role": "inpaint",
+              "titleKey": "modelNode.owned.c081"
+            }
+          ]
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.audio.sa3",

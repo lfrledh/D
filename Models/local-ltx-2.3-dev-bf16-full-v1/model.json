@@ -150,7 +150,22 @@
     "distilled": false,
     "operationTitle": "LTX 2.3 dev · BF16",
     "identityLabel": "Lightricks/LTX · dev",
-    "precisionKey": "modelNode.owned.c222"
+    "precisionKey": "modelNode.owned.c222",
+    "specifications": [
+      {
+        "descriptorID": "video.model.ltx-2.3-dev-bf16-full-v1",
+        "weight": "BF16",
+        "scale": {
+          "publishedBillions": "20.9",
+          "scope": "officialPublished",
+          "sourceURLs": [
+            "https://ltx.io/newsroom/ltx-2-3-offers-creative-intelligence-without-the-cloud-costs"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.ltx23"
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.video.external",

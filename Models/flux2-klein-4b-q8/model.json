@@ -119,7 +119,14 @@
     "purposeKey": "workflow.start.generate",
     "distilled": true,
     "engineLabel": "mlx.image.flux2-klein · MLX / fixed Flux2",
-    "precisionKey": "modelNode.owned.c038"
+    "precisionKey": "modelNode.owned.c038",
+    "specifications": [
+      {
+        "descriptorID": "flux2-klein-4b-q8",
+        "weightKey": "model.spec.weight.q8Compute",
+        "unknownKey": "model.spec.unknown.convertedCount"
+      }
+    ]
   },
   "engine": {
     "id": "mlx.image.flux2-klein",

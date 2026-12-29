@@ -33,8 +33,15 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
             implementations[engine.id] = engine
         }
         let versions = implementations.mapValues(\.version)
+        let modelIDs = Set(models.map(\.id))
         var seen = Set<String>()
+        var descriptors = Set<String>()
         for spec in models {
+            for item in spec.display.specifications ?? [] {
+                try requireModel(descriptors.insert(item.descriptorID).inserted
+                    && (!modelIDs.contains(item.descriptorID) || (item.descriptorID == spec.id && item.archive == nil)),
+                    "conflicting specification")
+            }
             try spec.validate(engines: versions, keys: languageKeys)
             try requireModel(seen.insert(spec.id).inserted
                 && Set(spec.tasks.map(\.task)).isSubset(of: implementations[spec.engine.id]?.tasks ?? []),

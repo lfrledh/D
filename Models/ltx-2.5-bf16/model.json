@@ -124,7 +124,14 @@
     "distilled": false,
     "operationTitle": "LTX-2.5 dev · BF16",
     "identityLabel": "Lightricks/LTX · dev",
-    "precisionKey": "modelNode.owned.c222"
+    "precisionKey": "modelNode.owned.c222",
+    "specifications": [
+      {
+        "descriptorID": "video.model.ltx-2.5-dev-bf16-full-v1",
+        "weight": "BF16",
+        "unknownKey": "model.spec.unknown.ltx25"
+      }
+    ]
   },
   "engine": {
     "id": "mlx.video.external",

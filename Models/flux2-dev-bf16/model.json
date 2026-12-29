@@ -202,7 +202,21 @@
     "precision": "BF16",
     "purposeKey": "workflow.start.generate",
     "engineLabel": "mlx.image.flux2-dev · Flux2",
-    "precisionKey": "consistency.model.precision.originalBF16"
+    "precisionKey": "consistency.model.precision.originalBF16",
+    "specifications": [
+      {
+        "descriptorID": "flux2-dev-bf16",
+        "weight": "BF16",
+        "scale": {
+          "publishedBillions": "32",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/black-forest-labs/FLUX.2-dev"
+          ],
+          "checkedAt": "2026-10-21"
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.image.flux2-dev",

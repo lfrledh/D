@@ -137,6 +137,7 @@ extension SignedEngineIndex {
         for spec in declarations {
             let display = spec.display
             keys.formUnion([display.purposeKey, display.precisionKey, display.deviceKey].compactMap { $0 })
+            for item in display.specifications ?? [] { keys.formUnion(item.languageKeys) }
             for task in spec.tasks { keys.formUnion(task.parameters.map(\.helpKey)) }
             guard let origin = spec.acquisitionDisclosure else { continue }
             keys.insert(origin.summaryKey)

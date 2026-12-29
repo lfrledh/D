@@ -125,7 +125,6 @@ public enum TextModelProfiles {
     public static func sizeTag(for profile: TextModelProfile) -> String? {
         byRevision[profile.revision]?.sizeTag
     }
-    public static let registryDescriptorIDs = Set(vlmSpecifications.map(\.profile.id))
     static let messageOperations = Set(vlmSpecifications.map(\.profile.operationID))
     static let byRevision = Dictionary(uniqueKeysWithValues: definitions.map { ($0.profile.revision, $0) })
 

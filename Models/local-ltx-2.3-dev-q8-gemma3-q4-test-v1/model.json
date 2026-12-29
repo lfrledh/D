@@ -140,7 +140,22 @@
     "distilled": false,
     "operationTitle": "LTX 2.3 dev · Q8 / Gemma Q4",
     "identityLabel": "Lightricks/LTX · dev",
-    "precisionKey": "modelNode.owned.c220"
+    "precisionKey": "modelNode.owned.c220",
+    "specifications": [
+      {
+        "descriptorID": "video.model.ltx-2.3-dev-q8-gemma3-q4-test-v1",
+        "weightKey": "model.spec.weight.ltxMixed",
+        "scale": {
+          "publishedBillions": "20.9",
+          "scope": "officialPublished",
+          "sourceURLs": [
+            "https://ltx.io/newsroom/ltx-2-3-offers-creative-intelligence-without-the-cloud-costs"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.ltx23q8"
+        }
+      }
+    ]
   },
   "engine": {
     "id": "mlx.video.external",

@@ -157,7 +157,24 @@
     "family": "ACE-Step",
     "name": "ACE-Step 1.5 XL SFT · F32 / no-LM",
     "precision": "F32",
-    "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title"
+    "purposeKey": "workflow.operation.d.music.ace-step-1.5-xl-sft.title",
+    "precisionKey": "consistency.model.precision.f32NoLM",
+    "engineLabel": "mlx.audio.ace-step-1.5-xl-sft",
+    "specifications": [
+      {
+        "descriptorID": "ace-step-1.5-xl-sft-f32-no-lm",
+        "weight": "FP32",
+        "scale": {
+          "publishedBillions": "4",
+          "scope": "transformer",
+          "sourceURLs": [
+            "https://huggingface.co/ACE-Step/acestep-v15-xl-sft/blob/d06de46b4622f781cf07f4a013a67d591ca52819/README.md"
+          ],
+          "checkedAt": "2026-10-21",
+          "noteKey": "model.spec.note.ace"
+        }
+      }
+    ]
   },
   "engine": {
     "minVersion": 1,
