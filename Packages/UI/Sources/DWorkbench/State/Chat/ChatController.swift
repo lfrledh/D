@@ -1164,6 +1164,24 @@ public enum ChatGenerationPhase: String, Sendable {
         guard !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else {
             throw DIssue(code: "chat.error.sessionChangedBeforeRun")
         }
+        // A rejected replay may not have reached the engine. Follow its replay
+        // links to the original receipt, never a comparison or a nearby reply.
+        let replayModels: [ModelReference]? = try replayedAttemptID.map { source in
+            let attempts = state.sessions[i].attempts
+            var id = source, seen = Set<UUID>()
+            while true {
+                guard seen.insert(id).inserted,
+                      let original = attempts.last(where: { $0.id == id }),
+                      original.sessionID == sessionID, original.userMessageID == user.id,
+                      original.node == prepared.0, original.inputs == prepared.2 else {
+                    throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+                }
+                let models = (original.executionRecords ?? []).map(\.model)
+                if !models.isEmpty { return models }
+                guard let parent = original.replayedAttemptID else { return [] }
+                id = parent
+            }
+        }
         try validateMemoryUses(prepared.3, session: state.sessions[i])
         try Self.validatePreparedSummaries(prepared.4, session: state.sessions[i], parentID: user.parentID)
         let firstMessageTitle = clearDraft && state.sessions[i].contextChoices?.manuallyNamed != true && !state.sessions[i].messages.contains(where: { $0.role == .user })
@@ -1252,7 +1270,11 @@ public enum ChatGenerationPhase: String, Sendable {
                     self.changed()
                 }
                 if isCancelling { throw CancellationError() }
-                try service.beginPlan()
+                if let replayModels {
+                    try service.beginQuickPlan(node: prepared.0, installationID: nil, originals: replayModels)
+                } else {
+                    try service.beginPlan()
+                }
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
                 stopRequestID = nil
                 guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw DIssue(code: "chat.error.missingPublishedText") }

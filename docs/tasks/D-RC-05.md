@@ -278,3 +278,17 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - tests/s33-check-qa19.json 固定 v19 原件 19 份摘要。仅打开 run-20261229-arch-tail/qa/arch586807a7-qa19.dproject 独立副本，2352 实际升 v21。原路径逐文件复核不变。
 - 切换 E04 工作流，直接使用原文件添加 Klein BF16。执行“运行到此节点”，512 × 512，4 步，42，ssdLayered，读到已完成与已保存。正常退出，重新指定同一副本冷开，核存档及 PNG。两条记录各有独立步骤 ID，新记录有新的安装凭据，原参数及输出逐项相同。PNG 摘要 6b2d7216cd828ad951b79a229a68fb2fb643df9274833eb0cf9b3316fd34c9c8。两条都引用同一件作品，允许复用，缺新的执行记录，不据此宣称重新推理。
 - tests/s33-qa19-comparison.json，review/rc05-586807a7-{s33-old,oldchart,original-qa19klein,qa19-added,old-plan,qa19image-run,qa19image-after,qa19-cold}。仅操作测试进程，最后正常退出。
+
+## 12 月 30 日 · S35 双包及原样重跑
+
+开发分支 codex/arch-20261228，产品源码 503876c519235571cf5dd6b09c05aab551697f26。两包均为 arm64 Release，开发签名、沙盒、归档、UUID 与符号核验通过。资源 e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2。以下相对路径接 D-Development/AgentTrials/D-REL-01/run-20261229-arch-tail。
+
+| 包 | 构建 | 标识 | 主程序 SHA-256 |
+|---|---|---|---|
+| clean | 2026.12.30-0145 | first-test.D.preview.rc01cleanvd23dd72b | 4b5c7fb736b25a6e2a4af05f2d10116954e144f1d864e2f2cb88942e9fba4cfb |
+| qa | 2026.12.30-0145 | first-test.D.preview.archqav503876c5 | 314757f1ee741e28282e08293d340c8bdd3d16c1166899465dc6e21ef16490b3 |
+
+- candidates/包/503876c519235571cf5dd6b09c05aab551697f26/D.app，旁边 D.xcarchive。桌面「D 最新版」指向 clean，未启动。回退 586807a7 两包保留。tests/desktop-503876c5.json 和 logs/s35-{qa,clean,desktop}.log 记录身份与入口。
+- logs/whole14.log 全套 2,916 项，2,873 通过、0 失败、43 跳过。支持表 403 行和 25 份声明。tests/model-matrix-503876c5.json 复核 23 份在供声明（含四个新音频节点）及任务、参数和版本。24 行的历史实跑范围仍见上表。普通 QA 冷开未选模，正常退出。review/rc05-503876c5-first.png，logs/s35-qa-launch.log。
+- 再用 tests/s33-check-qa19.json 的 19 件原摘要及旧清单备份构造独立 v19 副本，核升级、退出、重开、源文件未变。tests/s35-old-read.json、logs/s35-old.log（采集脚本变量重名，首开成功后未能自动退出）、s35-old-b.log（继续同一 QA 实例退出并复验）。未用该次打开推定重新推理。音频实跑沿用 2352、2222 所列结果及缺口。
+- 本轮退役仅针对已替代的资源中间目录、旧 QA 编译缓存和可重复生成的 CPU 临时数据。按同容器实测，旧 prepared-score 的 Engines 58.643 → 58.679 GB，381 秒静音 22 组 58.665 → 65.102 GB，586807a7 的 QA DerivedData 54.36 → 56.34 GB，200 秒静音 23 组 56.34 → 59.88 GB，32 MiB 边界 12 组 59.87 → 60.68 GB，每类样本保留最新两组。详见 logs/s33-retire-*、s34-tmp-*、s35-caches-*、s35-ace-*、s35-capacity-*。未动模型或用户项目。
