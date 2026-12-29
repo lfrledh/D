@@ -225,10 +225,14 @@ def main():
         parser.error("Reports must be outside the model directory")
     destination.mkdir(parents=True, exist_ok=False)
     revision = manifest["revision"]
-    base = ["--capability", "image", "--model", str(model), "--prompt", PROMPT, "--revision", revision]
+    base = ["--capability", "image", "--declaration", "flux2-klein-4b-q8", "--model", str(model), "--prompt", PROMPT, "--revision", revision]
     cases = [
         ("help", ["--help"], None, False),
-        ("invalid-capability", ["--model", str(model), "--prompt", PROMPT, "--capability", "video"], None, False),
+        ("invalid-missing-declaration", ["--capability", "image", "--model", str(model), "--prompt", PROMPT,
+                                         "--artifacts", str(destination / "absent-declaration")], None, False),
+        ("invalid-wrong-declaration", ["--capability", "image", "--declaration", "qwen25-0.5b-q4", "--model", str(model),
+                                       "--prompt", PROMPT, "--artifacts", str(destination / "wrong-declaration")], None, False),
+        ("invalid-capability", ["--declaration", "flux2-klein-4b-q8", "--model", str(model), "--prompt", PROMPT, "--capability", "video"], None, False),
         ("invalid-missing-artifacts", base, None, False),
         ("invalid-relative-artifacts", base + ["--artifacts", "relative"], None, False),
         ("invalid-model-artifacts", base + ["--artifacts", str(model / "must-not-be-created")], None, False),
@@ -236,11 +240,11 @@ def main():
         ("invalid-seed", base + ["--seed", "-1"], None, True),
         ("invalid-width", base + ["--width", "0"], None, True),
         ("invalid-mixed-flags", base + ["--max-tokens", "1"], None, True),
-        ("invalid-image-flags-in-text", ["--model", str(model), "--prompt", PROMPT, "--width", "512"], None, False),
+        ("invalid-image-flags-in-text", ["--declaration", "flux2-klein-4b-q8", "--model", str(model), "--prompt", PROMPT, "--width", "512"], None, False),
     ]
     if not args.offline_only:
         cases += [
-            ("missing-model", ["--capability", "image", "--model", str(destination / "absent-model"),
+            ("missing-model", ["--capability", "image", "--declaration", "flux2-klein-4b-q8", "--model", str(destination / "absent-model"),
                                "--prompt", PROMPT, "--revision", revision], None, True),
             ("memory-rejection", base + ["--memory-budget-mib", "1"], None, True),
             ("repeat-three", base + ["--repeat", "3"], None, True),

@@ -37,7 +37,7 @@ extension WanEngine: EngineFactory {
 
 extension WanEngine: EngineCommandProvider {
     package static var command: EngineCommand {
-        .video(revision: VideoBackendConfiguration.revision, profile: VideoBackendConfiguration.profile) {
+        .video(revision: VideoBackendConfiguration.revision) {
             python, script, directory, budget, timeout in
             try MLXVideoBackend(configuration: .init(pythonExecutable: python, providerScript: script,
                 artifactDirectory: directory, memoryLimitBytes: budget, timeoutSeconds: timeout))

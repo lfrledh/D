@@ -20,6 +20,6 @@ extension TextEngine: EngineFactory {
 
 extension TextEngine: EngineCommandProvider {
     package static var command: EngineCommand {
-        .text(profile: TextExecutionCapability.qwen2Profile) { try MLXTextBackend(configuration: $0, observer: $1) }
+        .text { try MLXTextBackend(configuration: $0, observer: $1) }
     }
 }

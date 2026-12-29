@@ -2,27 +2,27 @@ import DInference
 import DMLXBackend
 
 public enum CompiledEngines {
-    /// A CLI mode has one explicit binding. Adding an editor model cannot
-    /// silently redirect an existing invocation or supply executable paths.
-    package static func command(for task: EngineTask) throws -> EngineCommand {
-        try command(for: task, catalog: SignedEngineIndex.catalog.get(), factories: implementations)
+    /// A command must name both the signed model and the local folder.
+    package static func command(for task: EngineTask, modelID: String) throws -> EngineCommand {
+        try command(for: task, modelID: modelID, catalog: SignedEngineIndex.catalog.get(), factories: implementations)
     }
 
-    static func command(for task: EngineTask, catalog: EngineCatalog,
+    static func command(for task: EngineTask, modelID: String, catalog: EngineCatalog,
                         factories: [any EngineFactory.Type]) throws -> EngineCommand {
-        let relevant = Set(catalog.engines.filter { $0.tasks.contains(task) }.map(\.id))
+        let matches = catalog.models.filter { $0.id == modelID }
+        guard matches.count == 1, let spec = matches.first, spec.offered,
+              spec.tasks.contains(where: { $0.task == task }) else {
+            throw InferenceFailure.invalidRequest("Missing or unavailable declaration for " + task.rawValue)
+        }
         let installed = try entries(for: catalog, factories: factories) { id in
-            if relevant.contains(id) { throw InferenceFailure.unknownBackend(id) }
+            if id == spec.engine.id { throw InferenceFailure.unknownBackend(id) }
         }
-        let options = installed.compactMap { entry -> EngineCommand? in
-            guard entry.registration.tasks.contains(task),
-                  let provider = entry.implementation as? any EngineCommandProvider.Type else { return nil }
-            return provider.command
+        guard let entry = installed.first(where: { $0.registration.id == spec.engine.id }),
+              entry.registration.tasks.contains(task),
+              let provider = entry.implementation as? any EngineCommandProvider.Type else {
+            throw InferenceFailure.unknownBackend(spec.engine.id)
         }
-        guard options.count == 1, let only = options.first else {
-            throw InferenceFailure.invalidRequest("No unique command binding for " + task.rawValue)
-        }
-        return only
+        return provider.command
     }
 
     public struct Entry: Sendable {

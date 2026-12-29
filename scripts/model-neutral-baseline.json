@@ -1,5 +1,4 @@
 {
-  "Backends/MLX/Sources/DInferenceCLI/CLIOptions.swift": 4,
   "Backends/MLX/Sources/DMLXBackend/Flux2ImageMath.swift": 19,
   "Backends/MLX/Sources/DMLXBackend/ImageExecutionProfile.swift": 2,
   "Backends/MLX/Sources/DMLXBackend/TextFileIndex.generated.swift": 2,

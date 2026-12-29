@@ -4,10 +4,20 @@ import DInference
 import DMLXBackend
 import Foundation
 
-enum CLICapability: String, Sendable, Codable { case text, image, audio, video }
-enum CLIImageProfile: String, Sendable, Codable { case verified512, scalableKlein4B }
+enum CLICapability: String, Sendable, Codable {
+    case text, image, audio, video
+    var task: EngineTask {
+        switch self {
+        case .text: .text
+        case .image: .image
+        case .audio: .music
+        case .video: .video
+        }
+    }
+}
 
 struct CLIOptions: Sendable, Codable {
+    var declaration: String
     var model: String
     var prompt: String
     var promptFile: String?
@@ -32,7 +42,7 @@ struct CLIOptions: Sendable, Codable {
     var seed: UInt64 = 42
     var artifacts: String?
     var cancelAfterSteps: Int?
-    var imageProfile: CLIImageProfile = .verified512
+    var imageProfile: String?
     var audioOperation: AudioOperation = .generate
     var durationSeconds: Double = 6
     var audioSource: String?
@@ -61,14 +71,11 @@ struct CLIOptions: Sendable, Codable {
     var imageMemoryLimitBytes: Int? {
         imageMemoryLimitMiB.map { Int($0 * 1024 * 1024) }
     }
-    var selectedImageProfile: ImageExecutionProfile {
-        imageProfile == .verified512 ? .verified512 : .scalableKlein4B
-    }
-
     static let usage = """
-    Usage: d-infer --model ABSOLUTE_PATH (--prompt TEXT | --prompt-file ABSOLUTE_PATH) [options]
+    Usage: d-infer --declaration ID --model ABSOLUTE_PATH (--prompt TEXT | --prompt-file ABSOLUTE_PATH) [options]
 
     Runs a local model; does not download models.
+      --declaration ID             Exact signed model identifier (required)
       --model PATH                 Absolute local model directory (required)
       --prompt TEXT                Prompt, including an empty string
       --prompt-file PATH           Read a UTF-8 prompt from a regular file (maximum: 1 MiB)
@@ -84,7 +91,7 @@ struct CLIOptions: Sendable, Codable {
       --max-output-tokens N        Text output token limit (1...8192, default: 1024)
       --cache-limit-mib N          Text MLX cache limit (0...1024, default: 64)
       --width N --height N         Image dimensions (default: 512 x 512)
-      --image-profile verified512|scalableKlein4B
+      --image-profile PROFILE      A declared command profile for this model
                                    Image-only execution envelope (default: verified512)
       --image-memory-limit-mib N   Image allocator limit, at most the admission budget
       --steps N --guidance FLOAT --seed N --artifacts PATH
@@ -115,7 +122,7 @@ struct CLIOptions: Sendable, Codable {
         let valueOptions: Set<String> = [
             "--video-python", "--video-script", "--video-tokenizer", "--negative-prompt",
             "--frames", "--fps-numerator", "--fps-denominator", "--shift",
-            "--model", "--prompt", "--prompt-file", "--max-tokens", "--temperature", "--top-p",
+            "--declaration", "--model", "--prompt", "--prompt-file", "--max-tokens", "--temperature", "--top-p",
             "--max-prompt-tokens", "--max-output-tokens", "--cache-limit-mib",
             "--memory-budget-mib", "--revision", "--report", "--cancel-after-chunks", "--repeat",
             "--capability", "--width", "--height", "--steps", "--guidance", "--seed",
@@ -164,6 +171,12 @@ struct CLIOptions: Sendable, Codable {
         guard let capability = CLICapability(rawValue: values["--capability"] ?? "text") else {
             throw CLIArgumentError("--capability must be text, image, audio, or video.")
         }
+        guard let id = values["--declaration"],
+              let signed = try SignedEngineIndex.catalog.get().models.first(where: { $0.id == id }),
+              (try? CompiledEngines.command(for: capability.task, modelID: id)) != nil,
+              values["--revision"].map({ $0 == signed.executionRevision }) ?? true else {
+            throw CLIArgumentError("Provide --declaration with a registered model matching this task and revision.")
+        }
         let directPrompt = values["--prompt"]
         let promptPath = values["--prompt-file"]
         let promptFile: String?
@@ -181,7 +194,7 @@ struct CLIOptions: Sendable, Codable {
             prompt = try readPromptFile(path)
             promptFile = path
         }
-        var options = Self(model: model, prompt: prompt)
+        var options = Self(declaration: id, model: model, prompt: prompt)
         options.promptFile = promptFile
         options.capability = capability
         options.inspect = enabledSwitches.contains("--inspect")
@@ -260,10 +273,11 @@ struct CLIOptions: Sendable, Codable {
         }
 
         if capability == .image {
-            guard let profile = CLIImageProfile(rawValue: values["--image-profile"] ?? "verified512") else {
-                throw CLIArgumentError("--image-profile must be verified512 or scalableKlein4B.")
+            guard case .image(let profiles, _) = try CompiledEngines.command(for: .image, modelID: id),
+                  let selected = values["--image-profile"].map({ name in profiles.first { $0.identifier == name } }) ?? profiles.first else {
+                throw CLIArgumentError("Unavailable --image-profile for this declaration.")
             }
-            options.imageProfile = profile
+            options.imageProfile = selected.identifier
             if let raw = values["--image-memory-limit-mib"] {
                 guard let value = UInt64(raw), value > 0,
                       value <= UInt64(Int.max) / (1024 * 1024), value <= options.memoryBudgetMiB else {
@@ -281,29 +295,20 @@ struct CLIOptions: Sendable, Codable {
         }
         if capability == .audio { try parseAudio(values, into: &options) }
         if capability == .video { try parseVideo(values, into: &options) }
+        options.revision = signed.executionRevision
         try validateDestinations(options)
         return options
-    }
-
-    func videoRequest() throws -> VideoRequest {
-        guard case .video(let fixed, let profile, _) = try CompiledEngines.command(for: .video), revision == fixed else {
-            throw CLIArgumentError("The requested video implementation is not installed.")
-        }
-        return VideoRequest(prompt: prompt, negativePrompt: negativePrompt, width: width, height: height,
-            frameCount: frames, frameRate: .init(numerator: fpsNumerator, denominator: fpsDenominator),
-            steps: steps, guidanceScale: guidance, scheduleShift: shift, seed: seed,
-            executionProfile: profile)
     }
 
     private static func parseVideo(_ values: [String: String], into options: inout Self) throws {
         guard let python = absolute(values["--video-python"]), let script = absolute(values["--video-script"]),
               let negative = values["--negative-prompt"],
-              case .video(let revision, _, _) = try CompiledEngines.command(for: .video),
+              case .video(let revision, _) = try CompiledEngines.command(for: .video, modelID: options.declaration),
               options.revision == revision,
               values["--memory-budget-mib"] != nil, options.memoryBudgetBytes <= Int64.max else {
             throw CLIArgumentError("Video requires explicit runtime, negative prompt, pinned revision and representable memory budget.")
         }
-        // The prepared Wan model owns its pinned tokenizer. Never silently
+        // The prepared video model owns its pinned tokenizer. Never silently
         // substitute the bundled path for a different explicit legacy argument.
         let tokenizer = URL(fileURLWithPath: options.model).appendingPathComponent("tokenizer").standardizedFileURL.path
         if let raw = values["--video-tokenizer"] {
@@ -325,7 +330,7 @@ struct CLIOptions: Sendable, Codable {
             throw CLIArgumentError("Video timeout must be finite and positive.")
         }
         options.timeoutSeconds = timeout
-        do { try options.videoRequest().validate() } catch { throw CLIArgumentError(error.localizedDescription) }
+        do { _ = try options.invocation() } catch { throw CLIArgumentError(error.localizedDescription) }
     }
 
     private static func parseAudio(_ values: [String: String], into options: inout Self) throws {
@@ -344,7 +349,7 @@ struct CLIOptions: Sendable, Codable {
         if operation == .generate, options.audioStrength != 1 {
             throw CLIArgumentError("Audio generation requires --audio-strength 1.")
         }
-        guard case .audio(let fixed, let profiles, _) = try CompiledEngines.command(for: .music),
+        guard case .audio(let fixed, let profiles, _) = try CompiledEngines.command(for: .music, modelID: options.declaration),
               let profile = values["--audio-profile"], profiles.contains(profile) else {
             throw CLIArgumentError("Audio mode requires --audio-profile sm-music, sm-sfx, or medium.")
         }

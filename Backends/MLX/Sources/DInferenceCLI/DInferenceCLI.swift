@@ -29,13 +29,15 @@ struct DInferenceCLI {
             reportPath = options.report
             if !options.inspect { signalMonitor = SignalMonitor(control: control) }
             let recorder = LifecycleRecorder()
-            let backend: any InferenceBackend
+            let provider: any CommandBackend
+            let model = try options.signedModel()
+            let command = try CompiledEngines.command(for: options.capability.task, modelID: model.id)
             switch options.capability {
             case .text:
-                guard case .text(_, let create) = try CompiledEngines.command(for: .text) else {
+                guard case .text(let create) = command else {
                     throw CLIArgumentError("Unavailable text command.")
                 }
-                backend = try create(MLXBackendConfiguration(
+                provider = try create(MLXBackendConfiguration(
                         maximumPromptTokens: options.maxPromptTokens,
                         maximumOutputTokens: options.maxOutputTokens,
                         cacheLimitBytes: options.cacheLimitBytes),
@@ -46,14 +48,15 @@ struct DInferenceCLI {
                 }
                 let directory = URL(fileURLWithPath: path, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                guard case .image(let create) = try CompiledEngines.command(for: .image) else {
+                guard case .image(let profiles, let create) = command,
+                      let profile = profiles.first(where: { $0.identifier == options.imageProfile }) else {
                     throw CLIArgumentError("Unavailable image command.")
                 }
                 let (image, discard) = try create(.init(artifactDirectory: directory,
-                    profile: options.selectedImageProfile, memoryLimitBytes: options.imageMemoryLimitBytes),
+                    profile: profile, memoryLimitBytes: options.imageMemoryLimitBytes),
                     { event in await recorder.append(event) })
                 if !options.inspect { cleanup = discard }
-                backend = image
+                provider = image
             case .video:
                 guard let artifacts = options.artifacts, let python = options.videoPython,
                       let script = options.videoScript else {
@@ -61,10 +64,10 @@ struct DInferenceCLI {
                 }
                 let directory = URL(fileURLWithPath: artifacts, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                guard case .video(_, _, let create) = try CompiledEngines.command(for: .video) else {
+                guard case .video(_, let create) = command else {
                     throw CLIArgumentError("Unavailable video command.")
                 }
-                backend = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
+                provider = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
                                      directory, options.memoryBudgetBytes, options.timeoutSeconds)
             case .audio:
                 guard let artifactPath = options.artifacts,
@@ -77,13 +80,14 @@ struct DInferenceCLI {
                 }
                 let directory = URL(fileURLWithPath: artifactPath, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                guard case .audio(_, _, let create) = try CompiledEngines.command(for: .music) else {
+                guard case .audio(_, _, let create) = command else {
                     throw CLIArgumentError("Unavailable audio command.")
                 }
-                backend = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
+                provider = try create(URL(fileURLWithPath: python), URL(fileURLWithPath: script),
                                      URL(fileURLWithPath: vendor, isDirectory: true), URL(fileURLWithPath: manifest),
                                      directory, profile, options.audioLicenseAcknowledged, options.timeoutSeconds)
             }
+            let backend = try provider.scoped(to: URL(fileURLWithPath: options.model), declaration: model)
             report.backend = backend.descriptor
             if options.inspect {
                 let estimate = try await backend.estimate(makeRequest(options: options))
@@ -272,41 +276,8 @@ struct DInferenceCLI {
     }
 
     private static func makeRequest(options: CLIOptions, id: UUID = UUID()) throws -> InferenceRequest {
-        let input: InferenceInput
-        switch options.capability {
-        case .text:
-            guard case .text(let profile, _) = try CompiledEngines.command(for: .text) else {
-                throw CLIArgumentError("Unavailable text command.")
-            }
-            input = .text(TextRequest(prompt: options.prompt, maxTokens: options.maxTokens,
-                                      temperature: options.temperature, topP: options.topP,
-                                      execution: .init(profile: profile, maximumPromptTokens: options.maxPromptTokens)))
-        case .image:
-            input = .image(ImageRequest(prompt: options.prompt, width: options.width,
-                                        height: options.height, steps: options.steps,
-                                        guidanceScale: options.guidance, seed: options.seed,
-                                        executionProfile: .init(identifier: options.selectedImageProfile.identifier)))
-        case .video:
-            input = .video(try options.videoRequest())
-        case .audio:
-            let source: AudioSourceReference? = options.audioSource.map {
-                AudioSourceReference(
-                    url: URL(fileURLWithPath: $0),
-                    sha256: options.audioSourceSHA256!,
-                    frameCount: options.audioSourceFrames!, sampleRate: 44_100, channels: 2)
-            }
-            let region: AudioEditRegion?
-            if let start = options.audioEditStartFrame, let end = options.audioEditEndFrame {
-                region = AudioEditRegion(startFrame: start, endFrame: end)
-            } else { region = nil }
-            input = .audio(AudioRequest(
-                operation: options.audioOperation, prompt: options.prompt,
-                durationSeconds: options.durationSeconds, seed: options.seed,
-                steps: options.steps, guidanceScale: options.guidance,
-                strength: options.audioStrength, source: source, editRegion: region))
-        }
         return try InferenceRequest.freeze(id: id,
             model: ModelReference(directory: URL(fileURLWithPath: options.model), revision: options.revision),
-            input: input)
+            input: .declared(try options.invocation()))
     }
 }
