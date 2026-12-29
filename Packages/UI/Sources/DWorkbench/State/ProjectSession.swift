@@ -161,7 +161,6 @@ public final class ProjectSession {
 
     public func analyzePitch() async {
         guard canAnalyzePitch, let documentID = activeDocumentID, let store, let session,
-              let backendID = session.pitchBackendID,
               let audio else { return }
         let contextID = audio.contextID
         let identity = pitchModelIdentity
@@ -186,7 +185,7 @@ public final class ProjectSession {
                 guard self.audio?.contextID == contextID, activeDocumentID == documentID else { throw CancellationError() }
                 let saved = Task<ProjectManifest, Error> { await store.snapshot() }
                 await admit(id: id, model: reference, input: .pitch(input), documentID: documentID,
-                            savedDraft: saved, store: store, session: session, backendID: backendID)
+                            savedDraft: saved, store: store, session: session, backendID: binding.backendID)
             } catch {
                 let cancelled = error is CancellationError
                 await removeActive(id); phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id); liveStates.removeValue(forKey: id)

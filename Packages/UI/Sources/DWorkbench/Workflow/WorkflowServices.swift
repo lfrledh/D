@@ -1,7 +1,6 @@
 import DInference
 import Darwin
 import Foundation
-import ImageIO
 
 /// Concrete application operations share the existing Store and runtime. No view or global selected document is consulted.
 @MainActor public final class WorkflowServices: WorkflowOperationServices {
@@ -32,6 +31,7 @@ import ImageIO
     private var languageCallActive = false
     private var admissionStarted = false
     private var backgroundLanguageAdmission = false
+    var languagePriority: InferenceAdmissionPriority? { backgroundLanguageAdmission ? .background : nil }
     /// Configure a fresh auxiliary service once. This does not change the shared engine.
     public func useBackgroundLanguageAdmission() throws {
         guard !admissionStarted else { throw DIssue("Admission is already fixed for this service.", code: "workflow.validation.serviceAdmissionAlreadyFixed") }
@@ -197,7 +197,8 @@ import ImageIO
             }
             return try await retryQuickPublications(context)
         }
-        if WorkflowModelRoutes.isLanguage(context.node.operationID) || context.node.operationID == "d.music.pitch" {
+        if WorkflowModelRoutes.isLanguage(context.node.operationID) || context.node.operationID == "d.music.pitch"
+            || DeclaredModel.route(context.node.operationID) != nil {
             return try await retryQuickPublications(context)
         }
         guard definition.outputs.count == 1, definition.outputs[0].id == "output",
@@ -942,7 +943,7 @@ import ImageIO
         try capability?.validate(input)
         let request = try InferenceRequest.freeze(id: context.stepID, model: binding.reference, input: .text(input),
             memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
-            priority: backgroundLanguageAdmission ? .background : nil,
+            priority: languagePriority,
             loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
         return try await perform(request)
     }
@@ -1065,35 +1066,7 @@ import ImageIO
         return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, target: target)
     }
 
-    private struct PreparedVideoFrame: Sendable {
-        let port: String
-        let reference: VideoFrameReference
-        let file: OwnedVisualPNG
-        let details: [String: String]
 
-        static func make(_ bytes: Data, asset: ProjectAsset, original: WorkflowAssetReference,
-                         port: String, target: VideoRequest) async throws -> Self {
-            try Task.checkCancellation()
-            let product = try WorkflowImageProcessor.videoFrame(bytes, mediaType: asset.mediaType,
-                metadata: asset.metadata, targetWidth: target.width, targetHeight: target.height)
-            try Task.checkCancellation()
-            let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-                .appendingPathComponent("d-frame-\(UUID().uuidString).png")
-            let digest = DChecksum.sha256(product.data)
-            let reference = VideoFrameReference(url: url, width: product.metadata.width ?? 0,
-                height: product.metadata.height ?? 0, byteCount: UInt64(product.data.count), contentSHA256: digest)
-            try reference.validate()
-            let file = try OwnedVisualPNG(product.data, at: url)
-            var details = product.details
-            details["originalSHA256"] = original.sha256
-            details["originalAssetID"] = original.assetID.uuidString
-            details["originalVersion"] = original.version.uuidString
-            details["normalizedSHA256"] = digest
-            return .init(port: port, reference: reference, file: file, details: details)
-        }
-
-        func removeIfOwned() { file.removeIfOwned() }
-    }
     public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
@@ -1472,13 +1445,13 @@ import ImageIO
             try context.checkPublicationOwner(publicationContexts[context.stepID])
             return ["output": .asset(try await publish(context))]
         }
-        if DeclaredModel.route(context.node.operationID) != nil {
+        if let route = DeclaredModel.route(context.node.operationID) {
             guard let frozen = publicationContexts[context.stepID], frozen.node == context.node,
                   frozen.inputs == context.inputs, frozen.graphID == context.graphID,
                   frozen.address == context.address else {
                 throw DIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
             }
-            return ["output": .asset(try await publish(context))]
+            return try await route.outputs(publish(context), host: self)
         }
         guard WorkflowModelRoutes.isLanguage(context.node.operationID) || ([WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
             + ExternalVideoExecutionProfile.allCases.map { WorkflowVideoRecipe(profile: $0).operationID }).contains(context.node.operationID) else {
