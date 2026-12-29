@@ -258,6 +258,7 @@ private actor ProbeEngine: ModelEngine {
                   let record = archive.assets.first(where: { $0.reference == ref }),
                   let request = record.request, request.model == reference,
                   case .declared(let call) = request.input, call.modelID == spec.id else { throw Failure("lost graph or request") }
+            if route.task == .pitch { try check(call.seed == 42, "lost pitch seed") }
             if route.ordered {
                 let chat = try await store.chatState()
                 try check(chat.sessions.first?.attempts.last?.response?.finalText == "b", "chat reopen")

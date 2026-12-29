@@ -104,7 +104,7 @@ struct LibrarySearchField: View {
                                     Text(entry.title).workbenchSheetFont(WorkbenchDesign.Font.body, weight: .medium).fixedSize(horizontal: false, vertical: true)
                                     Text(entry.detail).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).lineLimit(2).help(entry.detail)
                                     if let model = entry.model {
-                                        ModelSpecificationFields(descriptor: SharedLibraryProjection.descriptor(for: model), font: .system(size: CGFloat(preferences.textPointSize)))
+                                        ModelSpecificationFields(descriptor: ModelDescriptors.descriptor(for: model), font: .system(size: CGFloat(preferences.textPointSize)))
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Button { onAdd(entry) } label: { Image(systemName: "plus.circle") }

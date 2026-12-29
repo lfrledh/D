@@ -480,7 +480,7 @@ struct ChatComparisonPanel: View {
             Text(status(attempt)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
-            }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
+            }.flatMap { ModelDescriptors.descriptor(for: $0) }
             Text(text("model") + ": " + (descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? workflowText(language, "chat.clarity.notRecorded")))
             ModelSpecificationFields(descriptor: descriptor, font: nil).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)

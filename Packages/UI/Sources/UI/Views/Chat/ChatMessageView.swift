@@ -67,17 +67,6 @@ struct ChatChooseModelButton: View {
     }
 }
 
-struct WorkbenchElapsedLabel: View {
-    let start: Date
-    let label: (String) -> String
-    var body: some View {
-        TimelineView(.periodic(from: start, by: 1)) { event in
-            let seconds = max(0, Int(event.date.timeIntervalSince(start)))
-            Text(label(String(format: "%d:%02d", seconds / 60, seconds % 60))).monospacedDigit()
-        }
-    }
-}
-
 /// The same message content is used by the transcript and offscreen presentation fixtures.
 @MainActor
 struct ChatMessageContent: View {
@@ -100,7 +89,6 @@ struct ChatMessageContent: View {
     private func label(_ key: String, _ fallback: String) -> String {
         workflowText(language, "chat." + key, fallback: fallback)
     }
-
 
     /// Copy, speech and editing require a reusable answer even when inspection is available.
     static func answerText(message: ChatMessage, attempt: ChatAttempt?, selectedAnswer: ChatSelectedAnswer?) -> String {

@@ -136,7 +136,7 @@ struct ModelAcquisitionView: View {
             }
             return workflowText(language, "modelManagement.files." + value.control.fileState.rawValue)
         }
-        if PickerModelFacts.noLocalFiles(catalogID: entry.id, inventory: model.snapshot) {
+        if ModelLibraryModel.noLocalFiles(catalogID: entry.id, inventory: model.snapshot) {
             return workflowText(language, "start.picker.notDownloaded")
         }
         return t("access." + (entry.acquisitionDisclosure?.access ?? .unverified).rawValue)
@@ -384,7 +384,7 @@ struct ModelAcquisitionInformation: View {
         if entry.workflowProfileID != nil || entry.workflowIdentity != nil {
             guard let operation = entry.workflowProfileID, let identity = entry.workflowIdentity,
                   let choice = WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity),
-                  let descriptor = SharedLibraryProjection.descriptor(for: choice),
+                  let descriptor = ModelDescriptors.descriptor(for: choice),
                   choice.kind == .pitch
                     ? ModelCatalog.isPitch(entry) && descriptor.id == entry.id && "pitch:" + descriptor.revision == identity
                     : descriptor.revision == entry.revision else { return nil }

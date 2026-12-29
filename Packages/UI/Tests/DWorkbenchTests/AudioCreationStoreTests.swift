@@ -270,6 +270,20 @@ struct AudioCreationStoreTests {
                 })
             }
             #expect(!FileManager.default.fileExists(atPath: changed.path))
+            let generic = root.appendingPathComponent("generic.wav")
+            try await store.export(assetID: asset.id, to: generic)
+            #expect(try Data(contentsOf: generic) == bytes)
+            let swapped = root.appendingPathComponent("swapped.wav")
+            await #expect(throws: (any Error).self) {
+                try await store.export(assetID: asset.id, to: swapped, checkpoint: { point in
+                    if case .contentDurable(let temporary) = point {
+                        var different = bytes
+                        different[different.endIndex - 1] ^= 1
+                        try different.write(to: temporary)
+                    }
+                })
+            }
+            #expect(!FileManager.default.fileExists(atPath: swapped.path))
             #expect(try Data(contentsOf: output) == bytes)
             try await store.close()
             let reopened = try await ProjectStore.open(at: project)

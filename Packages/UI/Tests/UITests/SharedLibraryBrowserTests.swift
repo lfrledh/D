@@ -223,7 +223,7 @@ struct SharedLibraryBrowserTests {
             #expect(read().first { $0.id == modelRow.id }?.item.readiness == value)
             #expect(cache.selection(canvasMode: .nodes, family: nil).first { $0.id == modelRow.id }?.item.readiness == value)
         }
-        choices = [.init(id: id, kind: try #require(SharedLibraryProjection.modelKind(descriptor)), displayName: "User choice")]
+        choices = [.init(id: id, kind: try #require(ModelDescriptors.modelKind(descriptor)), displayName: "User choice")]
         for value in [SharedLibraryReadiness.available, .unavailable] {
             readiness[id] = value; expectFresh()
             #expect(read().first { $0.id == modelRow.id }?.item.readiness == value)

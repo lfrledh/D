@@ -139,7 +139,7 @@ extension WorkflowLifecycleTests {
         guard case .receipt(let r) = receipt else { Issue.record("expected receipt"); return }
         #expect(r.names.contains("1.jpg")); #expect(r.names.contains("recipe.json"))
         let step = try #require(c.latestStep(for: g.nodes[1].id))
-        c.moveNode(id: g.nodes[1].id, x: 400, y: 600); #expect(!c.isStale(step))
+        c.moveNodes([.init(nodeID: g.nodes[1].id, x: 400, y: 600)], target: try #require(c.canvasInsertionTarget())); #expect(!c.isStale(step))
         await c.run(target: g.nodes[3].id, only: false); #expect(c.errorMessage == nil); #expect(await engine.requests.isEmpty)
         // Import was a copy. Mutating source cannot rewrite the authoritative imported asset.
         try Data("not a png anymore".utf8).write(to: file)
@@ -509,8 +509,11 @@ extension WorkflowLifecycleTests {
         #expect(node.parameters["modelID"]?.string == "text:test")
         #expect(c.graph?.layout.first?.x == 101)
         c.undo(); #expect(c.graphs.isEmpty); c.redo()
+        let savedTarget = try #require(c.canvasInsertionTarget())
         c.externalOperationBusy = { true }
-        let before = c.graphs; c.addNode(operationID: "d.text.input"); c.moveNode(id: node.id, x: 1, y: 2)
+        let before = c.graphs; c.addNode(operationID: "d.text.input")
+        #expect(c.canvasInsertionTarget() == nil)
+        c.moveNodes([.init(nodeID: node.id, x: 1, y: 2)], target: savedTarget)
         #expect(c.graphs == before)
         #expect(await engine.requests.isEmpty)
         c.externalOperationBusy = { false }; try await c.close(); try await store.close()

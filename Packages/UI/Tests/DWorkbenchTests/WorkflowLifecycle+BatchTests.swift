@@ -888,7 +888,7 @@ extension WorkflowLifecycleTests {
     @Test func containerDisplayEpochsSeparateLayoutDraftAndCollectionFromContent() async throws {
         let (store, engine, c, a, b, stage) = try await containerFixture()
         let beforeA = c.containerDisplayRevision(for: a), beforeB = c.containerDisplayRevision(for: b)
-        c.moveNode(id: a.id, x: 144, y: 288)
+        c.moveNodes([.init(nodeID: a.id, x: 144, y: 288)], target: try #require(c.canvasInsertionTarget()))
         #expect(c.containerDisplayRevision(for: a) == beforeA && c.containerDisplayRevision(for: b) == beforeB)
         let snapshot = try c.containerSnapshot(.init(stageID: stage, path: [.node(a.id)]))
         let record = try #require(snapshot.calls.first), input = try #require(record.step.inputs["input"])

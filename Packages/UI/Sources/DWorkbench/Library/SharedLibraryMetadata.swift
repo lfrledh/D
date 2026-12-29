@@ -369,37 +369,6 @@ public final class SharedLibraryStore {
         }
     }
 
-    public func removeTags(_ ids: Set<UUID>, from keys: Set<String>) throws {
-        try change { value in
-            guard ids.allSatisfy({ value.tags[$0] != nil }) else { throw SharedLibraryError.missingTag }
-            for key in keys {
-                value.tagAssignments[key]?.subtract(ids)
-                if value.tagAssignments[key]?.isEmpty == true { value.tagAssignments.removeValue(forKey: key) }
-            }
-        }
-    }
-
-    /// Explicit one-time import. Exact, case-sensitive names are reused; Unicode is trimmed
-    /// without normalization. Invalid input fails the entire batch and leaves the key unmarked.
-    public func importLegacyTags(_ names: [String], for key: String) throws {
-        guard !metadata.importedLegacyKeys.contains(key) else { return }
-        try change { value in
-            var seen: Set<Data> = []
-            for raw in names {
-                let name = try Self.name(raw, maximum: 32)
-                guard seen.insert(Data(name.utf8)).inserted else { throw SharedLibraryError.duplicateName(name) }
-                let id: UUID
-                if let existing = value.tags.values.first(where: { Self.sameBytes($0.name, name) }) { id = existing.id }
-                else {
-                    id = UUID()
-                    value.tags[id] = SharedLibraryTag(id: id, name: name)
-                }
-                value.tagAssignments[key, default: []].insert(id)
-            }
-            value.importedLegacyKeys.insert(key)
-        }
-    }
-
     /// The active UI uses this single transaction for ordinary edits AND explicit legacy
     /// integration. Legacy snapshots are never read/unioned by the store on ordinary browsing.
     /// All names, assignments, markers and this edit share one durable write and one Undo.

@@ -45,29 +45,19 @@ import UniformTypeIdentifiers
     static func operation(_ kind: WorkflowModelKind) -> String {
         switch kind { case .text: "d.model.language"; case .image: "d.image.generate"; case .music: "d.music.generate"; case .video: "d.video.generate"; case .pitch: "d.music.pitch" }
     }
-    static func modelKind(_ descriptor: ModelNodeDescriptor) -> WorkflowModelKind? {
-        WorkflowModelRoutes.kind(for: descriptor)
-    }
-    private static func externalProfile(_ descriptor: ModelNodeDescriptor) -> ExternalVideoExecutionProfile? {
-        ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
-    }
-    private static func identity(_ descriptor: ModelNodeDescriptor, kind: WorkflowModelKind) -> String {
-        WorkflowModelRoutes.declaredIdentity(for: descriptor, kind: kind)
-            ?? kind.rawValue + ":" + (externalProfile(descriptor)?.modelIdentity ?? descriptor.revision)
-    }
     // The bundle's descriptive routes are immutable. Keep this UI-only snapshot
     // separate from live readiness and the executor's validation/admission.
     private static let bundledOperations: [String: String] = Dictionary(
         ModelNodeCatalog.entries.compactMap { descriptor in
-            guard let kind = modelKind(descriptor) else { return nil }
-            let choice = WorkflowModelChoice(id: identity(descriptor, kind: kind), kind: kind, displayName: descriptor.title)
+            guard let kind = ModelDescriptors.modelKind(descriptor) else { return nil }
+            let choice = WorkflowModelChoice(id: ModelDescriptors.identity(descriptor, kind: kind), kind: kind, displayName: descriptor.title)
             return (kind.rawValue + ":" + choice.id, uncachedOperation(choice))
         }, uniquingKeysWith: { first, _ in first })
     private static let bundledDescriptorOperations: [String: String] = Dictionary(
         ModelNodeCatalog.entries.compactMap { descriptor in
-            guard let kind = modelKind(descriptor) else { return nil }
-            let choice = WorkflowModelChoice(id: identity(descriptor, kind: kind), kind: kind, displayName: descriptor.title)
-            return (descriptor.id, externalProfile(descriptor).map { WorkflowVideoRecipe(profile: $0).operationID } ?? WorkflowModelRoutes.operation(for: choice) ?? operation(kind))
+            guard let kind = ModelDescriptors.modelKind(descriptor) else { return nil }
+            let choice = WorkflowModelChoice(id: ModelDescriptors.identity(descriptor, kind: kind), kind: kind, displayName: descriptor.title)
+            return (descriptor.id, ModelDescriptors.externalProfile(descriptor).map { WorkflowVideoRecipe(profile: $0).operationID } ?? WorkflowModelRoutes.operation(for: choice) ?? operation(kind))
         }, uniquingKeysWith: { first, _ in first })
     private static func operation(_ choice: WorkflowModelChoice) -> String {
         bundledOperations[choice.kind.rawValue + ":" + choice.id] ?? uncachedOperation(choice)
@@ -79,10 +69,7 @@ import UniformTypeIdentifiers
         }
         return operation(choice.kind)
     }
-    static func descriptor(for choice: WorkflowModelChoice) -> ModelNodeDescriptor? {
-        ModelNodeCatalog.entries.first { modelKind($0) == choice.kind && choice.id == identity($0, kind: choice.kind) }
-    }
-    static func modelKey(_ choice: WorkflowModelChoice) -> String { descriptor(for: choice)?.id ?? "model:" + choice.id }
+    static func modelKey(_ choice: WorkflowModelChoice) -> String { ModelDescriptors.descriptor(for: choice)?.id ?? "model:" + choice.id }
     static func outputs(_ definition: WorkflowOperationDefinition) -> Set<WorkflowDataKind> {
         // Generic value ports express a future binding, not every concrete media capability.
         if WorkflowModelRoutes.isLanguage(definition.id) { return [.text, .number, .boolean, .enumeration, .record, .list, .optional] }
@@ -96,7 +83,7 @@ import UniformTypeIdentifiers
         for choice in models where WorkbenchModelAvailability.offers(configurationIdentity: choice.id)
             && identities.insert(choice.id).inserted {
             guard let definition = registry.operation(operation(choice))?.definition else { continue }
-            let descriptor = descriptor(for: choice)
+            let descriptor = ModelDescriptors.descriptor(for: choice)
             result.append(.init(item: .init(key: modelKey(choice), title: descriptor.map { ModelNodeUILocalization.owned($0.title, language: language) } ?? ModelNodeUILocalization.choiceName(choice, language: language),
                 detail: WorkflowCanvasPresentation.operationTitle(definition, language: language), kind: .model, role: "primary-model",
                 inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[choice.id] ?? .unknown, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: descriptor.map { [$0.modelIdentity] } ?? [])),
@@ -105,8 +92,8 @@ import UniformTypeIdentifiers
         }
         for descriptor in ModelNodeCatalog.entries where WorkbenchModelAvailability.offers(descriptorID: descriptor.id) {
             guard !result.contains(where: { $0.item.key == descriptor.id }) else { continue }
-            if let kind = modelKind(descriptor), let route = bundledDescriptorOperations[descriptor.id], let definition = registry.operation(route)?.definition {
-                let identity = identity(descriptor, kind: kind)
+            if let kind = ModelDescriptors.modelKind(descriptor), let route = bundledDescriptorOperations[descriptor.id], let definition = registry.operation(route)?.definition {
+                let identity = ModelDescriptors.identity(descriptor, kind: kind)
                 result.append(.init(item: .init(key: descriptor.id, title: ModelNodeUILocalization.owned(descriptor.title, language: language),
                     detail: WorkflowCanvasPresentation.operationTitle(definition, language: language), kind: .model, role: "primary-model",
                     inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[identity] ?? .unprepared, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: [descriptor.modelIdentity])),

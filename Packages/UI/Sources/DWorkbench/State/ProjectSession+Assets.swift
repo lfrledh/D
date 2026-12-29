@@ -780,20 +780,32 @@ extension ProjectSession {
         catch { if store === owner { report(error, context: "作品名称、收藏或备注未能保存", contextCode: "state.context.resultMetadataSaveFailed") } }
     }
 
-    public func adoptAsset(id: UUID) async {
-        guard let store, !isChangingProject, !closePending,
-              let asset = manifest?.assets.first(where: { $0.id == id }),
-              let owner = manifest?.jobs.first(where: { $0.id == asset.jobID })?.documentID else { return }
-        let write = queueMetadataWrite { try await store.adoptAsset(id: id, documentID: owner) }
-        do { applyManifest(try await write.value) }
-        catch { report(error, context: "采用状态未能保存", contextCode: "state.context.adoptionSaveFailed") }
+    public enum AssetAdoption: Sendable {
+        case adopt(assetID: UUID)
+        case clear(documentID: UUID)
     }
 
-    public func clearAdoptedAsset(documentID: UUID) async {
+    public func adoptAsset(_ action: AssetAdoption) async {
         guard let store, !isChangingProject, !closePending else { return }
-        let write = queueMetadataWrite { try await store.adoptAsset(id: nil, documentID: documentID) }
+        let documentID: UUID, assetID: UUID?
+        switch action {
+        case .adopt(let id):
+            guard let asset = manifest?.assets.first(where: { $0.id == id }),
+                  let owner = manifest?.jobs.first(where: { $0.id == asset.jobID })?.documentID else { return }
+            documentID = owner
+            assetID = id
+        case .clear(let owner):
+            documentID = owner
+            assetID = nil
+        }
+        let write = queueMetadataWrite { try await store.adoptAsset(id: assetID, documentID: documentID) }
         do { applyManifest(try await write.value) }
-        catch { report(error, context: "取消采用未能保存", contextCode: "state.context.revokeAdoptionSaveFailed") }
+        catch {
+            switch action {
+            case .adopt: report(error, context: "采用状态未能保存", contextCode: "state.context.adoptionSaveFailed")
+            case .clear: report(error, context: "取消采用未能保存", contextCode: "state.context.revokeAdoptionSaveFailed")
+            }
+        }
     }
 
     public func forkCompatibilityIssue(for assetID: UUID) -> DIssue? {

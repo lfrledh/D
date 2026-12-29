@@ -1181,7 +1181,7 @@ extension WorkflowWorkspacePresentationTests {
         draft.enabled = true
         await #expect(throws: (any Error).self) { try await draft.save() }
         let appliedRule = try #require(c.graph?.nodes.first?.collectionRule)
-        c.moveNode(id: node.id, x: 90, y: 120); c.addBlankGraph(name: "Other")
+        c.moveNodes([.init(nodeID: node.id, x: 90, y: 120)], target: try #require(c.canvasInsertionTarget())); c.addBlankGraph(name: "Other")
         let other = c.graph
         #expect(draft.dirty && !draft.allowsDiscard)
         try await draft.save()

@@ -293,7 +293,7 @@ extension ProjectStore {
 
     func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?,
                                allowDetached: Bool = false,
-                               pendingAnswer: WorkflowServices.PendingChatPublication? = nil) throws -> ProjectBackupPlan {
+                               pendingAnswer: PendingChatPublication? = nil) throws -> ProjectBackupPlan {
         guard !isTemporaryChatStorage else { throw DIssue(code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try Task.checkCancellation()
         let captured = try readChatState()

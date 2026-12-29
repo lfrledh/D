@@ -89,16 +89,16 @@ extension ModelLibraryPresentationTests {
             ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [], records: records,
                                  downloadCredentialConnected: false, copyProgress: nil)
         }
-        #expect(PickerModelFacts.noLocalFiles(catalogID: "matched", inventory: snapshot([])))
-        #expect(!PickerModelFacts.noLocalFiles(catalogID: nil, inventory: snapshot([])))
+        #expect(ModelLibraryModel.noLocalFiles(catalogID: "matched", inventory: snapshot([])))
+        #expect(!ModelLibraryModel.noLocalFiles(catalogID: nil, inventory: snapshot([])))
         var original = ModelRecord(id: ModelID(), catalogID: "matched", revision: "1", storage: .external,
             state: .installed, availability: .unavailable, downloadedBytes: 3, totalBytes: 3,
             error: nil, directory: nil, activeLeaseCount: 0)
         original.locationIssue = .offlineDrive
-        #expect(!PickerModelFacts.noLocalFiles(catalogID: "matched", inventory: snapshot([original])))
+        #expect(!ModelLibraryModel.noLocalFiles(catalogID: "matched", inventory: snapshot([original])))
         original.locationIssue = .fileAuthorization
         original.availability = .needsAuthorization
-        #expect(!PickerModelFacts.noLocalFiles(catalogID: "matched", inventory: snapshot([original])))
+        #expect(!ModelLibraryModel.noLocalFiles(catalogID: "matched", inventory: snapshot([original])))
     }
 
     @Test func missingFileNamesAreRestrictedToVerifiedCatalogPairs() throws {

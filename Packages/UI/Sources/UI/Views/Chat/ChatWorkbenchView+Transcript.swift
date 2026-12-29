@@ -892,7 +892,7 @@ extension ChatWorkbenchView {
                 // Only the frozen node is used; never today's selected model.
                 let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                     WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
-                }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
+                }.flatMap { ModelDescriptors.descriptor(for: $0) }
                 LabeledContent(clarity("model"), value: descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? clarity("notRecorded"))
                 LabeledContent(clarity("modelRevision"), value: descriptor?.revision ?? clarity("notRecorded"))
                 LabeledContent(clarity("precision"), value: ModelSpecificationPresentation(descriptor: descriptor, language: language).precisionValue)

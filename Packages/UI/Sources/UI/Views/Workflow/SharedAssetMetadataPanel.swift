@@ -2,24 +2,7 @@ import AppKit
 import DWorkbench
 import SwiftUI
 
-/// Adapts the existing workbench editor-close gate; owns no project or draft state.
-struct MetadataEditorLifecycle: Sendable {
-    var begin: @MainActor @Sendable () -> Void = {}
-    var end: @MainActor @Sendable () -> Void = {}
-}
-private struct MetadataEditorLifecycleKey: EnvironmentKey { static let defaultValue = MetadataEditorLifecycle() }
-extension EnvironmentValues {
-    var metadataEditorLifecycle: MetadataEditorLifecycle {
-        get { self[MetadataEditorLifecycleKey.self] }
-        set { self[MetadataEditorLifecycleKey.self] = newValue }
-    }
-}
-
 public typealias SharedLibraryAnnotationSave = @MainActor (ProjectAssetEditBaseline, String?, String?, Bool?) async throws -> Void
-
-@MainActor func metadataText(_ language: UILanguageStore?, _ key: String, _ zh: String = "", _ en: String = "") -> String {
-    workflowText(language, "metadata.panel." + key, fallback: zh.isEmpty ? en : zh)
-}
 
 struct AssetAnnotationRequest: Identifiable {
         let id = UUID()
@@ -268,7 +251,6 @@ struct AssetAnnotationEditor: View {
         try await save(.init(name: name, note: note, favorite: favorite))
     }
 }
-
 
 /// Runtime annotations reuse the same editor and tag transactions as saved assets.
 /// Captured drafts never follow a new selection or mutate the frozen output.

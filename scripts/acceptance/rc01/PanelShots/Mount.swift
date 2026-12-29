@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 // @source ModelLibraryView private struct ModelReuseForm:
 // @source ProjectFilesView struct ProjectFilesView:
 // @source Quick/WorkbenchModelCard struct WorkbenchModelCard:
-// @source Quick/WorkbenchSettingsView private struct WorkbenchPrivacyView:
+// @source Shell/WorkbenchSettingsView private struct WorkbenchPrivacyView:
 // @source Quick/QuickGenerationView private struct QuickPreviewSheet:
 // @source Quick/QuickGenerationView private struct QuickInputAssetName:
 // @source Quick/QuickGenerationView private struct QuickReferenceAdjustmentDetails:
@@ -113,9 +113,9 @@ private extension WorkflowResultQueryControls {
 // Inline production modifiers that have no separately instantiable view.
 // Supply only captured values, owner bindings and inert navigation endpoints.
 @MainActor private struct Routes {
-    // @source Quick/DualWorkbenchView private struct PendingPicture
-    // @source Quick/DualWorkbenchView private struct LibraryAssetPreview:
-    // @source Quick/DualWorkbenchView private struct FilesRoute:
+    // @source Shell/DualWorkbenchView private struct PendingPicture
+    // @source Shell/DualWorkbenchView private struct LibraryAssetPreview:
+    // @source Shell/DualWorkbenchView private struct FilesRoute:
     let chat: ChatController
     let automaticQuickModel: WorkbenchModel
     let language: UILanguageStore?
@@ -157,11 +157,11 @@ private extension WorkflowResultQueryControls {
     }
     var picture: some View {
         Color.clear
-        // @source Quick/DualWorkbenchView .workbenchSheet(isPresented: Binding(get: { pictureConfirmation
+        // @source Shell/DualWorkbenchView .workbenchSheet(isPresented: Binding(get: { pictureConfirmation
     }
     var preview: some View {
         Color.clear
-        // @source Quick/DualWorkbenchView .workbenchSheet(item: $previewAsset,
+        // @source Shell/DualWorkbenchView .workbenchSheet(item: $previewAsset,
     }
     var retry: some View {
         Color.clear
@@ -248,7 +248,7 @@ private extension WorkflowResultQueryControls {
                 guard case .operation(let id, let identity?) = entry.selection,
                       let definition = WorkflowRegistry.standard.operation(id)?.definition,
                       let choice = WorkflowModelRoutes.draftChoice(operationID: id, modelID: identity),
-                      SharedLibraryProjection.descriptor(for: choice) != nil else { continue }
+                      ModelDescriptors.descriptor(for: choice) != nil else { continue }
                 var view = WorkbenchModelCard(definition: definition, modelID: identity, choices: [choice],
                     status: workbenchModelReadinessText(entry.item.readiness, language: language), blockSymbol: "cpu")
                 view.present()

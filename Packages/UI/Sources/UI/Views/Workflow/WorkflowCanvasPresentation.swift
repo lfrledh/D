@@ -621,13 +621,13 @@ enum WorkflowCanvasLayoutPolicy {
     static let libraryWidth: CGFloat = WorkbenchSidebarLayout.trailingWidth
     static let inspectorWidth: CGFloat = WorkbenchSidebarLayout.leadingWidth
     static let canvasMinimumWidth: CGFloat = 360
-    static let nodeWidth: CGFloat = 240
+    static let nodeWidth = CGFloat(WorkflowLayout.ordinaryWidth)
     static func width(_ id: UUID, in graph: WorkflowGraph) -> CGFloat {
         guard let node = graph.nodes.first(where: { $0.id == id }), WorkflowAssetContainer.isContainer(node.operationID) else { return nodeWidth }
-        return CGFloat(min(1200, max(300, graph.layout.first(where: { $0.nodeID == id })?.width ?? 360)))
+        return CGFloat(WorkflowLayout.containerWidth(graph.layout.first(where: { $0.nodeID == id })?.width))
     }
     static func containerHeight(_ id: UUID, in graph: WorkflowGraph) -> CGFloat {
-        CGFloat(min(1000, max(280, graph.layout.first(where: { $0.nodeID == id })?.height ?? 360)))
+        CGFloat(WorkflowLayout.containerHeight(graph.layout.first(where: { $0.nodeID == id })?.height))
     }
     static let zoomRange: ClosedRange<CGFloat> = 0.05...4.0
 
@@ -657,8 +657,8 @@ enum WorkflowCanvasLayoutPolicy {
     }
 
     static func fallbackPosition(index: Int) -> CGPoint {
-        CGPoint(x: 170 + CGFloat(index % 4) * 300,
-                y: 130 + CGFloat(index / 4) * 250)
+        let point = WorkflowLayout.fallbackPosition(index: index)
+        return CGPoint(x: point.x, y: point.y)
     }
 }
 
@@ -686,43 +686,6 @@ extension WorkflowCanvasPresentation {
         case .queued: .gray
         }
     }
-}
-
-/// Runtime events are scoped by the owning controller. Do not promote
-/// progress text from another job or infer a phase from elapsed time.
-@MainActor func executionStageText(_ value: WorkflowCallActivity?, language: UILanguageStore?) -> String? {
-    guard let value, !value.finished else { return nil }
-    switch value.stage {
-    case "waitingForRelease", "queued", "cancelling", "releasing", "verifyingModel",
-         "loadingModel", "loadingTextEncoder", "tokenizing", "preparingContext",
-         "loadingTransformer", "loadingVAE", "decoding", "publishing", "awaitingLowMemoryDecision":
-        return workspaceText(language, "phase." + value.stage)
-    case "reasoning": return workflowText(language, "chat.phase.reasoning")
-    case "generatingRaw", "generating": return workflowText(language, "chat.phase.generating")
-    case "denoising":
-        guard let index = value.candidateIndex, let count = value.candidateCount else {
-            return workspaceText(language, "phase.denoising")
-        }
-        return workflowProgressText(.init("generatingCandidate", [
-            "index": String(index), "count": String(count)
-        ]), language: language)
-    default: return nil
-    }
-}
-
-
-@MainActor func workflowProgressText(_ message: WorkflowProgressMessage, language: UILanguageStore?) -> String {
-    switch message.code {
-    case "videoLoading": return workspaceText(language, "phase.loadingModel")
-    case "videoDecoding": return workflowText(language, "workflow.progress.videoDecoding")
-    case "videoWriting": return workflowText(language, "workflow.progress.videoWriting")
-    case "steps": return message.steps ?? workspaceText(language, "phase.running")
-    case "lowMemorySteps":
-        return QuickRunStatus.lowMemory(workspaceText(language, "phase.lowMemoryExecution"), progress: message.steps ?? "")
-    default: break
-    }
-    if message.code.hasPrefix("phase.") { return workspaceText(language, message.code) }
-    return workflowText(language, "workflow.progress." + message.code, arguments: message.arguments)
 }
 
 extension EnvironmentValues {

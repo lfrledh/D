@@ -506,13 +506,13 @@ public enum ChatGenerationPhase: String, Sendable {
         fileprivate let plan: ProjectBackupPlan
         public let needsReload: Bool
         fileprivate let detachedSnapshot: ChatSession?
-        fileprivate let pendingAnswer: WorkflowServices.PendingChatPublication?
+        fileprivate let pendingAnswer: PendingChatPublication?
         public var isDetached: Bool { plan.detachedFrom != nil }
         public var independentFiles: Bool { plan.files.contains { $0.relativePath == "Recovery/conversation.json" } }
     }
     private let recoveryOwner = UUID()
 
-    private func recoveryPublication(sessionID: UUID) throws -> WorkflowServices.PendingChatPublication? {
+    private func recoveryPublication(sessionID: UUID) throws -> PendingChatPublication? {
         guard let id = pendingSaveAttemptID else {
             try requirePublishedChatResults()
             return nil
@@ -894,8 +894,9 @@ public enum ChatGenerationPhase: String, Sendable {
         // readable, but applying one is a new selection, never a model substitution.
         if let node = preset.configuration {
             guard let id = node.parameters["modelID"]?.string, id.hasPrefix("text:"),
-                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({
-                      $0.offered && $0.factory == .qwenVLM && $0.profile.operationID == node.operationID
+                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({ spec in
+                      spec.offered && spec.profile.operationID == node.operationID &&
+                          TextModelProfiles.vlmSpecifications.contains { $0.profile.revision == spec.profile.revision }
                   }) ?? (CompiledTextRegistration.identity(id).map({
                       $0.offered && $0.orderedMessages && $0.operation == node.operationID
                   }) == true) else {

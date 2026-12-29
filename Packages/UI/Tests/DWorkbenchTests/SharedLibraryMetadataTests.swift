@@ -217,15 +217,18 @@ struct SharedLibraryMetadataTests {
         let store = try SharedLibraryStore()
         let key = "projectUUID:assetUUID"
         #expect(throws: SharedLibraryError.invalidName) {
-            try store.importLegacyTags(["good", "  "], for: key)
+            try store.editOrganizationTags(expected: .init(keys: [key], metadata: store.metadata),
+                selectedLegacyNames: [key: ["good", "  "]], confirmIntegration: [key])
         }
         #expect(store.metadata.tags.isEmpty)
         #expect(!store.metadata.importedLegacyKeys.contains(key))
         let original = "e\u{301}"
-        try store.importLegacyTags([original], for: key)
+        try store.editOrganizationTags(expected: .init(keys: [key], metadata: store.metadata),
+            selectedLegacyNames: [key: [original]], confirmIntegration: [key])
         let id = try #require(store.metadata.tagAssignments[key]?.first)
-        try store.removeTags([id], from: [key])
-        try store.importLegacyTags([original], for: key)
+        try store.editOrganizationTags(expected: .init(keys: [key], metadata: store.metadata), remove: [id])
+        try store.editOrganizationTags(expected: .init(keys: [key], metadata: store.metadata),
+            selectedLegacyNames: [key: [original]], confirmIntegration: [key])
         #expect(store.metadata.tagAssignments[key] == nil)
         #expect(Array(try #require(store.metadata.tags[id]?.name).utf8) == Array(original.utf8))
     }
@@ -302,7 +305,8 @@ struct SharedLibraryMetadataTests {
         try store.redo()
         let other = try #require(store.createTags([composed]).first)
         #expect(tag != other)
-        try store.importLegacyTags([composed, decomposed], for: "projectUUID:assetUUID")
+        try store.editOrganizationTags(expected: .init(keys: ["projectUUID:assetUUID"], metadata: store.metadata),
+            selectedLegacyNames: ["projectUUID:assetUUID": [composed, decomposed]], confirmIntegration: ["projectUUID:assetUUID"])
         #expect(store.metadata.tagAssignments["projectUUID:assetUUID"] == [tag, other])
         let query = try store.createSavedQuery(name: "café", query: SharedLibraryQuery(text: composed))
         try store.updateSavedQuery(query, name: "cafe\u{301}", query: SharedLibraryQuery(text: decomposed))
@@ -391,7 +395,8 @@ extension SharedLibraryMetadataTests {
         let ids = store.metadata.tagAssignments["asset:project:asset"] ?? []
         try store.editOrganizationTags(expected: .init(keys: ["asset:project:asset"], metadata: store.metadata), remove: ids)
         let reopened = try SharedLibraryStore(fileURL: file)
-        try reopened.importLegacyTags(["chosen legacy", "unselected legacy"], for: "asset:project:asset")
+        try reopened.editOrganizationTags(expected: .init(keys: ["asset:project:asset"], metadata: reopened.metadata),
+            selectedLegacyNames: ["asset:project:asset": ["chosen legacy", "unselected legacy"]], confirmIntegration: ["asset:project:asset"])
         #expect(reopened.metadata.tagAssignments["asset:project:asset"] == nil)
         #expect(reopened.metadata.importedLegacyKeys.contains("asset:project:asset"))
     }

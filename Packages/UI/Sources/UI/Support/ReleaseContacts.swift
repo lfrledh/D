@@ -59,7 +59,7 @@ public struct ReleaseContacts: Sendable {
         let model = node.parameters["modelID"]?.string.flatMap {
             WorkflowModelRoutes.draftChoice(operationID: node.operationID, modelID: $0)
         }.map { choice in
-            SharedLibraryProjection.descriptor(for: choice).map {
+            ModelDescriptors.descriptor(for: choice).map {
                 ModelNodeUILocalization.title($0, language: bundled)
             } ?? ModelNodeUILocalization.owned(choice.displayName, language: bundled)
         }

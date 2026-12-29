@@ -295,9 +295,7 @@ extension ProjectStore {
             throw ProjectStoreError.unsafePath(destination.path)
         }
         let policy = try audioInspectionPolicy(for: asset)
-        let sourceURL = try assetURL(for: asset)
-        let sourceInspection = try AudioMediaInspector.inspect(at: sourceURL, policy: policy)
-        try ProjectFiles.requireRegisteredAudio(sourceInspection, matches: registered)
+        _ = try inspectAudioAsset(id: id)
         let source = try openAssetFile(asset)
         defer { Darwin.close(source) }
         let parent = try ProjectFiles.openDirectory(destination.deletingLastPathComponent())
@@ -337,11 +335,8 @@ extension ProjectStore {
         guard asset.metadata.video == nil else { throw ProjectStoreError.invalidProject("请使用视频安全导出入口。", presentationCode: "project.failure.safeVideoExportRequired") }
         guard destination.isFileURL, destination.path.hasPrefix("/"),
               !destination.lastPathComponent.isEmpty else { throw ProjectStoreError.unsafePath(destination.path) }
-        if let audio = asset.metadata.audio {
-            let policy = try audioInspectionPolicy(for: asset)
-            let inspection = try AudioMediaInspector.inspect(
-                at: try assetURL(for: asset), policy: policy)
-            try ProjectFiles.requireRegisteredAudio(inspection, matches: audio)
+        if asset.metadata.audio != nil {
+            return try exportAudioAsset(id: assetID, to: destination, checkpoint: checkpoint)
         }
         let source = try openAssetFile(asset)
         defer { Darwin.close(source) }
