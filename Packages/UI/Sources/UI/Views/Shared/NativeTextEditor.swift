@@ -44,7 +44,7 @@ struct NativeTextEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         // Only submit/attachment composers opt in. Other question/system editors
         // keep NSTextView's normal text/paste/drag behavior.
-        let editor: NSTextView = onFileDrop == nil && onCanvasDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
+        let editor: NSTextView = onFileDrop == nil && onCanvasDrop == nil && onSubmit == nil ? WorkbenchPlaceholderTextView() : FileDropTextView()
         editor.focusRingType = .none
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
         (editor as? FileDropTextView)?.onImagePromise = onImagePromise
@@ -93,7 +93,7 @@ struct NativeTextEditor: NSViewRepresentable {
         WorkbenchNativeTextAppearance.apply(scroll, editor: editor, color: color)
         scroll.drawsBackground = !transparentBackground
         editor.drawsBackground = !transparentBackground
-        if let drop = editor as? FileDropTextView {
+        if let drop = editor as? WorkbenchPlaceholderTextView {
             drop.placeholder = placeholder
             drop.placeholderInk = placeholder != nil && (preferences.preferredColorScheme ?? scheme) == .light
                 ? NSColor(preferences.resolvedAppearance.light.secondaryColor) : nil
@@ -430,29 +430,7 @@ struct NativeTextEditor: NSViewRepresentable {
     }
 }
 
-/// NSTextView consumes Finder drops before a surrounding SwiftUI dropDestination
-/// can see them. Intercept file URLs and explicit D references at the native
-/// destination; do not turn ordinary pasted path strings into file access.
-@MainActor final class FileDropTextView: NSTextView {
-    // Command-Return has no default AppKit insertNewline binding. The visible
-    // composer owns it; do not install a global menu shortcut on retained pages.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
-              event.modifierFlags.intersection([.shift, .control, .option, .command]) == .command,
-              let window, window.isKeyWindow, window.firstResponder === self,
-              !isHiddenOrHasHiddenAncestor, isEditable, !hasMarkedText(),
-              window.attachedSheet == nil, NSApp.modalWindow == nil,
-              WorkbenchChildPanels.permitsCommands(from: self, on: window),
-              !WorkbenchPopupOverlay.isPresented(on: window),
-              let coordinator = delegate as? NativeTextEditor.Coordinator else {
-            return super.performKeyEquivalent(with: event)
-        }
-        // Holding the shortcut must not dispatch repeated requests.
-        if event.isARepeat { return true }
-        if coordinator.submitIfAllowed(self, modifiers: event.modifierFlags) { return true }
-        return super.performKeyEquivalent(with: event)
-    }
-
+@MainActor class WorkbenchPlaceholderTextView: NSTextView {
     // Drawing only: no overlay receiver, text storage, selection or Undo entry.
     var placeholderInk: NSColor? {
         didSet { if oldValue != placeholderInk { needsDisplay = true } }
@@ -471,6 +449,30 @@ struct NativeTextEditor: NSViewRepresentable {
             width: max(0, bounds.width - 2 * (origin.x + padding)), height: bounds.height - origin.y),
             withAttributes: [.font: font ?? .preferredFont(forTextStyle: .body),
                              .foregroundColor: placeholderInk ?? (textColor ?? .labelColor).withAlphaComponent(0.65)])
+    }
+}
+
+/// NSTextView consumes Finder drops before a surrounding SwiftUI dropDestination
+/// can see them. Intercept file URLs and explicit D references at the native
+/// destination; do not turn ordinary pasted path strings into file access.
+@MainActor final class FileDropTextView: WorkbenchPlaceholderTextView {
+    // Command-Return has no default AppKit insertNewline binding. The visible
+    // composer owns it; do not install a global menu shortcut on retained pages.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+              event.modifierFlags.intersection([.shift, .control, .option, .command]) == .command,
+              let window, window.isKeyWindow, window.firstResponder === self,
+              !isHiddenOrHasHiddenAncestor, isEditable, !hasMarkedText(),
+              window.attachedSheet == nil, NSApp.modalWindow == nil,
+              WorkbenchChildPanels.permitsCommands(from: self, on: window),
+              !WorkbenchPopupOverlay.isPresented(on: window),
+              let coordinator = delegate as? NativeTextEditor.Coordinator else {
+            return super.performKeyEquivalent(with: event)
+        }
+        // Holding the shortcut must not dispatch repeated requests.
+        if event.isARepeat { return true }
+        if coordinator.submitIfAllowed(self, modifiers: event.modifierFlags) { return true }
+        return super.performKeyEquivalent(with: event)
     }
 
     var onFileHover: ((Bool) -> Void)?

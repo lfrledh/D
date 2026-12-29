@@ -2741,6 +2741,7 @@ private struct WorkflowNodeInspector: View {
             onChange: samplingFocus.guardingNumericEdit(field.id) {
                 controller.setParameter(nodeID: node.id, key: field.id, value: $0)
             })
+            .id(node.id)
             .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
         QwenBudgetDescription(node: node, field: field)
         // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
@@ -3099,7 +3100,6 @@ struct WorkflowFieldEditor: View {
         case .text(let multiline):
             if multiline {
                 WorkbenchMultilineField(text: textBinding, identifier: "workflow-field-\(field.id)", label: title, focusRequest: request)
-                    .id(nodeID)
                     .onChange(of: pendingTextFocus, initial: true) { _, id in
                         guard id == nodeID, field.id == "text", !readOnly else { return }
                         request = UUID()
