@@ -143,11 +143,14 @@ mrt2-small-export-v1	export-v1	music.generate	input.prompt	Models/mrt2-small-exp
 mrt2-small-export-v1	export-v1	music.generate	memory.full	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
 mrt2-small-export-v1	export-v1	music.generate	option.durationFrames	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
 mrt2-small-export-v1	export-v1	music.generate	option.seed	Models/mrt2-small-export-v1/model.json	Engines/mlx.audio.mrt2/Sources/MusicEngineDeployment.swift	—	d.music.generate	1	1	-
-qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	execute	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	—	0	0	-
-qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	input.notes	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	—	0	0	-
-qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	memory.full	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	—	0	0	-
-qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	profile.qixuan-2.7.0-bigvgan-44k-approx-v1	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	—	0	0	-
-qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	profile.qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	—	0	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	execute	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	input.notes	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	memory.full	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	profile.qixuan-2.7.0-bigvgan-44k-approx-v1	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	profile.qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	device.CPU	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	device.MPS	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
+qixuan-2.7.0-bigvgan	ONNX / FP32	music.generate	option.device	Models/qixuan-2.7.0-bigvgan/model.json	Engines/audio.singing.qixuan/Sources/SingingEngineDeployment.swift	d-infer --request-file	declaration	1	0	-
 qwen25-0.5b-q4	4-bit	text.generate	execute	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	input.prompt	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-
 qwen25-0.5b-q4	4-bit	text.generate	memory.full	Models/qwen25-0.5b-q4/model.json	Engines/mlx.text/Sources/TextEngineDeployment.swift	d-infer --declaration	d.model.language	1	1	-

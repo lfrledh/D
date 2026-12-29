@@ -175,6 +175,32 @@ struct SingingBackendTests {
         }
     }
 
+    @Test("Same paths and bytes on replaced installation do not retain admission")
+    func replacedScoreComponent() throws {
+        let root = try makeOwnedTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bank = root.appendingPathComponent("bank", isDirectory: true)
+        let vocoder = root.appendingPathComponent("vocoder", isDirectory: true)
+        for directory in [bank, vocoder] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try Data("same".utf8).write(to: directory.appendingPathComponent("component"))
+        }
+        func binding() throws -> String {
+            var seal = SingingInputSeal()
+            for directory in [bank, vocoder] {
+                try seal.addDirectory(directory, label: "root")
+                _ = try seal.addFile(directory.appendingPathComponent("component"), label: "model", maximumBytes: 32)
+            }
+            return try seal.modelSeal(bank: bank, vocoder: vocoder)
+        }
+        for directory in [bank, vocoder] {
+            let approved = try binding()
+            #expect(try binding() == approved)
+            try Data("same".utf8).write(to: directory.appendingPathComponent("component"), options: .atomic)
+            #expect(try binding() != approved)
+        }
+    }
+
     @Test("Integrity outranks unknown verification failures in either order")
     func sealFailurePriority() throws {
         for integrityFirst in [false, true] {

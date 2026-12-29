@@ -12,7 +12,7 @@
     "Packages/UI/Sources/UI/Views/Quick/DualWorkbenchView.swift": 2589,
     "Packages/UI/Sources/UI/Views/Quick/QuickGenerationView.swift": 2098,
     "Packages/UI/Sources/UI/Views/Workflow/SharedLibraryBrowser.swift": 2344,
-    "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4120,
+    "Packages/UI/Sources/UI/Views/Workflow/WorkflowCanvasView.swift": 4001,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowDataForms.swift": 1835,
     "Packages/UI/Sources/UI/Views/Workflow/WorkflowGraphSurface.swift": 2355
   },

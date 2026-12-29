@@ -631,7 +631,11 @@ extension ModelLibrary {
     static func validateCatalog(_ entries: [ModelCatalogEntry]) throws {
         guard !entries.isEmpty, Set(entries.map(\.id)).count == entries.count else { throw ModelLibraryError.invalidCatalog("模型目录为空或重复。", presentationCode: "model.failure.catalogEmptyOrDuplicate") }
         for entry in entries {
-            guard validRepository(entry.repository), validRevision(entry.revision),
+            // Source archives are strictly local. Only the application's signed
+            // inventory may confer this exception to the Git revision check.
+            let archive = entry.installationDeclaration?.localArchive == true
+                && entry.installationDeclaration?.revision == entry.revision && !entry.transferable
+            guard validRepository(entry.repository), validRevision(entry.revision) || archive,
                   !entry.id.isEmpty, !entry.title.isEmpty,
                   !entry.files.isEmpty, entry.files.count <= 16_384,
                   Set(entry.files.map(\.path)).count == entry.files.count else { throw ModelLibraryError.invalidCatalog("模型版本或文件清单无效。", presentationCode: "model.failure.modelVersionOrManifestInvalid") }

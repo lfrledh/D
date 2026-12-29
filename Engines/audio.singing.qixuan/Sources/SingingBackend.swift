@@ -52,7 +52,7 @@ actor SingingBackend {
 
     public func execute(
         _ request: SingingJob,
-        workspace: String? = nil, accessRoot: URL? = nil,
+        workspace: String? = nil, accessRoot: URL? = nil, expectedSeal: String? = nil,
         emit: @escaping @Sendable (InferenceOutput) async throws -> Void
     ) async throws -> InferenceResult {
         guard !executing, !releasing, lease == nil else {
@@ -63,6 +63,13 @@ actor SingingBackend {
         try Task.checkCancellation()
         let inventory = try dependencies.inspect(request, configuration)
         let singing = request.score
+        if let expectedSeal {
+            let actual = try inventory.protectedInputs.modelSeal(bank: inventory.bankDirectory,
+                                                                 vocoder: inventory.vocoderDirectory)
+            guard expectedSeal == actual else {
+                throw InferenceFailure.inputIntegrityChanged("Score source changed after admission")
+            }
+        }
         try inventory.confirmUnchanged(cancellable: true)
         try Task.checkCancellation()
 

@@ -2,6 +2,8 @@
 
 [逐功能支持清单](model-support.tsv)核对 2580d46a、5241d0dd 和 1.0 合流线的并集。original 为历史目录成员，offered 为普通应用供应标记，ui 为工作流入口标识，cli 为编译的独立命令入口。每个声明逐项列出端口、参数、枚举选项、驻留方式和配方。它记录静态契约，实际可执行性以各项验证记录为准。新增功能需评审清单及完整性摘要。缩减时留原行并在 approvalDate 记录用户本人同意日期，不得直接再生成覆盖。
 
+**1.0 新增发行复核（D-AUDIO-ENTRY）** 旧目录 20 项已包含 Stable Audio Small Music，新增 Medium、Small SFX 和歌声后为 23 个不同的可选安装。四个音频配置单独走查。Small SFX 未取得真实文件。签名发行资源须检查歌声解释器的沙盒继承、隔离路径、无权重、引擎和两份设备配方。BigVGAN 的 `.pt` 先按固定清单核大小与 SHA-256，再由 `d_singing_qixuan.py` 在 CPU 上 `torch.load(weights_only=True)` 读取数值，再按已选配方运行。禁止改用上游通用加载器、执行用户代码或在失败后退回非受限反序列化。发行包验收逐次核对实际调用、文件来源和输出设备。
+
 > 版本说明（2026-10-30）：以下早期能力盘点保留为历史快照，其中“SwiftF0仍随包／零权重未落地”等是当时事实，不再代表当前实现。当前候选与唯一状态见[当前行动](CURRENT_ACTIONS.zh-CN.md)、[D-I019–031](FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i019)；准确模型/能力证据见[能力矩阵](RELEASE_MODEL_MATRIX.zh-CN.md)。不因旧文字重做已经完成的拆包。
 
 

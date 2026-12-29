@@ -1,0 +1,99 @@
+import Foundation
+import DInference
+import SwiftUI
+
+struct WorkflowMelodyEditor: View {
+    @Binding var source: String
+    let language: UILanguageStore?
+    private var value: MelodyGrid? {
+        try? JSONDecoder().decode(MelodyGrid.self, from: Data(source.utf8))
+    }
+
+    private func write(_ change: (inout MelodyGrid) -> Void) {
+        guard var grid = value else { return }
+        change(&grid)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let result = try? encoder.encode(grid) else { return }
+        source = String(decoding: result, as: UTF8.self)
+    }
+
+    private func field(_ index: Int, _ key: WritableKeyPath<MelodyGrid.Row, String>) -> Binding<String> {
+        Binding(get: {
+            guard let grid = value, grid.rows.indices.contains(index) else { return "" }
+            let row = grid.rows[index]
+            return key == \.pinyin ? row.reading : row[keyPath: key]
+        }, set: { text in
+            write { grid in
+                guard grid.rows.indices.contains(index) else { return }
+                grid.rows[index][keyPath: key] = text
+            }
+        })
+    }
+
+    var body: some View {
+        if let grid = value {
+            VStack(alignment: .leading) {
+                TextField(workflowText(language, "quick.audio.lyrics"),
+                    text: Binding(get: { value?.lyrics ?? "" }, set: { text in write { $0.updateLyrics(text) } }))
+                    .accessibilityIdentifier("melody-lyrics")
+                Text(workflowText(language, "melody.tie")).font(.caption).foregroundStyle(.secondary)
+                pause(0)
+                ForEach(grid.rows.indices, id: \.self) { index in
+                    item(index, row: grid.rows[index])
+                }
+            }
+        } else {
+            Text(workflowText(language, "melody.unreadable"))
+        }
+    }
+
+    private func pause(_ index: Int) -> some View {
+        Button {
+            write { if $0.rows.count >= index { $0.rows.insert(.pause, at: index) } }
+        } label: {
+            Label(workflowText(language, "melody.pause"), systemImage: "plus")
+        }
+    }
+
+    private func item(_ index: Int, row: MelodyGrid.Row) -> some View {
+        VStack(alignment: .leading) {
+            HStack {
+                if row.rest {
+                    Text(workflowText(language, "melody.rest"))
+                    Button {
+                        write { if $0.rows.indices.contains(index), $0.rows[index].rest { $0.rows.remove(at: index) } }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }.accessibilityLabel(workflowText(language, "melody.removeRest"))
+                } else {
+                    Text(row.lyric)
+                    if !row.tie {
+                        TextField(workflowText(language, "melody.pinyin"), text: field(index, \.pinyin))
+                    }
+                }
+                TextField(workflowText(language, "melody.seconds"), text: field(index, \.seconds))
+                    .accessibilityLabel(workflowText(language, "melody.seconds"))
+                Text(workflowText(language, "melody.unit"))
+            }
+            if !row.rest {
+                HStack {
+                    let pitch = field(index, \.pitch)
+                    TextField(workflowText(language, "workflow.kind.pitch"), text: pitch)
+                    Menu(workflowText(language, "workflow.kind.pitch")) {
+                        ForEach(-1...9, id: \.self) { octave in
+                            Menu("C" + String(octave)) {
+                                ForEach(["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"], id: \.self) { name in
+                                    let note = name + String(octave)
+                                    if MelodyGrid.midi(note) != nil { Button(note) { pitch.wrappedValue = note } }
+                                }
+                            }
+                        }
+                    }
+                    pause(index + 1)
+                }
+            }
+        }
+        .accessibilityIdentifier("melody-row-\(index)")
+    }
+}

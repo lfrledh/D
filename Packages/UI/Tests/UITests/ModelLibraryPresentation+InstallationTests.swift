@@ -337,7 +337,8 @@ extension ModelLibraryPresentationTests {
                 #expect(ModelLibraryModel.nodeDownloadEntry(operationID: "d.music.generate", identity: "music:" + entry.revision, catalog: catalog) == nil)
             }
             let operation = try #require(entry.workflowProfileID), identity = try #require(entry.workflowIdentity)
-            if entry.localPreparedOnly || !WorkbenchModelAvailability.offers(catalogID: entry.id) {
+            if entry.localPreparedOnly || entry.revision.utf8.count == 64 || !WorkbenchModelAvailability.offers(catalogID: entry.id) {
+                #expect(!entry.acceptsDownload)
                 #expect(ModelLibraryModel.nodeDownloadEntry(operationID: operation, identity: identity, catalog: catalog) == nil)
                 continue
             }

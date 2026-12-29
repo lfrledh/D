@@ -289,6 +289,25 @@ struct SingingModelInventory: Sendable {
 }
 
 struct SingingInputSeal: Sendable {
+    /// Include exact file entities as well as content. A CPU inspection and
+    /// a GPU render have different deployment profiles but share these two roots.
+    func modelSeal(bank: URL, vocoder: URL) throws -> String {
+        let roots = [bank, vocoder].map { $0.standardizedFileURL.path }
+        var rows = [[String]]()
+        for folder in directories where roots.contains(folder.url.standardizedFileURL.path) {
+            let id = folder.identity
+            rows.append([folder.url.path, String(id.device), String(id.inode)])
+        }
+        for file in files where roots.contains(where: { file.url.path.hasPrefix($0 + "/") }) {
+            let id = file.identity
+            rows.append([file.url.path, String(id.device), String(id.inode), String(id.size),
+                         String(id.modifiedSeconds), String(id.modifiedNanoseconds),
+                         String(id.changedSeconds), String(id.changedNanoseconds), file.sha256])
+        }
+        guard rows.count > 2 else { throw InferenceFailure.inputIntegrityChanged("Missing score components") }
+        return try DChecksum.sha256(JSONEncoder().encode(rows.sorted { $0[0] < $1[0] }))
+    }
+
     private var directories: [SingingSealedDirectory] = []
     private var files: [SingingSealedFile] = []
     private var verificationChecks: [@Sendable (Bool) throws -> Void] = []

@@ -3,7 +3,7 @@ import DInference
 import DMLXBackend
 import Foundation
 
-/// No app installation. This recipe requires two independently granted roots.
+/// A standalone score document binds two independently granted roots.
 public struct SingingEngine: ModelEngine {
     let service: SingingBackend
     let configuration: SingingBackendConfiguration
@@ -21,6 +21,11 @@ public struct SingingEngine: ModelEngine {
             throw InferenceFailure.inputIntegrityChanged("Changed vocal recipe")
         }
         let inventory = try SingingModelInventory.inspect(score, configuration: configuration)
+        let total = try Self.checkPins(inventory, declaration: declaration)
+        return .init(seal: try seal(), retainedBytes: total, requiredFreeBytes: 0, needsCopy: false)
+    }
+
+    static func checkPins(_ inventory: SingingModelInventory, declaration: EngineDeclaration) throws -> UInt64 {
         let expected = [("bank", inventory.profile.bankFiles), ("vocoder", inventory.profile.vocoderFiles)]
         var total: UInt64 = 0
         var checked = 0
@@ -37,7 +42,7 @@ public struct SingingEngine: ModelEngine {
         guard checked == declaration.files.count, declaration.memory["modelBytes"] == total else {
             throw InferenceFailure.inputIntegrityChanged("Changed material count")
         }
-        return .init(seal: try seal(), retainedBytes: total, requiredFreeBytes: 0, needsCopy: false)
+        return total
     }
 
     private func seal() throws -> String {
@@ -72,7 +77,27 @@ public struct SingingEngine: ModelEngine {
 
 extension SingingEngine: EngineFactory {
     public static var engineID: String { "audio.singing.qixuan" }
-    public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] { [] }
+    public static var package: EnginePackageLayout? {
+        .init(directory: "SingingEngine.dengine", kind: "d-singing-engine", script: "provider/d_singing_app.py",
+            model: "model-manifests/qixuan-bigvgan-profile-v1.json", vendor: "SingingVendor",
+            dependencies: ["provider/d_singing_render.py", "provider/d_singing_prepare.py", "provider/d_singing_timing.py",
+                           "provider/d_singing_qixuan.py", "provider/d_audio_contract.py",
+                           "model-manifests/qixuan-bigvgan-mps-fp32-profile-v1.json", "SingingVendor/source-manifest.json"])
+    }
+
+    public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {
+        guard let resources = context.resources else { return [] }
+        let adapter = InstalledScoreEngine(resources, root: context.artifacts)
+        let host = try NativeEngineHost(implementation: adapter, id: engineID, directory: context.artifacts,
+                                        defaultBudget: context.budget) { request, _ in
+            throw InferenceFailure.unsupportedCapability(request.input.capability)
+        }
+        return [.init(host, capability: .task) { reference, spec in
+            guard spec.offered, host.declarations.contains(spec) else { throw InferenceFailure.unknownBackend(engineID) }
+            _ = try await adapter.inspect(reference, residency: .full, declaration: spec)
+            return reference
+        }]
+    }
 }
 
 extension SingingEngine: DocumentCommandProvider {

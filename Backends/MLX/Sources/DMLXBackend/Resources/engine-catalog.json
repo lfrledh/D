@@ -2925,12 +2925,11 @@
         "version": 2
       },
       "commandLine": true,
-      "commandOnly": true,
       "display": {
         "family": "DiffSinger",
         "name": "Qixuan 2.7.0 + BigVGAN",
         "precision": "ONNX / FP32",
-        "purposeKey": "workflow.kind.audio"
+        "purposeKey": "modelManagement.catalog.qixuan-2.7.0-bigvgan.purpose"
       },
       "engine": {
         "config": {
@@ -3118,10 +3117,64 @@
         }
       ],
       "id": "qixuan-2.7.0-bigvgan",
+      "initialMelody": {
+        "rows": [
+          {
+            "lyric": "",
+            "pinyin": "",
+            "pitch": "",
+            "rest": true,
+            "seconds": "0.5"
+          },
+          {
+            "lyric": "啦",
+            "pinyin": "",
+            "pitch": "C4",
+            "rest": false,
+            "seconds": "1"
+          },
+          {
+            "lyric": "-",
+            "pinyin": "",
+            "pitch": "D4",
+            "rest": false,
+            "seconds": "0.5"
+          },
+          {
+            "lyric": "",
+            "pinyin": "",
+            "pitch": "",
+            "rest": true,
+            "seconds": "0.5"
+          },
+          {
+            "lyric": "呀",
+            "pinyin": "",
+            "pitch": "E4",
+            "rest": false,
+            "seconds": "1.5"
+          },
+          {
+            "lyric": "啦",
+            "pinyin": "",
+            "pitch": "G4",
+            "rest": false,
+            "seconds": "1.5"
+          },
+          {
+            "lyric": "",
+            "pinyin": "",
+            "pitch": "",
+            "rest": true,
+            "seconds": "0.5"
+          }
+        ]
+      },
+      "localArchive": true,
       "memory": {
         "modelBytes": 1029861422
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "Qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau.zip",
       "residency": [
@@ -3141,7 +3194,19 @@
             "format": "audio/wav",
             "sampleRate": 44100
           },
-          "parameters": [],
+          "parameters": [
+            {
+              "default": "CPU",
+              "group": "basic",
+              "helpKey": "workflow.operation.d.engine.music.generate.qixuan-2.7.0-bigvgan.field.device",
+              "id": "device",
+              "oneOf": [
+                "CPU",
+                "MPS"
+              ],
+              "type": "text"
+            }
+          ],
           "task": "music.generate"
         }
       ],
@@ -3149,7 +3214,8 @@
         "SingingBackendTests",
         "SingingWireTests",
         "SingingContractTests",
-        "SingingWAVContractTests"
+        "SingingWAVContractTests",
+        "MelodyGridTests"
       ]
     },
     {
