@@ -1,5 +1,6 @@
 {
   "id": "mlx.image.z-image",
+  "developmentOnly": true,
   "mode": "native",
   "version": 1,
   "tasks": [

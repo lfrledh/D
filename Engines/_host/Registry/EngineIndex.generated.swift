@@ -7,15 +7,18 @@ import DAdapterMusicEngine
 import DAdapterDiffusionAudioEngine
 import DAdapterDevImageEngine
 import DAdapterKleinEngine
-import DAdapterTurbo
 import DAdapterTextEngine
 import DAdapterPackVideoEngine
 import DAdapterWanEngine
 import DAdapterVisionTextEngine
+#if DEBUG
+import DAdapterTurbo
 import DAdapterSpeechEngine
+#endif
 
 extension CompiledEngines {
-    static let implementations: [any EngineFactory.Type] = [
+    static let implementations: [any EngineFactory.Type] = {
+        var factories: [any EngineFactory.Type] = [
         SingingEngine.self,
         PitchEngine.self,
         ACEEngine.self,
@@ -23,11 +26,17 @@ extension CompiledEngines {
         DiffusionAudioEngine.self,
         DevImageEngine.self,
         KleinEngine.self,
-        TurboEngine.self,
         TextEngine.self,
         PackVideoEngine.self,
         WanEngine.self,
         VisionTextEngine.self,
+        ]
+        #if DEBUG
+        factories += [
+        TurboEngine.self,
         SpeechEngine.self,
-    ]
+        ]
+        #endif
+        return factories
+    }()
 }

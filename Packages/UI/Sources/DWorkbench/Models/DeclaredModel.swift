@@ -38,7 +38,7 @@ struct DeclaredModel: Sendable {
         guard let url = Bundle.module.url(forResource: "declared-engine-index", withExtension: "json") else {
             throw InferenceFailure.invalidRequest("Missing engine catalog")
         }
-        return try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
+        return try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url)).forCurrentBuild
     }
     // S2 uses the original form and operation for existing installations until
     // S3 replaces those projections. Never give one model two operations.

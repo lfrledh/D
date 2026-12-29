@@ -1,3 +1,4 @@
+#if DEBUG
 import DCore
 import DInference
 import DMLXBackend
@@ -83,3 +84,4 @@ public actor SpeechEngine: ModelEngine {
 
     public func release() async {}
 }
+#endif

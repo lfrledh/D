@@ -14,7 +14,7 @@ public enum SignedEngineIndex {
         guard let url = Bundle.module.url(forResource: "engine-catalog", withExtension: "json") else {
             throw InferenceFailure.invalidRequest("Missing engine catalog")
         }
-        return try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url))
+        return try JSONDecoder().decode(EngineCatalog.self, from: Data(contentsOf: url)).forCurrentBuild
     }
 }
 

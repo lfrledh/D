@@ -1,5 +1,6 @@
 {
   "id": "torch.speech.qwen3",
+  "developmentOnly": true,
   "mode": "subprocess",
   "version": 1,
   "tasks": [

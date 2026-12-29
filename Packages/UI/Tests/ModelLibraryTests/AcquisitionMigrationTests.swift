@@ -5,6 +5,17 @@ import Testing
 @testable import DWorkbench
 
 struct AcquisitionMigrationTests {
+    @Test func releaseCatalogKeepsSupportedModelsAndExcludesDevelopmentEngines() throws {
+        let catalog = try DeclaredModel.catalog.get()
+        let release = catalog.projection(includingDevelopment: false)
+        let excluded = Set(catalog.engines.filter { $0.developmentOnly == true }.map(\.id))
+        #expect(release.engines.allSatisfy { $0.developmentOnly != true })
+        #expect(release.models.allSatisfy { !excluded.contains($0.engine.id) })
+        #expect(catalog.models.filter { $0.offered } == release.models.filter { $0.offered })
+        #expect(release.models.count + catalog.models.filter { excluded.contains($0.engine.id) }.count == catalog.models.count)
+        #expect(catalog.projection(includingDevelopment: true) == catalog)
+    }
+
     @Test func offlineCommandsAreNotInstallationSourcesAndNamespaceKeepsRecipe() throws {
         let declarations = try DeclaredModel.catalog.get().models
         let entries = try ModelCatalog.entries()

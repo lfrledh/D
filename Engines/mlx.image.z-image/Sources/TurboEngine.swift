@@ -1,3 +1,4 @@
+#if DEBUG
 import CryptoKit
 import DCore
 import DInference
@@ -187,3 +188,4 @@ struct TurboPublications {
         if let first { throw first }
     }
 }
+#endif

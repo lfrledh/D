@@ -68,6 +68,7 @@
     },
     {
       "converters": {},
+      "developmentOnly": true,
       "id": "mlx.image.z-image",
       "mode": "native",
       "tasks": [
@@ -117,6 +118,7 @@
     },
     {
       "converters": {},
+      "developmentOnly": true,
       "id": "torch.speech.qwen3",
       "mode": "subprocess",
       "tasks": [

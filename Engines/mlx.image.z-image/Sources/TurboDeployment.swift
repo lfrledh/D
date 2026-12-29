@@ -1,3 +1,4 @@
+#if DEBUG
 import DInference
 import DMLXBackend
 import Foundation
@@ -17,3 +18,4 @@ extension TurboEngine: EngineFactory {
         }]
     }
 }
+#endif
