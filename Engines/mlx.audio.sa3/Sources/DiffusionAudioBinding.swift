@@ -97,6 +97,7 @@ extension DiffusionAudioEngine {
     public func inspect(_ model: ModelReference, residency: EngineResidency,
                         declaration: EngineDeclaration) throws -> EngineInspection {
         try Task.checkCancellation()
+        let configuration = try configuration(for: declaration)
         var memory: [String: UInt64] = ["baseBytes": 1073741824, "perSecondBytes": 67108864]
         if configuration.profile == .smMusic {
             memory["layeredTextBytes"] = 407379584
@@ -121,6 +122,10 @@ extension DiffusionAudioEngine {
     }
 
     public func estimate(_ job: EngineJob, declaration: EngineDeclaration) throws -> [EngineEstimate] {
+        let configuration = try configuration(for: declaration)
+        guard job.invocation.modelID == declaration.id else {
+            throw InferenceFailure.inputIntegrityChanged("Audio model changed")
+        }
         let audio = try Self.audio(job.invocation)
         guard let diffusion = audio.diffusion else { throw InferenceFailure.invalidRequest("Missing settings") }
         return try declaration.residency.map { mode in

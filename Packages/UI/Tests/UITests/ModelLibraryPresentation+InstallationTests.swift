@@ -333,9 +333,8 @@ extension ModelLibraryPresentationTests {
         let catalog = try ModelCatalog.entries()
         for entry in catalog {
             if entry.id == "stable-audio-small-music" {
-                #expect(entry.workflowProfileID == nil && entry.workflowIdentity == nil)
+                #expect(entry.workflowProfileID != nil && entry.workflowIdentity != nil)
                 #expect(ModelLibraryModel.nodeDownloadEntry(operationID: "d.music.generate", identity: "music:" + entry.revision, catalog: catalog) == nil)
-                continue
             }
             let operation = try #require(entry.workflowProfileID), identity = try #require(entry.workflowIdentity)
             if entry.localPreparedOnly || !WorkbenchModelAvailability.offers(catalogID: entry.id) {

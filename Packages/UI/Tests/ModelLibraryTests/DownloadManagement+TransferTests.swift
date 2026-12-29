@@ -39,7 +39,7 @@ extension DownloadManagementTests {
     @Test func retiredAudioCannotCreateANewDownloadOrLocalBinding() async throws {
         let f = try LibraryFixture()
         defer { f.clean() }
-        let retired = ModelCatalogEntry(id: "stable-audio-small-music", title: "Retired fixture",
+        let retired = ModelCatalogEntry(id: "sm-music", title: "Retired fixture",
             repository: f.entry.repository, revision: f.entry.revision, files: f.entry.files)
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [retired, f.entry])
         try await library.configureRoot(at: f.destination)

@@ -164,7 +164,13 @@ public struct WorkflowImageRecipe: Sendable {
 public struct WorkflowModelAdapter: Sendable {
     public let kind: WorkflowModelKind
     public let modelRevision: String
-    public var identity: String { kind.rawValue + ":" + modelRevision }
+    public var identity: String {
+        if let route = DeclaredModel.route(operationID), route.kind == kind,
+           route.model.executionRevision == modelRevision && route.model.engine.id == backendID {
+            return route.identity
+        }
+        return kind.rawValue + ":" + modelRevision
+    }
     public let operationID: String
     public let title: String
     public let backendID: String

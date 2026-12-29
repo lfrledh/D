@@ -68,6 +68,7 @@ enum WorkflowParameterPresentation {
     static func isVisible(_ field: WorkflowFieldDefinition, node: WorkflowNode, hasReferenceImages: Bool = false,
                           selection: String? = nil) -> Bool {
         if field.id == "thinking" { return WorkflowModelRoutes.allowsThinkingField(for: node, selection: selection) }
+        if DeclaredFieldRules.hides(field.id, on: node) { return false }
         if field.id == "referenceAutoFit" { return hasReferenceImages }
         guard !["projectImageProfile", "projectImageProfileRevision"].contains(field.id) else { return false }
         return field.id != "streamWeights" || node.parameters["memoryStrategySelection"]?.string != "automatic"

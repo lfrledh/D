@@ -60,7 +60,7 @@ extension DownloadManagementTests {
         let f = try LibraryFixture(); defer { f.clean() }
         let transport = FixtureTransfer(f.contents)
         let legacy = entry(f, id: "previously-offered")
-        let retired = entry(f, id: "stable-audio-small-music")
+        let retired = entry(f, id: "sm-music")
         let live = entry(f, id: "available")
         do {
             let source = try await library(f, transport: transport, catalog: [legacy, live])

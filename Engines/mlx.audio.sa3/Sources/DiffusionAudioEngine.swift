@@ -11,24 +11,47 @@ public actor DiffusionAudioEngine: ModelEngine {
         id: "mlx.audio.sa3", version: "1", capabilities: [.audioGeneration])
     public nonisolated let executionCapability: AudioExecutionCapability
 
-    let configuration: AudioBackendConfiguration
+    private let configurations: [AudioBackendProfile: AudioBackendConfiguration]
     private var lease: UUID?
     private var executing = false
     private var releasing = false
     private var cleanupUnconfirmed = false
 
     public init(configuration: AudioBackendConfiguration) throws {
-        guard configuration.timeoutSeconds.isFinite, configuration.timeoutSeconds > 0,
-              configuration.cancellationGraceSeconds.isFinite,
-              configuration.cancellationGraceSeconds > 0 else {
-            throw InferenceFailure.invalidRequest("Audio timeout and cancellation grace must be finite and positive.")
+        try self.init(configurations: [configuration])
+    }
+
+    init(configurations values: [AudioBackendConfiguration]) throws {
+        guard let first = values.first else { throw InferenceFailure.invalidRequest("No audio profiles") }
+        var table = [AudioBackendProfile: AudioBackendConfiguration]()
+        for value in values {
+            guard value.timeoutSeconds.isFinite, value.timeoutSeconds > 0,
+                  value.cancellationGraceSeconds.isFinite, value.cancellationGraceSeconds > 0,
+                  value.artifactDirectory == first.artifactDirectory,
+                  table.updateValue(value, forKey: value.profile) == nil else {
+                throw InferenceFailure.invalidRequest("Invalid audio deployment")
+            }
         }
-        self.configuration = configuration
-        self.executionCapability = AudioExecutionCapabilities.sa3(profile: configuration.profile)
+        configurations = table
+        // Only the single-profile host uses this property. The app publishes .task.
+        executionCapability = AudioExecutionCapabilities.sa3(profile: first.profile)
+    }
+
+    func configuration(for declaration: EngineDeclaration) throws -> AudioBackendConfiguration {
+        guard declaration.engine.id == Self.descriptor.id,
+              case .string(let raw)? = declaration.engine.config["profile"],
+              let profile = AudioBackendProfile(rawValue: raw), let value = configurations[profile] else {
+            throw InferenceFailure.inputIntegrityChanged("Missing audio profile")
+        }
+        return value
     }
 
     public func run(_ task: EngineJob, declaration: EngineDeclaration,
                     emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        let configuration = try configuration(for: declaration)
+        guard task.invocation.modelID == declaration.id else {
+            throw InferenceFailure.inputIntegrityChanged("Audio model changed")
+        }
         let request = InferenceRequest(id: task.id, model: task.model,
             input: .audio(try Self.audio(task.invocation)), memoryBudgetBytes: task.memoryBudgetBytes)
         guard !executing, !releasing, lease == nil else {

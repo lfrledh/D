@@ -42,7 +42,14 @@ extension DeclaredModel {
             if schema.inputs["tools"] != nil { field("toolsJSON") }
         }
         for key in ["prompt", "lyrics", "text"] where schema.inputs[key] != nil && task != .text { field(key) }
-        fields += try schema.parameters.map { try $0.field() }
+        let controls = try schema.parameters.map { try $0.field() }
+        let selectors = Set(schema.conditions?.flatMap { $0.when.keys } ?? [])
+        fields.insert(contentsOf: controls.filter { selectors.contains($0.id) }, at: 0)
+        fields += controls.filter { !selectors.contains($0.id) }
+        if let method = model.manualLowMemoryMethod {
+            let low = method == .layered ? "ssdLayered" : "streaming"
+            fields.append(.init("loadingStrategy", "memory.loading", .choice(["automatic", "resident", low]), .text("automatic")))
+        }
         let definition = WorkflowOperationDefinition(id: id, title: model.display.name, detail: model.display.purposeKey,
             inputs: inputs, outputs: [.init("output", model.display.name, kinds: [output])],
             fields: fields, modelKind: kind, quickCategory: category)
@@ -66,11 +73,17 @@ extension DeclaredModel {
         guard node.operationID == id, node.parameters["modelID"] == .text(identity) else {
             throw InferenceFailure.inputIntegrityChanged("Model binding changed")
         }
+        let rules = schema.activeRules(for: node)
+        let required = Set(rules.flatMap { $0.require ?? [] })
+        let omitted = Set(rules.flatMap { $0.forbid ?? [] })
         var values = [String: EngineScalar]()
-        for parameter in schema.parameters {
+        for parameter in schema.parameters where !omitted.contains(parameter.id) {
             let value = try parameter.scalar(node.parameters[parameter.id])
             // Preserve dormant defaults on the editor, never supply a forbidden argument.
-            if value != parameter.default { values[parameter.id] = value }
+            let fixed = rules.compactMap { $0.fixed?[parameter.id] }.first
+            if fixed != nil || value != parameter.default || required.contains(parameter.id) {
+                values[parameter.id] = fixed ?? value
+            }
         }
         return values
     }
@@ -115,6 +128,15 @@ extension DeclaredModel {
                                 expectedNode: context.node, expectedInputs: context.inputs)
                         }
                         values[port.id] = [.analysis(input)]
+                    } else if ref.kind == .audio && ["sourceAudio", "referenceAudio"].contains(port.id) {
+                        let (url, asset) = try await store.workflowMedia(ref)
+                        guard let format = asset.metadata.audio?.format, let sampleRate = Int(exactly: format.sampleRate) else {
+                            throw DIssue(code: "workflow.issue.missingAudioSpecification")
+                        }
+                        let source = AudioSourceReference(url: url, sha256: ref.sha256, frameCount: format.frameCount,
+                                                        sampleRate: sampleRate, channels: format.channelCount)
+                        try source.validate()
+                        values[port.id, default: []].append(.audioSource(source))
                     } else if ref.kind == .notes || ref.kind == .chords {
                         let bytes = try await store.workflowData(ref)
                         guard let json = String(data: bytes, encoding: .utf8) else {
@@ -135,10 +157,15 @@ extension DeclaredModel {
         if let json = node.parameters["toolsJSON"]?.string, let tools = try WorkflowLanguageMessageForm.tools(json) {
             values["tools"] = tools.map(EngineInputValue.tool)
         }
-        let invocation = try model.invocation(for: task, inputs: values, parameters: parameters(node), outputDirectory: directory)
+        let arguments = try arguments(node, inputs: values)
+        let strategy = node.parameters["loadingStrategy"]?.string ?? "automatic"
+        let manual = model.manualLowMemoryMethod
+        let selected = manual == nil || strategy == "automatic" || strategy == "resident" ? nil : manual
+        let invocation = try model.invocation(for: task, inputs: values, parameters: arguments,
+            method: selected, outputDirectory: directory)
         return try InferenceRequest.freeze(id: context.stepID, model: binding.reference,
                                 input: .declared(invocation), priority: task == .text ? host.languagePriority : nil,
-                                loadingSelection: .automatic)
+                                loadingSelection: manual == nil || strategy == "automatic" ? .automatic : nil)
     }
 }
 

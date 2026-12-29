@@ -390,7 +390,9 @@ struct ModelAcquisitionInformation: View {
                     : descriptor.revision == entry.revision else { return nil }
             return descriptor
         }
-        return ModelNodeCatalog.entries.first { $0.revision == entry.revision && ($0.modelIdentity == entry.repository || (entry.id == "stable-audio-small-music" && $0.id == "sm-music")) }
+        let matches = ModelNodeCatalog.entries.filter { $0.revision == entry.revision && $0.modelIdentity == entry.repository }
+        if let exact = matches.first(where: { $0.id == entry.id }) { return exact }
+        return matches.count == 1 ? matches.first : nil
     }
     private func t(_ key: String) -> String { workflowText(language, "modelAcquisition." + key) }
     var body: some View {

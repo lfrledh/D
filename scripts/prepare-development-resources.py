@@ -38,7 +38,7 @@ ENGINE_CONTRACTS: dict[str, dict[str, Any]] = {
         "required": (
             "python/bin/python3", "provider/d_audio_backend.py",
             "provider/d_audio_access.py", "provider/d_audio_contract.py",
-            "model-manifests/sm-music.json", "provider/d_audio_sa3.py",
+            "model-manifests/sm-music.json", "model-manifests/sm-sfx.json", "model-manifests/medium.json", "provider/d_audio_sa3.py",
         ),
     },
     "MRT2MusicEngine.dengine": {

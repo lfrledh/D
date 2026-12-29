@@ -5592,7 +5592,7 @@
         "baseBytes": 1073741824,
         "perSecondBytes": 67108864
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "stabilityai/stable-audio-3-optimized",
       "residency": [
@@ -5893,13 +5893,14 @@
         }
       ],
       "id": "stable-audio-small-music",
+      "manualLowMemoryMethod": "layered",
       "memory": {
         "baseBytes": 1073741824,
         "layeredDiTBytes": 71502368,
         "layeredTextBytes": 407379584,
         "perSecondBytes": 67108864
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "stabilityai/stable-audio-3-optimized",
       "residency": [
@@ -6060,7 +6061,8 @@
         "DiffusionParameterProbe",
         "AudioBackendTests",
         "DiffusionRealTests"
-      ]
+      ],
+      "workflowNamespace": "stable-audio-small-music"
     },
     {
       "acquisitionDisclosure": {
@@ -6157,7 +6159,7 @@
         "baseBytes": 1073741824,
         "perSecondBytes": 67108864
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "stabilityai/stable-audio-3-optimized",
       "residency": [

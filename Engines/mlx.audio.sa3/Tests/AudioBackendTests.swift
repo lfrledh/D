@@ -30,12 +30,12 @@ struct AudioBackendTests {
         }
     }
 
-    @Test("A withdrawn declaration cannot run through application registration")
-    func retiredProductDoesNotRun() async throws {
+    @Test("App refuses unregistered fixture weights even when all profiles are offered")
+    func appRequiresInstallationEvenForPublishedModels() async throws {
         let fixture = try AudioFixture()
         defer { fixture.remove() }
         let host = try MLXAudioBackend(configuration: fixture.configuration())
-        #expect(host.declarations.count == AudioBackendProfile.allCases.count && host.declarations.allSatisfy { !$0.offered })
+        #expect(host.declarations.count == AudioBackendProfile.allCases.count && host.declarations.allSatisfy { $0.offered })
         await #expect(throws: InferenceFailure.self) {
             try await host.execute(fixture.request()) { _ in }
         }

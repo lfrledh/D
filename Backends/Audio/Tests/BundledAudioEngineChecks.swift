@@ -20,7 +20,8 @@ import Foundation
         func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
         let required = ["python/bin/python3": "python", "provider/d_audio_backend.py": "backend",
                         "provider/d_audio_contract.py": "contract", "provider/d_audio_sa3.py": "sa3",
-                        "provider/d_audio_access.py": "access", "model-manifests/sm-music.json": "{}"]
+                        "provider/d_audio_access.py": "access", "model-manifests/sm-music.json": "{}",
+                        "model-manifests/sm-sfx.json": "{}", "model-manifests/medium.json": "{}"]
         func engine(_ name: String, music: Bool = false, mutate: ((URL, inout [[String: Any]]) throws -> Void)? = nil) throws -> URL {
             let resource = root.appendingPathComponent(name + " 模型")
             let engine = resource.appendingPathComponent(music ? "MRT2MusicEngine.dengine" : "AudioEngine.dengine")
