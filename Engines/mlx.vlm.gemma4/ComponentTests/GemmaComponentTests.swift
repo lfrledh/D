@@ -80,8 +80,9 @@ struct GemmaComponentTests {
             let digest = SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
             values["images"] = [.file(url: url, sha256: digest)]
         }
+        let limit = try #require(Int(env["D_TEST_GEMMA_MAX_OUTPUT"] ?? "512"))
         let fields: [String: EngineScalar] = ["seed": .number(42), "thinking": .flag(env["D_TEST_GEMMA_THINK"] == "1"),
-            "maximumOutput": .number(512), "maximumPromptTokens": .number(2048)]
+            "maximumOutput": .number(Decimal(limit)), "maximumPromptTokens": .number(2048)]
         let frozen = try spec.invocation(for: .text, inputs: values, parameters: fields, method: nil, outputDirectory: dest)
         let req = try InferenceRequest.freeze(id: UUID(), model: model, input: .declared(frozen), memoryBudgetBytes: 12 << 30)
         let seal = try await engine.inspect(model, residency: .full, declaration: spec)
