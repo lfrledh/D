@@ -26,7 +26,7 @@ for object in "$runtime" "$bin/libDWorkbench.a"; do
 done
 cp -R "$bin/UI_DWorkbench.bundle" "$bin/DPlatform_DLanguageResources.bundle" "$root/"
 python3 -B - "$root" <<'PY'
-import hashlib, json, pathlib, sys, uuid
+import hashlib, json, os, pathlib, sys, uuid
 root = pathlib.Path(sys.argv[1])
 rows, engines = [], []
 for task in ["text.generate","image.generate","video.generate","music.generate","speech.generate","audio.pitch"]:
@@ -40,6 +40,8 @@ for task in ["text.generate","image.generate","video.generate","music.generate",
     output = {"format":"test"}
     if task == "text.generate":
         inputs = {"prompt":{"required":False},"messages":{"required":False,"maximum":128}}
+        if os.environ.get("D_TEST_CHAT_NO_SEED") == "1":
+            params.pop("seed")
         params.update(maximumPromptTokens=4096,maximumOutput=128)
     if task in ["image.generate","video.generate"]:
         params.update(width=320, height=180)

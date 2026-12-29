@@ -40,6 +40,21 @@ public enum WorkflowModelRoutes {
     public static func acceptsOrderedMessages(_ id: String) -> Bool {
         DeclaredModel.route(id)?.ordered ?? CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
     }
+    static func admitsNewChat(_ id: String) -> Bool {
+        DeclaredModel.route(id)?.chatReady ?? acceptsOrderedMessages(id)
+    }
+
+    static func canChooseSeed(_ id: String) -> Bool {
+        DeclaredModel.route(id)?.acceptsSeed ?? (CompiledTextRegistration.operation(id) == nil)
+    }
+
+    /// Only the legacy text route has a tokenizer preview callback. A model
+    /// with ordered messages does not necessarily implement that callback.
+    public static func supportsTemplatePreview(_ id: String) -> Bool {
+        acceptsOrderedMessages(id) && DeclaredModel.route(id) == nil &&
+            CompiledTextRegistration.operation(id) == nil
+    }
+
     public static func allowsThinkingField(for node: WorkflowNode, selection: String?) -> Bool {
         node.operationID != "d.model.language" || exposesThinking(selection ?? node.parameters["modelID"]?.string)
     }
@@ -51,7 +66,7 @@ public enum WorkflowModelRoutes {
     public static func exposesThinking(_ identity: String?) -> Bool {
         guard let identity else { return false }
         let matching = DeclaredModel.supplied.filter {
-            $0.offered && identity == WorkflowModelKind.text.rawValue + ":" + $0.executionRevision
+            $0.offered && identity == WorkflowModelKind.text.rawValue + ":" + $0.workflowRevision
         }
         guard matching.count == 1, let task = matching[0].tasks.first(where: { $0.task == .text }) else { return false }
         return task.parameters.contains { $0.id == "thinking" && $0.type == .boolean }

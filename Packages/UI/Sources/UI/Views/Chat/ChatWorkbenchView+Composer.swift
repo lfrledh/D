@@ -384,16 +384,25 @@ extension ChatWorkbenchView {
             ? "refinement.chat.returnHint" : "refinement.chat.commandHint")
     }
 
+    private func thinkingOptions(_ field: WorkflowFieldDefinition, _ node: WorkflowNode) -> ([String], String)? {
+        let value = WorkflowParameterPresentation.value(field, node: node)
+        switch (field.kind, value) {
+        case (.flag, .flag(let enabled)): return (["on", "off"], enabled ? "on" : "off")
+        case (.choice(let values), _): return (values, value.string ?? "model")
+        default: return nil
+        }
+    }
+
     @ViewBuilder private func thinkingMenu(_ session: ChatSession) -> some View {
         if let node = session.configuration,
            let field = WorkflowRegistry.standard.definition(for: node)?.fields.first(where: { $0.id == "thinking" }),
-           case .choice(let options) = field.kind {
-            let selected = WorkflowParameterPresentation.value(field, node: node).string ?? "model"
+           let (options, selected) = thinkingOptions(field, node) {
             let title = workflowText(language, "chat.thinking." + selected)
             WorkbenchMenu(title, keyboardFocusable: true) {
                 WorkbenchMenuForEach(["model", "on", "off"].filter(options.contains), id: \.self) { value in
                     WorkbenchMenuAction(workflowText(language, "chat.thinking.item." + value), checked: value == selected) {
-                        changeParameter("thinking", value: .text(value), node: node, sessionID: session.id)
+                        changeParameter("thinking", value: field.kind == .flag ? .flag(value == "on") : .text(value),
+                                        node: node, sessionID: session.id)
                     }
                 }
             } label: {

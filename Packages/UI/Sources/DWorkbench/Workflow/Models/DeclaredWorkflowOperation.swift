@@ -30,7 +30,9 @@ extension DeclaredModel {
             case "chords": kind = .chords
             default: return nil // Messages and tools have typed, ordered JSON fields.
             }
-            let multi = (port.maximum ?? 1) > 1 && kind != .document
+            // Chat, comparison and replay freeze media in ordered lists, even
+            // for an input with maximum one. Invocation still validates the count.
+            let multi = kind != .document && ((port.maximum ?? 1) > 1 || (ordered && key == "images"))
             return .init(key, key, kinds: multi ? [kind, .list] : [kind],
                          required: port.required && kind != .text, assetListKind: multi ? kind : nil)
         }
@@ -92,6 +94,11 @@ extension DeclaredModel {
             let value = try parameter.scalar(node.parameters[parameter.id])
             // Preserve dormant defaults on the editor, never supply a forbidden argument.
             let fixed = rules.compactMap { $0.fixed?[parameter.id] }.first
+            if task == .text, parameter.id == "topP", case .number(let n) = fixed ?? value {
+                let p = NSDecimalNumber(decimal: n).doubleValue
+                try WorkflowLimits.positiveUnit(p, field: parameter.id, node: node)
+                try WorkflowLimits.positiveUnit(Double(Float(p)), field: parameter.id, node: node)
+            }
             if fixed != nil || value != parameter.default || required.contains(parameter.id) {
                 values[parameter.id] = fixed ?? value
             }
@@ -127,9 +134,15 @@ extension DeclaredModel {
             }
             values["notes"] = [.text(raw)]
         }
-        if ordered, let json = node.parameters["messagesJSON"]?.string,
-           let messages = try WorkflowLanguageMessageForm.messages(json, images: [], videos: []) {
-            values["messages"] = messages.map(EngineInputValue.message)
+        if ordered, let json = node.parameters["messagesJSON"]?.string, !json.isEmpty {
+            let photos = try (values["images"] ?? []).map { item -> TextImageReference in
+                guard case .image(let photo) = item else { throw InferenceFailure.invalidRequest("images") }
+                return photo
+            }
+            if let messages = try WorkflowLanguageMessageForm.messages(json, images: photos, videos: []) {
+                values.removeValue(forKey: "images")
+                values["messages"] = messages.map(EngineInputValue.message)
+            }
         }
         if let json = node.parameters["toolsJSON"]?.string, let tools = try WorkflowLanguageMessageForm.tools(json) {
             values["tools"] = tools.map(EngineInputValue.tool)

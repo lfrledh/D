@@ -13,10 +13,16 @@ struct ChatTemplatePanel: View {
     @State private var errorArguments: [String: String] = [:]
     @State private var task: Task<Void, Never>?
     @Environment(\.dLanguageStore) private var language
+    private var supportsPreview: Bool {
+        guard let node = chat.state.sessions.first(where: { $0.id == sessionID })?.configuration else { return false }
+        return WorkflowModelRoutes.supportsTemplatePreview(node.operationID)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(workflowText(language, "chat.templatePanel.templateAndTokenPreview")).font(.headline)
-            Text(workflowText(language, "chat.templatePanel.readsTheInstalledTokenizerOnlyMediaPlaceholdersPrecedeVisionProcessing"))
+            Text(workflowText(language, supportsPreview
+                               ? "chat.templatePanel.readsTheInstalledTokenizerOnlyMediaPlaceholdersPrecedeVisionProcessing"
+                               : "workflow.issue.templateModelRequired"))
                 .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
             VStack(alignment: .leading, spacing: 0) {
                 WorkbenchActionRow(workflowText(language, "chat.templatePanel.previewCurrentRequest"), icon: "doc.text.magnifyingglass", opens: false) {
@@ -26,7 +32,7 @@ struct ChatTemplatePanel: View {
                         do { result = try await chat.previewTemplate(sessionID: sessionID) }
                         catch is CancellationError {} catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                     }
-                }.disabled(task != nil).accessibilityIdentifier("chat-preview-template")
+                }.disabled(task != nil || !supportsPreview).accessibilityIdentifier("chat-preview-template")
                 if task != nil {
                     WorkbenchDivider()
                     WorkbenchActionRow(workflowText(language, "chat.templatePanel.cancelPreview"), icon: "stop", opens: false) { task?.cancel() }
@@ -35,10 +41,11 @@ struct ChatTemplatePanel: View {
                 WorkbenchActionRow(workflowText(language, "chat.templatePanel.useModelTemplate"), icon: "arrow.uturn.backward", opens: false) {
                     do {
                         guard var node = chat.state.sessions.first(where: { $0.id == sessionID })?.configuration else { return }
+                        guard node.parameters["chatTemplateOverride"] != nil else { result = nil; return }
                         node.parameters["chatTemplateOverride"] = .text("")
                         try chat.updateConfiguration(node, sessionID: sessionID); result = nil
                     } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
-                }.disabled(task != nil)
+                }.disabled(task != nil || !supportsPreview)
             }
             if let error { Text(ChatErrorText.display(error, code: errorCode, arguments: errorArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             if let result {

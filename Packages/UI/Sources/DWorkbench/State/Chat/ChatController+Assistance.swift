@@ -125,7 +125,7 @@ extension ChatController {
         guard options.memoryTarget == nil || options.memoryTarget == .personal ||
               options.memoryTarget == projectIdentity.map(ChatMemoryScope.project) else { throw DIssue(code: "chat.error.assistanceMemoryScope") }
         let i = try index(sessionID)
-        if let limit = state.sessions[i].configuration?.parameters["maximumOutputTokens"]?.integer {
+        if let limit = state.sessions[i].configuration?.languageOutputLimit {
             for kind in ChatAssistanceKind.allCases where options.isEnabled(kind) {
                 guard options.outputTokenBudgets.value(for: kind) <= limit else { throw DIssue(code: "chat.error.assistanceBudget") }
             }
@@ -204,7 +204,7 @@ extension ChatController {
             if current.assistanceExecutions?.contains(where: { $0.record.kind == kind && $0.record.source == source }) == true { continue }
             if kind == .title && current.contextChoices?.manuallyNamed == true { continue }
             let budget = options.outputTokenBudgets.value(for: kind)
-            guard budget <= (originalNode.parameters["maximumOutputTokens"]?.integer ?? 0) else {
+            guard budget <= (originalNode.languageOutputLimit ?? 0) else {
                 throw DIssue(code: "chat.error.assistanceBudgetSubmit")
             }
             if kind == .summary {
@@ -213,7 +213,7 @@ extension ChatController {
             }
             let memoryVersion = try memoryFingerprint()
             modelContext.systemPrompt = kind.promptInstruction
-            var node = originalNode; node.parameters["maximumOutputTokens"] = .integer(budget)
+            var node = originalNode; node.setLanguageOutputLimit(budget)
             let preparation = try await prepared(path, session: modelContext,
                 prompt: "Return the requested value for the preceding source conversation. Its original system rules were:\n" + captured.systemPrompt,
                 attachments: [], node: node, excerpts: [])

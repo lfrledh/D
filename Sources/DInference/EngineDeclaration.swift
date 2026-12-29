@@ -386,7 +386,17 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
             try requireModel((count > 0 || emptyTools) && count <= (inputs[name]?.maximum ?? 1), name)
         }
         for p in parameters {
-            if let value = result[p.id] { try p.check(value) }
+            if let value = result[p.id] {
+                try p.check(value)
+                // A closed decimal range cannot express the open lower bound.
+                // Sampling receives Float, so reject positive values lost in conversion.
+                if task == .text && p.id == "topP" {
+                    guard case .number(let n) = value, n > 0, n <= 1,
+                          NSDecimalNumber(decimal: n).floatValue > 0 else {
+                        throw InferenceFailure.invalidRequest("topP")
+                    }
+                }
+            }
         }
         for constraint in maxProduct ?? [] {
             var product: UInt64 = 1

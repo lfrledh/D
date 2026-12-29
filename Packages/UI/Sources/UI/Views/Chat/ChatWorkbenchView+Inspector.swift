@@ -192,8 +192,9 @@ extension ChatWorkbenchView {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.onChange(of: organizationRequest) { _, _ in proxy.scrollTo("conversation-organization", anchor: .top) }
                 .onChange(of: limitFocusRequest, initial: true) { _, request in
-                    if request != nil, let owner = limitFocusSessionID, session?.id == owner {
-                        proxy.scrollTo("maximumOutputTokens-" + owner.uuidString, anchor: .center)
+                    if request != nil, let owner = limitFocusSessionID, session?.id == owner,
+                       let node = session?.configuration {
+                        proxy.scrollTo(node.outputBudgetKey + "-" + owner.uuidString, anchor: .center)
                     }
                 }
         }

@@ -894,12 +894,14 @@ public enum ChatGenerationPhase: String, Sendable {
         // readable, but applying one is a new selection, never a model substitution.
         if let node = preset.configuration {
             guard let id = node.parameters["modelID"]?.string, id.hasPrefix("text:"),
-                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({ spec in
+                  DeclaredModel.route(node.operationID).map({ route in
+                      route.model.offered && route.identity == id && route.chatReady
+                  }) ?? (TextModelProfiles.byRevision[String(id.dropFirst(5))].map({ spec in
                       spec.offered && spec.profile.operationID == node.operationID &&
                           TextModelProfiles.vlmSpecifications.contains { $0.profile.revision == spec.profile.revision }
                   }) ?? (CompiledTextRegistration.identity(id).map({
                       $0.offered && $0.orderedMessages && $0.operation == node.operationID
-                  }) == true) else {
+                  }) == true)) else {
                 throw DIssue(code: "chat.error.orderedMessageModel")
             }
         }
@@ -969,7 +971,7 @@ public enum ChatGenerationPhase: String, Sendable {
 
     private static func requireCurrentSupply(_ node: WorkflowNode) throws {
         guard let model = node.parameters["modelID"]?.string, !model.isEmpty,
-              WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
+              WorkflowModelRoutes.admitsNewChat(node.operationID),
               WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else {
             throw DIssue("No longer supplied", code: "model.availability.notInThisVersion")
         }
@@ -1015,7 +1017,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let session = state.sessions[try index(sessionID)]
         guard !session.archived, session.contextChoices?.deletedAt == nil, var node = session.configuration,
               let user = session.messages.first(where: { $0.id == userMessageID && $0.role == .user }) else { throw DIssue(code: "chat.error.needUserMessageModel") }
-        if CompiledTextRegistration.operation(node.operationID) == nil {
+        if WorkflowModelRoutes.canChooseSeed(node.operationID) {
             let previousSeeds = Set(session.attempts.filter { $0.userMessageID == userMessageID }
                 .compactMap { $0.node.parameters["seed"]?.string })
             var seed = UInt64.random(in: .min ... .max)
@@ -1040,13 +1042,13 @@ public enum ChatGenerationPhase: String, Sendable {
               original.status != .running, original.status != .saving,
               let user = session.messages.first(where: { $0.id == original.userMessageID }),
               configuration.parameters["modelID"]?.string?.isEmpty == false,
-              WorkflowModelRoutes.acceptsOrderedMessages(configuration.operationID) else {
+              WorkflowModelRoutes.admitsNewChat(configuration.operationID) else {
             throw DIssue(code: "chat.error.compareNeedsFixedQuestion")
         }
         var node = try Self.chatConfiguration(configuration)
         node.parameters["task"] = .text("")
         node.parameters["messagesJSON"] = .text(original.messagesJSON)
-        if CompiledTextRegistration.operation(node.operationID) == nil,
+        if WorkflowModelRoutes.canChooseSeed(node.operationID),
            (node.parameters["seed"]?.string ?? "").isEmpty {
             node.parameters["seed"] = .text(String(UInt64.random(in: .min ... .max)))
         }
@@ -1115,7 +1117,7 @@ public enum ChatGenerationPhase: String, Sendable {
                   let owner = chat.state.sessions.first(where: { $0.id == sessionID }),
                   let attempt = owner.attempts.last(where: { $0.id == attemptID }) else { return false }
             return attempt.sessionID == sessionID && attempt.assistantMessageID == assistantID &&
-                attempt.status == .running && attempt.node.parameters["thinking"]?.string != "off"
+                attempt.status == .running && !attempt.node.thinkingDisabled
         }
         service.languageThoughtPreviewChanged = { [weak self] requestID, value in
             guard let self, ownsThought(self, requestID) else { return }

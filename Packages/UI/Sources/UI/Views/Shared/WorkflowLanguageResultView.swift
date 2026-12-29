@@ -102,9 +102,9 @@ struct WorkflowCallLanguageResultView: View {
             streamingStepID: controller.streamingStepID,
             streaming: controller.visibleStreamingText)
         WorkflowLanguageResultView(store: controller.services.store,
-            reference: record.step.outputs["raw"]?.asset,
+            reference: record.step.outputs["raw"]?.asset ?? record.step.outputs["output"]?.asset,
             transient: value.transient, streaming: value.streaming,
-            end: record.step.languageEnd, outputLimit: record.step.node.parameters["maximumOutputTokens"]?.integer,
+            end: record.step.languageEnd, outputLimit: record.step.node.languageOutputLimit,
             pendingSave: value.pendingSave)
             .id(record.address).id(record.id)
     }

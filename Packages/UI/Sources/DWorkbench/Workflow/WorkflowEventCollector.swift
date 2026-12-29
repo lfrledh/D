@@ -40,6 +40,12 @@ actor WorkflowEventCollector {
     private var hasPartial = false
     private var retainedChannelBytes = 0
 
+    // A split response retains its raw stream and the two display channels.
+    // The response-file budget applies even when the user disables thinking.
+    init(separateChannels: Bool) {
+        self.maximumBytes = separateChannels ? WorkflowTextResponseFile.maximumBytes : 1_048_576
+    }
+
     init(maximumBytes: Int) { self.maximumBytes = maximumBytes }
 
     func consume(_ run: InferenceRun,

@@ -303,6 +303,7 @@ private actor ProbeEngine: ModelEngine {
             let step = UUID()
             var call = WorkflowExecutionContext(node: node, stepID: step, inputs: inputs, graphID: graph.id)
             if route.task == .text {
+                var photos: [PreparedVisualInput] = []
                 var frames = [WorkflowServices.PreparedVideoFrame]()
                 let wired: [String: WorkflowValue] = ["prompt": .data(.text("test"))]
                 let binding = WorkflowModelBinding(identity: route.identity, reference: reference,
@@ -310,13 +311,13 @@ private actor ProbeEngine: ModelEngine {
                 let directory = store.artifactDirectory.appendingPathComponent(step.uuidString)
                 do {
                     _ = try await route.request(.init(node: node, stepID: step, inputs: wired), binding: binding,
-                                                host: execution, directory: directory, frames: &frames)
+                                                host: execution, directory: directory, frames: &frames, photos: &photos)
                     throw Failure("literal and connected text both accepted")
                 } catch InferenceFailure.invalidRequest {}
                 var connected = node
                 connected.parameters["task"] = .text("")
                 call = .init(node: connected, stepID: step, inputs: wired, graphID: graph.id)
-                let planned = try await route.request(call, binding: binding, host: execution, directory: directory, frames: &frames)
+                let planned = try await route.request(call, binding: binding, host: execution, directory: directory, frames: &frames, photos: &photos)
                 try check(planned.priority == (route.ordered ? .background : nil), "lost admission priority")
             }
             if route.task == .image {
@@ -410,7 +411,9 @@ private actor ProbeEngine: ModelEngine {
             catch is QuickRecipeFailure {}
             let alteredSeed = try changed { $0.node.parameters["seed"] = .text("99") }
             do { _ = try recipe(alteredSeed); throw Failure("changed seed accepted") }
-            catch is QuickRecipeFailure {}
+            catch is QuickRecipeFailure where route.acceptsSeed {}
+            catch let issue as DIssue where !route.acceptsSeed && issue.code == "workflow.validation.unknownField"
+                    && issue.arguments?["fieldID"] == "seed" {}
             if run.draft.node.parameters["loadingStrategy"] != nil {
                 let alteredLoading = try changed { $0.node.parameters["loadingStrategy"] = .text("resident") }
                 do { _ = try recipe(alteredLoading); throw Failure("changed loading policy accepted") }
@@ -454,6 +457,8 @@ private actor ProbeEngine: ModelEngine {
         }
 
         if route.ordered {
+            try check(!WorkflowModelRoutes.supportsTemplatePreview(node.operationID),
+                      "declared chat must not render an unrelated tokenizer preview")
             let chat = ChatController(store: store, makeServices: service)
             await chat.load()
             let sessionID = try chat.newSession(initialDraft: "Hello")
@@ -463,7 +468,15 @@ private actor ProbeEngine: ModelEngine {
             try await chat.flush()
             let response = chat.state.sessions.first?.attempts.last?.response
             try check(response?.reasoningText == "a" && response?.finalText == "b", "chat: \(chat.error ?? "")")
-            print("OK chat")
+            guard let sent = chat.state.sessions.first?.attempts.last else { throw Failure("absent answer") }
+            try check((sent.node.parameters["seed"] != nil) == route.acceptsSeed, "chat seed capability")
+            if !route.acceptsSeed {
+                do {
+                    try await chat.reproduce(sent.id, sessionID: sessionID)
+                    throw Failure("reproduced unseeded request")
+                } catch let issue as DIssue where issue.code == "chat.error.replayMissingParameters" {}
+            }
+            print("OK chat", route.acceptsSeed ? "with seed" : "without seed")
         }
         if route.task == .image {
             await engine.wrongShape()

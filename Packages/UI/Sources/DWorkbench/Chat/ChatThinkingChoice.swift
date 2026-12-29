@@ -20,10 +20,40 @@ enum ChatThinkingChoice: String, Codable, Sendable { case model, on, off }
     }
 }
 
+extension WorkflowNode {
+    public var outputBudgetKey: String {
+        if parameters["maximumOutputTokens"] == nil, parameters["maximumOutput"] != nil { return "maximumOutput" }
+        return "maximumOutputTokens"
+    }
+
+    public var languageOutputLimit: Int? { parameters[outputBudgetKey]?.integer }
+
+    mutating func setLanguageOutputLimit(_ value: Int) {
+        let key = outputBudgetKey
+        parameters[key] = .integer(value)
+    }
+
+    public var thinkingDisabled: Bool {
+        parameters["thinking"] == .text("off") || parameters["thinking"] == .flag(false)
+    }
+
+    mutating func applyThinking(_ choice: ChatThinkingChoice, field: WorkflowFieldDefinition) {
+        switch field.kind {
+        case .flag:
+            parameters[field.id] = choice == .model ? field.defaultValue : .flag(choice == .on)
+        default:
+            parameters[field.id] = .text(choice.rawValue)
+        }
+        if choice == .off, parameters["reasoningEffort"] != nil {
+            parameters["reasoningEffort"] = .text("model")
+        }
+    }
+}
+
 extension ChatAttempt {
     public var stoppedBeforeAnswer: Bool {
         guard let stoppedBody, stoppedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              node.parameters["thinking"]?.string != "off",
+              !node.thinkingDisabled,
               let reasoning = response?.reasoningText else { return false }
         return !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -31,11 +61,10 @@ extension ChatAttempt {
     public var directAnswerConfiguration: WorkflowNode? {
         guard stoppedBeforeAnswer,
               WorkflowModelRoutes.exposesThinking(node.parameters["modelID"]?.string),
-              WorkflowRegistry.standard.definition(for: node)?.fields.contains(where: { $0.id == "thinking" }) == true
+              let field = WorkflowRegistry.standard.definition(for: node)?.fields.first(where: { $0.id == "thinking" })
         else { return nil }
         var copy = node
-        copy.parameters["thinking"] = .text("off")
-        if copy.parameters["reasoningEffort"] != nil { copy.parameters["reasoningEffort"] = .text("model") }
+        copy.applyThinking(.off, field: field)
         return copy
     }
 }

@@ -406,7 +406,7 @@ public struct ChatRequestInspection: Sendable {
     private static func exportValue(_ value: WorkflowScalar, key: String,
                                     fields: [WorkflowFieldDefinition]) -> String? {
         // Export only declared, bounded request settings. Free text and identifiers stay local.
-        let safeKeys: Set<String> = ["maximumPromptTokens", "maximumOutputTokens", "temperature", "topP",
+        let safeKeys: Set<String> = ["maximumPromptTokens", "maximumOutputTokens", "maximumOutput", "temperature", "topP",
                                      "topK", "minP", "presencePenalty", "repetitionPenalty",
                                      "outputMode", "memoryBudgetGiB", "loadingStrategy", "thinking",
                                      "reasoningEffort", "preserveThinking", "minimumPixels", "maximumPixels",

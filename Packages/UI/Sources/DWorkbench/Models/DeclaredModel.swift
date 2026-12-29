@@ -25,6 +25,14 @@ struct DeclaredModel: Sendable {
     var id: String { "d.engine." + task.rawValue + "." + model.id }
     var identity: String { kind.rawValue + ":" + model.workflowRevision }
     var ordered: Bool { task == .text && schema.inputs["messages"] != nil }
+    var chatReady: Bool {
+        ordered && schema.parameters.contains {
+            guard $0.id == "maximumPromptTokens", $0.type == .integer,
+                  case .number(let n) = $0.default else { return false }
+            return n > 0
+        }
+    }
+    var acceptsSeed: Bool { schema.parameters.contains { $0.id == "seed" && $0.type == .seed } }
     var kind: WorkflowModelKind { .init(engineTask: task) }
 
     static let catalog = Result<EngineCatalog, Error> {

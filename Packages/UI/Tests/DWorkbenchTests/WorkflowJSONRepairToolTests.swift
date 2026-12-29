@@ -36,12 +36,19 @@ struct WorkflowJSONRepairToolTests {
     @Test func thinkingSelectionUsesSignedCapabilityAndPreservesOldMissingValue() throws {
         let operation = "d.model.language"
         let capable = try #require(DeclaredModel.supplied.first { spec in
-            spec.tasks.contains { $0.task == .text && $0.parameters.contains { $0.id == "thinking" } }
+            spec.offered && spec.tasks.contains { $0.task == .text && $0.parameters.contains { $0.id == "thinking" } }
         })
         let basic = try #require(DeclaredModel.supplied.first { spec in
-            spec.tasks.contains { $0.task == .text && !$0.parameters.contains { $0.id == "thinking" } }
+            spec.offered && spec.tasks.contains { $0.task == .text && !$0.parameters.contains { $0.id == "thinking" } }
         })
-        let first = "text:" + capable.executionRevision, other = "text:" + basic.executionRevision
+        let first = "text:" + capable.workflowRevision, other = "text:" + basic.workflowRevision
+        for retired in DeclaredModel.supplied where !retired.offered && retired.tasks.contains(where: { $0.task == .text }) {
+            #expect(!WorkflowModelRoutes.exposesThinking("text:" + retired.workflowRevision))
+        }
+        for route in DeclaredModel.routes where route.task == .text && route.model.offered {
+            let enabled = route.schema.parameters.contains { $0.id == "thinking" && $0.type == .boolean }
+            #expect(WorkflowModelRoutes.exposesThinking(route.identity) == enabled)
+        }
         #expect(WorkflowModelRoutes.exposesThinking(first))
         #expect(!WorkflowModelRoutes.exposesThinking(other))
         #expect(!WorkflowModelRoutes.exposesThinking(nil))

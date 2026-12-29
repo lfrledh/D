@@ -16,7 +16,8 @@ extension DeclaredModel {
 
     @MainActor func request(_ context: WorkflowExecutionContext, binding: WorkflowModelBinding,
                  host: WorkflowServices, directory: URL,
-                 frames: inout [WorkflowServices.PreparedVideoFrame]) async throws -> InferenceRequest {
+                 frames: inout [WorkflowServices.PreparedVideoFrame],
+                 photos: inout [PreparedVisualInput]) async throws -> InferenceRequest {
         let store = host.store
         try check(binding)
         let node = context.node
@@ -45,6 +46,11 @@ extension DeclaredModel {
                     if ref.kind == .text {
                         let answer = try await host.readInputText(ref)
                         values[port.id, default: []].append(.text(answer))
+                    } else if task == .text, port.id == "images", ref.kind == .image {
+                        let photo = try await host.preparedLanguageImage(ref)
+                        photos.append(photo)
+                        try host.checkCancellation()
+                        values[port.id, default: []].append(.image(photo.reference))
                     } else if task == .pitch {
                         let input = try await host.pitchInput(ref, context: context)
                         values[port.id] = [.analysis(input)]

@@ -899,7 +899,7 @@ struct ChatWorkbenchView: View {
 
     @ViewBuilder private func parameterFields(_ session: ChatSession, definition: WorkflowOperationDefinition?, advanced: Bool) -> some View {
         if let node = session.configuration, let definition {
-            let common = ["thinking", "maximumOutputTokens", "thinkingBudgetTokens", "temperature", "topP"]
+            let common = ["thinking", node.outputBudgetKey, "thinkingBudgetTokens", "temperature", "topP"]
             let fields = advanced ? definition.fields.filter {
                 !["modelID", "task", "messagesJSON", "outputMode"].contains($0.id) && !common.contains($0.id)
             } : common.compactMap { key in definition.fields.first { $0.id == key } }
@@ -922,7 +922,7 @@ struct ChatWorkbenchView: View {
                         changeNumeric(field: field, raw: raw, node: node, sessionID: session.id)
                     },
                     samplingFocus: samplingFocus,
-                    focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
+                    focusRequest: field.id == node.outputBudgetKey && limitFocusSessionID == session.id ? limitFocusRequest : nil,
                     focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
                     .chatSettingsRow()
                     .id(field.id + "-" + session.id.uuidString)

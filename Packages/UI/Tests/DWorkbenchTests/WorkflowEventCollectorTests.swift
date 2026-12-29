@@ -124,6 +124,31 @@ struct WorkflowEventCollectorTests {
     }
 
 
+    @Test(arguments: [false, true])
+    func splitResponseHasChannelBudgetEvenWithoutReasoning(thought: Bool) async {
+        let chunk = String(repeating: "x", count: 524_289)
+        for separate in [false, true] {
+            let stream = AsyncThrowingStream<InferenceOutput, Error> { continuation in
+                continuation.yield(.textPartial(raw: chunk, reasoning: thought ? chunk : "",
+                                                text: thought ? "" : chunk))
+                continuation.finish()
+            }
+            let collector = WorkflowEventCollector(separateChannels: separate)
+            let run = InferenceRun(id: UUID(), events: stream, cancel: {}, outcome: { .cancelled })
+            let error = await collector.consume(run)
+            let result = await collector.snapshot()
+            if separate {
+                #expect(error == nil)
+                #expect(result.partialResponse?.rawText == chunk)
+                #expect(result.partialResponse?.reasoningText == (thought ? chunk : nil))
+                #expect(result.partialResponse?.finalText == (thought ? nil : chunk))
+            } else {
+                #expect(error != nil)
+                #expect(result.partialResponse == nil)
+            }
+        }
+    }
+
     @Test func partialBudgetRejectsWholeEventWithoutMixingChannels() async throws {
         let stream = AsyncThrowingStream<InferenceOutput, Error> { continuation in
             continuation.yield(.textPartial(raw: "中", reasoning: "中", text: ""))

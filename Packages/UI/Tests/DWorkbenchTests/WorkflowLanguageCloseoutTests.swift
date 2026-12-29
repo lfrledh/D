@@ -6,6 +6,102 @@ import Testing
 
 @Suite("VLM shared form and response closeout")
 struct WorkflowLanguageCloseoutTests {
+    @Test func declaredConversationBindsEachPictureAtItsOrderedPosition() throws {
+        let json = """
+        {"id":"fixture.ordered","repository":"fixture/ordered","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "files":[{"path":"weights.bin","size":1,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],
+        "display":{"family":"Fixture","name":"Ordered","precision":"test","purposeKey":"fixture.intent"},
+        "engine":{"id":"fixture.engine","minVersion":1,"config":{}},
+        "tasks":[{"task":"text.generate","inputs":{"prompt":{"required":false},"messages":{"required":false,"maximum":8},
+        "images":{"required":false,"maximum":1}},"output":{"format":"text/plain"},"parameters":[]}],
+        "memory":{"bytes":1},"residency":["full"],"preparation":[],"offered":true,"verification":["ordered"]}
+        """
+        let model = try JSONDecoder().decode(EngineDeclaration.self, from: Data(json.utf8))
+        try model.validate(engines: ["fixture.engine": 1], keys: ["fixture.intent"])
+        let route = DeclaredModel(model: model, schema: try #require(model.tasks.first))
+        #expect(route.ordered && !route.chatReady && !route.acceptsSeed)
+        let base = try route.operation().definition.makeNode()
+        let image = TextImageReference(url: URL(fileURLWithPath: "/fixture/source.png"), width: 3, height: 2,
+                                       byteCount: 78, contentSHA256: String(repeating: "c", count: 64))
+        func make(_ text: String) throws -> EngineInvocation {
+            var node = base
+            node.parameters["messagesJSON"] = .text(text)
+            return try route.invocation(node, inputs: ["images": [.image(image)]],
+                                        directory: URL(fileURLWithPath: "/fixture/task", isDirectory: true))
+        }
+        let text = #"[{"role":"user","parts":[{"type":"text","text":"before"},{"type":"image","index":0},{"type":"text","text":"after"}]}]"#
+        let call = try make(text)
+        let port = try #require(route.inputs.first { $0.id == "images" })
+        let ref = WorkflowAssetReference(projectID: UUID(), assetID: UUID(),
+            kind: .image, sha256: image.contentSHA256)
+        let list = WorkflowValue.data(.list(element: .asset(.image),
+            items: [.init(id: "picture", value: .asset(ref))]))
+        #expect(try port.resolveAssets(list) == [ref])
+        #expect(try port.resolveAssets(.asset(ref)) == [ref])
+        let two = TextMessage(role: .user, parts: [.image(image), .image(image)])
+        #expect(throws: InferenceFailure.self) {
+            try model.invocation(for: .text, inputs: ["messages": [.message(two)]],
+                                 parameters: [:], outputDirectory: call.outputDirectory)
+        }
+        let message = TextMessage(role: .user, parts: [.text("before"), .image(image), .text("after")])
+        #expect(call.inputs == ["messages": [.message(message)]])
+        func record(_ c: EngineInvocation) -> WorkflowAssetRecord {
+            .init(reference: .init(projectID: UUID(), assetID: UUID(), kind: .text, sha256: image.contentSHA256),
+                  operationID: base.operationID,
+                  request: .init(model: .init(directory: call.outputDirectory, revision: model.revision), input: .declared(c)))
+        }
+        let inline = try route.invocation(base, inputs: ["prompt": [.text("prompt")], "images": [.image(image)]],
+                                          directory: call.outputDirectory)
+        let original = WorkflowArchive(assets: [record(call), record(call), record(inline)])
+        let packed = try original.packingTextHistory()
+        #expect(packed.messageTable?.count == 1 && packed.assets[2].messageEnd == nil)
+        var bad = packed
+        bad.assets[2].messageEnd = 0
+        #expect(throws: ProjectStoreError.self) { try bad.unpackTextHistory() }
+        var back = try JSONDecoder().decode(WorkflowArchive.self, from: JSONEncoder().encode(packed))
+        try back.unpackTextHistory()
+        #expect(back == original)
+        let again = try back.packingTextHistory()
+        #expect(again.messageTable == packed.messageTable)
+        let remote = TextImageReference(url: try #require(URL(string: "https://example.invalid/source.png")),
+            width: image.width, height: image.height, byteCount: image.byteCount, contentSHA256: image.contentSHA256)
+        for invalid in [
+            TextMessage(role: .user, parts: [.image(remote)]),
+            TextMessage(role: .assistant, parts: [.image(image)]),
+            TextMessage(role: .tool, parts: [.text("orphan")], toolCallID: "missing")
+        ] {
+            var damaged = packed
+            damaged.messageTable = [.init(parent: nil, message: invalid)]
+            var decoded = try JSONDecoder().decode(WorkflowArchive.self, from: JSONEncoder().encode(damaged))
+            #expect(throws: ProjectStoreError.self) { try decoded.unpackTextHistory() }
+        }
+        let header = try #require(packed.assets.first?.request)
+        guard case .declared(let bare) = header.input else { Issue.record("Wrong header"); return }
+        let data = try JSONEncoder().encode(bare)
+        let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for key in ["parameters", "inputs"] {
+            var damaged = root
+            if key == "parameters" { damaged[key] = ["seed": 1] }
+            else { damaged[key] = ["tools": [["text": ["_0": "unexpected"]]]] }
+            let wrong = try JSONDecoder().decode(EngineInvocation.self, from: JSONSerialization.data(withJSONObject: damaged))
+            var broken = packed
+            broken.assets[0].request = header.replacingInput(.declared(wrong))
+            #expect(throws: ProjectStoreError.self) { try broken.unpackTextHistory() }
+        }
+
+        for (json, code) in [
+            (text.replacingOccurrences(of: "0", with: "1"), "workflow.issue.imagePartIndex"),
+            (#"[{"role":"user","parts":[{"type":"text","text":"only"}]}]"#, "workflow.issue.messageUnusedMedia")
+        ] {
+            do {
+                _ = try make(json)
+                Issue.record("Unbound attachment")
+            } catch let issue as DIssue {
+                #expect(issue.code == code)
+            }
+        }
+    }
+
     @Test func new9BNodeUsesBudgetWithoutChangingUnavoidableLoadOrSavedLimits() throws {
         let gib: UInt64 = 1 << 30
         let entries = try ModelCatalog.entries()

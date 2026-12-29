@@ -35,7 +35,7 @@ public enum EngineInputValue: Codable, Sendable, Equatable {
 public struct EngineInvocation: Codable, Sendable, Equatable {
     public let modelID: String
     public let task: EngineTask
-    public let inputs: [String: [EngineInputValue]]
+    public private(set) var inputs: [String: [EngineInputValue]]
     public let parameters: [String: EngineScalar]
     public let seed: UInt64?
     public private(set) var method: LowMemoryMethod?
@@ -56,6 +56,15 @@ public struct EngineInvocation: Codable, Sendable, Equatable {
         self.outputDirectory = outputDirectory
     }
 
+    /// Rebuild a storage header or its exact message stream. Admission still
+    /// validates the complete invocation against the selected declaration.
+    public func replacingMessages(_ messages: [TextMessage]?) -> Self {
+        guard task == .text else { return self }
+        var copy = self
+        copy.inputs["messages"] = messages?.map(EngineInputValue.message)
+        return copy
+    }
+
     public func withTextWorkspace(_ url: URL) throws -> Self {
         guard task == .text else { throw InferenceFailure.invalidRequest("Not a text job") }
         var fields = parameters
@@ -72,20 +81,6 @@ public struct EngineInvocation: Codable, Sendable, Equatable {
     func validate() throws {
         try requireModel(EngineDeclaration.identifier(modelID) && outputDirectory.isFileURL
             && outputDirectory.path.hasPrefix("/") && parameters["seed"] == nil, "invocation")
-        for (name, items) in inputs {
-            for item in items { try item.check(port: name) }
-        }
-    }
-}
-
-public extension EngineDeclaration {
-    func invocation(for task: EngineTask, inputs: [String: [EngineInputValue]],
-                    parameters: [String: EngineScalar], method: LowMemoryMethod? = nil,
-                    outputDirectory: URL) throws -> EngineInvocation {
-        guard let schema = tasks.first(where: { $0.task == task }) else {
-            throw InferenceFailure.unsupportedCapability(task.capability)
-        }
-        var counts = inputs.mapValues(\.count)
         if task == .text {
             let messages = try inputs["messages"]?.map { item -> TextMessage in
                 guard case .message(let value) = item else { throw InferenceFailure.invalidRequest("message") }
@@ -100,7 +95,23 @@ public extension EngineDeclaration {
                                  "mixed conversation and prompt")
             }
             try TextRequest.checkProtocol(prompt: "", messages: messages, tools: tools, resolvedMessages: messages ?? [])
+        } else if inputs["messages"] != nil || inputs["tools"] != nil {
+            throw InferenceFailure.invalidRequest("Non-text conversation")
         }
+        for (name, items) in inputs {
+            for item in items { try item.check(port: name) }
+        }
+    }
+}
+
+public extension EngineDeclaration {
+    func invocation(for task: EngineTask, inputs: [String: [EngineInputValue]],
+                    parameters: [String: EngineScalar], method: LowMemoryMethod? = nil,
+                    outputDirectory: URL) throws -> EngineInvocation {
+        guard let schema = tasks.first(where: { $0.task == task }) else {
+            throw InferenceFailure.unsupportedCapability(task.capability)
+        }
+        var counts = inputs.mapValues(\.count)
         // Ordered chat parts cannot smuggle undeclared attachments into a text-only model.
         for item in inputs["messages"] ?? [] {
             guard case .message(let message) = item else { throw InferenceFailure.invalidRequest("message") }

@@ -27,7 +27,7 @@ extension ChatController {
         // the backend on the actual rendered input, including comparisons.
         guard limit > 0 else { throw DIssue(code: "chat.error.contextBudget", arguments: ["estimatedTokens": String(plan.estimatedTokens), "limit": String(limit)]) }
         var node = source
-        if CompiledTextRegistration.operation(node.operationID) == nil,
+        if WorkflowModelRoutes.canChooseSeed(node.operationID),
            (node.parameters["seed"]?.string ?? "").isEmpty {
             node.parameters["seed"] = .text(String(UInt64.random(in: .min ... .max)))
         }

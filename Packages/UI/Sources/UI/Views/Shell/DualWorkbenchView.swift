@@ -611,7 +611,8 @@ public struct DualWorkbenchView: View {
                         throw DIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                     }
                     guard let operation = route(choice),
-                          !temporary || WorkflowModelRoutes.acceptsOrderedMessages(operation) else { throw DIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
+                          !temporary || owner.supportsQuick(operationID: operation, identity: choice.id,
+                                                             category: .text, conversation: true) else { throw DIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
                     if !preservingConfiguration, !temporary {
                         commit = try prepareQuickSelection(controller, operation: operation, identity: choice.id, installation: id)
                     }

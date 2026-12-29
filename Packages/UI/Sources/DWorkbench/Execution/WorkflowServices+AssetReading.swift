@@ -3,6 +3,17 @@ import Darwin
 import Foundation
 
 extension WorkflowServices {
+    func preparedLanguageImage(_ reference: WorkflowAssetReference) async throws -> PreparedVisualInput {
+        try checkCancellation()
+        let asset = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference).asset
+        let bytes = try await store.workflowData(reference)
+        // HEIC needs only the pinned bytes, never a second store snapshot.
+        let url = asset.mediaType == "image/heic" ? nil : try await store.assetURL(for: asset)
+        try checkCancellation()
+        return try await PreparedVisualInput.make(bytes, mediaType: asset.mediaType,
+            metadata: asset.metadata, url: url, sourceSHA256: reference.sha256)
+    }
+
     public func readData(_ reference: WorkflowAssetReference) async throws -> Data { try await store.workflowData(reference) }
 
     public func readLanguageEnd(_ reference: WorkflowAssetReference) async throws -> WorkflowLanguageEnd? {

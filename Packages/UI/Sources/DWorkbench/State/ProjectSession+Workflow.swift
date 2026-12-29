@@ -404,8 +404,17 @@ extension ProjectSession {
         guard definition.inputs.filter(\.required).allSatisfy({ port in
             port.kinds.contains(.text) || !Set(port.kinds).isDisjoint(with: media) || port.assetListKind.map(media.contains) == true
         }) else { return .unsupportedInputs }
-        if conversation, session?.modelAdapters.first(where: { $0.operationID == operationID && $0.identity == identity })?.textCapability?.supportsOrderedMessages != true {
-            return .orderedMessagesUnavailable
+        if conversation {
+            guard let adapter = session?.modelAdapters.first(where: {
+                $0.operationID == operationID && $0.identity == identity
+            }) else { return .orderedMessagesUnavailable }
+            if let route = DeclaredModel.route(operationID) {
+                guard route.chatReady, route.identity == identity, route.model.offered,
+                      route.model.engine.id == adapter.backendID, route.model.executionRevision == adapter.modelRevision
+                else { return .orderedMessagesUnavailable }
+            } else if adapter.textCapability?.supportsOrderedMessages != true {
+                return .orderedMessagesUnavailable
+            }
         }
         return nil
     }

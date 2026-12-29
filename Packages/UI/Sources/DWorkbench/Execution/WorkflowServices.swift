@@ -321,7 +321,7 @@ import Foundation
         if let textSession { await textSession.cancel() }
         if let activeRun { await activeRun.cancel(); _ = await activeRun.outcome() }
     }
-    private func checkCancellation() throws { if cancelled || Task.isCancelled { throw CancellationError() } }
+    func checkCancellation() throws { if cancelled || Task.isCancelled { throw CancellationError() } }
 
 
     /// Freeze selected identities without resolving files or acquiring leases in unselected branches.
@@ -506,8 +506,13 @@ import Foundation
         let owner = session.artifactStore ?? store
         let root = owner.artifactDirectory.reservingOutput(for: context.stepID)
         var frames: [PreparedVideoFrame] = []
-        defer { for frame in frames { frame.removeIfOwned() } }
-        let request = try await route.request(context, binding: binding, host: self, directory: root, frames: &frames)
+        var photos: [PreparedVisualInput] = []
+        defer {
+            for frame in frames { frame.removeIfOwned() }
+            for photo in photos { photo.removeIfOwned() }
+        }
+        let request = try await route.request(context, binding: binding, host: self, directory: root,
+                                              frames: &frames, photos: &photos)
         guard case .declared(let call) = request.input else { throw InferenceFailure.invalidRequest("Missing invocation") }
         if route.task == .text {
             return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: call.prompt)
@@ -611,9 +616,11 @@ import Foundation
             reportProgress(.init("phase.preparing"))
         }
         if cancelled || Task.isCancelled { await run.cancel() }
-        let limit = binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
-            ? WorkflowTextResponseFile.maximumBytes : 1_048_576
-        let collector = WorkflowEventCollector(maximumBytes: limit)
+        let declaredChannels: Bool = if case .declared(let call) = request.input, call.task == .text {
+            (try? call.schema().output["reasoning"]) == .bool(true)
+        } else { false }
+        let collector = WorkflowEventCollector(separateChannels: declaredChannels ||
+            binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile)
         // The actor consumes each delta independently of MainActor scheduling.
         // Video transitions can be shorter than a text refresh. Forward these
         // sparse events in order and never replay them from a stale snapshot.
@@ -630,6 +637,8 @@ import Foundation
         var displayedThought = 0
         let showThought: Bool = if case .text(let input) = request.input {
             input.thinking?.enableThinking != false && binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
+        } else if case .declared(let call) = request.input, call.task == .text {
+            call.parameters["thinking"] == .flag(true) && declaredChannels
         } else { false }
         let collectionStarted = ContinuousClock.now
         let display = Task { @MainActor [weak self] in
@@ -868,14 +877,7 @@ import Foundation
             guard visual else { throw DIssue(code: "workflow.issue.imageInputUnsupported") }
             let references = try WorkflowPortDefinition("images", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets(value)
             for reference in references {
-                try checkCancellation()
-                let asset = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference).asset
-                let bytes = try await store.workflowData(reference)
-                // HEIC needs only the pinned bytes, never a second store snapshot.
-                let url = asset.mediaType == "image/heic" ? nil : try await store.assetURL(for: asset)
-                try checkCancellation()
-                let image = try await PreparedVisualInput.make(bytes, mediaType: asset.mediaType,
-                    metadata: asset.metadata, url: url, sourceSHA256: reference.sha256)
+                let image = try await preparedLanguageImage(reference)
                 prepared.append(image)
                 try checkCancellation()
             }
@@ -927,8 +929,7 @@ import Foundation
             throw DIssue(code: "workflow.issue.templatePreviewBusy")
         }
         try registry.validate(node)
-        guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
-              CompiledTextRegistration.operation(node.operationID) == nil,
+        guard WorkflowModelRoutes.supportsTemplatePreview(node.operationID),
               let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
             throw DIssue(code: "workflow.issue.templateModelRequired")
         }

@@ -366,6 +366,6 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
             }
         }
         guard hasMatchingSnapshot,
-              validationNode.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens else { throw DIssue(code: "chat.error.assistanceFrozenInputMismatch") }
+              validationNode.languageOutputLimit == record.maximumOutputTokens else { throw DIssue(code: "chat.error.assistanceFrozenInputMismatch") }
     }
 }
