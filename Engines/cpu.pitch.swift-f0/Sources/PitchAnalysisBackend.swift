@@ -86,7 +86,7 @@ public actor PitchEngine: ModelEngine {
     }
 
     private static func bound(_ job: EngineJob) throws -> InferenceRequest {
-        try InferenceRequest(id: job.id, model: job.model, input: .pitch(source(job.invocation)),
+        InferenceRequest(id: job.id, model: job.model, input: .declared(job.invocation),
                              memoryBudgetBytes: job.memoryBudgetBytes)
     }
 
@@ -415,9 +415,11 @@ struct PitchAdmission: Sendable {
                         configuration: PitchBackendConfiguration) throws -> Self {
         try Task.checkCancellation()
         try request.validate()
-        guard case .pitch(let pitch) = request.input else {
+        guard case .declared(let invocation) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
+        _ = try invocation.reservedTaskName(under: configuration.artifactDirectory, owner: request.id)
+        let pitch = try PitchEngine.source(invocation)
         guard request.model.revision == PitchAnalysisRequest.modelSHA256 else {
             throw InferenceFailure.invalidRequest(
                 "Pitch execution requires the fixed SwiftF0 model digest revision.")

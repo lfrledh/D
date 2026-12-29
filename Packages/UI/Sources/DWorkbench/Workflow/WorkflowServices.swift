@@ -1069,7 +1069,9 @@ import Foundation
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
         let input = try await pitchInput(reference, context: context)
-        return try await generateMedia(.pitch(input), mediaType: PitchAnalysisResult.mediaType, parents: [reference], binding: binding, context: context)
+        let analysis = try binding.analysisInput(input, directory: (session.artifactStore ?? store).artifactDirectory)
+        return try await generateMedia(analysis, mediaType: PitchAnalysisResult.mediaType,
+                                       parents: [reference], binding: binding, context: context)
     }
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
                                binding: WorkflowModelBinding, context: WorkflowExecutionContext,

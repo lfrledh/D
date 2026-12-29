@@ -632,7 +632,8 @@ extension ProjectStore {
             guard artifact.mediaType == "video/mp4" else { throw DIssue(code: "project.failure.videoBackendOutputFormatMismatch") }
             relative = try ProjectFiles.relativeVideoArtifact(artifact.url, root: rootURL, jobID: request.id)
             limit = WorkflowMediaFormat.descriptor("video/mp4")!.maximumBytes
-        case .pitch(let pitch):
+        case .pitch, .declared:
+            let pitch = try request.documentAnalysis(directory: artifactDirectory)
             guard artifact.mediaType == PitchAnalysisResult.mediaType,
                   artifact.url.standardizedFileURL == rootURL.appendingPathComponent("Tasks/\(request.id.uuidString)/pitch.json").standardizedFileURL else {
                 throw DIssue(code: "project.failure.pitchBackendOutputLocationMismatch")

@@ -138,10 +138,13 @@ public enum WorkflowModelRoutes {
               let spec = TextModelProfiles.byRevision[String(identity.dropFirst(5))] else { return [] }
         // This text-only consumer uses the already registered prompt capability.
         // The installation, provider operation and published recipe stay unchanged.
-        if spec.factory == .qwenVLM, spec.profile.operationID == qwen35 {
+        if supportsGenericPrompt(spec) {
             return spec.additionalOperations.union(["d.model.language"])
         }
         return spec.factory == .qwen2 ? legacyTextOperations(identity: identity) : spec.additionalOperations
+    }
+    private static func supportsGenericPrompt(_ spec: TextModelProfiles.ExpectedSpecification) -> Bool {
+        spec.factory == .qwenVLM && spec.profile.operationID == qwen35
     }
     private static let legacyTextIdentities = Set(((try? TextModelProfiles.registered()) ?? []).map { "text:" + $0.revision })
     public static func supports(_ entry: ModelCatalogEntry, operationID: String, identity: String) -> Bool {
@@ -189,7 +192,7 @@ public enum WorkflowModelRoutes {
         guard isLanguage(operation) else { return true }
         return TextModelProfiles.definitions.contains {
             $0.offered && ($0.profile.operationID == operation ||
-                (operation == "d.model.language" && $0.factory == .qwenVLM && $0.profile.operationID == qwen35))
+                (operation == "d.model.language" && supportsGenericPrompt($0)))
         }
     }
 
@@ -259,4 +262,8 @@ public enum WorkflowModelRoutes {
         }
     }()
 
+}
+
+public extension WorkflowModelRoutes {
+    static let fluxDev = LibraryWireTokens.fluxDev
 }

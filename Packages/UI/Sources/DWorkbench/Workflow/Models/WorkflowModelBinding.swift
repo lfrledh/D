@@ -233,3 +233,25 @@ extension CompiledTextRegistration {
         self.imageRecipe = imageRecipe; self.videoRecipe = videoRecipe; self.release = release
     }
 }
+
+extension WorkflowModelBinding {
+    /// Both standalone documents and workflow analysis freeze the exact
+    /// installed declaration. A folder bookmark is never an installation.
+    func analysisInput(_ source: PitchAnalysisRequest, directory: URL) throws -> InferenceInput {
+        guard let instance = reference.installationID else {
+            guard installationID == nil else { throw InferenceFailure.inputIntegrityChanged("Missing installation") }
+            return try LegacyAnalysisFolder.input(source)
+        }
+        let routes = DeclaredModel.supplied.filter {
+            $0.offered && $0.engine.id == backendID && $0.executionRevision == reference.revision &&
+            $0.tasks.contains { $0.task == .pitch } &&
+            identity == WorkflowModelKind.pitch.rawValue + ":" + $0.workflowRevision
+        }
+        guard installationID == nil || instance == installationID?.rawValue,
+              routes.count == 1, let spec = routes.first else {
+            throw InferenceFailure.inputIntegrityChanged("Changed analysis binding")
+        }
+        return try .declared(spec.invocation(for: .pitch, inputs: ["audio": [.analysis(source)]],
+                                             parameters: [:], outputDirectory: directory))
+    }
+}

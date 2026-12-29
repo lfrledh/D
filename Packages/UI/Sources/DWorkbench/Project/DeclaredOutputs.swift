@@ -40,6 +40,31 @@ extension EngineInvocation {
     }
 }
 
+extension InferenceRequest {
+    /// A document may only own its frozen analysis input. Reading an archived
+    /// job never opens the captured directory or grants a new execution lease.
+    func documentAnalysis(directory: URL? = nil) throws -> PitchAnalysisRequest {
+        guard let source = input.pitchSource else { throw ProjectStoreError.invalidTransition }
+        if case .declared(let call) = input {
+            guard model.installationID != nil, model.revision?.isEmpty == false,
+                  call.inputs == ["audio": [.analysis(source)]], call.parameters.isEmpty,
+                  call.seed == nil, call.method == nil else { throw ProjectStoreError.invalidTransition }
+            if let directory {
+                guard directory.absoluteURL == call.outputDirectory.absoluteURL,
+                      let candidate = DeclaredModel.supplied.first(where: { $0.id == call.modelID }),
+                      candidate.executionRevision == model.revision,
+                      try candidate.invocation(for: .pitch, inputs: call.inputs, parameters: [:],
+                                               outputDirectory: directory) == call else {
+                    throw ProjectStoreError.invalidTransition
+                }
+            }
+        } else if model.revision != PitchAnalysisRequest.modelSHA256 {
+            throw ProjectStoreError.invalidTransition
+        }
+        return source
+    }
+}
+
 extension InferenceInput {
     var pitchSource: PitchAnalysisRequest? {
         switch self {
