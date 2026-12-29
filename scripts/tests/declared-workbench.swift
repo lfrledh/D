@@ -374,6 +374,84 @@ private actor ProbeEngine: ModelEngine {
                   "quick: \(quick.error ?? "") \(run?.issue ?? "")")
         try await quick.flush()
         print("OK quick", route.task)
+        if route.task != .pitch {
+            guard let run, let ref = run.outputs["output"]?.asset,
+                  let record = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).record,
+                  let request = record.request else { throw Failure("collected recipe") }
+            let installed = QuickRecipeInstallation(identity: route.identity, selected: id.rawValue,
+                                                    executable: id.rawValue, revision: spec.executionRevision)
+            let controller = WorkflowController(services: service())
+            let mapping = Dictionary(uniqueKeysWithValues: record.parents.map { ($0, $0) })
+            func recipe(_ draft: QuickRunRecord) throws -> WorkflowGraph {
+                try controller.recipeGraph(draft, record: record, input: request.input,
+                    mapping: mapping, installation: installed, name: "Recipe")
+            }
+            let graph = try recipe(run)
+            let key = route.task == .speech ? "text" : "prompt"
+            let field = route.task == .text ? "task" : key
+            guard let rebuilt = graph.nodes.first(where: { $0.operationID == route.id }),
+                  rebuilt.recipeInstallation == installed, rebuilt.parameters[field] == .text(""),
+                  graph.nodes.first?.parameters["text"] == .text("test"),
+                  graph.connections.contains(where: { $0.targetNode == rebuilt.id && $0.targetPort == key }),
+                  graph.connections.contains(where: { $0.sourceNode == rebuilt.id && $0.sourcePort == "output" }),
+                  !graph.nodes.contains(where: { $0.operationID == "d.value.candidates" }) else { throw Failure("recipe wiring") }
+            try await quickService.checkPlannedModel(rebuilt, kind: route.kind, hasReference: false, original: request)
+            func changed(_ update: (inout QuickDraft) -> Void) throws -> QuickRunRecord {
+                var draft = run.draft
+                update(&draft)
+                let bytes = try JSONEncoder().encode(run)
+                guard var object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { throw Failure("fixture") }
+                object["draft"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft))
+                return try JSONDecoder().decode(QuickRunRecord.self, from: JSONSerialization.data(withJSONObject: object))
+            }
+            let badPrompt = try changed { $0.node.parameters[field] = .text("other prompt") }
+            do { _ = try recipe(badPrompt); throw Failure("changed prompt accepted") }
+            catch is QuickRecipeFailure {}
+            let alteredSeed = try changed { $0.node.parameters["seed"] = .text("99") }
+            do { _ = try recipe(alteredSeed); throw Failure("changed seed accepted") }
+            catch is QuickRecipeFailure {}
+            if run.draft.node.parameters["loadingStrategy"] != nil {
+                let alteredLoading = try changed { $0.node.parameters["loadingStrategy"] = .text("resident") }
+                do { _ = try recipe(alteredLoading); throw Failure("changed loading policy accepted") }
+                catch is QuickRecipeFailure {}
+            }
+            if route.task == .video {
+                let other = try changed { $0.inputs["lastFrame"] = $0.inputs["firstFrame"] }
+                do { _ = try recipe(other); throw Failure("other frame accepted") }
+                catch is QuickRecipeFailure {}
+            }
+            let replay = service()
+            try replay.beginPlan()
+            do {
+                var incoming = [String: WorkflowValue]()
+                for wire in graph.connections where wire.targetNode == rebuilt.id {
+                    guard let input = graph.nodes.first(where: { $0.id == wire.sourceNode }),
+                          case .outputs(let emitted) = try await replay.executeCall(.init(
+                              node: input, stepID: UUID(), inputs: [:], graphID: graph.id)),
+                          let value = emitted[wire.sourcePort] else { throw Failure("missing source") }
+                    incoming[wire.targetPort] = value
+                }
+                guard case .outputs(let values) = try await replay.executeCall(.init(
+                    node: rebuilt, stepID: UUID(), inputs: incoming, graphID: graph.id)),
+                      let result = values["output"]?.asset, result.kind == ref.kind,
+                      let actual = try await store.assetMetadataSnapshot(id: result.assetID, reference: result).record,
+                      case .declared(let call)? = actual.request?.input,
+                      case .declared(let saved) = request.input,
+                      call.seed == saved.seed, call.parameters == saved.parameters,
+                      call.inputs[key] == saved.inputs[key], actual.request?.loadingSelection == request.loadingSelection else {
+                    throw Failure("cannot execute restored recipe")
+                }
+                if route.task == .video {
+                    for port in ["firstFrame", "lastFrame"] {
+                        try check(actual.metadata[port + ".normalizedSHA256"] == record.metadata[port + ".normalizedSHA256"],
+                                  "different frame after replay")
+                    }
+                }
+                await replay.finish()
+            } catch { await replay.finish(); throw error }
+            print("OK recipe", route.task)
+        }
+
         if route.ordered {
             let chat = ChatController(store: store, makeServices: service)
             await chat.load()
@@ -398,7 +476,7 @@ private actor ProbeEngine: ModelEngine {
             try check(!service.hasPendingPublication(stepID: step), "invalid output offered for retry")
             await service.finish()
         }
-        var completed = route.ordered || route.task == .image ? 3 : 2
+        var completed = (route.ordered || route.task == .image ? 3 : 2) + (route.task == .pitch ? 0 : 1)
         if route.task == .text {
             await engine.truncate()
             for retry in [false, true] {
