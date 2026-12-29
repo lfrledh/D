@@ -52,8 +52,11 @@ actor InstalledScoreEngine: ModelEngine {
         let vocoder = ModelReference(directory: reference.directory.appendingPathComponent("vocoder", isDirectory: true),
                                      revision: SingingBackendConfiguration.vocoderRevision)
         let lexicon = try MandarinLexicon(bank: bank, configuration: config, profileID: profile)
-        let score = try lexicon.freeze(grid, id: id, bank: bank, vocoder: vocoder, budget: budget)
-        return (config, score)
+        do {
+            return (config, try lexicon.freeze(grid, id: id, bank: bank, vocoder: vocoder, budget: budget))
+        } catch ScoreIssue.reading(let index) {
+            throw InferenceFailure.invalidRequest("Unknown pronunciation at row \(index + 1)", presentationCode: "melody.reading")
+        }
     }
 
     func inspect(_ model: ModelReference, residency: EngineResidency,
