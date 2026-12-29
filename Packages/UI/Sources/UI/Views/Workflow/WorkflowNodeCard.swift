@@ -347,9 +347,9 @@ struct WorkflowNodeCard: View {
                     WorkflowNodeActivityView(state: controller.services.activity, nodeID: node.id, graphID: graph.id, scale: scale, showsElapsed: !isContainer)
                     if CreativeProgramGroup.group(for: node.operationID) != nil,
                        let request = CreativeSystemComponent.request(for: node, controller: controller) {
-                        CreativeSystemButton(request: request) {
+                        CreativeSystemButton(request: request, nodeID: node.id) {
                             !readOnly && scope.isCurrent(in: controller) && controller.canEditCanvas
-                        }.id(request).workflowNodeControl(node.id)
+                        }.id(request)
                     }
                     WorkflowModelPreparationView(identity: modelIdentity, scale: scale,
                         fallbackReady: controller.modelSelection(for: node)?.blocker == nil && modelReadiness[modelIdentity] == .available,

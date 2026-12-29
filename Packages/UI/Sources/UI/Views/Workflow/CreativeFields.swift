@@ -143,6 +143,7 @@ struct CreativeFieldEditor: View {
 
 struct CreativeSystemButton: View {
     let request: CreativeSystemComponent
+    let nodeID: UUID
     let eligible: () -> Bool
     @Environment(\.dLanguageStore) private var language
     @State private var status = CreativeSystemComponent.Status.unavailable
@@ -167,6 +168,7 @@ struct CreativeSystemButton: View {
                     }
                 }
                 .disabled(!eligible())
+                .workflowNodeControl(nodeID)
             }
             if failed, status != .ready {
                 Text(workflowText(language, "creative.component.failed")).foregroundStyle(.red)
