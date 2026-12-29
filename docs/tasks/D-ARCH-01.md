@@ -379,3 +379,14 @@ s4-node1 中节点目录 8 项、安装选择 2 项、界面等四套 49 项测�
 | 随包环境 | 保留 S6 验证的三个版本。 |
 
 公共并集 509，未达零。`logs/model-refs-509` 保留逐行计数。明确误报包括 ChatWebPage 第 236 行的 HTML 三级标题和 ChatMarkdownView 第 74 行的三级标题字体。没有改排除表。20 项请求和旧项目重跑不以此次构建代替。按当前交接先修候选，后续回查。
+
+### 12 月 29 日 · 媒体、声明和测试文件
+
+源为 3b7af5f49bab29ade8beaf4d6f550c2cb2cef9b3，已合到扩展线 10f8eaf6。以下路径相对 D-REL-01/run-20261229-arch-tail。
+
+* edb87317、3795b876。Swift 共用 RIFF 读取、有效数据区定位、浮点峰值和 WAV/PNG 写入，保留协议各自的格式、有限值、峰值、边界和非静音校验。Python 侧由同一 d_audio_contract 提供字节编码，原有采样率、通道、取整和量化由调用方显式传入。相同输入逐字节复核见 logs/media-compare2.log（25 组）和 tests/wave2-{before,after}.txt（20 组）。这不是对生成品质的判断。
+* 在构建时逐引擎核对共享脚本，防止只有一份更新。三个重新准备的引擎仅更新脚本和清单。各自待剔除测试文件 236、236、1623 个，六个引擎总剔除集合前后相同。见 tests/prepared-wave/{delta,release-compare}.json、logs/prepare-wave.log。准备器不执行推理。最初临时目录未配置且伪归档缺合同，补齐后 logs/pyaudio4.log 155 项通过，logs/mediamlx.log 28 项通过。
+* b84809ad。声明请求支持输入节点的文字常量，保留重复来源拒绝、后台任务优先级、按安装选择音高后端。正文未完成在首次发布和只重试保存两处都不能作为完整回答。logs/decl-probe1.log 用错空样本目录，视频与音高失败。指向全套入口产生的同一对合成文件后，logs/decl-probe2.log 六种声明、重开和缺索引读取通过。测试使用隔离假引擎。
+* 3b7af5f4。按职责拆九份大测试。首次编译发现测试夹具访问范围不符，再次编译发现七项语言试验归入了另一个套件。放回原套件后复核拆分前后的 697 个测试体与所属套件，见 tests/method-check.json。logs/media-build3.log 定向 49 项通过。大文件 24 → 15。共同层指名模型仍有 502 行，重复候选 18 + 11 对，仅测试调用 64 项，未达到架构清零条件。
+
+3b7af5f4 · scripts/test-workbench.sh 普通入口退出 0。汇总 2,892 项，通过 2,850，失败 0，跳过 42。前置 Python 测试 69 项另计。见 logs/whole2.log 与 tests/whole2-logs。未把跳过的前台场景计入通过，也未把普通应用实证转记为此提交。
