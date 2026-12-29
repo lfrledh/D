@@ -9,6 +9,79 @@ import UniformTypeIdentifiers
 @testable import DWorkbench
 
 extension ChatTests {
+    @Test func exactReplayRejectsReplacementAndRetryOfRejectedReplay() async throws {
+        let (store, engine, writer) = try await fixture()
+        let id = try writer.newSession()
+        try configure(writer, session: id)
+        try await writer.sendAfterDraft("original", sessionID: id)
+        try writer.updateDraft("keep me", sessionID: id)
+        try await writer.prepareForTermination()
+        let request = try #require(await engine.requests.first)
+        let a = ModelID(), b = ModelID()
+        func ref(_ id: ModelID) -> ModelReference {
+            .init(directory: request.model.directory, revision: request.model.revision, installationID: id.rawValue)
+        }
+        var state = try await store.chatState()
+        var receipt = InferenceExecutionRecord(
+            request: .init(id: request.id, model: ref(a), input: request.input),
+            backend: .init(id: "fixture.text", version: "1", capabilities: [.textGeneration]), budget: 128)
+        receipt.executionStarted = true
+        receipt.state = .completed
+        state.sessions[0].attempts[0].executionRecords = [receipt]
+        try await store.saveChatState(state, expectedRevision: state.revision)
+        let original = state.sessions[0].attempts[0]
+        let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: {
+            .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
+        }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
+        var selected = b
+        var releases = 0
+        let chat = ChatController(store: store) {
+            WorkflowServices(store: store, session: runtime) { _, identity in
+                .init(identity: identity, reference: ref(selected), backendID: "fixture.text",
+                      installationID: selected, operationID: original.node.operationID,
+                      textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
+                                            profile: TextExecutionCapability.qwen35VLMProfile),
+                      release: { releases += 1 })
+            }
+        }
+        await chat.load()
+        var target = original.id
+        for count in 1...2 {
+            try await chat.reproduce(target, sessionID: id)
+            await chat.waitForCompletion()
+            let result = try #require(chat.selectedSession?.attempts.last)
+            #expect(result.replayedAttemptID == target)
+            #expect(result.status == .failed)
+            #expect(result.issueCode == "workflow.issue.modelIdentityMismatch")
+            #expect(await engine.requests.count == 1)
+            #expect(releases == count)
+            #expect(chat.selectedSession?.attempts.first == original)
+            #expect(chat.selectedSession?.draft == "keep me")
+            target = result.id
+        }
+        let failed = try #require(chat.selectedSession?.attempts.last)
+        let fork = try chat.forkSession(id, leafID: failed.assistantMessageID)
+        do {
+            try await chat.reproduce(failed.id, sessionID: fork)
+            Issue.record("Replayed without the source receipt")
+        } catch let error as DIssue {
+            #expect(error.code == "workflow.issue.modelIdentityMismatch")
+        }
+        #expect(await engine.requests.count == 1)
+        try chat.selectSession(id)
+        selected = a
+        try await chat.reproduce(target, sessionID: id)
+        await chat.waitForCompletion()
+        #expect(chat.selectedSession?.attempts.last?.status == .completed)
+        #expect(await engine.requests.last?.model.installationID == a.rawValue)
+        selected = b
+        try await chat.sendAfterDraft("new question", sessionID: id)
+        #expect(await engine.requests.count == 3)
+        #expect(await engine.requests.last?.model.installationID == b.rawValue)
+        try await chat.prepareForTermination()
+        try await store.close()
+    }
+
     @Test func replayMissingAttemptDoesNotClaimMissingParametersOrSubmit() async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(); try configure(chat, session: id)
