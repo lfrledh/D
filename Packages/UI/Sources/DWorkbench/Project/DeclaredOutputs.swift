@@ -40,7 +40,39 @@ extension EngineInvocation {
     }
 }
 
+extension ModelUsageLease {
+    func installedImage(_ image: ImageRequest, capability: ImageExecutionCapability,
+                        spec: EngineDeclaration?, directory: URL) throws -> InferenceInput {
+        guard let spec, spec.offered, spec.executionRevision == reference.revision,
+              modelID.rawValue == reference.installationID else {
+            throw InferenceFailure.inputIntegrityChanged("Image installation changed")
+        }
+        let resolved = try capability.resolvedCapability(for: image)
+        return try .declared(spec.imageInvocation(image, resolved: resolved.profile, directory: directory))
+    }
+}
+
 extension InferenceRequest {
+    /// Reading a frozen document must not reopen the old installation.
+    /// Enqueue additionally pins the supplied engine, recipe and artifact owner.
+    func documentInput(directory: URL? = nil) throws -> InferenceInput {
+        guard case .declared(let call) = input, call.task == .image else { return input }
+        guard model.installationID != nil, model.revision?.isEmpty == false else {
+            throw ProjectStoreError.invalidTransition
+        }
+        let projection = try call.imageArguments(residency: call.residency, document: true)
+        if let directory {
+            guard directory.absoluteURL == call.outputDirectory.absoluteURL,
+                  let spec = DeclaredModel.supplied.first(where: { $0.id == call.modelID && $0.offered }),
+                  spec.executionRevision == model.revision,
+                  let profile = projection.executionProfile,
+                  try spec.imageInvocation(projection, resolved: profile, directory: directory) == call else {
+                throw ProjectStoreError.invalidTransition
+            }
+        }
+        return .image(projection)
+    }
+
     /// A document may only own its frozen analysis input. Reading an archived
     /// job never opens the captured directory or grants a new execution lease.
     func documentAnalysis(directory: URL? = nil) throws -> PitchAnalysisRequest {

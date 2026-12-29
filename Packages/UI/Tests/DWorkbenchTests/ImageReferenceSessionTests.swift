@@ -178,3 +178,49 @@ struct ImageReferenceSessionTests {
         #expect(await session.cancelAndCloseProject())
     }
 }
+
+@Test func declaredDocumentImageRequiresMatchingAuthorityAndRestoresRecipe() async throws {
+    try await withFixture { fixture in
+        let store = try await ProjectStore.create(at: fixture.project, name: "Image contract")
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+        let reference = ModelReference(directory: fixture.directory, revision: spec.executionRevision, installationID: UUID())
+        let profile = ImageExecutionCapability.verified512.profile
+        let image = ImageRequest(prompt: "A red teapot", width: 512, height: 512, steps: 4,
+                                 guidanceScale: 1, seed: .max, executionProfile: profile, loadingStrategy: .staged)
+        let directory = store.artifactDirectory
+        let call = try spec.imageInvocation(image, resolved: profile, directory: directory)
+        let lease = ModelUsageLease(id: UUID(), modelID: ModelID(), reference: reference)
+        #expect(throws: InferenceFailure.self) {
+            try lease.installedImage(image, capability: .verified512, spec: spec, directory: directory)
+        }
+        let request = try InferenceRequest.freeze(model: reference, input: .declared(call), loadingSelection: .automatic)
+        #expect(try request.documentInput() == .image(image))
+        #expect(throws: ProjectStoreError.self) { try request.documentInput(directory: fixture.directory) }
+        for model in [ModelReference(directory: fixture.directory, revision: spec.executionRevision),
+                      ModelReference(directory: fixture.directory, revision: "wrong", installationID: reference.installationID)] {
+            let wrong = InferenceRequest(model: model, input: .declared(call))
+            await #expect(throws: (any Error).self) { try await store.enqueue(request: wrong) }
+        }
+        #expect(await store.snapshot().jobs.isEmpty)
+        _ = try await store.enqueue(request: request)
+        let png = try fixture.publishPNG(jobID: request.id, size: 512)
+        let saved = try await store.complete(id: request.id, result: .init(artifacts: [.init(url: png, mediaType: "image/png")]))
+        try await store.close()
+        let cold = try await ProjectStore.open(at: fixture.project)
+        let restored = await cold.snapshot()
+        #expect(restored.assets == saved.assets && restored.assets.count == 1)
+        #expect(restored.jobs.first?.request == request)
+        #expect(try restored.jobs.first?.request.documentInput() == .image(image))
+        let savedID = try #require(restored.assets.first?.id)
+        let data = try await cold.prepareRecipePNG(assetID: savedID, disclosure: .privateArchive)
+        let export = fixture.directory.appendingPathComponent("export.png")
+        try ProjectStore.publishRecipePNG(data, to: export)
+        let (_, inspection) = try ProjectStore.readRecipePNG(at: export)
+        let recipe = try #require(inspection.recipe)
+        #expect(recipe.prompt == .value(image.prompt))
+        #expect(recipe.seed == .value(String(image.seed)))
+        #expect(recipe.modelRevision == .value(spec.executionRevision))
+        #expect(recipe.runID == request.id && recipe.assetID == savedID)
+        try await cold.close()
+    }
+}

@@ -926,13 +926,21 @@ extension QuickGenerationTests {
         #expect(try Data(contentsOf: workflow) == bytes)
     }
 
-    @Test func sharedRuntimeResultCopyRejectsWrongOwnerAndChangedFiles() async throws {
+    @Test(arguments: [false, true]) func sharedRuntimeResultCopyRejectsWrongOwnerAndChangedFiles(declared: Bool) async throws {
         try await withFixture { fixture in
             let owner = try await ProjectStore.create(at: fixture.project, name: "runtime owner")
             let destination = try await ProjectStore.create(at: fixture.directory.appendingPathComponent("destination.dproject"), name: "project")
-            let request = fixture.request()
-            _ = try await destination.enqueue(request: request)
-            let output = try fixture.publishPNG(jobID: request.id)
+            let request: InferenceRequest
+            if declared {
+                let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+                let image = ImageRequest(prompt: "Test", width: 512, height: 512, steps: 4, guidanceScale: 1, seed: .max)
+                let call = try spec.imageInvocation(image, resolved: ImageExecutionCapability.verified512.profile,
+                                                    directory: owner.artifactDirectory)
+                request = try .freeze(model: .init(directory: fixture.directory, revision: spec.executionRevision, installationID: UUID()),
+                                      input: .declared(call))
+            } else { request = fixture.request() }
+            _ = try await destination.enqueue(request: request, artifactOwner: owner)
+            let output = try fixture.publishPNG(jobID: request.id, size: declared ? 512 : 8)
             let bytes = try Data(contentsOf: output)
             let result = InferenceResult(artifacts: [.init(url: output, mediaType: "image/png")])
             let copied = try await destination.copyRuntimeResult(result, request: request, from: owner)

@@ -799,7 +799,7 @@ extension ProjectSession {
     public func forkCompatibilityIssue(for assetID: UUID) -> DIssue? {
         guard let asset = manifest?.assets.first(where: { $0.id == assetID }),
               let job = manifest?.jobs.first(where: { $0.id == asset.jobID }),
-              case .image(let image) = job.request.input else {
+              case .image(let image)? = try? job.request.documentInput() else {
             return DIssue(code: "workbench.native.fork.missing")
         }
         guard (try? imageCapability.validate(image)) != nil,

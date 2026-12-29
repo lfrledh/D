@@ -35,7 +35,7 @@ extension ProjectStore {
         guard !manifest.jobs[index].state.isTerminal else { throw ProjectStoreError.invalidTransition }
         try checkLocation()
         var candidate = manifest
-        switch candidate.jobs[index].request.input {
+        switch try candidate.jobs[index].request.documentInput() {
         case .video: throw ProjectStoreError.invalidTransition
         case .pitch, .declared:
             let request = try candidate.jobs[index].request.documentAnalysis()
@@ -375,7 +375,7 @@ extension ProjectStore {
         guard let asset = manifest.assets.first(where: { $0.id == assetID }),
               let job = manifest.jobs.first(where: { $0.id == asset.jobID }),
               job.state == .completed, job.artifactIDs.contains(asset.id),
-              case .image(let input) = job.request.input else { throw ProjectStoreError.missingAsset }
+              case .image(let input) = try job.request.documentInput() else { throw ProjectStoreError.missingAsset }
         let png = try readAssetData(asset, limit: 32 * 1024 * 1024)
         _ = try Self.validateRecipePNG(png)
         func field(_ value: String?) -> RecipeField<String> {

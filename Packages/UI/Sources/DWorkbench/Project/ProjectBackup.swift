@@ -445,7 +445,7 @@ public enum ProjectBackup {
                           let job = original.jobs.first(where: { $0.id == id }) else { continue }
                     var parts = [name]
                     let file: String
-                    switch job.request.input {
+                    switch try job.request.documentInput() {
                     case .audio: parts.append("job"); file = "output.wav"
                     case .video: guard job.artifactIDs.isEmpty else { continue }; file = "output.mp4"
                     case .image: file = "image.png"

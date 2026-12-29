@@ -896,7 +896,7 @@ extension ProjectStore {
     private func unregisteredRuntimeResults(for request: InferenceRequest) throws -> [InferenceResult] {
         try checkLocation()
         let suffix: String, type: String
-        switch request.input {
+        switch try request.documentInput() {
         case .image: suffix = "image.png"; type = "image/png"
         case .audio: suffix = "job/output.wav"; type = "audio/wav"
         case .video: suffix = "output.mp4"; type = "video/mp4"
@@ -922,7 +922,7 @@ extension ProjectStore {
         var payloads: [RuntimePayload] = []
         for artifact in result.artifacts {
             let data: Data
-            if case .image = request.input { data = try readWorkflowBackendImage(artifact, runID: request.id) }
+            if case .image = try request.documentInput() { data = try readWorkflowBackendImage(artifact, runID: request.id) }
             else { data = try readWorkflowBackendMedia(artifact, request: request) }
             // The read above checked exact type-specific layout, run owner and no-follow access.
             let relative = String(artifact.url.path.dropFirst(rootURL.path.count + 1))
