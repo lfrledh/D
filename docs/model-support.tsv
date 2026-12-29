@@ -402,3 +402,61 @@ z-image-turbo	BF16 / F32	image.generate	option.height	Models/z-image-turbo/model
 z-image-turbo	BF16 / F32	image.generate	option.steps	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
 z-image-turbo	BF16 / F32	image.generate	option.guidance	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
 z-image-turbo	BF16 / F32	image.generate	option.seed	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	execute	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	input.images	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	input.messages	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	input.prompt	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	memory.full	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.maximumPromptTokens	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.maximumOutput	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.temperature	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.topP	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.topK	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.thinking	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+gemma4-12b-it-q4	4-bit	text.generate	option.seed	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	execute	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	input.prompt	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	input.sourceAudio	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	memory.full	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	option.role	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	role.bass	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	role.drums	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	role.other	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+magenta-realtime-3	MLX export	music.generate	option.seed	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
+z-image-turbo	BF16 / F32	image.generate	memory.low	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	execute	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	input.text	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	memory.full	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	option.speaker	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.ananya	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.arjun	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.chaitanya	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.cillian	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.gaspard	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.ginevra	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.haoran	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.imogen	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.jett	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.leonor	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.liesel	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.lorenzo	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.meilin	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.minjun	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.morgana	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.rodrigo	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.rupert	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.sakura	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.savannah	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.seoyeon	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.sravya	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.thaddeus	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.thiago	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.willow	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.wolfgang	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.wyatt	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	speaker.ximena	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	option.language	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.en	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.zh	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.ja	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	option.seed	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
