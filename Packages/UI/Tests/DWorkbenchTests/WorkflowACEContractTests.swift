@@ -91,6 +91,14 @@ struct WorkflowACEContractTests {
             input: .audio(.init(operation: .generate, prompt: "piano", durationSeconds: 0.1, seed: 42, ace: .init())),
             memoryBudgetBytes: 12_884_901_888, loadingSelection: .automatic)
         let session = host.borrowed(artifactStore: store)
+        let track = AudioSourceReference(url: root.appendingPathComponent("track.wav"),
+            sha256: String(repeating: "b", count: 64), frameCount: 480_000, sampleRate: 48_000, channels: 2)
+        let variation = try InferenceRequest.freeze(id: UUID(), model: source,
+            input: .audio(.init(operation: .variation, prompt: "piano", durationSeconds: 10, seed: 42,
+                ace: .init(editOptions: .cover(audioCoverStrength: 0.5, noiseStrength: 0.5)), source: track)))
+        #expect(throws: InferenceFailure.self) {
+            try binding.installedMedia(variation, in: session, operation: op, root: directory)
+        }
         let frozen = try binding.installedMedia(typed, in: session, operation: op, root: directory)
         guard case .declared(let made) = frozen.input else { Issue.record("Missing declaration"); return }
         #expect(made.seed == 42 && frozen.model == source && frozen.id == typed.id)

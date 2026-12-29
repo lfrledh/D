@@ -164,3 +164,10 @@ Small Music、Small SFX、Medium 的生成、变体、重绘都由各自声明�
 
 - `whole7` 在 2c6a85b0 的 `completeComposerGrowsFromShortDraftWithoutReplacingInput` 内，AppKit 从插入文本到 `NSUndoManager._prepareEventGrouping` 抛内部异常，测试主线程随后空等。核对路径、父进程和仍未结束的同项后结束专属测试宿主（143）。证据 `tests/whole7-logs/workbench-ui-tests.log`、`tests/whole7-host8772.exception` 和同名采样。先前 whole5 同例通过，此次无法算通过。
 - 测试不再手动结束系统分组，仅对专属模拟输入关闭自动分组并逐次配对，结束后恢复。两档宽度的编辑器、长短稿、撤销和重做断言全部保留。`s20-undo-host1` 同前置场景与本例通过，未动普通输入法、编辑器或 I012。
+
+- 98215d16 全套复验 `logs/whole8.log` 2,909 项，2,866 通过，0 失败，43 跳过。包括原撤销分组用例。跳过的可见宿主和设备用例不算普通包实测。
+
+### S21 安装后媒体投影
+
+- 原来从投影自己的字段重新构造声明做比较，适配器改种子、换提示或丢掉首帧时，两份都错但相等。四个外部视频配置分别注入三类错误，`logs/s21-before.log` 一项测试出现 12 个预期失败。
+- 在分配任务输出前对照原请求，检查音视频种子、提示词 UTF-8、视频首尾帧和音频源。保留已准备副本与来源的不同安装身份。`s21-after1` 29 个组件用例通过，`s21-after2` 补验证保留首帧、漏传音源的正反例，两项通过。未把夹具计作模型生成。

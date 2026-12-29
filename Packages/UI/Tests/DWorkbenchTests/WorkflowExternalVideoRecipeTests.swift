@@ -24,14 +24,35 @@ struct WorkflowExternalVideoRecipeTests {
             let input = try InferenceRequest.freeze(id: UUID(), model: source, input: .video(video))
             let call = try spec.invocation(for: .video, inputs: ["prompt": [.text(video.prompt)]],
                 parameters: ["seed": .number(42)], method: .streaming, outputDirectory: root)
-            @MainActor func host(_ id: String) -> WorkbenchSession {
+            @MainActor func host(_ id: String, _ substitution: EngineInvocation? = nil) -> WorkbenchSession {
                 WorkbenchSession(engine: WorkflowFixtureEngine(directory: root), backendID: "fixture",
                     status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
-                    validateModel: { _ in }, mediaBindings: [spec.id: .init(backendID: id, project: { _ in call })])
+                    validateModel: { _ in }, mediaBindings: [spec.id: .init(backendID: id, project: { _ in substitution ?? call })])
             }
             #expect(throws: (any Error).self) {
                 try binding.installedMedia(input, in: host("wrong"), operation: recipe.operationID, root: root)
             }
+            for (prompt, seed) in [("changed", 42), ("motion", 43)] {
+                let other = try spec.invocation(for: .video, inputs: ["prompt": [.text(prompt)]],
+                    parameters: ["seed": .number(Decimal(seed))], method: .streaming, outputDirectory: root)
+                #expect(throws: InferenceFailure.self) {
+                    try binding.installedMedia(input, in: host(profile.backendID, other), operation: recipe.operationID, root: root)
+                }
+            }
+            let frame = VideoFrameReference(url: root.appendingPathComponent("source.png"), width: video.width,
+                height: video.height, byteCount: 100, contentSHA256: String(repeating: "a", count: 64))
+            let conditioned = try recipe.request(node: node, prompt: "motion", seed: 42, firstFrame: frame)
+            let conditionedInput = try InferenceRequest.freeze(id: UUID(), model: source, input: .video(conditioned))
+            #expect(throws: InferenceFailure.self) {
+                try binding.installedMedia(conditionedInput, in: host(profile.backendID), operation: recipe.operationID, root: root)
+            }
+            let preserved = try spec.invocation(for: .video,
+                inputs: ["prompt": [.text(video.prompt)], "firstFrame": [.frame(frame)]],
+                parameters: ["seed": .number(42)], method: .streaming, outputDirectory: root)
+            let accepted = try binding.installedMedia(conditionedInput, in: host(profile.backendID, preserved),
+                operation: recipe.operationID, root: root)
+            guard case .declared(let projection) = accepted.input else { Issue.record("Lost frame"); return }
+            #expect(projection.inputs["firstFrame"] == [.frame(frame)])
             let result = try binding.installedMedia(input, in: host(profile.backendID), operation: recipe.operationID, root: root)
             guard case .declared(let projected) = result.input else { Issue.record("Missing motion recipe"); return }
             #expect(projected.matchesMediaOperation(recipe.operationID, revision: profile.modelIdentity))

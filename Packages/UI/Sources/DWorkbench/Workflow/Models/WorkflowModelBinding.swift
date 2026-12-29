@@ -281,7 +281,8 @@ extension WorkflowModelBinding {
               spec.executionRevision == reference.revision,
               let adapter = session.mediaBindings[spec.id], adapter.backendID == backendID else { throw rejected }
         let projected = try adapter.project(request)
-        guard projected.modelID == spec.id, projected.task.capability == request.input.capability,
+        guard Self.preservesMediaInputs(request.input, in: projected),
+              projected.modelID == spec.id, projected.task.capability == request.input.capability,
               projected.method == request.explicitLowMemoryMethod, projected.outputDirectory.standardizedFileURL.path == root.standardizedFileURL.path
         else { throw rejected }
         var fields = projected.parameters
@@ -291,6 +292,23 @@ extension WorkflowModelBinding {
         guard call.inputs == projected.inputs, call.parameters == projected.parameters, call.seed == projected.seed else { throw rejected }
         return try InferenceRequest.freeze(id: request.id, model: reference, input: .declared(call),
             memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
+    }
+
+    // Checking a declaration against its own reconstruction alone cannot detect
+    // a binding that silently rewrote the input before the declaration was made.
+    private static func preservesMediaInputs(_ source: InferenceInput, in call: EngineInvocation) -> Bool {
+        guard let prompts = call.inputs["prompt"], prompts.count == 1, case .text(let prompt) = prompts[0]
+        else { return false }
+        switch source {
+        case .video(let video):
+            return call.seed == video.seed && prompt.utf8.elementsEqual(video.prompt.utf8)
+                && call.inputs["firstFrame"] == video.firstFrame.map { [.frame($0)] }
+                && call.inputs["lastFrame"] == video.lastFrame.map { [.frame($0)] }
+        case .audio(let audio):
+            return call.seed == audio.seed && prompt.utf8.elementsEqual(audio.prompt.utf8)
+                && call.inputs["sourceAudio"] == audio.source.map { [.audioSource($0)] }
+        default: return false
+        }
     }
 
     func noteCall(_ input: AudioRequest, under root: URL, owner: UUID) throws -> EngineInvocation? {
