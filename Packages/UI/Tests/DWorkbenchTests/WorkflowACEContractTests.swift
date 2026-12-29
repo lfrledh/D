@@ -5,6 +5,40 @@ import Testing
 
 @Suite("ACE shared recipe and Store boundary")
 struct WorkflowACEContractTests {
+    @Test func legacyOutputsAreIndependentOfInstalledEngines() throws {
+        // Historical inputs stay in this fixture even if a live row is withdrawn.
+        let cases: [(String, EngineTask, String)] = [
+            ("ace-step-1.5-xl-sft-f32-no-lm", .music, "d06de46b4622f781cf07f4a013a67d591ca52819"),
+            ("local-ltx-2.3-dev-bf16-full-v1", .video, "ltx-2.3-dev-bf16-full-v1@cfc837526e56abf8657823a0ae192eec3a40177d"),
+            ("local-ltx-2.3-dev-q8-gemma3-q4-test-v1", .video, "ltx-2.3-dev-q8-gemma3-q4-test-v1@6671a7572a530862d1d60ce393b5d93491e3f76b"),
+            ("ltx-2.5-bf16", .video, "ltx-2.5-dev-bf16-full-v1@e378b7e1b50fcb1795fce74219b40bb0b1ede1e2"),
+            ("minimax-h3-fl2va-bf16", .video, "minimax-h3-fl2va-bf16-full-v1@42ed227ee7df40d41602854ae760620d6eb651fe"),
+            ("mrt2-small-export-v1", .music, "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc"),
+            ("qixuan-2.7.0-bigvgan", .music, "fe8ee7c95883d327a2b7facbbe832a7a53e1344918dc791ca83fc23b08034110"),
+            ("qwen3-tts-12hz-0.6b-customvoice", .speech, "85e237c12c027371202489a0ec509ded67b5e4b5"),
+            ("stable-audio-medium", .music, "da6edc54ddba10bfd79a077102ded687f80e882b"),
+            ("stable-audio-small-music", .music, "da6edc54ddba10bfd79a077102ded687f80e882b"),
+            ("stable-audio-small-sfx", .music, "da6edc54ddba10bfd79a077102ded687f80e882b"),
+            ("wan21-t2v-1.3b-bf16", .video, "37ec512624d61f7aa208f7ea8140a131f93afc9a"),
+        ]
+        for (id, task, revision) in cases {
+            let frozen = try #require(LegacyMediaContract.output(modelID: id, revision: revision, task: task))
+            #expect(frozen.modelID == id && frozen.task == task)
+            if case .video = task {
+                #expect(LegacyMediaContract.video(revision: revision) == frozen)
+            }
+            if let spec = DeclaredModel.supplied.first(where: { $0.id == id && $0.executionRevision == revision }),
+               let row = spec.tasks.first(where: { $0.task == task }) {
+                if case .int(let clock)? = spec.engine.config["frameRate"] {
+                    #expect(frozen.frameRate == clock)
+                } else { #expect(frozen.frameRate == nil) }
+                #expect(frozen.output == row.output)
+                #expect(frozen.requiresFrames == row.parameters.contains { $0.id == "durationFrames" })
+            }
+        }
+        #expect(LegacyMediaContract.video(revision: "unknown") == nil)
+    }
+
     @Test func lyricsReferencesAndEditClocksRemainDistinct() throws {
         var node = WorkflowACEOperation.operation.definition.makeNode()
         let style = AudioSourceReference(url: URL(fileURLWithPath: "/fixture/style.wav"),
@@ -117,6 +151,22 @@ struct WorkflowACEContractTests {
         let reopened = try await ProjectStore.open(at: url)
         #expect(try await reopened.workflowData(saved.record.reference) == bytes)
         #expect(try await reopened.workflowState().archive?.assets.first?.request == frozen)
+        var legacy = saved.record
+        let receipt = try #require(legacy.mediaOutput)
+        legacy.mediaOutput = nil
+        #expect(try legacy.recordedOutput == receipt)
+        let altered = WorkflowMediaOutput(modelID: receipt.modelID, task: receipt.task, output: [:],
+                                          frameRate: receipt.frameRate, requiresFrames: receipt.requiresFrames)
+        #expect(try !legacy.matchesPublishedMedia(frozen, output: altered))
+        legacy.mediaOutput = altered
+        #expect(throws: (any Error).self) { try legacy.recordedOutput }
+        await #expect(throws: (any Error).self) {
+            try await reopened.publishWorkflowAsset(data: bytes, mediaType: "audio/wav", name: "bad",
+                operationID: op, request: frozen.replacingInput(.declared(missing)), details: details,
+                assetID: saved.record.reference.assetID)
+        }
+        #expect(LegacyMediaContract.output(modelID: spec.id, revision: "unknown", task: .music) == nil)
+        #expect(LegacyMediaContract.output(modelID: spec.id, revision: spec.executionRevision, task: .speech) == nil)
         try await reopened.close()
     }
 

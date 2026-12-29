@@ -103,8 +103,21 @@ extension DeclaredModel {
         }
     }
 
+    private func frameDimensions(_ node: WorkflowNode) throws -> (width: Int, height: Int) {
+        let fields = try parameters(node)
+        func dimension(_ name: String) throws -> Int {
+            let value = fields[name] ?? schema.parameters.first(where: { $0.id == name })?.default
+            guard case .number(let number)? = value, let n = Int(number.description), n > 0 else {
+                throw InferenceFailure.invalidRequest("Missing frame dimension: " + name)
+            }
+            return n
+        }
+        return try (dimension("width"), dimension("height"))
+    }
+
     @MainActor func request(_ context: WorkflowExecutionContext, binding: WorkflowModelBinding,
-                 host: WorkflowServices, directory: URL) async throws -> InferenceRequest {
+                 host: WorkflowServices, directory: URL,
+                 frames: inout [WorkflowServices.PreparedVideoFrame]) async throws -> InferenceRequest {
         let store = host.store
         try check(binding)
         let node = context.node
@@ -120,6 +133,13 @@ extension DeclaredModel {
                 if port.kinds.contains(.text), case .data(.text(let literal)) = input {
                     try WorkflowDatum.text(literal).validate()
                     values[port.id] = [.text(literal)]
+                    continue
+                }
+                if task == .video && (port.id == "firstFrame" || port.id == "lastFrame") {
+                    let target = try frameDimensions(node)
+                    let frame = try await host.videoFrame(input, port: port.id, node: node, width: target.width, height: target.height)
+                    frames.append(frame)
+                    values[port.id] = [.frame(frame.reference)]
                     continue
                 }
                 for ref in try port.resolveAssets(input) {

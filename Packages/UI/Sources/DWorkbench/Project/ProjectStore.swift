@@ -585,7 +585,7 @@ extension ProjectStore {
             let archive = try editableWorkflow()
             if let record = archive.assets.first(where: { $0.reference.assetID == asset.id }),
                let request = record.request,
-               try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: record.mediaOutput) != nil {
+               try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: record.recordedOutput) != nil {
                 return .aceGenerated
             }
         }
@@ -763,6 +763,7 @@ extension ProjectStore {
         let known = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
         for record in archive.assets {
             let ref = record.reference
+            let output = try record.recordedOutput
             guard ref.projectID == manifest.id, let format = WorkflowMediaFormat.descriptor(known[ref.assetID]?.mediaType ?? ""), ref.kind == format.kind,
                   PitchSourceIdentity.isDigest(ref.sha256), let asset = known[ref.assetID],
                   asset.mediaType == known[ref.assetID]?.mediaType else {
@@ -773,14 +774,14 @@ extension ProjectStore {
             if let metadata = asset.metadata.video, let request = record.request {
                 switch request.input {
                 case .video(let video): try metadata.validate(matching: video)
-                case .declared(let call): try metadata.validate(matching: DeclaredVideoFormat(call, archived: record.mediaOutput))
+                case .declared(let call): try metadata.validate(matching: DeclaredVideoFormat(call, archived: output))
                 default: break
                 }
             }
             if let metadata = asset.metadata.audio, asset.relativePath.hasPrefix("WorkflowAssets/") {
                 var policy: AudioInspectionPolicy = asset.role == .original ? .workflowOriginal : .generated
                 if let request = record.request,
-                   let delivered = try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: record.mediaOutput) {
+                   let delivered = try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: output) {
                     guard metadata.origin == .modelGenerated, metadata.format.container == .wav,
                           metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
                           metadata.format.bitDepth == 32, metadata.format.floatingPoint,
@@ -789,8 +790,8 @@ extension ProjectStore {
                     }
                     policy = .aceGenerated
                 } else if case .declared(let call) = record.request?.input, call.task == .music || call.task == .speech {
-                    if record.mediaOutput != nil || DeclaredModel.supplied.contains(where: { $0.id == call.modelID }) {
-                        try call.checkAudio(metadata.format, archived: record.mediaOutput)
+                    if output != nil || DeclaredModel.supplied.contains(where: { $0.id == call.modelID }) {
+                        try call.checkAudio(metadata.format, archived: output)
                     } else if call.parameters["durationFrames"] != nil {
                         let expected = try ProjectFiles.expectedAudioFrames(call.noteArguments())
                         guard metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
@@ -948,6 +949,7 @@ extension ProjectStore {
         if let record = archive.assets.first(where: { $0.reference.assetID == assetID }),
            let asset = manifest.assets.first(where: { $0.id == assetID }) {
             guard record.reference.sha256 == hash, asset.mediaType == mediaType,
+                  try record.matchesPublishedMedia(request, output: receipt),
                   record.operationID == operationID, asset.role == (operationID == "d.asset.import" ? .original : .result) else { throw DIssue(code: "project.failure.duplicateAssetIdentityContentMismatch") }
             _ = try workflowData(record.reference)
             return .init(record: record, asset: asset)
@@ -1218,6 +1220,10 @@ extension ProjectStore {
             guard visited.count + active.count < 128, active.insert(ref).inserted else { throw DIssue(code: "project.failure.assetSourceCopyScopeExceeded") }
             defer { active.remove(ref) }
             let snapshot = try await source.workflowCopySnapshot(ref)
+            let output = try snapshot.record.recordedOutput
+            func sameMedia(_ existing: WorkflowAssetRecord) throws -> Bool {
+                try existing.matchesPublishedMedia(snapshot.record.request, output: output)
+            }
             if forChat, snapshot.asset.mediaType == WorkflowTextResponseFile.mediaType ||
                 snapshot.record.metadata["textResponse.v1"] != nil {
                 throw DIssue("Private response parent.", code: "chat.error.attachmentNeedsConversion")
@@ -1225,6 +1231,7 @@ extension ProjectStore {
             if target == nil, let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 // An independent restore preserves exact historical versions. Resolve in this
                 // store, never by logical project ID alone, and verify its own bytes.
+                guard try sameMedia(existing) else { throw DIssue(code: "project.failure.destinationAssetOriginConflict") }
                 if existing.reference == ref {
                     _ = try store.workflowData(ref); visited[ref] = ref; return ref
                 }
@@ -1258,7 +1265,7 @@ extension ProjectStore {
                 let mapped = existing.operationID == "d.asset.explicit-copy" &&
                     existing.metadata == details && existing.parents == parents &&
                     existing.request == snapshot.record.request && existing.reference.kind == ref.kind
-                guard exact || mapped, try store.workflowData(existing.reference) == (exact ? snapshot.data : data) else {
+                guard exact || mapped, try sameMedia(existing), try store.workflowData(existing.reference) == (exact ? snapshot.data : data) else {
                     throw DIssue("Collection source conflict.", code: "project.failure.destinationAssetOriginConflict")
                 }
                 visited[ref] = existing.reference
@@ -1268,12 +1275,12 @@ extension ProjectStore {
             if ref.kind == .video {
                 let staged = try store.stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024,
                                                     collection: staging)
-                verifiedVideo = try await VideoMediaInspector.inspectCopy(at: staged, request: snapshot.record.request, archived: snapshot.record.mediaOutput)
+                verifiedVideo = try await VideoMediaInspector.inspectCopy(at: staged, request: snapshot.record.request, archived: output)
             }
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.
             if let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
-                guard target == nil, existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
+                guard target == nil, try sameMedia(existing), existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
                       existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw DIssue(code: "project.failure.copyDestinationIdentityOriginChanged") }
                 _ = try store.workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
@@ -1283,7 +1290,7 @@ extension ProjectStore {
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
-                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiedOutput: snapshot.record.mediaOutput, copiesPinnedImage: ref.kind == .image,
+                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiedOutput: output, copiesPinnedImage: ref.kind == .image,
                 stagedCollection: staging)
             if let staging { staging.assets.append(result) } else { published = true }
             visited[ref] = result.record.reference; return result.record.reference

@@ -9,10 +9,10 @@ extension WorkflowServices {
         let details: [String: String]
 
         static func make(_ bytes: Data, asset: ProjectAsset, original: WorkflowAssetReference,
-                         port: String, target: VideoRequest) async throws -> Self {
+                         port: String, width: Int, height: Int) async throws -> Self {
             try Task.checkCancellation()
             let product = try WorkflowImageProcessor.videoFrame(bytes, mediaType: asset.mediaType,
-                metadata: asset.metadata, targetWidth: target.width, targetHeight: target.height)
+                metadata: asset.metadata, targetWidth: width, targetHeight: height)
             try Task.checkCancellation()
             let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent("d-frame-\(UUID().uuidString).png")
