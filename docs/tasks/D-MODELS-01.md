@@ -31,11 +31,17 @@
 | Unlimited-SVG | s32-project、svg-s33b，部分真实投影 | — | 限隔离实验。缺完整推理和通用矢量资产、清理、导出 |
 | Magenta RealTime 3 | 三个声部，tests/magenta/mrt-real1/N-result.wav | 9.273 / 6.306 / 7.117，最高 2.806 | 共用音频条件请求、签名进程、私有输入清理。仍须完整应用播放和复开 |
 | Gemma 4 12B 4-bit | tests/{gm-real1,gm-rewrite2,gm-look}/result.json | 122.97 / 162.03 / 129.99，最高 7.625 | 共用图文消息、聊天配置与试验投影。原 512 上限改写失败，保留受控对照 |
-| Wan2.2 TI2V 5B | wan38-text 真实双提示词与完整 30 层单步，wan38-vae 两层卷积 | — | 隔离实验。还没有完整去噪、解码、出片和普通界面 |
+| Wan2.2 TI2V 5B | wan38-text 真实双提示词与完整 30 层单步，wan41-vae3 全部解码层和时序缓存 | — | 隔离实验。还没有完整去噪、成片和普通界面 |
 | MOSS-Image-SFT | m32-grid 时间格点与积分 | — | 隔离实验。整塔分层读取与完整图像推理未接入 |
 | Qwen-Image 2.1 Turbo | q32-clock，真实分片头、时间表和步进 | — | 隔离实验。完整编码、带参考图执行仍缺 |
 | ACE Music V1 Flash | a32-verify，注入及重复层映射 | — | 隔离实验。缺三组件完整串联与通用署名链接 |
 | Qwen4-35B-A3B 4-bit | 依任务第 2 节只做小模型及估算，见下文 | 不要求 | 隔离实验。没有下载完整权重或改变供应 |
+
+### S41 · Wan 2.2 的独立解码对照
+
+- 仅扩展线 Engines/mlx.video.wan21/Comparisons/TI2V。复用既有 2.1 卷积、注意力与残差层；2.2 保持上采样通道，逐段解码，完整执行后才替换 32 个缓存。未改 2.1 发布实现、权重或供应。
+- 固定 Wan-Video/Wan2.2 42bf4cfaa384bc21833865abc2f9e6c0e67233dc（Apache-2.0），wan/modules/vae2_2.py 原摘要 eab5ce4aa1ce03af2978f2a8e8364c419f5fbb8535d265ac86b0b02ddcf0c1f6；仅把加载改为 weights_only 和 mmap，摘要与引入前校验见 compare_vae.py。来源与补丁记录在证据根 tests/wan22ref.gYRRqq/wan22/PROVENANCE.json。使用该参考目录的父目录 tests/wan22ref.gYRRqq 为 D_WAN22_REFERENCE，Python 3.12 -IB 执行 compare_vae.py，唯一参数是已核对原始 Wan2.2_VAE.pth，SHA-256 为 20eb789667fa5e60e7516bf509512f6cb61f01b0aa0695eadaea930c13892b36。参考实现、模型均不随包。
+- CPU FP32，种子 42，潜变量 48×5×2×4 → 17 帧 32×64，时间切片 1+4+4+4+4，检查 108 份解码参数和各段缓存。logs/wan41-vae1、2、3（.log）分别为首次对照、截短单槽仍被接收的反例、修正后复验。像素最大绝对误差 9.18e-6，158 份缓存最大 1.183e-4，另外两个首段位置为占位标记。绝对及相对容差各 3e-4。错位、错精度、非有限、错误时间状态及取消后无污染重试通过。第三次热读的对照脚本总长 5.90 秒，MLX 峰值 2,504,985,916 字节，含 Torch 的进程 RSS 峰值 5,662,244,864 字节。未测整条视频的质量与峰值。
 
 ## 扩展线实跑与反例 · 12 月 29 日
 
