@@ -6224,7 +6224,6 @@
     "workflow.issue.workflowChangedDuringDrop": "拖入期间工作流已改变；资产保留，未添加到其他工作流。",
     "workflow.issue.assetInputChanged": "资产输入已改变；资产未绑定到其他节点。",
     "workflow.issue.assetSavedUnbound": "资产已保存，但节点未绑定；请重新选择。",
-    "workflow.issue.assetTagsNotEditable": "当前不能编辑此资产标签。",
     "workflow.issue.fileInputNodeRequired": "请选择文件／资产输入节点。",
     "workflow.issue.importTargetChanged": "导入期间工作流或输入已改变；资产已保存，未绑定到另一位置。",
     "workflow.issue.importSavedUnbound": "导入资产已保存，但节点未绑定；请在当前编辑副本中重新选择。",

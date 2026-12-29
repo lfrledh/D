@@ -956,13 +956,6 @@ import Observation
             target: target, x: x, y: y)
         return true
     }
-    public func setAssetTags(id: UUID, tags: [String]) async throws {
-        guard canEditCanvas, availableAssets.contains(where: { $0.id == id }) else {
-            throw DIssue(code: "workflow.issue.assetTagsNotEditable")
-        }
-        _ = try await services.store.updateAsset(id: id, tags: tags)
-        await refreshAssets(); await onChange()
-    }
     /// The card owns an explicit identity; selection may belong to another card.
     @discardableResult
     public func deleteNode(id: UUID, target: WorkflowCanvasInsertionTarget) -> Bool {

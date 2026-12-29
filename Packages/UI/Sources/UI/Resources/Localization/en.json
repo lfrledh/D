@@ -6224,7 +6224,6 @@
     "workflow.issue.workflowChangedDuringDrop": "The workflow changed during the drop. The asset was kept and was not added to another workflow.",
     "workflow.issue.assetInputChanged": "The asset input changed. The asset was not bound to another node.",
     "workflow.issue.assetSavedUnbound": "The asset was saved, but the node was not bound. Select it again.",
-    "workflow.issue.assetTagsNotEditable": "This asset’s tags cannot currently be edited.",
     "workflow.issue.fileInputNodeRequired": "Select a file or asset input node.",
     "workflow.issue.importTargetChanged": "The workflow or input changed during import. The asset was saved and was not bound to another location.",
     "workflow.issue.importSavedUnbound": "The imported asset was saved, but the node was not bound. Select it again in the current editing copy.",
