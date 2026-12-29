@@ -18,7 +18,7 @@
 | SA3 medium／sm-sfx | 后端固定profile；medium真实CLI本机6秒、M4 Max6/30/120/380秒 | 普通App仍sm-music；medium App部署未验，sm-sfx未找到真实推理验收。不能据旧表写medium未实测 |
 | 器乐：google/magenta-realtime-2，mrt2-small-export-v1 | App风格＋音符条件→器乐候选、试听/采用拒绝/保存/WAV；48kHz双声道 | App真实4秒/取消恢复；声明上限16秒、400条件帧、512音符、40ms时间格并不全实测。音符/配器近似，已有额外伴奏，不保证纯钢琴/分轨/严格和声；非歌词演唱 |
 | 音高：SwiftF0 0.1.2 CPU ONNX | 内部评估App原声选区→独立16kHz派生→音高/近似音符→候选/JSON/保存；录音另属原生采集 | 7类样本与约10.899秒原声三次分析；低音220Hz片段识别不可靠。16ms…120秒支持范围非全质量验收；模型独立分发许可unknown。音符纠错/普通试听/MIDI App属于AP1候选，服务已接纳；不是ASR/TTS |
-| 歌声：Qixuan v2.7.0 DiffSinger OpenUtau＋nvidia/bigvgan_v2_44khz_128band_512x | 旋律、中文歌词、显式音素/元音锚→44.1kHz单声道WAV；源backend/CLI已验CPU及MPS声码器配方 | Qixuan ONNX仍CPU，BigVGAN GPU FP32可选，mel近似重投影非原配声码器；短6/6.5秒及取消恢复，H24 GPU试听通过。AP1 App6秒生成/候选/重开已验但未源接纳；新GPU资源与AP1统一App未组合验收。无自动全语言发音/seed或长句质量保证 |
+| 歌声：Qixuan v2.7.0 DiffSinger OpenUtau＋nvidia/bigvgan_v2_44khz_128band_512x | 旋律、中文歌词、显式音素/元音锚→44.1kHz单声道WAV；[独立引擎](../Engines/audio.singing.qixuan/README.md)在 d-infer 提供 CPU 和 MPS 声码器配方，1.0 普通应用不提供 | Qixuan ONNX仍CPU，BigVGAN GPU FP32可选，mel近似重投影非原配声码器；短6/6.5秒及取消恢复，H24 GPU试听通过。AP1 App6秒生成/候选/重开已验但未源接纳；新GPU资源与AP1统一App未组合验收。无自动全语言发音/seed或长句质量保证 |
 | 文生视频：Wan-AI/Wan2.1-T2V-1.3B | App文本/负文本→无声H.264 MP4、预览/采用拒绝/保存重开/安全导出 | CLI832×480/17帧/50步；App320×192/17帧/16fps/50步/seed42。可见运动但有模糊变形噪点；无I2V、音轨或时间线；非其他Wan checkpoint |
 | 首图视频：Wan-AI/Wan2.2-TI2V-5B | 隔离候选；R9已实现GPU注意力与全30块流式部件，固定1216×736/121帧完整正负首步通过 | 825权重及重复/取消恢复通过；完整一步约14分钟。CORE外盘50步参考于9月22日正常结束并保存latent，但未解码/全片画质/完整D条件适配/App验收；首步部件在源不等于源App支持I2V，非全部Mac配置 |
 

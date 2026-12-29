@@ -1,10 +1,11 @@
+import DMLXBackend
 import DCore
 import Darwin
 import DInference
 import Foundation
 
 struct SingingBackendDependencies: Sendable {
-    let inspect: @Sendable (InferenceRequest, SingingBackendConfiguration) throws -> SingingModelInventory
+    let inspect: @Sendable (SingingJob, SingingBackendConfiguration) throws -> SingingModelInventory
     let run: @Sendable (
         URL, [String], [String: String], URL, Double, Double, UUID,
         @escaping @Sendable (InferenceOutput) async throws -> Void
@@ -20,9 +21,9 @@ struct SingingBackendDependencies: Sendable {
         })
 }
 
-public actor SingingBackend: InferenceBackend {
+public actor SingingBackend {
     public nonisolated let descriptor = BackendDescriptor(
-        id: "audio.singing.qixuan", version: "1", capabilities: [.audioSingingGeneration])
+        id: "audio.singing.qixuan", version: "1", capabilities: [.audioGeneration])
 
     private let configuration: SingingBackendConfiguration
     private let dependencies: SingingBackendDependencies
@@ -43,14 +44,14 @@ public actor SingingBackend: InferenceBackend {
         self.dependencies = dependencies
     }
 
-    public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+    public func estimate(_ request: SingingJob) async throws -> ResourceEstimate {
         try Task.checkCancellation()
         let inventory = try dependencies.inspect(request, configuration)
         return ResourceEstimate(peakBytes: inventory.estimatedPeakBytes, confidence: .estimated)
     }
 
     public func execute(
-        _ request: InferenceRequest,
+        _ request: SingingJob,
         emit: @escaping @Sendable (InferenceOutput) async throws -> Void
     ) async throws -> InferenceResult {
         guard !executing, !releasing, lease == nil else {
@@ -60,9 +61,7 @@ public actor SingingBackend: InferenceBackend {
         defer { executing = false }
         try Task.checkCancellation()
         let inventory = try dependencies.inspect(request, configuration)
-        guard case .singing(let singing) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
-        }
+        let singing = request.score
         try inventory.confirmUnchanged(cancellable: true)
         try Task.checkCancellation()
 

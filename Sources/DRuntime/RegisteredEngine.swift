@@ -23,6 +23,7 @@ public extension EngineInvocation {
 /// the engine instance. Neither a saved request nor a model directory can register code.
 public actor RegisteredEngine: DeclaredEngineBackend {
     public nonisolated let descriptor: BackendDescriptor
+    private let standalone: ModelReference?
     private let declarations: [String: EngineDeclaration]
     private let engine: any ModelEngine
     /// Supplied by the application, not the archive. Recheck the live installation,
@@ -38,8 +39,16 @@ public actor RegisteredEngine: DeclaredEngineBackend {
     private var admission: Admission?
 
     public init(id: String, implementationVersion: String? = nil, versions: [String: Int], engine: any ModelEngine,
-                models: [EngineDeclaration], languageKeys: Set<String>,
+                models: [EngineDeclaration], languageKeys: Set<String>, standalone: ModelReference? = nil,
                 authorize: @escaping @Sendable (InferenceRequest) async throws -> (URL, EngineAccess)) throws {
+        if let reference = standalone {
+            guard models.count == 1, let spec = models.first, spec.allowsCommand,
+                  reference.revision == spec.executionRevision, reference.installationID == nil,
+                  EngineAccess.folder(reference.directory).permits(reference) else {
+                throw InferenceFailure.invalidRequest("Invalid command binding")
+            }
+        }
+        self.standalone = standalone
         self.authorize = authorize
         guard let version = versions[id], version > 0, !models.isEmpty else {
             throw InferenceFailure.unknownBackend(id)
@@ -54,11 +63,12 @@ public actor RegisteredEngine: DeclaredEngineBackend {
         self.engine = engine
         declarations = index
         descriptor = .init(id: id, version: implementationVersion ?? String(version),
-                           capabilities: Set(models.filter(\.offered).flatMap { $0.tasks.map { $0.task.capability } }))
+                           capabilities: Set(models.filter { standalone == nil ? $0.offered : $0.allowsCommand }.flatMap { $0.tasks.map { $0.task.capability } }))
     }
 
     private func inspect(_ request: InferenceRequest) async throws -> (EngineDeclaration, EngineInspection, EngineJob) {
-        guard case .declared(let call) = request.input, let spec = declarations[call.modelID], spec.offered,
+        guard case .declared(let call) = request.input, let spec = declarations[call.modelID],
+              (standalone == nil ? spec.offered : standalone == request.model && spec.allowsCommand),
               request.model.revision == spec.executionRevision else {
             throw InferenceFailure.invalidRequest("Unknown model binding")
         }

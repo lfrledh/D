@@ -1,3 +1,4 @@
+import DMLXBackend
 import DCore
 import CryptoKit
 import Darwin
@@ -32,13 +33,11 @@ struct SingingModelInventory: Sendable {
     let estimatedPeakBytes: UInt64
 
     static func inspect(
-        _ request: InferenceRequest, configuration: SingingBackendConfiguration
+        _ request: SingingJob, configuration: SingingBackendConfiguration
     ) throws -> Self {
         try Task.checkCancellation()
         try request.validate()
-        guard case .singing(let singing) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
-        }
+        let singing = request.score
         guard let deployment = SingingBackendConfiguration.profile(for: singing.profileID),
               request.model.revision == SingingBackendConfiguration.bankArchiveSHA256,
               singing.vocoder.revision == SingingBackendConfiguration.vocoderRevision else {

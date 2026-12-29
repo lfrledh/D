@@ -5,7 +5,7 @@ import Foundation
 extension CLIOptions {
     func signedModel() throws -> EngineDeclaration {
         let models = try SignedEngineIndex.catalog.get().models.filter { $0.id == declaration }
-        guard models.count == 1, let spec = models.first, spec.offered,
+        guard models.count == 1, let spec = models.first, spec.allowsCommand,
               spec.executionRevision == revision else {
             throw CLIArgumentError("Unknown, withdrawn, or changed declaration.")
         }

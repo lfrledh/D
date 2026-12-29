@@ -4,7 +4,7 @@ import Foundation
 
 // Shared owned-child transport, extracted without changing the validated audio
 // cancellation/pipe-drain algorithm. Protocol parsing stays in each backend.
-struct LocalProviderProcess: Sendable {
+package struct LocalProviderProcess: Sendable {
     let executable: URL
     let arguments: [String]
     let environment: [String: String]
@@ -12,6 +12,17 @@ struct LocalProviderProcess: Sendable {
     let timeoutSeconds: Double
     let cancellationGraceSeconds: Double
     let label: String
+
+    package init(executable: URL, arguments: [String], environment: [String: String], currentDirectory: URL,
+                 timeoutSeconds: Double, cancellationGraceSeconds: Double, label: String) {
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+        self.currentDirectory = currentDirectory
+        self.timeoutSeconds = timeoutSeconds
+        self.cancellationGraceSeconds = cancellationGraceSeconds
+        self.label = label
+    }
 
     /// Preserve the parent's existing container path context without inheriting
     /// credentials, search paths, or other process settings. This does not grant
@@ -27,7 +38,7 @@ struct LocalProviderProcess: Sendable {
         return result
     }
 
-    func run<Output: Sendable>(
+    package func run<Output: Sendable>(
         consume: @escaping @Sendable (LocalDedicatedPipeReader, LocalOwnedProcessControl) async -> Output,
         failureFromDrainedOutput: (@Sendable (Output) -> InferenceFailure?)? = nil
     ) async throws -> Output {
@@ -148,7 +159,7 @@ struct LocalProviderProcess: Sendable {
     }
 }
 
-enum LocalPipeRead: Sendable {
+package enum LocalPipeRead: Sendable {
     case data(Data)
     case end
     case failure(code: Int32, message: String)
@@ -157,7 +168,7 @@ enum LocalPipeRead: Sendable {
 // The lock protects the single-slot rendezvous; the queue is the sole POSIX reader.
 // @unchecked is limited to this ownership bridge because DispatchQueue requires a
 // Sendable capture while FileHandle itself does not model that ownership in Swift.
-final class LocalDedicatedPipeReader: @unchecked Sendable {
+package final class LocalDedicatedPipeReader: @unchecked Sendable {
     private let fileDescriptor: Int32
     private let queue: DispatchQueue
     private let lock = NSLock()
@@ -181,7 +192,7 @@ final class LocalDedicatedPipeReader: @unchecked Sendable {
         queue.async { [self] in drain() }
     }
 
-    func next() async -> LocalPipeRead {
+    package func next() async -> LocalPipeRead {
         await withCheckedContinuation { continuation in
             lock.lock()
             if let pending {
@@ -196,7 +207,7 @@ final class LocalDedicatedPipeReader: @unchecked Sendable {
         }
     }
 
-    func acknowledge() {
+    package func acknowledge() {
         consumed.signal()
     }
 
@@ -264,8 +275,8 @@ private final class LocalProcessExit: @unchecked Sendable {
     }
 }
 
-final class LocalOwnedProcessControl: @unchecked Sendable {
-    enum StopReason: Sendable, Equatable {
+package final class LocalOwnedProcessControl: @unchecked Sendable {
+    package enum StopReason: Sendable, Equatable {
         case cancelled
         case timeout
         case protocolFailure(String)
@@ -302,7 +313,7 @@ final class LocalOwnedProcessControl: @unchecked Sendable {
         }
     }
 
-    func requestStop(_ requested: StopReason) {
+    package func requestStop(_ requested: StopReason) {
         var target: Process?
         var escalation: DispatchWorkItem?
         lock.lock()

@@ -1,3 +1,5 @@
+import DMLXBackend
+import DInference
 import Foundation
 
 /// SING1 score data. This version's budgets are input-format safety limits, not a

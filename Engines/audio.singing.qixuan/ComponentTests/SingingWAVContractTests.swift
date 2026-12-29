@@ -1,5 +1,6 @@
 import CryptoKit
 import DInference
+@testable import DAdapterSingingEngine
 @testable import DMLXBackend
 import Foundation
 import Testing

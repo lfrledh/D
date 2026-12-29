@@ -1,0 +1,9 @@
+{
+  "id": "audio.singing.qixuan",
+  "version": 1,
+  "mode": "native",
+  "tasks": [
+    "music.generate"
+  ],
+  "converters": {}
+}

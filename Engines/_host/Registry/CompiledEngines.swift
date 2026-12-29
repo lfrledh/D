@@ -10,7 +10,7 @@ public enum CompiledEngines {
     static func command(for task: EngineTask, modelID: String, catalog: EngineCatalog,
                         factories: [any EngineFactory.Type]) throws -> EngineCommand {
         let matches = catalog.models.filter { $0.id == modelID }
-        guard matches.count == 1, let spec = matches.first, spec.offered,
+        guard matches.count == 1, let spec = matches.first, spec.allowsCommand,
               spec.tasks.contains(where: { $0.task == task }) else {
             throw InferenceFailure.invalidRequest("Missing or unavailable declaration for " + task.rawValue)
         }

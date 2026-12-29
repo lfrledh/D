@@ -1,3 +1,4 @@
+import DMLXBackend
 import DInference
 import Foundation
 
@@ -9,7 +10,7 @@ public enum SingingRequestWire {
         model: ModelReference,
         vocoder: ModelReference,
         memoryBudgetBytes: UInt64? = nil
-    ) throws -> InferenceRequest {
+    ) throws -> SingingJob {
         guard data.count <= 2 * 1024 * 1024 else {
             throw InferenceFailure.invalidRequest("Singing request exceeds 2 MiB.")
         }
@@ -41,8 +42,8 @@ public enum SingingRequestWire {
                 vowelIndices: anchors,
                 vocoder: vocoder,
                 qualification: qualification)
-            return try InferenceRequest.freeze(
-                id: runID, model: model, input: .singing(singing),
+            return try SingingJob.freeze(
+                id: runID, model: model, score: singing,
                 memoryBudgetBytes: memoryBudgetBytes)
         } catch let failure as InferenceFailure {
             throw failure
@@ -52,11 +53,9 @@ public enum SingingRequestWire {
         }
     }
 
-    public static func encode(_ request: InferenceRequest) throws -> Data {
+    public static func encode(_ request: SingingJob) throws -> Data {
         try request.validate()
-        guard case .singing(let singing) = request.input else {
-            throw InferenceFailure.unsupportedCapability(request.input.capability)
-        }
+        let singing = request.score
         let frozen = FrozenRequest(
             runID: request.id.uuidString.lowercased(), profileID: singing.profileID,
             phrase: singing.phrase, pronunciations: singing.pronunciations,

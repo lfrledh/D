@@ -11,6 +11,17 @@ package struct AudioProviderArtifact: Sendable, Equatable {
     package let sampleRate: Int
     package let channels: Int
     package let encoding: String
+
+    package init(path: String, sha256: String, byteCount: UInt64, frameCount: Int64,
+                 sampleRate: Int, channels: Int, encoding: String) {
+        self.path = path
+        self.sha256 = sha256
+        self.byteCount = byteCount
+        self.frameCount = frameCount
+        self.sampleRate = sampleRate
+        self.channels = channels
+        self.encoding = encoding
+    }
 }
 
 package struct AudioProviderResult: Sendable, Equatable {

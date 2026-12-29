@@ -1,16 +1,34 @@
 import DInference
-@testable import DMLXBackend
+@testable import DAdapterSingingEngine
 import Foundation
 import Testing
 
 @Suite("SING1 strict wire")
 struct SingingWireTests {
+    @Test("Old requests confirm both granted folders, never grant new ones")
+    func priorRecord() throws {
+        let job = makeSingingRequest()
+        enum Input: Encodable { case singing(SingingRequest) }
+        struct Record: Encodable {
+            let id: UUID
+            let input: Input
+            let model: ModelReference
+            let memoryBudgetBytes: UInt64?
+        }
+        let bytes = try JSONEncoder().encode(Record(id: job.id, input: .singing(job.score), model: job.model,
+                                                   memoryBudgetBytes: job.memoryBudgetBytes))
+        #expect(try SingingJob.readLegacy(bytes, bank: job.model, vocoder: job.score.vocoder) == job)
+        #expect(throws: InferenceFailure.self) {
+            try SingingJob.readLegacy(bytes, bank: job.score.vocoder, vocoder: job.model)
+        }
+    }
+
     @Test("Round trip preserves Unicode, UUID spelling, Int64, and explicit rests")
     func roundTrip() throws {
         let request = makeSingingRequest(revision: Int64.max)
         let encoded = try SingingRequestWire.encode(request)
         let decoded = try SingingRequestWire.decode(
-            encoded, model: request.model, vocoder: request.singing!.vocoder,
+            encoded, model: request.model, vocoder: request.score.vocoder,
             memoryBudgetBytes: request.memoryBudgetBytes)
         #expect(decoded == request)
         let text = String(decoding: encoded, as: UTF8.self)
@@ -24,7 +42,7 @@ struct SingingWireTests {
         let request = makeSingingRequest(profileID: SingingBackendConfiguration.mpsProfileID)
         let encoded = try SingingRequestWire.encode(request)
         let decoded = try SingingRequestWire.decode(
-            encoded, model: request.model, vocoder: request.singing!.vocoder,
+            encoded, model: request.model, vocoder: request.score.vocoder,
             memoryBudgetBytes: request.memoryBudgetBytes)
         #expect(decoded == request)
         let text = String(decoding: encoded, as: UTF8.self)
@@ -48,10 +66,10 @@ struct SingingWireTests {
             source.replacingOccurrences(of: request.id.uuidString.lowercased(), with: request.id.uuidString),
         ]
         for mutation in mutations {
-            expectInvalidWire(Data(mutation.utf8), model: request.model, vocoder: request.singing!.vocoder)
+            expectInvalidWire(Data(mutation.utf8), model: request.model, vocoder: request.score.vocoder)
         }
         let nested = String(repeating: "[", count: 33) + String(repeating: "]", count: 33)
-        expectInvalidWire(Data(nested.utf8), model: request.model, vocoder: request.singing!.vocoder)
+        expectInvalidWire(Data(nested.utf8), model: request.model, vocoder: request.score.vocoder)
     }
 
     @Test("Missing midiPitch is not treated as an explicit null rest")
@@ -60,7 +78,7 @@ struct SingingWireTests {
         let source = String(decoding: try SingingRequestWire.encode(request), as: UTF8.self)
         let missing = source.replacingOccurrences(of: "\"midiPitch\":null,", with: "")
         #expect(missing != source)
-        expectInvalidWire(Data(missing.utf8), model: request.model, vocoder: request.singing!.vocoder)
+        expectInvalidWire(Data(missing.utf8), model: request.model, vocoder: request.score.vocoder)
     }
 
     @Test("Nested integer fields reject decimal, exponent, and Boolean spellings")
@@ -75,7 +93,7 @@ struct SingingWireTests {
         for mutation in mutations {
             #expect(mutation != source)
             expectInvalidWire(Data(mutation.utf8), model: request.model,
-                              vocoder: request.singing!.vocoder)
+                              vocoder: request.score.vocoder)
         }
     }
 
@@ -86,18 +104,18 @@ struct SingingWireTests {
         expectInvalidWire(
             Data(source.replacingOccurrences(of: "\"confirmedApplicable\":true",
                                              with: "\"confirmedApplicable\":false").utf8),
-            model: request.model, vocoder: request.singing!.vocoder)
+            model: request.model, vocoder: request.score.vocoder)
         let absent = source.replacingOccurrences(
             of: ",\"qualification\":{\"bankArchiveSHA256\"",
             with: ",\"qualificationMissing\":{\"bankArchiveSHA256\"")
-        expectInvalidWire(Data(absent.utf8), model: request.model, vocoder: request.singing!.vocoder)
+        expectInvalidWire(Data(absent.utf8), model: request.model, vocoder: request.score.vocoder)
     }
 }
 
 private func makeSingingRequest(
     revision: Int64 = 7,
     profileID: String = SingingBackendConfiguration.profileID
-) -> InferenceRequest {
+) -> SingingJob {
     let runID = UUID(uuidString: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")!
     let phraseID = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEE1"
     let voicedNote = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEE2"
@@ -131,22 +149,15 @@ private func makeSingingRequest(
         bankTermsSHA256: String(repeating: "a", count: 64),
         vocoderRevision: SingingBackendConfiguration.vocoderRevision,
         vocoderLicenseSHA256: String(repeating: "b", count: 64))
-    return InferenceRequest(
+    return SingingJob(
         id: runID,
         model: ModelReference(directory: URL(fileURLWithPath: "/nonexistent/只读-bank", isDirectory: true),
                               revision: SingingBackendConfiguration.bankArchiveSHA256),
-        input: .singing(SingingRequest(
+        score: SingingRequest(
             profileID: profileID, phrase: phrase,
             pronunciations: pronunciations, vowelIndices: [1, nil],
-            vocoder: vocoder, qualification: qualification)),
+            vocoder: vocoder, qualification: qualification),
         memoryBudgetBytes: UInt64(Int64.max))
-}
-
-private extension InferenceRequest {
-    var singing: SingingRequest? {
-        guard case .singing(let value) = input else { return nil }
-        return value
-    }
 }
 
 private func expectInvalidWire(_ data: Data, model: ModelReference, vocoder: ModelReference) {

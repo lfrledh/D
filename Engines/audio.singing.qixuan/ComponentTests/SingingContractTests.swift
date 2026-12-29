@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import DInference
+@testable import DAdapterSingingEngine
 
 final class SingingContractTests: XCTestCase {
     private func fixture() -> SingingRequest {

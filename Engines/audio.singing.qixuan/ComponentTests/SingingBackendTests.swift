@@ -1,5 +1,6 @@
 import CryptoKit
 import DInference
+@testable import DAdapterSingingEngine
 import DRuntime
 @testable import DMLXBackend
 import Foundation
@@ -21,7 +22,7 @@ struct SingingBackendTests {
         #expect(SingingBackendConfiguration.profile(for: "unknown-profile") == nil)
         let backend = try SingingBackend(configuration: subjectConfiguration)
         #expect(backend.descriptor == BackendDescriptor(
-            id: "audio.singing.qixuan", version: "1", capabilities: [.audioSingingGeneration]))
+            id: "audio.singing.qixuan", version: "1", capabilities: [.audioGeneration]))
         #expect(throws: (any Error).self) {
             _ = try SingingBackend(configuration: configuration(root: root, timeout: 0))
         }
@@ -324,7 +325,7 @@ struct SingingBackendTests {
         let request = backendRequest(bank: root.appendingPathComponent("bank"),
                                      vocoder: root.appendingPathComponent("vocoder"))
         let inventory = controlledInventory(request: request, configuration: configuration(root: root))
-        let frames = try SingingProviderProtocol.deliveredFrames(request.singingValue.phrase.durationTicks)
+        let frames = try SingingProviderProtocol.deliveredFrames(request.score.phrase.durationTicks)
         let wav = controlledWAV(frames: Int(frames))
         let validData = try controlledResultData(
             request: request, inventory: inventory, runID: request.id, wav: wav)
@@ -332,7 +333,7 @@ struct SingingBackendTests {
         let requestSHA = SHA256.hash(data: try SingingRequestWire.encode(request))
             .map { String(format: "%02x", $0) }.joined()
         try SingingProviderProtocol.validate(
-            valid, runID: request.id, request: request.singingValue,
+            valid, runID: request.id, request: request.score,
             requestSHA256: requestSHA, inventory: inventory)
 
         let source = String(decoding: validData, as: UTF8.self)
@@ -364,7 +365,7 @@ struct SingingBackendTests {
             let record = try SingingProviderProtocol.parseResult(Data(mutation.utf8))
             #expect(throws: InferenceFailure.self) {
                 try SingingProviderProtocol.validate(
-                    record, runID: request.id, request: request.singingValue,
+                    record, runID: request.id, request: request.score,
                     requestSHA256: requestSHA, inventory: inventory)
             }
         }
@@ -376,7 +377,7 @@ struct SingingBackendTests {
             of: valid.audio.sha256, with: String(repeating: "d", count: 64))
         let digestRecord = try SingingProviderProtocol.parseResult(Data(digestMutation.utf8))
         try SingingProviderProtocol.validate(
-            digestRecord, runID: request.id, request: request.singingValue,
+            digestRecord, runID: request.id, request: request.score,
             requestSHA256: requestSHA, inventory: inventory)
         #expect(throws: InferenceFailure.self) {
             _ = try SingingProviderProtocol.validateWAV(output, record: digestRecord)
@@ -406,7 +407,7 @@ struct SingingBackendTests {
             vocoder: root.appendingPathComponent("vocoder"),
             profileID: SingingBackendConfiguration.mpsProfileID)
         let inventory = controlledInventory(request: request, configuration: configuration(root: root))
-        let frames = try SingingProviderProtocol.deliveredFrames(request.singingValue.phrase.durationTicks)
+        let frames = try SingingProviderProtocol.deliveredFrames(request.score.phrase.durationTicks)
         let wav = controlledWAV(frames: Int(frames))
         let data = try controlledResultData(
             request: request, inventory: inventory, runID: request.id, wav: wav)
@@ -414,7 +415,7 @@ struct SingingBackendTests {
             .map { String(format: "%02x", $0) }.joined()
         let valid = try SingingProviderProtocol.parseResult(data)
         try SingingProviderProtocol.validate(
-            valid, runID: request.id, request: request.singingValue,
+            valid, runID: request.id, request: request.score,
             requestSHA256: requestSHA, inventory: inventory)
         #expect(valid.schemaVersion == 2)
         #expect(valid.profileID == SingingBackendConfiguration.mpsProfileID)
@@ -456,13 +457,13 @@ struct SingingBackendTests {
             let record = try SingingProviderProtocol.parseResult(Data(mutation.utf8))
             #expect(throws: InferenceFailure.self) {
                 try SingingProviderProtocol.validate(
-                    record, runID: request.id, request: request.singingValue,
+                    record, runID: request.id, request: request.score,
                     requestSHA256: requestSHA, inventory: inventory)
             }
         }
 
         let cpuRequest = backendRequest(
-            bank: request.model.directory, vocoder: request.singingValue.vocoder.directory)
+            bank: request.model.directory, vocoder: request.score.vocoder.directory)
         let cpuInventory = controlledInventory(
             request: cpuRequest, configuration: configuration(root: root))
         let cpuData = try controlledResultData(
@@ -471,17 +472,17 @@ struct SingingBackendTests {
         let cpuRecord = try SingingProviderProtocol.parseResult(cpuData)
         #expect(throws: InferenceFailure.self) {
             try SingingProviderProtocol.validate(
-                cpuRecord, runID: request.id, request: request.singingValue,
+                cpuRecord, runID: request.id, request: request.score,
                 requestSHA256: requestSHA, inventory: inventory)
         }
         #expect(throws: InferenceFailure.self) {
             try SingingProviderProtocol.validate(
-                valid, runID: request.id, request: request.singingValue,
+                valid, runID: request.id, request: request.score,
                 requestSHA256: requestSHA, inventory: cpuInventory)
         }
         #expect(throws: InferenceFailure.self) {
             try SingingProviderProtocol.validate(
-                valid, runID: cpuRequest.id, request: cpuRequest.singingValue,
+                valid, runID: cpuRequest.id, request: cpuRequest.score,
                 requestSHA256: requestSHA, inventory: cpuInventory)
         }
     }
@@ -529,7 +530,7 @@ struct SingingBackendTests {
         let request = backendRequest(bank: root.appendingPathComponent("bank"),
                                      vocoder: root.appendingPathComponent("vocoder"))
         try FileManager.default.createDirectory(at: request.model.directory, withIntermediateDirectories: false)
-        try FileManager.default.createDirectory(at: request.singingValue.vocoder.directory,
+        try FileManager.default.createDirectory(at: request.score.vocoder.directory,
                                                 withIntermediateDirectories: false)
         let inventory = controlledInventory(request: request, configuration: configuration(root: artifacts))
         let dependencies = try controlledDependencies(inventory: inventory, request: request)
@@ -572,8 +573,8 @@ struct SingingBackendTests {
             bank: bank, vocoder: vocoder,
             profileID: SingingBackendConfiguration.mpsProfileID)
         let cpuRequest = backendRequest(bank: bank, vocoder: vocoder)
-        let nextRequest = InferenceRequest(
-            id: UUID(), model: cpuRequest.model, input: cpuRequest.input)
+        let nextRequest = SingingJob(
+            id: UUID(), model: cpuRequest.model, score: cpuRequest.score)
         let backendConfiguration = configuration(root: artifacts)
         let marker = root.appendingPathComponent("child-started")
         let dependencies = SingingBackendDependencies(
@@ -610,7 +611,7 @@ struct SingingBackendTests {
                 let output = URL(fileURLWithPath: arguments[outputIndex + 1], isDirectory: true)
                 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
                 let frames = try SingingProviderProtocol.deliveredFrames(
-                    nextRequest.singingValue.phrase.durationTicks)
+                    nextRequest.score.phrase.durationTicks)
                 let wav = controlledWAV(frames: Int(frames))
                 try wav.write(to: output.appendingPathComponent("output.wav"))
                 try controlledResultData(
@@ -623,13 +624,13 @@ struct SingingBackendTests {
             })
         let backend = try SingingBackend(configuration: backendConfiguration,
                                          dependencies: dependencies)
-        try await withMLXRuntime(backend) { runtime in
-            let first = try await runtime.submit(firstRequest, backendID: backend.descriptor.id)
+        try await withMLXRuntime(SingingFixture(service: backend)) { runtime in
+            let first = try await runtime.submit(SingingFixture.wrap(firstRequest, output: artifacts), backendID: backend.descriptor.id)
             for _ in 0..<200 where !FileManager.default.fileExists(atPath: marker.path) {
                 try await Task.sleep(for: .milliseconds(5))
             }
             #expect(FileManager.default.fileExists(atPath: marker.path))
-            let second = try await runtime.submit(nextRequest, backendID: backend.descriptor.id)
+            let second = try await runtime.submit(SingingFixture.wrap(nextRequest, output: artifacts), backendID: backend.descriptor.id)
             let handle = try FileHandle(forWritingTo: protected)
             try handle.seekToEnd()
             try handle.write(contentsOf: Data("grown".utf8))
@@ -672,8 +673,8 @@ struct SingingBackendTests {
             })
         let backend = try SingingBackend(configuration: configuration(root: artifacts),
                                          dependencies: dependencies)
-        try await withMLXRuntime(backend) { runtime in
-            let run = try await runtime.submit(request, backendID: backend.descriptor.id)
+        try await withMLXRuntime(SingingFixture(service: backend)) { runtime in
+            let run = try await runtime.submit(SingingFixture.wrap(request, output: artifacts), backendID: backend.descriptor.id)
             for _ in 0..<200 where !FileManager.default.fileExists(atPath: marker.path) {
                 try await Task.sleep(for: .milliseconds(5))
             }
@@ -691,7 +692,7 @@ private actor SingingEventRecorder {
 }
 
 private func controlledDependencies(
-    inventory: SingingModelInventory, request: InferenceRequest
+    inventory: SingingModelInventory, request: SingingJob
 ) throws -> SingingBackendDependencies {
     let requestData = try SingingRequestWire.encode(request)
     let requestSHA = SHA256.hash(data: requestData).map { String(format: "%02x", $0) }.joined()
@@ -713,7 +714,7 @@ private func controlledDependencies(
             let outputIndex = arguments.firstIndex(of: "--output-directory")!
             let output = URL(fileURLWithPath: arguments[outputIndex + 1], isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
-            let frames = try SingingProviderProtocol.deliveredFrames(request.singingValue.phrase.durationTicks)
+            let frames = try SingingProviderProtocol.deliveredFrames(request.score.phrase.durationTicks)
             let wav = controlledWAV(frames: Int(frames))
             try wav.write(to: output.appendingPathComponent("output.wav"))
             try controlledResultData(request: request, inventory: inventory, runID: runID,
@@ -724,27 +725,27 @@ private func controlledDependencies(
 }
 
 private func controlledInventory(
-    request: InferenceRequest, configuration: SingingBackendConfiguration
+    request: SingingJob, configuration: SingingBackendConfiguration
 ) -> SingingModelInventory {
-    let deployment = SingingBackendConfiguration.profile(for: request.singingValue.profileID)!
+    let deployment = SingingBackendConfiguration.profile(for: request.score.profileID)!
     let profile = SingingModelInventory.Profile(
         bankArchiveSHA256: SingingBackendConfiguration.bankArchiveSHA256,
-        bankTermsSHA256: request.singingValue.qualification.bankTermsSHA256,
+        bankTermsSHA256: request.score.qualification.bankTermsSHA256,
         bankFiles: [], vocoderRevision: SingingBackendConfiguration.vocoderRevision,
-        vocoderLicenseSHA256: request.singingValue.qualification.vocoderLicenseSHA256,
+        vocoderLicenseSHA256: request.score.qualification.vocoderLicenseSHA256,
         vocoderFiles: [.init(path: "bigvgan_generator.pt", byteCount: 1,
                              sha256: String(repeating: "c", count: 64))])
     return SingingModelInventory(
         configuration: configuration, deployment: deployment, profile: profile,
         bankDirectory: request.model.directory,
-        vocoderDirectory: request.singingValue.vocoder.directory,
+        vocoderDirectory: request.score.vocoder.directory,
         protectedInputs: SingingInputSeal(), estimatedPeakBytes: 2_000_000_000)
 }
 
 private func backendRequest(
     bank: URL, vocoder: URL,
     profileID: String = SingingBackendConfiguration.profileID
-) -> InferenceRequest {
+) -> SingingJob {
     let phraseID = "11111111-1111-4111-8111-111111111111"
     let noteID = "22222222-2222-4222-8222-222222222222"
     let unitID = "33333333-3333-4333-8333-333333333333"
@@ -762,21 +763,14 @@ private func backendRequest(
         bankTermsSHA256: String(repeating: "a", count: 64),
         vocoderRevision: SingingBackendConfiguration.vocoderRevision,
         vocoderLicenseSHA256: String(repeating: "b", count: 64))
-    return InferenceRequest(
+    return SingingJob(
         id: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
         model: ModelReference(directory: bank, revision: SingingBackendConfiguration.bankArchiveSHA256),
-        input: .singing(SingingRequest(
+        score: SingingRequest(
             profileID: profileID, phrase: phrase,
             pronunciations: pronunciation, vowelIndices: [1],
             vocoder: ModelReference(directory: vocoder, revision: SingingBackendConfiguration.vocoderRevision),
-            qualification: qualification)))
-}
-
-private extension InferenceRequest {
-    var singingValue: SingingRequest {
-        guard case .singing(let value) = input else { preconditionFailure("controlled singing request") }
-        return value
-    }
+            qualification: qualification))
 }
 
 private func configuration(
@@ -804,13 +798,13 @@ private func makeOwnedTestDirectory() throws -> URL {
 }
 
 private func repositoryRoot() -> URL {
-    var result = URL(fileURLWithPath: #filePath)
-    for _ in 0..<5 { result.deleteLastPathComponent() }
+    var result = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+    for _ in 0..<4 { result.deleteLastPathComponent() }
     return result
 }
 
 private func controlledResultData(
-    request: InferenceRequest, inventory: SingingModelInventory, runID: UUID, wav: Data,
+    request: SingingJob, inventory: SingingModelInventory, runID: UUID, wav: Data,
     requestSHA suppliedRequestSHA: String? = nil
 ) throws -> Data {
     let requestSHA: String
@@ -820,8 +814,8 @@ private func controlledResultData(
         requestSHA = SHA256.hash(data: try SingingRequestWire.encode(request))
             .map { String(format: "%02x", $0) }.joined()
     }
-    let frames = try SingingProviderProtocol.deliveredFrames(request.singingValue.phrase.durationTicks)
-    let native = try SingingProviderProtocol.nativeFrames(request.singingValue.phrase.durationTicks)
+    let frames = try SingingProviderProtocol.deliveredFrames(request.score.phrase.durationTicks)
+    let native = try SingingProviderProtocol.nativeFrames(request.score.phrase.durationTicks)
     let digest = SHA256.hash(data: wav).map { String(format: "%02x", $0) }.joined()
     let stages = SingingProviderProtocol.stages.map {
         "{\"name\":\"\($0)\",\"seconds\":0}"
@@ -846,7 +840,7 @@ private func controlledResultData(
         executionDevices = ""
     }
     return Data("""
-    {"schemaVersion":\(deployment.resultSchemaVersion),"runID":"\(runID.uuidString.lowercased())","profileID":"\(deployment.profileID)","status":"rendered","source":{"phraseID":"\(request.singingValue.phrase.id)","phraseRevision":\(request.singingValue.phrase.revision),"requestSHA256":"\(requestSHA)","durationTicks":\(request.singingValue.phrase.durationTicks)},"model":{"bankArchiveSHA256":"\(inventory.profile.bankArchiveSHA256)","vocoderRevision":"\(inventory.profile.vocoderRevision)","vocoderSHA256":"\(String(repeating: "c", count: 64))","bankTermsSHA256":"\(inventory.profile.bankTermsSHA256)","vocoderLicenseSHA256":"\(inventory.profile.vocoderLicenseSHA256)"\(modelDeviceIdentity)},"audio":{"path":"output.wav","encoding":"float32LE-WAV","sampleRate":44100,"channels":1,"frameCount":\(frames),"sha256":"\(digest)"},"execution":{"precision":"\(deployment.precision)","seedControl":"unsupported","nativeFrameCount":\(native),"trimHeadSamples":4096,"outputFrameCount":\(frames),"projectionRelativeResidual":0.01,"saturatedSamples":0,"stages":[\(stages)]\(executionDevices)}}
+    {"schemaVersion":\(deployment.resultSchemaVersion),"runID":"\(runID.uuidString.lowercased())","profileID":"\(deployment.profileID)","status":"rendered","source":{"phraseID":"\(request.score.phrase.id)","phraseRevision":\(request.score.phrase.revision),"requestSHA256":"\(requestSHA)","durationTicks":\(request.score.phrase.durationTicks)},"model":{"bankArchiveSHA256":"\(inventory.profile.bankArchiveSHA256)","vocoderRevision":"\(inventory.profile.vocoderRevision)","vocoderSHA256":"\(String(repeating: "c", count: 64))","bankTermsSHA256":"\(inventory.profile.bankTermsSHA256)","vocoderLicenseSHA256":"\(inventory.profile.vocoderLicenseSHA256)"\(modelDeviceIdentity)},"audio":{"path":"output.wav","encoding":"float32LE-WAV","sampleRate":44100,"channels":1,"frameCount":\(frames),"sha256":"\(digest)"},"execution":{"precision":"\(deployment.precision)","seedControl":"unsupported","nativeFrameCount":\(native),"trimHeadSamples":4096,"outputFrameCount":\(frames),"projectionRelativeResidual":0.01,"saturatedSamples":0,"stages":[\(stages)]\(executionDevices)}}
     """.utf8)
 }
 
@@ -873,4 +867,55 @@ private func controlledWAV(frames: Int, sample: Float = 0.25) -> Data {
 private func append<T: FixedWidthInteger>(_ value: T, to data: inout Data) {
     var little = value.littleEndian
     withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+}
+
+private func withMLXRuntime<T: Sendable>(_ backend: any InferenceBackend,
+                               operation: (InferenceRuntime) async throws -> T) async throws -> T {
+    let runtime = try InferenceRuntime(backends: [backend], configuration: .init(
+        memoryBudgetBytes: 6 * 1024 * 1024 * 1024, maximumQueuedRuns: 2, eventBufferCapacity: 2048))
+    do {
+        let value = try await operation(runtime)
+        await runtime.shutdown()
+        return value
+    } catch {
+        await runtime.shutdown()
+        throw error
+    }
+}
+
+// Controlled dependencies for the owned-process cancellation tests.
+private struct SingingFixture: InferenceBackend {
+    let service: SingingBackend
+    var descriptor: BackendDescriptor { service.descriptor }
+
+    static func wrap(_ job: SingingJob, output: URL) throws -> InferenceRequest {
+        try job.validate()
+        let score = String(decoding: try JSONEncoder().encode(job.score), as: UTF8.self)
+        let spec = try #require(SignedEngineIndex.catalog.get().models.first { $0.engine.id == SingingEngine.engineID })
+        let invocation = try spec.invocation(for: .music, inputs: ["notes": [.text(score)]],
+                                             parameters: [:], outputDirectory: output)
+        return try .freeze(id: job.id, model: job.model, input: .declared(invocation), memoryBudgetBytes: job.memoryBudgetBytes)
+    }
+
+    private func job(_ request: InferenceRequest) throws -> SingingJob {
+        guard case let .declared(i) = request.input, i.task == .music,
+              let notes = i.inputs["notes"], notes.count == 1, case let .text(score) = notes[0] else {
+            throw InferenceFailure.invalidRequest("Missing test score")
+        }
+        let job = SingingJob(id: request.id, model: request.model,
+            score: try JSONDecoder().decode(SingingRequest.self, from: Data(score.utf8)),
+            memoryBudgetBytes: request.memoryBudgetBytes)
+        try job.validate()
+        return job
+    }
+
+    func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        try await service.estimate(job(request))
+    }
+
+    func execute(_ request: InferenceRequest, emit: @escaping EngineEmitter) async throws -> InferenceResult {
+        try await service.execute(job(request), emit: emit)
+    }
+
+    func release() async { await service.release() }
 }

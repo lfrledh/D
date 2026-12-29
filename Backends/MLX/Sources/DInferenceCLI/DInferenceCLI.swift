@@ -12,6 +12,33 @@ struct DInferenceCLI {
         // A closed stdout pipe should trigger managed cancellation, not terminate before cleanup.
         signal(SIGPIPE, SIG_IGN)
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.first == "--request-file" || arguments.first == "--legacy-request" {
+            do {
+                let command = try DocumentInvocation(arguments)
+                let runtime = try InferenceRuntime(backends: [command.backend],
+                    configuration: .init(memoryBudgetBytes: command.options.memoryBudgetBytes))
+                let control = ExecutionControl()
+                let monitor = SignalMonitor(control: control)
+                var report = CLIReport()
+                report.backend = command.backend.descriptor
+                report.options = command.options
+                let start = ProcessInfo.processInfo.systemUptime
+                let run = await execute(iteration: 1, options: command.options, runtime: runtime,
+                    recorder: LifecycleRecorder(), control: control, backendID: command.backend.descriptor.id,
+                    cleanup: nil, document: command.request)
+                await runtime.shutdown()
+                await monitor.stop()
+                report.runs = [run]
+                report.elapsedSeconds = ProcessInfo.processInfo.systemUptime - start
+                report.exitCode = run.outcome == "cancelled" ? 130 :
+                    (run.outcome == "completed" && run.outputError == nil ? 0 : 1)
+                try JSONEncoder().encode(report).write(to: command.destination, options: .withoutOverwriting)
+                exit(report.exitCode)
+            } catch {
+                CLIOutput.diagnostic("Document command failed: \(error)")
+                exit(1)
+            }
+        }
         let started = ProcessInfo.processInfo.systemUptime
         var report = CLIReport()
         var reportPath = CLIOptions.reportDestination(in: arguments)
@@ -155,14 +182,15 @@ struct DInferenceCLI {
                                 runtime: InferenceRuntime,
                                 recorder: LifecycleRecorder,
                                 control: ExecutionControl,
-                                backendID: String, cleanup: EngineCommand.Cleanup?) async -> CLIRunReport {
-        let runID = UUID()
+                                backendID: String, cleanup: EngineCommand.Cleanup?,
+                                document: InferenceRequest? = nil) async -> CLIRunReport {
+        let runID = document?.id ?? UUID()
         let started = ProcessInfo.processInfo.systemUptime
         var report = CLIRunReport(iteration: iteration, runID: runID, startedAt: Date())
         CLIOutput.diagnostic("Run \(iteration)/\(options.repeatCount): \(runID)")
 
         do {
-            let request = try makeRequest(options: options, id: runID)
+            let request = try document ?? makeRequest(options: options, id: runID)
             report.request = request
             let run = try await runtime.submit(request, backendID: backendID)
             await control.activate(run)

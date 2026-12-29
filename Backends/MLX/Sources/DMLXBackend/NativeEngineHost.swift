@@ -5,7 +5,7 @@ import Foundation
 /// Only the editor still speaks in task-specific values. Normalize them before
 /// asking the registered engine anything. No secondary admission or compute path.
 public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBackend {
-    public let descriptor: BackendDescriptor
+    public private(set) var descriptor: BackendDescriptor
     /// A deployment can share one process implementation across models or
     /// assign separate immutable runtime routes to distinct installed recipes.
     package enum Deployment {
@@ -13,7 +13,9 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         case dedicated(id: String, revision: String)
     }
     package let implementation: Implementation
-    private let registration: RegisteredEngine
+    private var registration: RegisteredEngine
+    private let commandRegistration: @Sendable (EngineDeclaration, ModelReference) throws -> RegisteredEngine
+
     private let projectInput: @Sendable (InferenceRequest, String?) throws -> InferenceRequest
     private var commandScope: (model: ModelReference, id: String)?
 
@@ -55,6 +57,17 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
         // The build checks these keys against both language bundles. The backend
         // itself deliberately does not link UI or load a user's language pack.
         let keys = SignedEngineIndex.registrationKeys(for: models)
+        commandRegistration = { spec, reference in
+            try RegisteredEngine(id: id, implementationVersion: engine.implementationVersion,
+                versions: [id: engine.version], engine: implementation,
+                models: [spec], languageKeys: keys, standalone: reference) { request in
+                    guard case .declared(let call) = request.input, call.modelID == spec.id,
+                          call.outputDirectory.absoluteURL == directory.absoluteURL else {
+                        throw InferenceFailure.inputIntegrityChanged("Changed command workspace")
+                    }
+                    return (directory, .folder(reference.directory))
+                }
+        }
         registration = try RegisteredEngine(id: id, implementationVersion: engine.implementationVersion,
             versions: [id: engine.version], engine: implementation,
             models: models, languageKeys: keys) { request in
@@ -90,7 +103,7 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
             } else {
                 call = try project(request, models)
             }
-            guard let spec = models.first(where: { $0.id == call.modelID && $0.offered }),
+            guard let spec = models.first(where: { $0.id == call.modelID && (commandID == $0.id ? $0.allowsCommand : $0.offered) }),
                   request.model.revision == nil || request.model.revision == spec.executionRevision,
                   call.method == request.explicitLowMemoryMethod, call.task.capability == request.input.capability else {
                 throw InferenceFailure.inputIntegrityChanged("Frozen execution binding changed")
@@ -146,11 +159,15 @@ public struct NativeEngineHost<Implementation: ModelEngine>: DeclaredEngineBacke
 extension NativeEngineHost: CommandBackend {
     package func scoped(to directory: URL, declaration: EngineDeclaration) throws -> any InferenceBackend {
         guard commandScope == nil, directory.isFileURL, directory.path.hasPrefix("/"),
-              declaration.offered, declarations.contains(declaration) else {
+              declaration.allowsCommand, declarations.contains(declaration) else {
             throw InferenceFailure.invalidRequest("Unregistered command model")
         }
         var copy = self
-        copy.commandScope = (ModelReference(directory: directory, revision: declaration.executionRevision), declaration.id)
+        let reference = ModelReference(directory: directory, revision: declaration.executionRevision)
+        copy.commandScope = (reference, declaration.id)
+        copy.registration = try commandRegistration(declaration, reference)
+        copy.descriptor = .init(id: descriptor.id, version: descriptor.version,
+                                capabilities: copy.registration.descriptor.capabilities)
         return copy
     }
 }

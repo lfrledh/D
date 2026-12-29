@@ -84,6 +84,9 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public let preparation: [Preparation]
     public var requiresAssembly: Bool { assembly != nil || preparation.contains { $0.residency == nil } }
     public let offered: Bool
+    /// An optional offline developer entry point, independent of App distribution.
+    public let commandLine: Bool?
+    public var allowsCommand: Bool { commandLine ?? offered }
     public let verification: [String]
 
     public func validate(engines: [String: Int], keys: Set<String>) throws {

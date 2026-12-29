@@ -8,3 +8,11 @@
 | T09 | b288df28。tool-model2.log 33 项通过。同一工具两次调用独立修改，保存重开核编译结果 | 实机 |
 | 架构合流 | 按 2b9118e4 以 00ad6a56 保留两线历史。重算从严基线，保留 WorkflowPlanBinding 的调用地址和错误编号。merged-language.log | 合流后全量 |
 | 能力倒查 | 2580d46a、5241d0dd 和当前。正式目录 20 项仍在。歌声两配方退出编译、Stable Audio 三规格的命令行受阻。曾有目录外文字常驻试验，现指令要求明确声明与目录，不能放过身份验证。 | 恢复及反例 |
+
+## T19 · 歌声合成
+
+迁移前登记。原目录 Engines/_host/Archive/Singing 下的旋律、中文歌词、显式读音、元音锚、CPU 与 MPS 两条配方、严格 JSON 和来源校验移至 Engines/audio.singing.qixuan/Sources，原 38 项测试移至 ComponentTests，另加旧请求双目录反例。模型声明在 Models/qixuan-2.7.0-bigvgan，两套根共 34 个文件。旧命令参数验证器仅作 9fee58c8 对照，双语材料保存在模型目录内。新入口 d-infer --request-file，旧记录的整条请求可用 --legacy-request。公共层按已编译声明和明确给出的根授权，不接受项目自产的授权。普通应用从未提供此操作，维持不供应。
+
+- score-b1.log 留存 Swift 匹配语法错误，score-cpu1.log 暴露参数个数判断错误，改用精确键集合。score-b4.log 编译成功。score-test1.log 暴露临时根未指定，改用本次显式根，score-test2.log 中歌声 XCTest 11、Swift Testing 28 项通过，含取消排空、释放、旧记录还原和换根拒绝。
+- 原始 6 秒乐句 SHA-256 为 a446b36f38e946f021b09bd72d428f52a25aa94f8735081489e5833760cf5aab。MPS 只改 profileID，同一旋律和发音。两次均为 8192 MiB 预算、真实声源与声码器、7/7 阶段、单声道 44.1 kHz、264600 帧、0 饱和样本。CPU 路线 38.591 秒，MPS 路线 28.083 秒，声学网络均为 ONNX CPU。原件前后摘要和文件身份不变。未试听。
+- 对照 9fee58c8 保留的同乐句历史路径证据 D-SINGING-BACKEND-01/run-20260915T163855Z-render/lead/backend-real-baseline 与 D-SINGING-DEVICE-01/run-20260916T143605Z/lead/source-real。投影相对残差 CPU 0.034391→0.031585，MPS 0.037770→0.036056。历史实现不支持固定种子，不按音频字节相同判定。复用原检查器，仅证据写入根改为本轮；首次 CPU 指标报告因旧根保护拒写，复用同一输出复验。证据在本轮 tests/singing/{cpu/probe2,mps/probe1}/{process,metrics}.json，含原输入、进程状态与数值结果。历史二进制未重新执行。

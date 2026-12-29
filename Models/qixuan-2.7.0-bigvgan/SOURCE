@@ -1,0 +1,3 @@
+Author release Qixuan_v2.7.0_DiffSinger_OpenUtau.zip (SHA256 fe8ee7c95883d327a2b7facbbe832a7a53e1344918dc791ca83fc23b08034110).
+Vocoder nvidia/bigvgan_v2_44khz_128band_512x at 95a9d1dcb12906c03edd938d77b9333d6ded7dfb.
+The two roots are supplied separately. See Backends/Audio/Fixtures/Singing and docs/history/tasks/D-SINGING-BACKEND-01.md.
