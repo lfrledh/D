@@ -47,6 +47,28 @@ class AudioBindingTests(unittest.TestCase):
                                 input_track({**spec,"url":alias.as_uri()})
                             alias.unlink()
 
+    def test_narration_to_accompaniment(self):
+        from d_audio_contract import float32_wave_payload
+        with tempfile.TemporaryDirectory() as folder:
+            path = (Path(folder) / "narration.wav").resolve()
+            pcm = np.full(138180, .25, dtype="<f4")
+            for invalid in (False, True):
+                if invalid:
+                    pcm[-1] = np.nan
+                raw = float32_wave_payload(pcm.tobytes(), 1, 44100)
+                path.write_bytes(raw)
+                source = dict(url=path.as_uri(), frameCount=len(pcm), sampleRate=44100,
+                              channels=1, sha256=hashlib.sha256(raw).hexdigest())
+                if invalid:
+                    with self.assertRaises(ValueError):
+                        input_track(source)
+                else:
+                    y = input_track(source)
+                    self.assertEqual(y.shape, ((len(pcm) * 48000 + 44099) // 44100, 1))
+                    self.assertTrue(np.isfinite(y).all())
+                    self.assertAlmostEqual(float(np.median(y)), .25, places=5)
+                self.assertEqual(path.read_bytes(), raw)
+
     def test_no_load_before_check(self):
         for role, seed in (("unknown",42), ("drums",2**32), ("bass",-1)):
             with self.assertRaises(ValueError):
