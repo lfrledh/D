@@ -91,6 +91,31 @@ class DiT(unittest.TestCase):
             if still:
                 self.assertGreater(mx.max(mx.abs(y - run(f[:, -1:]))).item(), 0.02)
 
+            # The preceding probe broadcasts a single modulation vector.
+            # Check the distinct shift/scale/gate rows used by the actual block.
+            cfg = n._tiny_model_config()
+            cfg.freq_dim = 24
+            m = v.model.WanModel(cfg)
+            nn = torch.nn
+            net = nn.Sequential(nn.Linear(24, 24), nn.SiLU(), nn.Linear(24, 24),
+                                nn.SiLU(), nn.Linear(24, 144)).float().eval()
+            n._fill_parameters(net, 641, scale=0.14)
+            n._copy_linear(net[0], m.time_embedding_0)
+            n._copy_linear(net[2], m.time_embedding_1)
+            n._copy_linear(net[4], m.time_projection)
+            z = v.model.sinusoidal_embedding_1d(24, ts)
+            h = m.time_embedding_1(m.time_embedding_act(m.time_embedding_0(z)))
+            mod = m.time_projection(m.time_projection_act(h)).reshape(1, 8, 6, 24)
+            gold = net(ref.sinusoidal_embedding_1d(24, t).float()).reshape(1, 8, 6, 24)
+            self.assertEqual(mod.dtype, mx.float32)
+            self.assertEqual(len({tuple(row) for row in mod[0, 0].tolist()}), 6)
+            if still:
+                self.assertFalse(mx.array_equal(mod[:, 0], mod[:, 4]).item())
+            n._assert_close(self, mod, gold, f"six-way first={still}")
+            expected = a(x, gold, torch.tensor([8]), torch.tensor(grid), ft, ctx, None)
+            n._assert_close(self, run(mod), expected, f"projected block first={still}",
+                            atol=n.BF16_ATOL, rtol=n.BF16_RTOL)
+
 
 if __name__ == "__main__":
     unittest.main()
