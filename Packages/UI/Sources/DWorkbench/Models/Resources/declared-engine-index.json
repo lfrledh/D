@@ -1631,7 +1631,7 @@
               "group": "basic",
               "helpKey": "workflow.operation.d.model.language.field.maximumOutputTokens",
               "id": "maximumOutput",
-              "max": 262144,
+              "max": 262143,
               "min": 1,
               "type": "integer",
               "unit": "tokens"

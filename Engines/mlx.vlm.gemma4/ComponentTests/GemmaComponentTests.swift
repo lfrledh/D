@@ -63,6 +63,18 @@ struct GemmaComponentTests {
         #expect(input.images == [image])
         #expect(input.thinking && input.topK == 64 && input.seed == 42)
         #expect(input.peak <= 12 << 30)
+        func frozen(_ key: String, _ n: Decimal) throws -> EngineInvocation {
+            var parameters = fields
+            parameters[key] = .number(n)
+            return try spec.invocation(for: .text, inputs: values, parameters: parameters, outputDirectory: root)
+        }
+        #expect(try GemmaInputs(frozen("topP", 1)).topP == 1)
+        let tiny = try #require(Decimal(string: "1e-60"))
+        for invalid in [Decimal.zero, tiny] {
+            #expect(throws: InferenceFailure.self) { try frozen("topP", invalid) }
+        }
+        #expect(try GemmaInputs(frozen("maximumOutput", 262143)).outputLimit == 262143)
+        #expect(throws: InferenceFailure.self) { try frozen("maximumOutput", 262144) }
         #expect(throws: (any Error).self) {
             _ = try spec.invocation(for: .text, inputs: values, parameters: fields,
                                     method: .layered, outputDirectory: root)
