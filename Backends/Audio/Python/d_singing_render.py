@@ -28,6 +28,8 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 import uuid
 
 from d_audio_contract import (
+    float32_wave_payload,
+    wave_chunks,
     ContractError,
     checked_absolute_path,
     decode_strict_json,
@@ -812,40 +814,18 @@ def encode_mono_float32_wave(samples: Any, frame_count: int) -> bytes:
     if frame_count <= 0 or not bool(np.isfinite(values).all()) or not bool(np.any(values != 0)):
         raise RenderRuntimeError("output PCM must be finite, nonempty, and nonzero")
     payload = values.astype("<f4", copy=False).tobytes()
-    fmt = struct.pack("<HHIIHH", 3, 1, SAMPLE_RATE, SAMPLE_RATE * 4, 4, 32)
-    riff_size = 4 + 8 + len(fmt) + 8 + len(payload)
-    if riff_size > 0xFFFFFFFF:
-        raise RenderRuntimeError("output WAV exceeds RIFF size")
-    return b"RIFF" + struct.pack("<I", riff_size) + b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(payload)) + payload
+    try:
+        return float32_wave_payload(payload, 1, SAMPLE_RATE)
+    except ContractError as exc:
+        raise RenderRuntimeError("output WAV exceeds RIFF size") from exc
 
 
 def validate_mono_float32_wave(raw: bytes, expected_frames: int) -> str:
-    if len(raw) < 44 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
-        raise RenderRuntimeError("published WAV is not RIFF/WAVE")
-    if struct.unpack_from("<I", raw, 4)[0] + 8 != len(raw):
-        raise RenderRuntimeError("published WAV RIFF length mismatch")
-    offset = 12
-    format_chunk: bytes | None = None
-    data: bytes | None = None
-    while offset < len(raw):
-        if offset + 8 > len(raw):
-            raise RenderRuntimeError("published WAV has a truncated chunk")
-        chunk_id = raw[offset:offset + 4]
-        size = struct.unpack_from("<I", raw, offset + 4)[0]
-        begin, end = offset + 8, offset + 8 + size
-        padded = end + (size & 1)
-        if padded > len(raw):
-            raise RenderRuntimeError("published WAV has a truncated chunk body")
-        if chunk_id == b"fmt ":
-            if format_chunk is not None:
-                raise RenderRuntimeError("published WAV has duplicate fmt chunks")
-            format_chunk = raw[begin:end]
-        elif chunk_id == b"data":
-            if data is not None:
-                raise RenderRuntimeError("published WAV has duplicate data chunks")
-            data = raw[begin:end]
-        offset = padded
-    if offset != len(raw) or format_chunk is None or data is None or len(format_chunk) != 16:
+    try:
+        format_chunk, data = wave_chunks(raw)
+    except ContractError as exc:
+        raise RenderRuntimeError(f"published WAV structure is invalid: {exc}") from exc
+    if len(format_chunk) != 16:
         raise RenderRuntimeError("published WAV structure is invalid")
     tag, channels, rate, byte_rate, align, bits = struct.unpack("<HHIIHH", format_chunk)
     if (tag, channels, rate, byte_rate, align, bits) != (3, 1, SAMPLE_RATE, SAMPLE_RATE * 4, 4, 32):

@@ -516,37 +516,20 @@ def verify_wav(ref: dict[str, Any]) -> None:
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
         raise ACEContractError("ACE frozen WAV digest changed")
-    if len(raw) < 44 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE" or struct.unpack_from("<I", raw, 4)[0] + 8 != len(raw):
-        raise ACEContractError("ACE frozen WAV container is invalid")
-    offset, fmt, frame_bytes, sample_start = 12, None, None, None
-    while offset < len(raw):
-        if offset + 8 > len(raw):
-            raise ACEContractError("ACE WAV chunk is truncated")
-        tag = raw[offset:offset+4]
-        size = struct.unpack_from("<I", raw, offset+4)[0]
-        body = offset + 8
-        if body + size > len(raw):
-            raise ACEContractError("ACE WAV chunk size is invalid")
-        if tag == b"fmt ":
-            if fmt is not None or size < 16:
-                raise ACEContractError("ACE WAV format is duplicated")
-            fmt = struct.unpack_from("<HHIIHH", raw, body)
-        if tag == b"data":
-            if frame_bytes is not None:
-                raise ACEContractError("ACE WAV audio data is duplicated")
-            frame_bytes = size
-            sample_start = body
-        offset = body + size + (size & 1)
-    if offset != len(raw) or fmt is None or frame_bytes is None:
-        raise ACEContractError("ACE WAV is incomplete")
-    code, channels, rate, byte_rate, align, bits = fmt
+    from d_audio_contract import ContractError, wave_chunks
+
+    try:
+        fmt, data = wave_chunks(raw)
+    except ContractError as exc:
+        raise ACEContractError(f"ACE frozen WAV container is invalid: {exc}") from exc
+    code, channels, rate, byte_rate, align, bits = struct.unpack_from("<HHIIHH", fmt)
+    frame_bytes = len(data)
     if ((code, bits) not in ((3, 32), (1, 16), (1, 24), (1, 32))
             or channels != 2 or rate != 48000 or align != 2 * bits // 8
             or byte_rate != rate * align or frame_bytes % align
             or frame_bytes // align != ref["frameCount"]):
         raise ACEContractError("ACE WAV format or frame count changed")
     if code == 3:
-        for position in range(sample_start, sample_start + frame_bytes, 4):
-            sample = struct.unpack_from("<f", raw, position)[0]
+        for (sample,) in struct.iter_unpack("<f", data):
             if not math.isfinite(sample) or not -1 <= sample <= 1:
                 raise ACEContractError("ACE WAV contains a nonfinite or out-of-range sample")

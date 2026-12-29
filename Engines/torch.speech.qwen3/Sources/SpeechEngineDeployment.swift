@@ -9,7 +9,7 @@ extension SpeechEngine: EngineFactory {
     public static var engineID: String { descriptor.id }
     public static var package: EnginePackageLayout? {
         .init(directory: "SpeechEngine.dengine", kind: "speech", script: "provider/speech.py",
-              model: "model.json", vendor: "provider", dependencies: ["provider/speech_core.py"])
+              model: "model.json", vendor: "provider", dependencies: ["provider/speech_core.py", "provider/d_audio_contract.py"])
     }
 
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {

@@ -1576,6 +1576,29 @@ def _edit_test_imports(root, name, rows, drop):
         row.update(sizeBytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
+def _validate_shared_providers(root: Path, manifest: dict, contracts: dict) -> None:
+    """Check each consumer, including shared modules outside the per-engine source folders."""
+    shared = root / "Backends/Audio/Python"
+    common, seen = set(), set()
+    for spec in contracts.values():
+        common.update(seen.intersection(spec["required"]))
+        seen.update(spec["required"])
+    for name, engine in manifest["engines"].items():
+        files = {row["path"]: row["sha256"] for row in engine["files"]}
+        for rel in contracts[name]["required"]:
+            path = Path(rel)
+            if path.parent != Path("provider") or path.suffix != ".py":
+                continue
+            source = shared / path.name
+            if not source.exists() and rel not in common:
+                continue  # An engine-specific provider, checked separately.
+            _regular(source, "shared provider source")
+            if any((root / "Engines").glob("*/Python/" + path.name)):
+                raise BuildError(f"ambiguous shared provider source for {rel}")
+            if files.get(rel) != _sha256(source):
+                raise BuildError(f"prepared shared provider missing or stale in {name}: {rel}")
+
+
 def _validate_providers(root: Path, manifest: dict, *, release: bool = False) -> None:
     """An older resource set can still be internally consistent but speak a different protocol."""
     packages = [{row["path"]: row["sha256"] for row in engine["files"] if row["path"].startswith("provider/")}
@@ -1618,10 +1641,10 @@ def _test_digest(inventory):
 
 
 _REVIEWED_TESTS = {
-    "ACEMusicEngine.dengine": "8f44d325615c8324ec3caa5e5baf1645d1d9b827ffc9920fc1d271b94e3ade2e",
-    "AudioEngine.dengine": "164143851510c57036d4c152c9dbaba619d9d365efd5b4228ae8b254c3b71a4f",
+    "ACEMusicEngine.dengine": "fb0d05d6007f480478030ab3e3397af89ed147afe7cd48ade70d05eaa20ec161",
+    "AudioEngine.dengine": "beb55940aa395f05f8bd36d20ee9e59bcb8a0dce4454283bff9ce5bd96ec2a63",
     "ExternalVideoEngine.dengine": "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
-    "MRT2MusicEngine.dengine": "eb9194227b6037ad1bc2e365a9e20e1a63b65e3d66af049420895c67f6dbc665",
+    "MRT2MusicEngine.dengine": "2679bd68239d52ed6dfddcf41af3038198bac6a6becc9b821775a1e549f5110b",
     "PitchEngine.dengine": "37f83b137b7d622b70e47c8dfb62d7953079c1ea1ce14d0ca980b5dfd94c6387",
     "VideoEngine.dengine": "f26d510d81224fb32960abe523faa29302dcbc3267dcdbe28a59584b04cb3637"
 }
@@ -1872,6 +1895,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     except core.ResourceError as exc:
         raise BuildError(str(exc)) from exc
     _validate_providers(root, manifest, release=release)
+    _validate_shared_providers(root, manifest, core.ENGINE_CONTRACTS)
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)
     info = _prepared_info(root / "D/Info.plist", identity["production"], identity["delivery"],

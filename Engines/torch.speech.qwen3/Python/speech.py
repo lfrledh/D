@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
-import struct
+from d_audio_contract import float32_wave_payload
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -78,8 +78,7 @@ def wav(audio):
     if audio.ndim != 3 or audio.shape[:2] != (1, 1) or not 0 < audio.numel() <= 8192 * 1920:
         raise ValueError("invalid speech audio")
     pcm = audio.flatten().numpy().astype("<f4", copy=False).tobytes()
-    return (struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm), b"WAVE", b"fmt ", 16,
-                        3, 1, 24000, 96000, 4, 32, b"data", len(pcm)) + pcm)
+    return float32_wave_payload(pcm, 1, 24000)
 
 
 def destination(url, job):

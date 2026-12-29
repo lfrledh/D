@@ -500,7 +500,7 @@ def read_source_wave(spec: SourceSpec) -> WaveData:
     return wave
 
 
-def decode_wave_bytes(raw: bytes) -> WaveData:
+def wave_chunks(raw: bytes) -> tuple[memoryview, memoryview]:
     if len(raw) < 12 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
         raise ContractError("not a RIFF/WAVE file")
     if struct.unpack_from("<I", raw, 4)[0] + 8 != len(raw):
@@ -517,14 +517,19 @@ def decode_wave_bytes(raw: bytes) -> WaveData:
         if chunk_id == b"fmt ":
             if fmt is not None:
                 raise ContractError("duplicate fmt chunk")
-            fmt = raw[start:end]
+            fmt = memoryview(raw)[start:end]
         elif chunk_id == b"data":
             if data is not None:
                 raise ContractError("duplicate data chunk")
-            data = raw[start:end]
+            data = memoryview(raw)[start:end]
         offset = padded_end
     if offset != len(raw) or fmt is None or data is None or len(fmt) < 16:
         raise ContractError("WAVE requires complete fmt and data chunks")
+    return fmt, data
+
+
+def decode_wave_bytes(raw: bytes) -> WaveData:
+    fmt, data = wave_chunks(raw)
     tag, channels, rate, byte_rate, align, bits = struct.unpack_from("<HHIIHH", fmt, 0)
     if channels != CHANNELS or rate != SAMPLE_RATE:
         raise ContractError("source must be stereo 44100 Hz; conversion is forbidden")
@@ -572,8 +577,14 @@ def encode_float32_wave(samples: Iterable[float], frame_count: int) -> bytes:
     payload_values = array("f", values)
     if sys.byteorder != "little":
         payload_values.byteswap()
-    payload = payload_values.tobytes()
-    fmt = struct.pack("<HHIIHH", 3, CHANNELS, SAMPLE_RATE, SAMPLE_RATE * CHANNELS * 4, CHANNELS * 4, 32)
+    return float32_wave_payload(payload_values.tobytes(), CHANNELS, SAMPLE_RATE)
+
+
+def float32_wave_payload(payload: bytes, channels: int, sample_rate: int) -> bytes:
+    """Wrap little-endian Float32. The engine validates sample values and frame count."""
+    if channels not in (1, 2) or not 0 < sample_rate <= 0xFFFFFFFF // (channels * 4) or len(payload) % (channels * 4):
+        raise ContractError("invalid output sample layout", "output")
+    fmt = struct.pack("<HHIIHH", 3, channels, sample_rate, sample_rate * channels * 4, channels * 4, 32)
     riff_size = 4 + 8 + len(fmt) + 8 + len(payload)
     if riff_size > 0xFFFFFFFF:
         raise ContractError("output exceeds RIFF limit", "output")
