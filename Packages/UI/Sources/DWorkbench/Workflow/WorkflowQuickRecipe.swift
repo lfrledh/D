@@ -152,6 +152,13 @@ extension WorkflowController {
                   p["height"]?.integer == video.height, p["steps"]?.integer == video.steps,
                   p["frameCount"]?.integer == video.frameCount else { throw bad }
             output = .video
+        case (.audio, .declared(let call)) where call.task == .music && call.parameters["durationFrames"] != nil:
+            let audio = try call.noteArguments()
+            guard prompt == audio.prompt, seed == audio.seed,
+                  p["durationFrames"]?.integer == audio.noteSequence?.durationFrames else { throw bad }
+            if run.draft.inputs["notes"] == nil && run.draft.inputs["chords"] == nil,
+               audio.noteSequence?.notes != nil { throw QuickRecipeFailure.missingInput }
+            output = .audio
         case (.audio, .audio(let audio)):
             guard prompt == audio.prompt, seed == audio.seed else { throw bad }
             output = .audio

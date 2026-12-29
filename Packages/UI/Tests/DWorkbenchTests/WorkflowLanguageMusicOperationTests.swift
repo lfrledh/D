@@ -4,6 +4,43 @@ import Testing
 @testable import DWorkbench
 
 struct WorkflowLanguageMusicOperationTests {
+    @Test @MainActor func installedTimelinePreservesClockConditionAndWorkspace() throws {
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "mrt2-small-export-v1" })
+        let selected = ModelID(), job = UUID()
+        let root = URL(fileURLWithPath: "/fixture.dproject", isDirectory: true)
+        let directory = root.appendingPathComponent("Tasks", isDirectory: true)
+        @MainActor func binding(_ id: ModelID) -> WorkflowModelBinding {
+            WorkflowModelBinding(identity: "music:" + spec.workflowRevision,
+                reference: .init(directory: directory, revision: spec.executionRevision, installationID: selected.rawValue),
+                backendID: spec.engine.id, installationID: id)
+        }
+        let conditions: [[AudioNoteEvent]?] = [nil, [], [.init(pitch: 64, startFrame: 1, endFrame: 26)]]
+        for notes in conditions {
+            let audio = AudioRequest(prompt: "Slow bass", seed: 42, noteSequence: .init(durationFrames: 100, notes: notes))
+            #expect(throws: (any Error).self) {
+                _ = try binding(ModelID()).noteCall(audio, under: directory, owner: job)
+            }
+            let pinned = binding(selected)
+            let call = try #require(try pinned.noteCall(audio, under: directory, owner: job))
+            let request = try InferenceRequest.freeze(id: job, model: pinned.reference, input: .declared(call))
+            let cold = try JSONDecoder().decode(InferenceRequest.self, from: JSONEncoder().encode(request))
+            guard case .declared(let recovered) = cold.input else { Issue.record("Lost invocation"); return }
+            #expect(try recovered.noteArguments() == audio)
+            #expect((recovered.inputs["notes"] == nil) == (notes == nil))
+            func format(_ n: Int64) -> AudioFormatInfo {
+                .init(container: .wav, sampleRate: 48000, channelCount: 2, frameCount: n, bitDepth: 32, floatingPoint: true)
+            }
+            try recovered.checkAudio(format(192000))
+            #expect(throws: (any Error).self) { try recovered.checkAudio(format(191999)) }
+            let file = ArtifactReference(url: call.outputDirectory.appendingPathComponent("job/output.wav"), mediaType: "audio/wav")
+            _ = try ProjectFiles.declaredArtifact(file, request: cold, call: recovered, root: root)
+            let other = try #require(try pinned.noteCall(audio, under: directory, owner: job))
+            #expect(throws: (any Error).self) {
+                _ = try ProjectFiles.declaredArtifact(file, request: cold, call: other, root: root)
+            }
+        }
+    }
+
     @Test func structuredSchemaIsRejectedBeforeAdmission() throws {
         var node = WorkflowLanguageOperations.language.definition.makeNode()
         node.parameters["outputMode"] = .text("json")

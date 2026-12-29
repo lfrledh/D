@@ -11,40 +11,18 @@ public extension NativeEngineHost where Implementation == MusicEngine {
         let engine = try MusicEngine(configuration: configuration)
         try self.init(implementation: engine, id: MusicEngine.descriptor.id, directory: configuration.artifactDirectory,
                       mode: .subprocess) { request, models in
-            guard case .audio(let audio) = request.input, let sequence = audio.noteSequence,
-                  let spec = models.first(where: { $0.revision == request.model.revision }) else {
+            guard case .audio(let audio) = request.input,
+                  let spec = models.first(where: { $0.executionRevision == request.model.revision }) else {
                 throw InferenceFailure.invalidRequest("Missing fixed music configuration")
             }
-            var ports: [String: [EngineInputValue]] = ["prompt": [.text(audio.prompt)]]
-            if let notes = sequence.notes {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-                ports["notes"] = [.text(String(decoding: try encoder.encode(notes), as: UTF8.self))]
-            }
-            return try spec.invocation(for: .music, inputs: ports, parameters: [
-                "durationFrames": .number(Decimal(sequence.durationFrames)), "seed": .number(Decimal(audio.seed))
-            ], outputDirectory: configuration.artifactDirectory)
+            return try spec.noteInvocation(audio, directory: configuration.artifactDirectory)
         }
     }
 }
 
 extension MusicEngine {
     static func audio(_ invocation: EngineInvocation) throws -> AudioRequest {
-        guard invocation.task == .music, case .text(let prompt)? = invocation.inputs["prompt"]?.first,
-              case .number(let length)? = invocation.parameters["durationFrames"],
-              let frames = Int(length.description), let seed = invocation.seed else {
-            throw InferenceFailure.invalidRequest("Missing music inputs")
-        }
-        var notes: [AudioNoteEvent]?
-        if let values = invocation.inputs["notes"] {
-            guard case .text(let source)? = values.first, source.utf8.count <= 1_048_576 else {
-                throw InferenceFailure.invalidRequest("Invalid note data")
-            }
-            notes = try JSONDecoder().decode([AudioNoteEvent].self, from: Data(source.utf8))
-        }
-        let result = AudioRequest(prompt: prompt, seed: seed, noteSequence: .init(durationFrames: frames, notes: notes))
-        try result.validate()
-        return result
+        try invocation.noteArguments()
     }
 
     static func seal(_ model: ModelReference) throws -> String {

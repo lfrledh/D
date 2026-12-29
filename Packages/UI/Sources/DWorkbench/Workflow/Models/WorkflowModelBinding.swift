@@ -237,20 +237,53 @@ extension CompiledTextRegistration {
 extension WorkflowModelBinding {
     /// Both standalone documents and workflow analysis freeze the exact
     /// installed declaration. A folder bookmark is never an installation.
+    /// Only the effective installation held for this task can supply a schema.
+    func installedDeclaration(for task: EngineTask) throws -> EngineDeclaration {
+        // A selected resource can own a different prepared execution copy.
+        // The execution revision belongs to its lease, not to the source ID.
+        guard reference.installationID != nil else {
+            throw InferenceFailure.inputIntegrityChanged("Changed installation binding")
+        }
+        let kind = WorkflowModelKind(engineTask: task)
+        let candidates = DeclaredModel.supplied.filter {
+            $0.offered && $0.commandOnly != true && $0.engine.id == backendID &&
+            $0.executionRevision == reference.revision && $0.tasks.contains { $0.task == task } &&
+            identity == kind.rawValue + ":" + $0.workflowRevision
+        }
+        guard candidates.count == 1, let spec = candidates.first else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        return spec
+    }
+
+    @MainActor
+    func freezeMedia(_ input: InferenceInput,
+                             context: WorkflowExecutionContext) throws -> InferenceRequest {
+        let budget = try context.node.operationID == "d.video.generate"
+            ? WorkflowVideoDraftParameters.memoryBudgetBytes(context.node.parameters)
+            : WorkflowLanguageMessageForm.memoryBudgetBytes(context.node.parameters)
+        return try InferenceRequest.freeze(id: context.stepID, model: reference, input: input,
+            memoryBudgetBytes: budget,
+            loadingSelection: context.node.parameters["loadingStrategy"]?.string == "automatic" || context.node.parameters["memoryStrategySelection"]?.string == "automatic" ? .automatic : nil)
+    }
+
+    func noteCall(_ input: AudioRequest, under root: URL, owner: UUID) throws -> EngineInvocation? {
+        guard reference.installationID != nil || installationID != nil else { return nil }
+        guard installationID == nil || installationID?.rawValue == reference.installationID else {
+            throw InferenceFailure.inputIntegrityChanged("Changed music installation")
+        }
+        return try installedDeclaration(for: .music).noteInvocation(input, directory: root.reservingOutput(for: owner))
+    }
+
     func analysisInput(_ source: PitchAnalysisRequest, directory: URL) throws -> InferenceInput {
-        guard let instance = reference.installationID else {
+        guard reference.installationID != nil else {
             guard installationID == nil else { throw InferenceFailure.inputIntegrityChanged("Missing installation") }
             return try LegacyAnalysisFolder.input(source)
         }
-        let routes = DeclaredModel.supplied.filter {
-            $0.offered && $0.engine.id == backendID && $0.executionRevision == reference.revision &&
-            $0.tasks.contains { $0.task == .pitch } &&
-            identity == WorkflowModelKind.pitch.rawValue + ":" + $0.workflowRevision
+        guard installationID == nil || installationID?.rawValue == reference.installationID else {
+            throw InferenceFailure.inputIntegrityChanged("Changed analysis installation")
         }
-        guard installationID == nil || instance == installationID?.rawValue,
-              routes.count == 1, let spec = routes.first else {
-            throw InferenceFailure.inputIntegrityChanged("Changed analysis binding")
-        }
+        let spec = try installedDeclaration(for: .pitch)
         return try .declared(spec.invocation(for: .pitch, inputs: ["audio": [.analysis(source)]],
                                              parameters: [:], outputDirectory: directory))
     }
@@ -262,14 +295,7 @@ extension WorkflowModelBinding {
             guard installationID == nil else { throw InferenceFailure.inputIntegrityChanged("Missing installation") }
             return try LegacyImageFolder.input(image)
         }
-        let candidates = DeclaredModel.supplied.filter {
-            $0.offered && $0.commandOnly != true && $0.engine.id == backendID &&
-            $0.executionRevision == reference.revision && $0.tasks.contains { $0.task == .image } &&
-            identity == WorkflowModelKind.image.rawValue + ":" + $0.workflowRevision
-        }
-        guard candidates.count == 1, let spec = candidates.first else {
-            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
-        }
+        let spec = try installedDeclaration(for: .image)
         guard let capability = imageRecipe?.capability else { throw DIssue(code: "workflow.issue.imageRecipeMissing") }
         let profile = try capability.resolvedCapability(for: image).profile
         return try .declared(spec.imageInvocation(image, resolved: profile, directory: directory))
