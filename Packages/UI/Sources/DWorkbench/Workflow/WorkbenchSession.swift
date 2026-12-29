@@ -3,6 +3,16 @@ import Foundation
 
 /// Application-facing runtime bridge. The composition root owns backend-specific types.
 public struct WorkbenchSession: Sendable {
+    public struct MediaBinding: Sendable {
+        let backendID: String
+        let project: @Sendable (InferenceRequest) throws -> EngineInvocation
+
+        public init(backendID: String, project: @escaping @Sendable (InferenceRequest) throws -> EngineInvocation) {
+            self.backendID = backendID
+            self.project = project
+        }
+    }
+    let mediaBindings: [String: MediaBinding]
     public let modelAdapters: [WorkflowModelAdapter]
     public let videoAdapters: [WorkflowVideoAdapter]
     public let videoCapability: VideoExecutionCapability?
@@ -42,7 +52,7 @@ public struct WorkbenchSession: Sendable {
             imageCapability: imageCapability, textCapability: textCapability,
             audioCapability: audioCapability, musicCapability: musicCapability,
             videoBackendID: videoBackendID, validateVideoModel: validateVideoModel,
-            videoCapability: videoCapability, videoAdapters: videoAdapters, modelAdapters: modelAdapters, defaultMemoryBudgetBytes: defaultMemoryBudgetBytes,
+            videoCapability: videoCapability, videoAdapters: videoAdapters, modelAdapters: modelAdapters, mediaBindings: mediaBindings, defaultMemoryBudgetBytes: defaultMemoryBudgetBytes,
             pitchBackendID: pitchBackendID, pitchModel: pitchModel, lowMemoryDecisions: lowMemoryDecisions)
         value.artifactStore = artifactStore
         return value
@@ -69,6 +79,7 @@ public struct WorkbenchSession: Sendable {
                 videoCapability: VideoExecutionCapability? = nil,
                 videoAdapters: [WorkflowVideoAdapter] = [],
                 modelAdapters: [WorkflowModelAdapter] = [],
+                mediaBindings: [String: MediaBinding] = [:],
                 defaultMemoryBudgetBytes: UInt64 = 12 * 1024 * 1024 * 1024,
                 pitchBackendID: String? = nil, pitchModel: ModelReference? = nil,
                 lowMemoryDecisions: LowMemoryDecisionStore? = nil) {
@@ -79,6 +90,7 @@ public struct WorkbenchSession: Sendable {
         self.validateVideoModel = validateVideoModel
         self.videoCapability = videoCapability
         self.videoAdapters = videoAdapters
+        self.mediaBindings = mediaBindings
         self.modelAdapters = modelAdapters
         self.defaultMemoryBudgetBytes = defaultMemoryBudgetBytes
         self.imageCapability = imageCapability

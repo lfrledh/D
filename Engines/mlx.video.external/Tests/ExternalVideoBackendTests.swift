@@ -205,8 +205,11 @@ struct ExternalVideoBackendTests {
         do {
             _ = try await backend.validateModel(at: fixture.model)
             Issue.record("A manifest without the fixed LTX 2.5 resources must fail registration")
-        } catch {
-            #expect(String(describing: error).contains("LTX-2.5 · BF16 component"))
+        } catch let InferenceFailure.invalidRequest(message, _, _) {
+            let spec = try #require(backend.declarations.first)
+            #expect(spec.executionRevision == fixture.profile.modelIdentity)
+            let missing = try #require(spec.files.first)
+            #expect(message.contains(spec.display.name + " component " + missing.path + ":"))
         }
     }
 

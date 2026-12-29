@@ -154,7 +154,7 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
         state = .evaluating; executionStarted = false; requestID = request.id; self.submissionID = submissionID; requested = request.loadingSelection; self.backend = backend
         model = request.model; self.budget = budget
         switch request.input {
-        case .declared(let call): preferredMode = call.residency.rawValue
+        case .declared(let call): preferredMode = call.method?.rawValue ?? "resident"
         case .text(let input): preferredMode = input.loadingStrategy?.rawValue ?? "resident"
         case .image(let input): preferredMode = input.loadingStrategy?.rawValue ?? "staged"
         case .audio(let input): preferredMode = input.ace?.loadingStrategy.rawValue ?? input.diffusion?.loadingStrategy?.rawValue ?? "resident"

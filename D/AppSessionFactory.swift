@@ -100,7 +100,7 @@ enum AppSessionFactory {
             audioCapability: modules.audio?.capability, musicCapability: modules.music?.capability,
             videoBackendID: modules.video?.id, validateVideoModel: modules.video?.validate,
             videoCapability: modules.video?.capability, videoAdapters: modules.videoAdapters,
-            modelAdapters: modelAdapters, defaultMemoryBudgetBytes: memoryBudgetBytes,
+            modelAdapters: modelAdapters, mediaBindings: modules.mediaBindings, defaultMemoryBudgetBytes: memoryBudgetBytes,
             pitchBackendID: modules.pitchID, lowMemoryDecisions: lowMemoryDecisions)
     }
 

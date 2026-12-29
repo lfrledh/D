@@ -115,6 +115,34 @@ private actor ProbeEngine: ModelEngine {
             catch { print("OK index unavailable, history remains readable") }
             return
         }
+        if CommandLine.arguments[3] == "removed" {
+            let catalog = try DeclaredModel.catalog.get()
+            try check(catalog.models.isEmpty && catalog.engines.isEmpty, "engine removal fixture")
+            // Missing graph definitions must still block editing. Check playback
+            // separately on the same results saved without their source graph.
+            let frozen = try await ProjectStore.open(at: root.appendingPathComponent("Frozen.dproject"))
+            let unsupported = try await frozen.workflowState()
+            try check(unsupported.archive == nil && unsupported.readOnlyCode == "workflow.readOnly.operation"
+                      && unsupported.originalBytes != nil, "missing operation must remain read-only")
+            try await frozen.close()
+            let store = try await ProjectStore.open(at: root.appendingPathComponent("Demo.dproject"))
+            let state = try await store.workflowState()
+            guard let archive = state.archive else { throw Failure("archive after removal: \(state.readOnlyReason ?? "-")") }
+            var verified = Set<EngineTask>()
+            for record in archive.assets {
+                guard case .declared(let call)? = record.request?.input,
+                      [.video, .music, .speech].contains(call.task) else { continue }
+                try check(record.mediaOutput?.modelID == call.modelID, "archived output identity")
+                let bytes = try await store.workflowData(record.reference)
+                try check(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == record.reference.sha256, "archived output bytes")
+                if call.task != .video { _ = try await store.workflowAudioPlaybackPolicy(record.reference) }
+                verified.insert(call.task)
+            }
+            try check(verified == [.video, .music, .speech], "incomplete archive after removal")
+            try await store.close()
+            print("OK archived video, music and speech without their engines")
+            return
+        }
         let reopen = CommandLine.arguments[3] == "reopen"
         let catalog = try DeclaredModel.catalog.get()
         try catalog.validate(languageKeys: ["purpose", "option"])
@@ -129,6 +157,13 @@ private actor ProbeEngine: ModelEngine {
             catch { failed += 1; print("FAIL", route.task, error) }
         }
         try await store.close()
+        if reopen {
+            try FileManager.default.copyItem(at: package, to: root.appendingPathComponent("Frozen.dproject"))
+            let results = try await ProjectStore.open(at: package)
+            guard let archive = try await results.workflowState().archive else { throw Failure("before removal") }
+            _ = try await results.saveWorkflow(graphs: [], runs: [], expectedRevision: archive.revision)
+            try await results.close()
+        }
         try await library.shutdown()
         try check(failed == 0, "failed tasks \(failed)")
     }

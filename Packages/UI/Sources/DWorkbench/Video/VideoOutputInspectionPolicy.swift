@@ -53,9 +53,9 @@ struct DeclaredVideoFormat {
     let frameRate: VideoFrameRate
     let policy: VideoOutputInspectionPolicy
 
-    init(_ call: EngineInvocation) throws {
+    init(_ call: EngineInvocation, archived: WorkflowMediaOutput? = nil) throws {
         guard call.task == .video else { throw InferenceFailure.invalidRequest("Expected video request") }
-        let output = try call.schema().output
+        let output = try call.mediaOutput(archived: archived).output
         let denominator = try call.parameters["frameRateDenominator"].map { _ in
             try call.positive("frameRateDenominator")
         } ?? 1

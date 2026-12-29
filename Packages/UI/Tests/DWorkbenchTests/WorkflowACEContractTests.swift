@@ -35,6 +35,91 @@ struct WorkflowACEContractTests {
         }
     }
 
+    @MainActor @Test func installedDeliveryUsesActualClockAndPinnedCopy() async throws {
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "ace-step-1.5-xl-sft-f32-no-lm" })
+        let entry = try #require(ModelCatalog.publicInventory.first { $0.id == spec.id })
+        let op = try #require(entry.workflowProfileID)
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+        let url = root.appendingPathComponent(UUID().uuidString + ".dproject")
+        let store = try await ProjectStore.create(at: url, name: "music")
+        let directory = store.artifactDirectory
+        let call = try spec.invocation(for: .music, inputs: ["prompt": [.text("piano")]],
+            parameters: ["duration": .number(0.1), "seed": .number(42)], outputDirectory: directory)
+        let media = WorkbenchSession.MediaBinding(backendID: spec.engine.id, project: { _ in call })
+        let host = WorkbenchSession(engine: WorkflowFixtureEngine(directory: directory), backendID: "fixture",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
+            validateModel: { _ in }, mediaBindings: [spec.id: media])
+        let selected = ModelID(), copy = ModelID()
+        let source = ModelReference(directory: root, revision: spec.executionRevision, installationID: selected.rawValue)
+        let binding = try WorkflowModelBinding(identity: #require(entry.workflowIdentity), reference: source,
+            backendID: spec.engine.id, installationID: selected, operationID: op)
+        let typed = try InferenceRequest.freeze(id: UUID(), model: source,
+            input: .audio(.init(operation: .generate, prompt: "piano", durationSeconds: 0.1, seed: 42, ace: .init())),
+            memoryBudgetBytes: 12_884_901_888, loadingSelection: .automatic)
+        let session = host.borrowed(artifactStore: store)
+        let frozen = try binding.installedMedia(typed, in: session, operation: op, root: directory)
+        guard case .declared(let made) = frozen.input else { Issue.record("Missing declaration"); return }
+        #expect(made.seed == 42 && frozen.model == source && frozen.id == typed.id)
+        #expect(frozen.memoryBudgetBytes == typed.memoryBudgetBytes && frozen.loadingSelection == .automatic)
+        #expect(made.outputDirectory.deletingLastPathComponent().path == directory.path)
+        #expect(ProjectFiles.taskOwner(made.outputDirectory.lastPathComponent) == typed.id)
+        #expect(throws: (any Error).self) { try binding.installedMedia(typed, in: session, operation: op, root: root) }
+        #expect(throws: (any Error).self) { try binding.installedMedia(typed, in: session, operation: "other", root: directory) }
+
+        var execution = InferenceExecutionRecord(request: frozen,
+            backend: .init(id: spec.engine.id, version: "fixture", capabilities: [.audioGeneration]), budget: 12_884_901_888)
+        execution.state = .completed
+        execution.executionStarted = true
+        execution.method = .layered
+        execution.executionModel = .init(directory: url, revision: spec.executionRevision, installationID: copy.rawValue)
+        #expect(throws: QuickRecipeFailure.self) { try QuickRecipeInstallation.execution(for: frozen, in: [execution]) }
+        execution.preparationIdentity = "fixture preparation"
+        #expect(throws: QuickRecipeFailure.self) { try QuickRecipeInstallation.execution(for: frozen, in: [execution]) }
+        let manual = try frozen.lowMemoryRequest(method: .layered)
+        let explicit = try InferenceRequest.freeze(id: manual.id, model: source, input: manual.input)
+        var manualRecord = InferenceExecutionRecord(request: explicit, backend: execution.backend, budget: execution.budget)
+        manualRecord.state = .completed
+        manualRecord.executionStarted = true
+        manualRecord.preparationIdentity = execution.preparationIdentity
+        manualRecord.executionModel = execution.executionModel
+        #expect(manualRecord.executionModelIdentityToken == nil)
+        #expect(try QuickRecipeInstallation.execution(for: explicit, in: [manualRecord]) == copy.rawValue)
+        manualRecord.method = nil
+        #expect(throws: QuickRecipeFailure.self) { try QuickRecipeInstallation.execution(for: explicit, in: [manualRecord]) }
+        execution.executionModelIdentityToken = "fixture execution"
+        #expect(try QuickRecipeInstallation.execution(for: frozen, in: [execution]) == copy.rawValue)
+        #expect(try QuickRecipeInstallation.execution(for: frozen, in: []) == selected.rawValue)
+        execution.executionModel = .init(directory: url, revision: "wrong", installationID: copy.rawValue)
+        #expect(throws: QuickRecipeFailure.self) { try QuickRecipeInstallation.execution(for: frozen, in: [execution]) }
+
+        let bytes = wave(frames: 4864), details = receipt(requested: 4800, delivered: 4864)
+        for key in ["profile", "requestedFrames", "shortfallFrames", "tailPaddingFrames", "deliveredFrames"] {
+            var bad = details
+            bad[key] = "42"
+            do {
+                _ = try await store.publishWorkflowAsset(data: bytes, mediaType: "audio/wav", name: "bad",
+                    operationID: op, request: frozen, details: bad)
+                Issue.record("Incorrect clock published: \(key)")
+            } catch {}
+        }
+        #expect(await store.snapshot().assets.isEmpty)
+        var invalid = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(made)) as? [String: Any])
+        var params = try #require(invalid["parameters"] as? [String: Any])
+        params["duration"] = nil
+        invalid["parameters"] = params
+        let missing = try JSONDecoder().decode(EngineInvocation.self, from: JSONSerialization.data(withJSONObject: invalid))
+        #expect(throws: (any Error).self) {
+            try ProjectFiles.reportedFrames(for: frozen.replacingInput(.declared(missing)), details: details)
+        }
+        let saved = try await store.publishWorkflowAsset(data: bytes, mediaType: "audio/wav", name: "good",
+            operationID: op, request: frozen, details: details)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: url)
+        #expect(try await reopened.workflowData(saved.record.reference) == bytes)
+        #expect(try await reopened.workflowState().archive?.assets.first?.request == frozen)
+        try await reopened.close()
+    }
+
     @Test(arguments: [false, true]) func actualOutputLengthIsSavedAndCheckedOnReopen(long: Bool) async throws {
         let parent = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
         let url = parent.appendingPathComponent("ace-store-" + UUID().uuidString + ".dproject")

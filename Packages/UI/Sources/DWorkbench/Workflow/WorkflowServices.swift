@@ -130,21 +130,6 @@ import Foundation
     private var capturedInstallations: [String: UUID]?
     private var legacyReferences = [String: [ModelReference]]()
     private let installationBookmark: @MainActor (String) -> ModelID?
-    private struct Publication {
-        let id: UUID; var data: Data; let mediaType: String; let metadata: MediaMetadata
-        let parents: [WorkflowAssetReference]; let request: InferenceRequest?; let details: [String: String]
-        var languageContent: WorkflowLanguageContent? = nil
-        var taskName: String? = nil
-        var generatedPrompt: String? {
-            switch request?.input {
-            case .image(let input): input.prompt
-            case .audio(let input): input.prompt
-            case .video(let input): input.prompt
-            case .text, .declared: taskName
-            default: nil
-            }
-        }
-    }
     private var pending: [UUID: Publication] = [:]
     struct PendingChatPublication: Sendable, Equatable {
         let stepID: UUID
@@ -537,13 +522,8 @@ import Foundation
 
     private func performDeclaredMedia(_ request: InferenceRequest, route: DeclaredModel, binding: WorkflowModelBinding,
                                      context: WorkflowExecutionContext, parents: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
-        guard case .declared(let call) = request.input else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
-        let (result, _) = try await infer(request, binding: binding)
-        let (file, data, metadata) = try await (session.artifactStore ?? store).readDeclaredOutput(result, request: request, route: route)
-        let details = result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new }
-        pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: file.mediaType, metadata: metadata,
-            parents: parents, request: request, details: details, taskName: call.prompt)
-        return try await publish(context)
+        try await publishMediaRequest(request, route: route, binding: binding, context: context,
+                                      parents: parents, mediaType: route.task.resultMediaType, frames: [])
     }
 
     /// The first successful transform is the byte source for every save retry.
@@ -1078,20 +1058,33 @@ import Foundation
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
                                binding: WorkflowModelBinding, context: WorkflowExecutionContext,
                                frames: [PreparedVideoFrame] = []) async throws -> WorkflowAssetReference {
-        let request = try binding.freezeMedia(input, context: context)
+        let frozen = try binding.freezeMedia(input, context: context)
+        let request = try input.capability == .audioPitchAnalysis ? frozen : binding.installedMedia(frozen, in: session,
+            operation: context.node.operationID, root: (session.artifactStore ?? store).artifactDirectory)
+        let route: DeclaredModel?
+        if case .declared(let call) = request.input, call.task != .pitch { route = try call.outputRoute() }
+        else { route = nil }
+        return try await publishMediaRequest(request, route: route, binding: binding, context: context,
+                                              parents: parents, mediaType: mediaType, frames: frames)
+    }
+
+    private func publishMediaRequest(_ request: InferenceRequest, route: DeclaredModel?, binding: WorkflowModelBinding,
+                                     context: WorkflowExecutionContext, parents: [WorkflowAssetReference],
+                                     mediaType: String?, frames: [PreparedVideoFrame]) async throws -> WorkflowAssetReference {
         let (result, _) = try await infer(request, binding: binding)
-        guard result.artifacts.count == 1, let artifact = result.artifacts.first, artifact.mediaType == mediaType else { throw DIssue(code: "workflow.issue.incompleteSingleMedia") }
-        let data = try await (session.artifactStore ?? store).readWorkflowBackendMedia(artifact, request: request)
+        guard result.artifacts.count == 1, let file = result.artifacts.first, file.mediaType == mediaType else { throw DIssue(code: "workflow.issue.incompleteSingleMedia") }
+        let owner = session.artifactStore ?? store
+        let data: Data, metadata: MediaMetadata
+        if let route { (_, data, metadata) = try await owner.readDeclaredOutput(result, request: request, route: route) }
+        else { data = try await owner.readWorkflowBackendMedia(file, request: request); metadata = .init() }
         var details = result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new }
         for frame in frames {
             for (key, value) in frame.details { details[frame.port + "." + key] = value }
         }
-        pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: mediaType, metadata: .init(), parents: parents, request: request,
-            details: details)
+        pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: file.mediaType, metadata: metadata,
+            parents: parents, request: request, details: details)
         return try await publish(context)
     }
-
-
 
     private func rewriteFailure(_ raw: WorkflowAssetReference, end: WorkflowLanguageEnd?) -> WorkflowOutputValidationFailure {
         let reason = end.flatMap { $0.interrupted ? $0 : nil } ?? WorkflowLanguageEnd(.invalidOutput)

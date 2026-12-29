@@ -16,7 +16,7 @@
   "Packages/UI/Sources/DWorkbench/Models/TextNodeIndex.generated.swift": 49,
   "Packages/UI/Sources/DWorkbench/Nodes/ModelNodeCatalog.swift": 6,
   "Packages/UI/Sources/DWorkbench/Nodes/ReleaseModelDescriptors.swift": 1,
-  "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 17,
+  "Packages/UI/Sources/DWorkbench/Project/ProjectStore.swift": 15,
   "Packages/UI/Sources/DWorkbench/Quick/QuickAudioPresentation.swift": 3,
   "Packages/UI/Sources/DWorkbench/Quick/QuickGeneration.swift": 2,
   "Packages/UI/Sources/DWorkbench/Quick/QuickProjectDraftTransfer.swift": 1,

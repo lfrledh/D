@@ -86,6 +86,7 @@ struct AppModelModules: Sendable {
     private(set) var adapters: [WorkflowModelAdapter] = []
     private(set) var videoAdapters: [WorkflowVideoAdapter] = []
     private(set) var backends: [any InferenceBackend] = []
+    private(set) var mediaBindings: [String: WorkbenchSession.MediaBinding] = [:]
     private var previewByRevision: [String: EngineTextPreview] = [:]
 
     var textPreview: EngineTextPreview? {
@@ -216,6 +217,10 @@ struct AppModelModules: Sendable {
                     adapters.append(.init(kind: .init(engineTask: schema.task), modelRevision: spec.executionRevision,
                         operationID: operation, title: spec.display.name, backendID: id, validateModel: validate))
                 }
+            }
+            if schema.task == .video || schema.task == .music {
+                guard mediaBindings[spec.id] == nil else { throw invalid }
+                mediaBindings[spec.id] = .init(backendID: id, project: installation.mediaInvocation)
             }
             if schema.task == .text, let preview = entry.implementation.textPreview {
                 guard previewByRevision.updateValue(preview, forKey: spec.executionRevision) == nil else { throw invalid }

@@ -20,6 +20,17 @@ extension EngineInvocation {
         return int
     }
 
+    /// Both preserved operation IDs and new generated operations pin one signed row.
+    func matchesMediaOperation(_ operation: String, revision: String?) -> Bool {
+        if let route = DeclaredModel.route(operation) {
+            return route.model.id == modelID && route.task == task && route.model.executionRevision == revision
+        }
+        guard let row = ModelCatalog.publicInventory.first(where: { $0.id == modelID }),
+              row.workflowProfileID == operation, let spec = row.availableDeclaration,
+              spec.executionRevision == revision, spec.tasks.contains(where: { $0.task == task }) else { return false }
+        return true
+    }
+
     func schema() throws -> EngineTaskSchema { try outputRoute().schema }
 
     func outputRoute() throws -> DeclaredModel {
@@ -32,18 +43,42 @@ extension EngineInvocation {
         return DeclaredModel(model: model, schema: schema)
     }
 
-    func checkAudio(_ format: AudioFormatInfo) throws {
+    func mediaOutput(archived: WorkflowMediaOutput? = nil) throws -> WorkflowMediaOutput {
+        if let archived {
+            guard archived.modelID == modelID, archived.task == task else {
+                throw InferenceFailure.inputIntegrityChanged("Changed media source")
+            }
+            if !DeclaredModel.supplied.contains(where: { $0.id == modelID }) { return archived }
+        }
         let route = try outputRoute()
-        let output = route.schema.output
+        let rate: Int64?
+        if case .int(let value)? = route.model.engine.config["frameRate"] { rate = value }
+        else { rate = nil }
+        let current = WorkflowMediaOutput(modelID: modelID, task: task, output: route.schema.output,
+            frameRate: rate, requiresFrames: route.schema.parameters.contains { $0.id == "durationFrames" })
+        guard archived == nil || archived == current else {
+            throw InferenceFailure.inputIntegrityChanged("Changed media specification")
+        }
+        return current
+    }
+
+    func checkAudio(_ format: AudioFormatInfo, delivered: Int64? = nil, archived: WorkflowMediaOutput? = nil) throws {
+        let contract = try mediaOutput(archived: archived)
+        let output = contract.output
         guard case .int(let rate)? = output["sampleRate"], rate > 0,
               case .int(let channels)? = output["channels"], channels > 0,
               format.container == .wav, format.sampleRate == Double(rate),
               format.channelCount == channels, format.floatingPoint, format.bitDepth == 32 else {
             throw InferenceFailure.backendFailed("Audio output format mismatch")
         }
-        if route.schema.parameters.contains(where: { $0.id == "durationFrames" }) {
+        if output["deliveredFrameProfile"] != nil {
+            guard let delivered, format.frameCount == delivered else {
+                throw InferenceFailure.backendFailed("Delivered audio frame count mismatch")
+            }
+        }
+        if contract.requiresFrames {
             let frames = try positive("durationFrames")
-            guard case .int(let clock)? = route.model.engine.config["frameRate"], clock > 0,
+            guard let clock = contract.frameRate, clock > 0,
                   Decimal(format.frameCount) * Decimal(clock) == Decimal(frames) * Decimal(rate) else {
                 throw InferenceFailure.backendFailed("Audio frame count mismatch")
             }
