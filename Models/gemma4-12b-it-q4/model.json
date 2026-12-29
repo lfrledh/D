@@ -172,6 +172,7 @@
   },
   "preparation": [],
   "offered": false,
+  "extensionTrial": true,
   "verification": [
     "D-MODELS-01. Pinned distribution. Full precision of the supplied 4-bit installation. Acceptance pending."
   ],

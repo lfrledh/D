@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || D_EXTENSION_QA
 import DInference
 import DMLXBackend
 import Foundation
