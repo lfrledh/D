@@ -89,7 +89,7 @@ extension SingingEngine: DocumentCommandProvider {
             inputs: ["notes": [.text(String(decoding: wire, as: UTF8.self))]], parameters: [:],
             outputDirectory: options.output)
         let config = SingingBackendConfiguration(pythonExecutable: options.executable, providerScript: options.provider,
-            vendorDirectory: options.vendor, profileManifest: options.manifest, artifactDirectory: options.output)
+            vendorDirectory: options.vendor, profileManifest: options.manifest, artifactDirectory: options.output, timeoutSeconds: options.timeout)
         let engine = try SingingEngine(service: SingingBackend(configuration: config), configuration: config,
                                        score: score, invocation: call)
         let host = try NativeEngineHost(implementation: engine, id: engineID, directory: options.output) { request, _ in

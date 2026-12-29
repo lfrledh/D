@@ -15,13 +15,29 @@ struct DInferenceCLI {
         if arguments.first == "--request-file" || arguments.first == "--legacy-request" {
             do {
                 let command = try DocumentInvocation(arguments)
+                if command.options.inspect {
+                    var result = CLIReport()
+                    result.backend = command.backend.descriptor
+                    result.document = command.provenance
+                    do {
+                        let estimate = try await command.backend.estimate(command.request)
+                        result.inspection = CLIInspection(estimate: estimate,
+                            withinBudget: estimate.peakBytes <= command.options.memoryBudgetBytes)
+                    } catch {
+                        await command.backend.release()
+                        throw error
+                    }
+                    await command.backend.release()
+                    try command.workspace.write(result)
+                    return
+                }
                 let runtime = try InferenceRuntime(backends: [command.backend],
                     configuration: .init(memoryBudgetBytes: command.options.memoryBudgetBytes))
                 let control = ExecutionControl()
                 let monitor = SignalMonitor(control: control)
                 var report = CLIReport()
                 report.backend = command.backend.descriptor
-                report.options = command.options
+                report.document = command.provenance
                 let start = ProcessInfo.processInfo.systemUptime
                 let run = await execute(iteration: 1, options: command.options, runtime: runtime,
                     recorder: LifecycleRecorder(), control: control, backendID: command.backend.descriptor.id,
@@ -32,7 +48,7 @@ struct DInferenceCLI {
                 report.elapsedSeconds = ProcessInfo.processInfo.systemUptime - start
                 report.exitCode = run.outcome == "cancelled" ? 130 :
                     (run.outcome == "completed" && run.outputError == nil ? 0 : 1)
-                try JSONEncoder().encode(report).write(to: command.destination, options: .withoutOverwriting)
+                try command.workspace.write(report)
                 exit(report.exitCode)
             } catch {
                 CLIOutput.diagnostic("Document command failed: \(error)")

@@ -8,6 +8,7 @@ struct CLIReport: Encodable {
     let startedAt = Date()
     let system = SystemDescription()
     var backend: BackendDescriptor?
+    var document: [String: String]?
     var options: CLIOptions?
     var inspection: CLIInspection?
     var runs: [CLIRunReport] = []
@@ -26,7 +27,7 @@ struct CLIReport: Encodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, tool, startedAt, system, backend, options, inspection, runs, failure
+        case schemaVersion, tool, startedAt, system, backend, document, options, inspection, runs, failure
         case artifactCleanupError, terminationSignal, exitCode, elapsedSeconds
     }
 
@@ -35,6 +36,7 @@ struct CLIReport: Encodable {
         try c.encode(schemaVersion, forKey: .schemaVersion); try c.encode(tool, forKey: .tool)
         try c.encode(startedAt, forKey: .startedAt); try c.encode(system, forKey: .system)
         try c.encodeIfPresent(backend, forKey: .backend)
+        try c.encodeIfPresent(document, forKey: .document)
         try c.encodeIfPresent(options, forKey: .options)
         try c.encodeIfPresent(inspection, forKey: .inspection); try c.encode(runs, forKey: .runs)
         try c.encodeIfPresent(failure, forKey: .failure); try c.encodeIfPresent(artifactCleanupError, forKey: .artifactCleanupError)

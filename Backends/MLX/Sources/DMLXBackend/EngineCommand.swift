@@ -36,11 +36,13 @@ package struct DocumentCommand: Sendable {
     package let model: ModelReference
     package let component, executable, provider, vendor, manifest, output: URL
     package let document: Data
+    package let timeout: Double
     package let legacy: Bool
     package let budget: UInt64
 
     package init(model: ModelReference, component: URL, executable: URL, provider: URL, vendor: URL,
-                 manifest: URL, output: URL, document: Data, legacy: Bool, budget: UInt64) {
+                 manifest: URL, output: URL, document: Data, legacy: Bool, budget: UInt64, timeout: Double) {
+        self.timeout = timeout
         self.model = model
         self.component = component
         self.executable = executable

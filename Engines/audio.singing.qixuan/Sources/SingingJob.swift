@@ -4,7 +4,7 @@ import Foundation
 
 /// The standalone wire format never grants file access. Both roots come from
 /// the process arguments. A saved request can only confirm those same roots.
-public struct SingingJob: Sendable, Equatable, Codable {
+struct SingingJob: Sendable, Equatable, Codable {
     public let id: UUID
     public let model: ModelReference
     public let score: SingingRequest
@@ -33,23 +33,29 @@ public struct SingingJob: Sendable, Equatable, Codable {
         try score.validate()
     }
 
-    private struct Legacy: Decodable {
-        enum Payload: Decodable { case singing(SingingRequest) }
-        let id: UUID
-        let input: Payload
-        let model: ModelReference
-        let memoryBudgetBytes: UInt64?
-    }
-
     public static func readLegacy(_ bytes: Data, bank: ModelReference, vocoder: ModelReference) throws -> Self {
         guard bytes.count <= 2 * 1024 * 1024 else { throw InferenceFailure.invalidRequest("Oversized score") }
         var parser = AudioJSONParser(data: bytes, maximumDepth: 32)
-        _ = try parser.parse()
-        let old = try JSONDecoder().decode(Legacy.self, from: bytes)
-        guard case .singing(let score) = old.input else { throw InferenceFailure.invalidRequest("Expected score") }
-        guard old.model == bank && score.vocoder == vocoder else {
+        guard case .object(let raw) = try parser.parse(),
+              Set(raw.keys).subtracting(["memoryBudgetBytes"]) == ["id", "input", "model"],
+              case .string(let ident)? = raw["id"], let id = UUID(uuidString: ident),
+              let source = raw["model"], let input = raw["input"],
+              let payload = try input.object(exactKeys: ["singing"], context: "input")["singing"],
+              let nested = try payload.object(exactKeys: ["_0"], context: "payload")["_0"] else {
+            throw InferenceFailure.invalidRequest("Expected original score request")
+        }
+        let fields = try nested.object(exactKeys: ["profileID", "phrase", "pronunciations", "vowelIndices",
+                                                  "qualification", "vocoder"], context: "legacy score")
+        func matches(_ value: AudioJSONValue?, _ granted: ModelReference) throws -> Bool {
+            guard let value, granted.installationID == nil else { return false }
+            let pair = try value.object(exactKeys: ["directory", "revision"], context: "folder")
+            return pair["directory"] == .string(granted.directory.absoluteString)
+                && pair["revision"] == granted.revision.map(AudioJSONValue.string)
+        }
+        guard try matches(source, bank), try matches(fields["vocoder"], vocoder) else {
             throw InferenceFailure.inputIntegrityChanged("Changed score inputs")
         }
-        return try freeze(id: old.id, model: bank, score: score, memoryBudgetBytes: old.memoryBudgetBytes)
+        let budget = try raw["memoryBudgetBytes"]?.requiredUInt64(context: "memoryBudgetBytes")
+        return try SingingRequestWire.decodeFields(fields, id: id, model: bank, vocoder: vocoder, budget: budget)
     }
 }

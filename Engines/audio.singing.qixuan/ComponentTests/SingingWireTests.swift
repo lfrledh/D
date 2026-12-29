@@ -18,6 +18,14 @@ struct SingingWireTests {
         let bytes = try JSONEncoder().encode(Record(id: job.id, input: .singing(job.score), model: job.model,
                                                    memoryBudgetBytes: job.memoryBudgetBytes))
         #expect(try SingingJob.readLegacy(bytes, bank: job.model, vocoder: job.score.vocoder) == job)
+        let text = String(decoding: bytes, as: UTF8.self)
+        for replacement in [#""schemaVersion":1.0"#, #""schemaVersion":1e0"#, #""extra":1,"schemaVersion":1"#] {
+            let malformed = text.replacingOccurrences(of: #""schemaVersion":1"#, with: replacement)
+            #expect(text != malformed)
+            #expect(throws: (any Error).self) {
+                try SingingJob.readLegacy(Data(malformed.utf8), bank: job.model, vocoder: job.score.vocoder)
+            }
+        }
         #expect(throws: InferenceFailure.self) {
             try SingingJob.readLegacy(bytes, bank: job.score.vocoder, vocoder: job.model)
         }

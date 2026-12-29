@@ -1,3 +1,4 @@
+import Darwin
 import DCompiledEngines
 import DInference
 import DMLXBackend
@@ -10,16 +11,22 @@ struct DocumentInvocation {
     let options: CLIOptions
     let backend: any InferenceBackend
     let request: InferenceRequest
-    let destination: URL
+    let workspace: CommandWorkspace
+    let provenance: [String: String]
 
-    init(_ args: [String]) throws {
-        let bad = CLIArgumentError("Use --request-file or --legacy-request followed by an absolute file, --declaration ID, --model DIR, --component DIR, --python PATH, --provider PATH, --vendor DIR, --manifest PATH, --artifacts EMPTY_DIR, --memory-budget-mib N.")
+    init(_ arguments: [String]) throws {
+        var args = arguments
+        let inspecting = args.contains("--inspect")
+        if let position = args.firstIndex(of: "--inspect") { args.remove(at: position) }
+        let bad = CLIArgumentError("Use --request-file or --legacy-request followed by an absolute file, --declaration ID, --model DIR, --component DIR, --python PATH, --provider PATH, --vendor DIR, --manifest PATH, --artifacts EMPTY_DIR, --memory-budget-mib N [--inspect] [--timeout-seconds N].")
         guard let first = args.first, ["--request-file", "--legacy-request"].contains(first),
               args.count.isMultiple(of: 2) else { throw bad }
         var fields = [String: String]()
         for i in stride(from: 0, to: args.count, by: 2) {
             guard !args[i+1].isEmpty, fields.updateValue(args[i+1], forKey: args[i]) == nil else { throw bad }
         }
+        guard let timeout = Double(fields.removeValue(forKey: "--timeout-seconds") ?? "600"),
+              timeout.isFinite, timeout > 0 else { throw bad }
         guard Set(fields.keys) == [first, "--declaration", "--model", "--component", "--python",
                                    "--provider", "--vendor", "--manifest", "--artifacts", "--memory-budget-mib"]
         else { throw bad }
@@ -36,17 +43,17 @@ struct DocumentInvocation {
         let output = try path("--artifacts", directory: true)
         guard try FileManager.default.contentsOfDirectory(atPath: output.path).isEmpty else { throw CLIArgumentError("workspace must be empty") }
         let input = try path(first)
-        guard try input.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CLIArgumentError("requires a regular file") }
-        let handle = try FileHandle(forReadingFrom: input)
-        defer { try? handle.close() }
-        let limit = 2 * 1024 * 1024
-        guard let data = try handle.read(upToCount: limit + 1), data.count <= limit else { throw CLIArgumentError("invalid document length") }
+        let (data, _) = try AudioFileSystem.readRegularFile(input, label: "Request", maximumBytes: 2 * 1024 * 1024)
         let config = try DocumentCommand(
             model: ModelReference(directory: path("--model", directory: true), revision: spec.executionRevision),
             component: path("--component", directory: true), executable: path("--python"),
             provider: path("--provider"), vendor: path("--vendor", directory: true),
             manifest: path("--manifest"), output: output, document: data, legacy: first == "--legacy-request",
-            budget: size << 20)
+            budget: size << 20, timeout: timeout)
+        let protected = [config.model.directory, config.component, config.vendor, input] +
+            [config.executable, config.provider, config.manifest].map { $0.deletingLastPathComponent() }
+        workspace = try CommandWorkspace(output, excluding: protected)
+        provenance = fields.merging(["timeout": String(timeout), "inspect": String(inspecting)]) { a, _ in a }
         (backend, request) = try provider.openCommand(config, declaration: spec)
         guard case .declared(let invocation) = request.input,
               let kind = [CLICapability.audio, .video, .image, .text].first(where: { $0.task == invocation.task }),
@@ -57,7 +64,51 @@ struct DocumentInvocation {
         value.memoryBudgetMiB = size
         value.revision = spec.executionRevision
         value.artifacts = output.path
+        value.inspect = inspecting
         options = value
-        destination = output.appendingPathComponent("cli-report.json")
+
+    }
+}
+
+/// Keep an open descriptor and verify its named identity before publishing.
+/// Never follow a replacement symlink or overwrite an earlier report.
+private final class CommandRoot {
+    let descriptor: Int32
+    init(_ root: URL) throws {
+        descriptor = try AudioFileSystem.openDirectory(root, label: "Output")
+    }
+    deinit { Darwin.close(descriptor) }
+}
+
+struct CommandWorkspace {
+    private let root: CommandRoot
+    private let url: URL
+
+    init(_ output: URL, excluding inputs: [URL]) throws {
+        root = try CommandRoot(output)
+        url = output
+        let realOutput = output.resolvingSymlinksInPath()
+        guard realOutput.path != "/", inputs.allSatisfy({
+            !AudioFileSystem.overlaps(realOutput, $0.resolvingSymlinksInPath())
+        }) else { throw CLIArgumentError("Output overlaps protected input") }
+    }
+
+    func write(_ report: CLIReport) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+        let data = try encoder.encode(report)
+        let current = try CommandRoot(url)
+        var a = stat(), b = stat()
+        guard fstat(root.descriptor, &a) == 0, fstat(current.descriptor, &b) == 0,
+              a.st_dev == b.st_dev, a.st_ino == b.st_ino else {
+            throw CLIArgumentError("Output directory changed")
+        }
+        let fd = openat(root.descriptor, "cli-report.json", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CLIArgumentError("Cannot create report") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
     }
 }

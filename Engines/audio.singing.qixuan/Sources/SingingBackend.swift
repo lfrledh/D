@@ -21,7 +21,7 @@ struct SingingBackendDependencies: Sendable {
         })
 }
 
-public actor SingingBackend {
+actor SingingBackend {
     public nonisolated let descriptor = BackendDescriptor(
         id: "audio.singing.qixuan", version: "1", capabilities: [.audioGeneration])
 

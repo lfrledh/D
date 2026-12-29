@@ -4,7 +4,28 @@ import Foundation
 
 /// Strict JSON bridge for the frozen SING1/RENDER1 request. Model locations are
 /// supplied by the trusted host and are deliberately absent from the wire value.
-public enum SingingRequestWire {
+enum SingingRequestWire {
+    static func decodeFields(_ root: [String: AudioJSONValue], id runID: UUID, model: ModelReference,
+                             vocoder: ModelReference, budget memoryBudgetBytes: UInt64?) throws -> SingingJob {
+        let phrase = try decodePhrase(root.required("phrase", "singing phrase"))
+        let pronunciations = try decodePronunciations(
+            root.required("pronunciations", "singing pronunciations"))
+        let anchors = try decodeOptionalIntegers(
+            root.required("vowelIndices", "singing vowelIndices"), context: "vowelIndices")
+        let qualification = try decodeQualification(
+            root.required("qualification", "singing qualification"))
+        let singing = SingingRequest(
+            profileID: try root.requiredString("profileID", "singing profileID"),
+            phrase: phrase,
+            pronunciations: pronunciations,
+            vowelIndices: anchors,
+            vocoder: vocoder,
+            qualification: qualification)
+        return try SingingJob.freeze(
+            id: runID, model: model, score: singing,
+            memoryBudgetBytes: memoryBudgetBytes)
+    }
+
     public static func decode(
         _ data: Data,
         model: ModelReference,
@@ -28,23 +49,7 @@ public enum SingingRequestWire {
                   runID.uuidString.lowercased() == runText else {
                 throw InferenceFailure.invalidRequest("Singing runID must be a canonical lowercase UUID.")
             }
-            let phrase = try decodePhrase(root.required("phrase", "singing phrase"))
-            let pronunciations = try decodePronunciations(
-                root.required("pronunciations", "singing pronunciations"))
-            let anchors = try decodeOptionalIntegers(
-                root.required("vowelIndices", "singing vowelIndices"), context: "vowelIndices")
-            let qualification = try decodeQualification(
-                root.required("qualification", "singing qualification"))
-            let singing = SingingRequest(
-                profileID: try root.requiredString("profileID", "singing profileID"),
-                phrase: phrase,
-                pronunciations: pronunciations,
-                vowelIndices: anchors,
-                vocoder: vocoder,
-                qualification: qualification)
-            return try SingingJob.freeze(
-                id: runID, model: model, score: singing,
-                memoryBudgetBytes: memoryBudgetBytes)
+            return try decodeFields(root, id: runID, model: model, vocoder: vocoder, budget: memoryBudgetBytes)
         } catch let failure as InferenceFailure {
             throw failure
         } catch {

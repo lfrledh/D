@@ -2,7 +2,7 @@
 
 独立命令行使用签入的声明，显式指定两套材料。1.0 普通应用不供应。声学模型为原始 CPU ONNX，声码器按输入明确选 CPU 或 MPS FP32，保留历史近似投影、单声道 44.1 kHz 和无固定随机种子的约束。
 
-在仓库根使用绝对路径。CPU 的 PROFILE 是 Backends/Audio/Fixtures/Singing/qixuan-bigvgan-profile-v1.json，MPS 使用同目录 qixuan-bigvgan-mps-fp32-profile-v1.json，乐句 profileID 必须匹配。OUT 为独立空目录。
+在仓库根使用绝对路径。CPU 的 PROFILE 是 Backends/Audio/Fixtures/Singing/qixuan-bigvgan-profile-v1.json，MPS 使用同目录 qixuan-bigvgan-mps-fp32-profile-v1.json，乐句 profileID 必须匹配。OUT 为独立空目录。附加 --inspect 只做核验、估算并写入报告，不提交生成。--timeout-seconds 指定有限正数秒数。
 
     d-infer --request-file "$SCORE" --declaration qixuan-2.7.0-bigvgan \
         --model "$BANK" --component "$VOCODER" --python "$PYTHON" \
