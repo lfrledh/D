@@ -1,0 +1,18 @@
+{
+  "factory": "SpeechEngine",
+  "kind": "speech",
+  "script": "provider/speech.py",
+  "dependencies": [
+    "provider/speech_core.py",
+    "provider/d_audio_contract.py",
+    "provider/d_audio_process.py"
+  ],
+  "workspaceBytes": 4294967296,
+  "configuration": {
+    "maxTokens": 1024,
+    "maxFrames": 8192
+  },
+  "input": {
+    "text": true
+  }
+}

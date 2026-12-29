@@ -11,6 +11,100 @@ import uuid
 GATE = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-engine-catalog.py"))
 
 
+
+class ProcessBindingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.entry = dict(id="audio.test", version=1, mode="subprocess", tasks=["speech.generate"],
+                          converters={}, developmentOnly=True)
+        self.model = dict(engine=dict(id=self.entry["id"], config={"limit": 256}), tasks=[{"task": "speech.generate"}],
+                          residency=["full"], preparation=[], memory=dict(baseBytes=32, workspaceBytes=64),
+                          files=[dict(size=12), dict(size=20)])
+        self.model["tasks"][0].update(inputs={"text": {"required": True}},
+                                      output=dict(format="audio/wav", sampleRate=24000, channels=1))
+        self.directory = self.root / "Engines" / self.entry["id"]
+        self.directory.mkdir(parents=True)
+        self.recipe = dict(factory="ExampleProcess", kind="speech", script="provider/entry.py",
+                           dependencies=["provider/sub/core.py"], input={"text": True},
+                           configuration={"limit": 256}, workspaceBytes=64)
+        self.target = self.directory / "Sources" / "ExampleProcessDeployment.swift"
+
+    def bind(self, generate=False):
+        (self.directory / "process.json").write_text(json.dumps(self.recipe))
+        catalog = dict(engines=[self.entry], models=[self.model])
+        GATE["bind_processes"](self.root, catalog, generate)
+        return GATE["factory_source"](self.root, catalog)
+
+    def test_process_needs_no_handwritten_swift(self):
+        with self.assertRaises(ValueError):
+            self.bind()
+        index = self.bind(True)
+        self.assertIn("#if DEBUG\nimport DAdapterExampleProcess", index)
+        self.assertIn("SignedAudioProcess.install", self.target.read_text())
+        self.assertEqual(self.bind(), index)
+        self.target.write_text("handwritten")
+        with self.assertRaises(ValueError):
+            self.bind(True)
+        self.assertEqual(self.target.read_text(), "handwritten")
+
+    def test_refuses_unsafe_or_ambiguous_deployments(self):
+        for change in [dict(script="provider/../escape.py"), dict(dependencies=["provider/Entry.py"]),
+                       dict(factory='Example"}'), dict(workspaceBytes=True), dict(configuration={"limit": 255})]:
+            previous = self.recipe
+            self.recipe = dict(previous, **change)
+            with self.assertRaises(ValueError):
+                self.bind(True)
+            self.recipe = previous
+        self.target.parent.symlink_to(self.root)
+        with self.assertRaises(ValueError):
+            self.bind(True)
+        self.assertFalse(self.target.exists())
+
+    def test_process_pins_source_bytes_configuration_and_task(self):
+        for change in [dict(preparation=[{}]), dict(files=[dict(size=16)]), dict(residency=["layered"]),
+                       dict(tasks=[{"task": "music.generate"}])]:
+            previous = self.model
+            self.model = dict(previous, **change)
+            with self.assertRaises(ValueError):
+                self.bind(True)
+            self.model = previous
+        self.assertFalse(self.target.exists())
+
+    def test_rejects_inconsistent_media_contract_before_generation(self):
+        task = self.model["tasks"][0]
+        for changes in (dict(inputs={"prompt": {"required": True}}), dict(inputs={"text": {"required": False}}),
+                        dict(inputs={"text": {"required": 1}}),
+                        *(dict(output=dict(task["output"], **v)) for v in
+                          ({"format": "video/mp4"}, {"sampleRate": 0}, {"channels": True}, {"channels": 3}))):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.model["tasks"] = [dict(task, **changes)]
+                self.bind(True)
+        self.assertFalse(self.target.exists())
+
+    def test_audio_condition_bounds_are_not_ignored(self):
+        self.entry["tasks"] = ["music.generate"]
+        self.model["tasks"] = [dict(task="music.generate",
+                                    inputs={k: {"required": True} for k in ("prompt", "sourceAudio")},
+                                    output=dict(format="audio/wav", sampleRate=48000, channels=2))]
+        self.model["tasks"][0]["parameters"] = [dict(id="mode", type="text", oneOf=["a", "b"])]
+        self.model["engine"]["config"] = self.recipe["configuration"] = dict(maxSourceSeconds=10)
+        self.recipe["input"] = dict(maxPromptBytes=128, maxSeconds=10, allowed={"mode": ["a", "b"]})
+        self.bind(True)
+        self.assertIn('maximumBytes: 128, seconds: 10, allowed: ["mode": ["a", "b"]]', self.target.read_text())
+        self.recipe["input"]["allowed"]["mode"] = ["a"]
+        with self.assertRaises(ValueError):
+            self.bind(True)
+        self.recipe["input"]["allowed"]["mode"].append("b")
+        self.recipe["input"]["maxSeconds"] = 11
+        with self.assertRaises(ValueError):
+            self.bind()
+        self.recipe["input"]["maxSeconds"] = 0
+        with self.assertRaises(ValueError):
+            self.bind(True)
+
+
 class EngineCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -65,6 +65,135 @@ def verify_compilation_roots(root):
             raise ValueError("incorrect engine compilation root: " + alias)
 
 
+
+PROCESS_HEADER = "// Generated from process.json by scripts/check-engine-catalog.py. Do not edit.\n"
+
+
+def process_binding(engine, recipe, models):
+    """No executable data from installations, projects or model downloads."""
+    def require(ok):
+        if not ok:
+            raise ValueError("invalid signed audio process: " + engine["id"])
+
+    def identifier(value):
+        require(isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value))
+        return json.dumps(value)
+
+    def positive(n):
+        require(type(n) is int and 0 < n <= (1 << 63) - 1)
+        return n
+
+    require(engine["mode"] == "subprocess" and not engine["converters"] and engine["version"] == 1)
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+", engine["id"]))
+    keys = {"factory", "kind", "script", "dependencies", "workspaceBytes", "configuration", "input"}
+    require(isinstance(recipe, dict) and set(recipe) == keys)
+    name, kind = recipe["factory"], identifier(recipe["kind"])
+    require(isinstance(name, str) and re.fullmatch(r"[A-Z][A-Za-z0-9]+", name))
+    deps = recipe["dependencies"]
+    require(isinstance(deps, list))
+    paths = [recipe["script"], *deps]
+    for path in paths:
+        require(isinstance(path, str) and re.fullmatch(r"provider/(?:[a-zA-Z0-9_]+/)*[a-zA-Z0-9_]+\.py", path))
+    require(len(paths) == len(set(path.lower() for path in paths)))
+    workspace = positive(recipe["workspaceBytes"])
+    config = recipe["configuration"]
+    require(isinstance(config, dict))
+    fields = ", ".join(f"{identifier(key)}: .int({positive(val)})" for key, val in sorted(config.items())) or ":"
+    input_spec = recipe["input"]
+    if engine["tasks"] == ["speech.generate"]:
+        require(input_spec == {"text": True} and input_spec["text"] is True)
+        projection = ".text"
+    else:
+        require(engine["tasks"] == ["music.generate"])
+        require(isinstance(input_spec, dict) and set(input_spec) == {"maxPromptBytes", "maxSeconds", "allowed"})
+        limit = positive(input_spec["maxPromptBytes"])
+        duration = positive(input_spec["maxSeconds"])
+        choices = input_spec["allowed"]
+        require(isinstance(choices, dict) and choices and duration <= ((1 << 63) - 1) // 192000)
+        bounds = []
+        for key, values in sorted(choices.items()):
+            require(isinstance(values, list) and values)
+            options = ", ".join(identifier(v) for v in values)
+            require(len(set(values)) == len(values))
+            bounds.append(f"{identifier(key)}: [{options}]")
+        projection = (f".conditioned(maximumBytes: {limit}, seconds: {duration}, "
+                      + "allowed: [" + ", ".join(bounds) + "])")
+    for model in models:
+        if model["engine"]["id"] != engine["id"]:
+            continue
+        size = sum(file["size"] for file in model["files"])
+        require(size > 0 and size + workspace < 1 << 64)
+        require(model["residency"] == ["full"] and not model["preparation"])
+        require(model["memory"] == {"baseBytes": size, "workspaceBytes": workspace})
+        require(model["engine"]["config"] == config and [t["task"] for t in model["tasks"]] == engine["tasks"])
+        task = model["tasks"][0]
+        ports = task.get("inputs")
+        expected = {"text"} if projection == ".text" else {"prompt", "sourceAudio"}
+        require(isinstance(ports, dict) and set(ports) == expected)
+        require(all(isinstance(v, dict) and set(v) == {"required"} and v["required"] is True
+                    for v in ports.values()))
+        output = task.get("output")
+        require(isinstance(output, dict) and output.get("format") == "audio/wav")
+        require(positive(output.get("channels")) in (1, 2)
+                and 8000 <= positive(output.get("sampleRate")) <= 192000)
+        if projection != ".text":
+            require(config.get("maxSourceSeconds") == duration)
+            parameters = {p["id"]: p for p in model["tasks"][0]["parameters"]}
+            for key, values in choices.items():
+                require(key in parameters and parameters[key].get("type") == "text"
+                        and parameters[key].get("oneOf") == values)
+    code = f'''import DCore
+import DMLXBackend
+
+public enum {name} {{}}
+
+extension {name}: EngineFactory {{
+    public static let engineID = "{engine['id']}"
+    private static let layout = EnginePackageLayout(
+        directory: "{name}.dengine", kind: {kind}, script: "{paths[0]}",
+        model: "model.json", vendor: "provider", dependencies: {json.dumps(deps)})
+    public static var package: EnginePackageLayout? {{ layout }}
+
+    public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {{
+        try SignedAudioProcess.install(context, id: engineID, layout: layout,
+            input: {projection},
+            configuration: [{fields}], workspace: {workspace})
+    }}
+}}
+'''
+    if engine.get("developmentOnly"):
+        code = "#if DEBUG\n" + code + "#endif\n"
+    return name, PROCESS_HEADER + code
+
+
+def bind_processes(root, catalog, generate=False):
+    pending = []
+    for engine in catalog["engines"]:
+        package = root / "Engines" / engine["id"]
+        sources, recipe = package / "Sources", package / "process.json"
+        if package.is_symlink() or sources.is_symlink() or recipe.is_symlink():
+            raise ValueError("linked deployment")
+        if not recipe.exists():
+            if any(read_source.is_file() and not read_source.is_symlink()
+                   and read_source.read_text().startswith(PROCESS_HEADER)
+                   for read_source in sources.glob("*Deployment.swift")):
+                raise ValueError("missing signed process recipe")
+            continue
+        name, expected = process_binding(engine, read(recipe), catalog["models"])
+        target = sources / (name + "Deployment.swift")
+        if (target.is_symlink() or (target.exists() and (not target.is_file()
+                or target.stat().st_nlink != 1 or not target.read_text().startswith(PROCESS_HEADER)))
+                or any(f != target for f in sources.glob("*Deployment.swift"))):
+            raise ValueError("refusing to overwrite unmanaged process registration")
+        if not target.is_file() or target.read_text() != expected:
+            if not generate:
+                raise ValueError("stale process registration: " + engine["id"])
+            pending.append((target, expected))
+    for target, code in pending:
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(code)
+
+
 def factory_source(root, catalog):
     """A direct reference per compiled entry point. No dynamic lookup in the app."""
     names, modules = [], []
@@ -193,6 +322,7 @@ def main():
         index_path.write_text(inspections)
     elif not index_path.is_file() or index_path.read_text() != inspections:
         raise SystemExit("Stale inspection registry. Run scripts/check-engine-catalog.py --generate.")
+    bind_processes(ROOT, payload["catalog"], args.generate)
     source = factory_source(ROOT, payload["catalog"])
     target = ROOT / "Engines/_host/Registry/EngineIndex.generated.swift"
     if target.is_symlink():
