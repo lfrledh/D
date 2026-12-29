@@ -13,6 +13,26 @@ import VideoToolbox
 
 @Suite("Descriptor-bound MP4 inspection", .serialized)
 struct VideoMediaInspectorTests {
+    @Test func slowGeneratedClockDoesNotGrantAFileImportException() async throws {
+        try await withVideoFixtureDirectory { directory in
+            let file = directory.appendingPathComponent("slow-clock.mp4")
+            let rate = VideoFrameRate(numerator: 1, denominator: 8)
+            try await VideoTestMedia.writeMP4(to: file, width: 256, height: 256, frameCount: 17, frameRate: rate)
+            let original = try await VideoMediaInspector.inspect(at: file, expected:
+                videoRequest(width: 256, height: 256, frameCount: 17, frameRate: rate))
+            #expect(original.durationNumerator == 136 && original.durationDenominator == 1)
+            await #expect(throws: (any Error).self) { try await VideoMediaInspector.inspectImported(at: file) }
+            let model = try #require(DeclaredModel.supplied.first { $0.id == "wan21-t2v-1.3b-bf16" })
+            let call = try model.invocation(for: .video, inputs: ["prompt": [.text("fixture")]],
+                parameters: ["width": .number(256), "height": .number(256), "frameCount": .number(17),
+                             "frameRate": .number(1), "frameRateDenominator": .number(8), "seed": .number(1)],
+                outputDirectory: directory)
+            let saved = InferenceRequest(model: .init(directory: directory, revision: model.executionRevision),
+                                         input: .declared(call))
+            #expect(try await VideoMediaInspector.inspectCopy(at: file, request: saved) == original)
+        }
+    }
+
     @Test func validSoftwareH264PreservesFractionalRateBytesAndInput() async throws {
         try await withVideoFixtureDirectory { directory in
             let file = directory.appendingPathComponent("fractional.mp4")
