@@ -117,3 +117,16 @@ public struct EngineInstallation: Sendable {
         self.validate = validate
     }
 }
+
+extension EngineLaunch {
+    /// Signed helpers accept only a validated invocation. Their resource and
+    /// installation checks remain owned by each adapter.
+    package func declaredProcess<E: ModelEngine>(
+        _ implementation: E, id: String
+    ) throws -> NativeEngineHost<E> {
+        try NativeEngineHost(implementation: implementation, id: id,
+                             directory: artifacts, mode: .subprocess, defaultBudget: budget) { request, _ in
+            throw InferenceFailure.unsupportedCapability(request.input.capability)
+        }
+    }
+}

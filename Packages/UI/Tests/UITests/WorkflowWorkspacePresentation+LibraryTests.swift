@@ -416,6 +416,65 @@ extension WorkflowWorkspacePresentationTests {
         try await f.close()
     }
 
+    @Test func missingSoundDisablesAccessibleSubmitAndKeepsPlanOpen() async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(name: "Connections")
+        let route = try #require(DeclaredModel.routes.first {
+            $0.schema.inputs["sourceAudio"] != nil && $0.schema.parameters.contains(where: { $0.id == "mode" })
+        })
+        c.addNode(operationID: route.id)
+        let target = try #require(c.graph?.nodes.last?.id)
+        c.setParameter(nodeID: target, key: "mode", value: .text("variation"))
+        var draft = try WorkflowWorkspaceRunDraft(controller: c, target: target, mode: 0)
+        draft.blocker = await c.previewIssue(in: draft.slice, allowReuse: true)
+        draft.checkedBatch = false
+        let issue = try #require(draft.blocker)
+        try #require(issue.code == "workflow.issue.connectSoundFirst")
+        try #require(draft.isCurrent(in: c))
+
+        var closed = 0
+        func plan(_ value: WorkflowWorkspaceRunDraft) -> some View {
+            WorkflowWorkspaceRunPlan(controller: c, draft: value, close: { closed += 1 },
+                preview: { _, _, _, _ in }, options: .constant(.init()),
+                recheck: {}, addModel: {}, chooseNested: { _ in })
+                .frame(width: 560, height: 460)
+        }
+        let host = NSHostingView(rootView: plan(draft))
+        host.frame = CGRect(x: 0, y: 0, width: 560, height: 460)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        HostingControlClick.presentKeyWindow(window)
+        let id = "workflow-run-preview-submit"
+        try await host.waitForTestLayout { HostingControlClick.contains(id, in: host) }
+        let button = try #require(HostingControlClick.control(id, in: host))
+        let label = try #require(button.label)
+        let unique = try #require(HostingControlClick.disclosure(label: label, in: host, role: .button))
+        #expect(unique.id == id)
+        let native = try #require(button.object as? NSView)
+        #expect(!native.isAccessibilityEnabled())
+        #expect(native.accessibilityHelp() == workbenchIssueSummary(issue, language: nil))
+        try #require(HostingControlClick.send(to: button, in: host))
+        try await host.waitForTestLayout()
+        #expect(closed == 0)
+        #expect(c.runs.isEmpty)
+        #expect(await f.engine.submissions == 0)
+
+        let graph = try f.runtimeValueGraph()
+        let next = try #require(graph.nodes.last?.id)
+        var valid = try WorkflowWorkspaceRunDraft(controller: c, target: next, mode: 0)
+        valid.blocker = await c.previewIssue(in: valid.slice, allowReuse: true)
+        valid.checkedBatch = false
+        try #require(valid.blocker == nil && valid.isCurrent(in: c))
+        host.rootView = plan(valid)
+        try await host.waitForTestLayout { native.window == nil }
+        try #require(HostingControlClick.press(id, in: host))
+        try await host.waitForTestLayout { closed == 1 && !c.isRunning && c.runs.count == 1 }
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
     @Test func previewBlocksMissingModeInputBeforeStarting() async throws {
         let f = try await RenderingWorkspaceFixture.make(), c = f.controller
         c.addBlankGraph(name: "Connections")

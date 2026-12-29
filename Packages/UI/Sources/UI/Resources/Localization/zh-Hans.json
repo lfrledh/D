@@ -5719,6 +5719,8 @@
     "workflow.example.confirmTemplate": "确认模板结果",
     "workflow.example.twoInputTemplate": "双输入文字模板",
     "modelManagement.local.chooseComponent": "选择配套组件文件夹…",
+    "modelManagement.local.primaryPage": "主文件 · 下载后解压",
+    "modelManagement.local.secondaryPage": "配套文件 · 下载权重、配置和许可文件",
     "modelManagement.local.componentRequired": "请选择包含配套权重、配置和许可文件的完整文件夹。",
     "modelManagement.local.assembleComponents": "这些文件分放在两个位置，请选择“复制到模型库”合并使用。",
     "modelManagement.local.chooseTextEncoder": "选择文本编码器文件夹…",

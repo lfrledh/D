@@ -106,6 +106,10 @@ import SwiftUI
         return issue
     }
     private var ready: Bool { current && draft.checkedBatch == options.batch && draft.blocker == nil && missingModels.isEmpty && missingFolders.isEmpty }
+    private var submitDisabled: Bool {
+        !ready || !controller.canEditCanvas || controller.isRunning ||
+            ((draft.mode >= 1 || options.batch) && pins.count != draft.slice.boundaries.count)
+    }
     private var pins:[WorkflowHistoricalInput] {
         draft.slice.boundaries.compactMap { boundary in
             guard let choice=options.choices[key(boundary)],controller.historicalCalls(for:boundary).contains(where:{$0.address == choice.address && $0.id == choice.stepID}) else { return nil }
@@ -241,8 +245,9 @@ import SwiftUI
             HStack {
                 Button(workflowText(language, "workflow.dock.settings"), action: settings)
                 Spacer()
-                Button(options.batch ? text("batchStart") + " ×\(options.repetitions)" : text("submit"),systemImage:"play.fill") {
-                    guard ready else { return }
+                let title = options.batch ? text("batchStart") + " ×\(options.repetitions)" : text("submit")
+                Button(title, systemImage: "play.fill") {
+                    guard !submitDisabled else { return }
                     let inputs=pins, isBatch=options.batch, count=options.repetitions, selectedSeed=options.seedStrategy
                     guard (!options.batch && draft.mode == 0) || inputs.count == draft.slice.boundaries.count else { return }
                     close()
@@ -258,8 +263,10 @@ import SwiftUI
                         else { await controller.runScoped(draft.selection,pins:inputs,expectedGraphID:draft.graph.id,expectedRevision:draft.graph.revision) }
                     }
                 }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                    .disabled(!ready || !controller.canEditCanvas || controller.isRunning || ((draft.mode >= 1 || options.batch) && pins.count != draft.slice.boundaries.count))
                     .accessibilityIdentifier("workflow-run-preview-submit")
+                    .disabledWorkbenchAction(submitDisabled, label: title,
+                        help: draft.blocker.map { workbenchIssueSummary($0, language: language) } ?? title,
+                        identifier: "workflow-run-preview-submit")
             }.environment(\.workbenchActionHeight, 36)
         }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle())
             .onChange(of:options.choices, initial: true) { _,_ in

@@ -10,6 +10,36 @@ struct QuickAudioTests {
         node.parameters["modelID"] = .text("fixture:exact")
         return .init(id: operation + "|fixture:exact", node: node)
     }
+    @Test func compactGenerationTracksDeclaredGroupsWithoutShowingEditOnlyFields() throws {
+        let timed = try draft()
+        var vocal = try draft(WorkflowModelRoutes.ace)
+        for value in [timed, vocal] {
+            let entries = WorkflowModelRoutes.catalogEntries.filter { $0.workflowProfileID == value.node.operationID }
+            let row = try #require(entries.first)
+            let task = try #require(row.installationDeclaration?.tasks.first { $0.task == .music })
+            #expect(entries.allSatisfy { $0.installationDeclaration?.tasks.contains(task) == true })
+            #expect(task.parameters.contains { $0.id == "seed" && $0.group == .advanced })
+        }
+        let controls = ["seed", "steps", "guidance", "bpm", "keyScale", "meter", "loadingStrategy", "memoryBudgetGiB"]
+        #expect(QuickAudioPresentation.advancedFields(timed) == ["seed"])
+        #expect(QuickAudioPresentation.advancedFields(vocal) == controls)
+        vocal.node.parameters["vocal"] = .text("lyrics")
+        #expect(QuickAudioPresentation.advancedFields(vocal) == controls)
+        for mode in ["cover", "repaint"] {
+            vocal.node.parameters["mode"] = .text(mode)
+            #expect(QuickAudioPresentation.requiresWorkflow(vocal))
+            #expect(QuickAudioPresentation.advancedFields(vocal).isEmpty)
+        }
+    }
+
+    @Test func samplingPanelCapabilityMatchesTheExistingProfileEditors() {
+        for profile in [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
+            #expect(WorkflowQwenSampling.supportsSamplingPanel(profile))
+        }
+        #expect(!WorkflowQwenSampling.supportsSamplingPanel(WorkflowModelRoutes.ace))
+        #expect(!WorkflowQwenSampling.supportsSamplingPanel("d.model.language"))
+    }
+
     private func store() async throws -> ProjectStore {
         try await ProjectStore.create(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("QuickAudio-\(UUID()).dproject"), name: "Quick audio fixture")
     }

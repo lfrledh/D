@@ -65,11 +65,16 @@ public struct EngineInvocation: Codable, Sendable, Equatable {
         return copy
     }
 
-    public func withTextWorkspace(_ url: URL) throws -> Self {
-        guard task == .text else { throw InferenceFailure.invalidRequest("Not a text job") }
+    fileprivate var invocationFields: [String: EngineScalar] {
         var fields = parameters
         if let seed { fields["seed"] = .number(Decimal(seed)) }
-        return .init(modelID: modelID, task: task, inputs: inputs, parameters: fields, method: method, outputDirectory: url)
+        return fields
+    }
+
+    public func withTextWorkspace(_ url: URL) throws -> Self {
+        guard task == .text else { throw InferenceFailure.invalidRequest("Not a text job") }
+        return .init(modelID: modelID, task: task, inputs: inputs, parameters: invocationFields,
+                     method: method, outputDirectory: url)
     }
 
     func selecting(_ method: LowMemoryMethod) -> Self {
@@ -105,6 +110,25 @@ public struct EngineInvocation: Codable, Sendable, Equatable {
 }
 
 public extension EngineDeclaration {
+    /// Validate the exact saved call before handing any output location to a backend.
+    /// No missing value can silently pick up a new default, even if it was zero.
+    func checkedInvocation(_ frozen: EngineInvocation, reserving child: URL? = nil,
+                           mismatch: any Error = InferenceFailure.invalidRequest("Invalid model contract: frozen fields")) throws -> EngineInvocation {
+        let checked = try invocation(for: frozen.task, inputs: frozen.inputs, parameters: frozen.invocationFields,
+                                     method: frozen.method, outputDirectory: frozen.outputDirectory)
+        guard checked == frozen else { throw mismatch }
+        guard let child else { return checked }
+        let root = checked.outputDirectory.standardizedFileURL
+        guard [.video, .music, .speech].contains(checked.task), child.isFileURL, child.hasDirectoryPath,
+              child.host == root.host, child.query == nil, child.fragment == nil,
+              !child.lastPathComponent.contains("/"),
+              child.absoluteURL == root.appendingPathComponent(child.lastPathComponent, isDirectory: true).absoluteURL,
+              child.path == child.standardizedFileURL.path, child.path != root.path,
+              child.deletingLastPathComponent().standardizedFileURL.path == root.path else { throw mismatch }
+        return EngineInvocation(modelID: checked.modelID, task: checked.task, inputs: checked.inputs,
+                                parameters: checked.invocationFields, method: checked.method, outputDirectory: child)
+    }
+
     func invocation(for task: EngineTask, inputs: [String: [EngineInputValue]],
                     parameters: [String: EngineScalar], method: LowMemoryMethod? = nil,
                     outputDirectory: URL) throws -> EngineInvocation {

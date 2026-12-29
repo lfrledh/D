@@ -1,3 +1,4 @@
+import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -7,6 +8,36 @@ struct WorkflowComponentSourceTests {
     @Test func declaredFolders() throws {
         let catalog = try ModelCatalog.entries()
         let row = try #require(catalog.first { $0.id == "qixuan-2.7.0-bigvgan" })
+        #expect(row.componentPages.compactMap(\.host) == ["github.com", "huggingface.co"])
+        #expect(row.componentPages.map(\.absoluteString) == [
+            "https://github.com/yqzhishen/qixuan-diffsinger/releases/tag/v2.7.0",
+            "https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x/tree/95a9d1dcb12906c03edd938d77b9333d6ded7dfb"
+        ])
+        #expect(!row.transferable)
+        for rejected in ["file:///tmp/a/b", "http://github.com/a/b/c", "https://user@github.com/a/b/c",
+                         "https://github.com.example.org/a/b/c", "https://github.com/a/b/../c",
+                         "https://github.com/a/b/c?redirect=example.org"] {
+            #expect(EngineDeclaration.Display.componentURL(rejected) == nil)
+        }
+        let spec = try #require(row.installationDeclaration)
+        let json = try JSONEncoder().encode(spec)
+        let encoded = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        for invalid in [[], ["bank", "bank"], ["bank", "missing"], ["bank", "../vocoder"]] {
+            var fixture = encoded
+            var engine = try #require(fixture["engine"] as? [String: Any])
+            var config = try #require(engine["config"] as? [String: Any])
+            config["componentDirectories"] = invalid
+            engine["config"] = config
+            fixture["engine"] = engine
+            let bad = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: fixture))
+            #expect(bad.componentDirectories == nil)
+            do {
+                try bad.validate(engines: [bad.engine.id: bad.engine.minVersion], keys: [])
+                Issue.record("Accepted invalid component directories")
+            } catch InferenceFailure.invalidRequest(let message, _, _) {
+                #expect(message.contains("component directories"))
+            }
+        }
         let names = try #require(ModelLibrary.componentNames(row))
         let left = ModelLibrary.componentFiles(row, prefix: names.0 + "/")
         let right = ModelLibrary.componentFiles(row, prefix: names.1 + "/")

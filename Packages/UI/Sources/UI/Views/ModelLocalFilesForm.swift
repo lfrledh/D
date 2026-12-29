@@ -210,6 +210,15 @@ struct ModelLocalFilesForm: View {
                     Text(t("local.intro")).foregroundStyle(.workbenchDetail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                ForEach(model.catalog.filter {
+                    !$0.componentPages.isEmpty && (entry == nil || $0.id == entry?.id)
+                }) { item in
+                    DisclosureGroup(item.displayTitle) {
+                        ForEach(Array(item.componentPages.enumerated()), id: \.offset) { i, url in
+                            Link(t(i == 0 ? "local.primaryPage" : "local.secondaryPage"), destination: url)
+                        }
+                    }
+                }
                 WorkbenchActionRow(t("chooseFolder"), icon: "folder") { startManualInspection() }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }

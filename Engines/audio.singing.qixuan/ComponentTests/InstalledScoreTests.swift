@@ -53,6 +53,23 @@ final class InstalledScoreTests: XCTestCase {
             parameters: ["device": .text(device)], outputDirectory: destination)
         let request = try InferenceRequest.freeze(id: id, model: model, input: .declared(call), memoryBudgetBytes: budget)
         do {
+            var invalid = grid
+            let first = try XCTUnwrap(invalid.rows.firstIndex { !$0.rest && !$0.tie })
+            invalid.rows[first].pinyin = "zzzz"
+            let wrongID = UUID()
+            let staging = tasks.appendingPathComponent((wrongID.uuidString + "-" + UUID().uuidString).lowercased(), isDirectory: true)
+            let badBytes = try JSONEncoder().encode(invalid)
+            let badCall = try declaration.invocation(for: .music,
+                inputs: ["notes": [.text(String(decoding: badBytes, as: UTF8.self))]],
+                parameters: ["device": .text(device)], outputDirectory: staging)
+            let bad = try InferenceRequest.freeze(id: wrongID, model: model, input: .declared(badCall), memoryBudgetBytes: budget)
+            do {
+                _ = try await backend.estimate(bad)
+                XCTFail("Unlisted pinyin accepted")
+            } catch InferenceFailure.invalidRequest(_, let code, _) {
+                XCTAssertEqual(code, "melody.reading")
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
             let estimate = try await backend.estimate(request)
             XCTAssertLessThanOrEqual(estimate.peakBytes, budget)
             let result = try await backend.execute(request) { _ in }

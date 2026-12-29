@@ -37,8 +37,8 @@ extension ProjectStore {
         var candidate = manifest
         switch try candidate.jobs[index].request.documentInput() {
         case .video: throw ProjectStoreError.invalidTransition
-        case .pitch, .declared:
-            let request = try candidate.jobs[index].request.documentAnalysis()
+        case .declared: throw ProjectStoreError.invalidTransition
+        case .pitch(let request):
             guard result.artifacts.count == 1, let artifact = result.artifacts.first,
                   artifact.mediaType == PitchAnalysisResult.mediaType else { throw ProjectStoreError.invalidTransition }
             let expected = "Tasks/\(id.uuidString)/pitch.json"

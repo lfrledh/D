@@ -136,7 +136,7 @@ extension View {
     func qwenSamplingField(_ field: WorkflowFieldDefinition, operationID: String,
                            owner: String, focus: QwenSamplingFocus) -> some View {
         background {
-            if operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38 {
+            if WorkflowQwenSampling.supportsSamplingPanel(operationID) {
                 switch field.kind {
                 case .integer, .decimal:
                     QwenSamplingMarker { focus.registerField($0, owner: owner) }

@@ -13,7 +13,7 @@ FLOOR = Path("docs/model-support.tsv")
 HEADER = ["model", "precision", "task", "feature", "declaration", "implementation", "cli", "ui",
           "offered", "original", "approvalDate"]
 # No automatic update action. Removing a contract row requires a reviewed change.
-KEY_DIGEST = "979971d33fdbf31185b2c2b88f855f89eb3ea1250f41175282a8c1ce8e8515e2"
+KEY_DIGEST = "dde7a3cd0bc38c0f9c41a90328d589ffd57f8501023e030d8f6927b8d5b3fc16"
 INDEX = Path("Packages/UI/Sources/DWorkbench/Models/Resources")
 
 
@@ -105,11 +105,11 @@ def inventory(root):
                 command = "d-infer --request-file"
             elif re.search(r"extension " + name + r": EngineCommandProvider\b", source):
                 command = "d-infer --declaration"
-        ui = "—"
         original = key in release
-        if model["offered"]:
-            ui = (release.get(key, {}).get("workflowProfileID") or "declaration")
         for task in model["tasks"]:
+            ui = "—"
+            if model["offered"]:
+                ui = release.get(key, {}).get("workflowProfileID") or "d.engine." + task["task"] + "." + key
             if task["task"] not in engines[implementation]["tasks"]:
                 raise ValueError("missing task " + key)
             for feature in features(model, task):

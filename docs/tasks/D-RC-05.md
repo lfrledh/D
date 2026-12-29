@@ -2,6 +2,12 @@
 
 2026-12-29。按交换仓当前指令逐项接收试用反馈，逐项回读分支。证据根为 D-REL-01/run-20261229-arch-tail/logs。下列受控检查均不代替普通应用试用。
 
+## S32 桌面双包 · 2026.12.29-2352
+
+- 生产提交 `586807a7108baf4879dd7553b870fe77c6b12eb3`。引擎资源清单 `e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2`。普通包与归档均为 Release，核签名、沙盒、符号、8 套引擎资源、支持清单和试验隔离。见 logs/s32-qa、s32-clean、publish32 和 tests/desktop-586807a7.json。本次两次打包串行独占。
+- 桌面「D 最新版」指向 `candidates/clean/586807a7108baf4879dd7553b870fe77c6b12eb3/D.app`，沿用 `first-test.D.preview.rc01cleanvd23dd72b`，未替用户启动。另有 `candidates/qa/586807a7108baf4879dd7553b870fe77c6b12eb3/D.app`，标识 `first-test.D.preview.archqav586807a7`，全新容器独立冷开和正常退出。保留原桌面 faf89e4c。两份包和归档与证据均在 D-REL-01/run-20261229-arch-tail 下。
+- logs/whole13.log 同一提交的全量入口 2,915 项，2,872 通过，失败 0，跳过 43，含需原生宿主和真实资源的项目。未把旧模型证据记作本包实测。
+
 ## S28 桌面双包 · 2026.12.29-2222
 
 - 生产提交 `faf89e4cd7f4937484e4b2ec3c791f1823778301`。资源清单 `e760c4f2d21c4fe49f22d47430a0148480d171980bf4bfedd7784bf2beec32c2`。两包 Release，验证签名、沙盒、宿主、引擎、清单及试验隔离。13 个引擎、25 份声明、23 份提供，历史 20 项中已含 Small Music。
@@ -199,3 +205,76 @@ a12164e7 全套 whole9 中 2,864 通过、43 跳过、2 失败。WorkbenchAppear
 S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失效和拖放给定位置的断言，叠放的实机修后待复测。读取期间拖动未做实机计时干预。
 
 本轮构建缓存只退役 0e40442b、4711c2df、b63ae9e3 三个隔离标识对应的 DerivedData。逐份核验归属、锁、路径与打开文件，保留包、归档、符号、日志。logs/archcache-final.log 记录快盘卷可用 72,183,930,880 → 78,296,039,424 字节，期间净增 6,112,108,544 字节。
+
+### S28 · 全套复验和保留
+
+- 在 c98b204e 确认和 faf89e4c 仅文档有差异。独占运行 `scripts/test-workbench.sh`，logs/whole11.log、tests/whole11-logs，2,911 项中通过 2,868，失败 0，跳过 43。随机 6 种任务均能选择、运行和重开，已撤引擎的历史仍能读。此前 whole9 的两个前台等待失败、whole10 的声明音高参数失败原样保留。
+- s28-clean1 打包后段与扩展线的 b2-ui3 定向编译重叠，未遵守打包独占。两者结束后单独复验已生成的两个包及两份归档（logs/s28-exclusive.log），核对签名、沙盒、版本、主程序摘要、二进制与调试符号 UUID、8 份运行资源、发布范围与 403 行支持清单。未把独占复核记为重新打包，不用当时时长作性能依据。
+- 快盘仅退役 c3c28b15 和 a12164e7 两个独立 QA 标识的旧 DerivedData。核验挂载、版本、回退、引用、打开文件、锁与前后目录身份，保留 App、归档、符号、测试资料及全部模型。logs/s28-caches-review.log、s28-caches-final.log。卷与容器可用字节 60,637,753,344 → 62,592,155,648 → 64,582,676,480，净增 3,944,923,136。
+
+### S29 · Small Music 在预览容器实跑
+
+- 沿用 S28 的 2026.12.29-2222 普通 QA，产品 `faf89e4cd7f4937484e4b2ec3c791f1823778301`。独立工作区经文件选择器直接使用 Small Music、Medium 和绮萱，未操作桌面包。原图在本轮 `review/rc05-faf89e4c-` 前缀下，安装见 `original-{small,medium,voice}` 和 `three-installed`，连线见 `mwire2`。6 秒、8 步、种子 42，运行到音频预览容器。44.1 kHz 双声道 Float32 WAV 各 2,116,844 字节，生成后播放并收录，见 `small-container-play`、`small-library`。
+- 在下一次运行中以收录件为原声。强度 1 的变体与生成字节相同，不能用来证明输入有效。改为 0.65 后三个 2 秒区间均变化。对原声重绘第 2 到第 4 秒，帧 [88200,176400) 变化，区间外逐字节相同。四次应用事件流依次 21.359、3.311、2.985、3.187 秒。见 `sm-var065-out`、`range24`、`sm-inpaint-out`、`tests/native-rc05.jsonl` 的 cmp-sm。正常退出、重开后图和运行保留，四份音频标识和摘要一一相同，重开播放游标 62093 → 129831。见 `restart-sm`、`rsp0`、`rsp1` 和 `tests/native-rc05-faf89e4c/rc05-s29-sm{,-cold}.json`。已正常退出。未据此判断听感或其他规格。
+- 变体未接原声时仍显示“先接一段声音”，点击提交前后运行数均为 1，但 AXEnabled 仍报 1。见 `var-missing`、`var-try-missing`。此处需要校正辅助功能的禁用状态。
+
+### S30–32 · 声库、预览和冲突时序
+
+- e6aa4810 的受控 WAV 经工作流、容器、播放读取、导出和保存重开。s29-preview1、s29-ax1 分开运行。c6a3d66e 修正无原声时辅助功能仍显示可运行的反例，独立前台 4 项通过。
+- 7421334e。使用真实词典、隔离签名组件和无效读音 zzzz，原先无可定位原因，修后返回 melody.reading 和行号、未产生无效输出，随后 CPU 正常样例出声。见 s29-voice-before 和 s29-voice-after。c5b14047 两个组件源入口可达，双组件拷贝、断源及重开见 s31ui1。未把组件实验算成界面验证，也没有把分别给出两处来源记成已自动下载解压。
+- whole12 在 e8b11442 有 1 项失败。r51PendingAnswerRecovery 的 selectB 预期 A 的冲突先于 B 的 350 毫秒定时保存，实际选择也会触发保存。586807a7 只改测试。未存 B 的两例在选择或编辑后暂停定时器，终态强制写和冲突仍执行。新增正对照等真实定时保存先完成，要求只有选中项、B 草稿与修订号变化。两种顺序都核原字节、独立备份、外部清单和重开。s32-recovery 五个场景及项目正常退出通过。
+- 按归属复核 4711c2df、b63ae9e3、a12164e7 三个本轮中间 QA，逐一核对双份二进制、签名、桌面入口、使用状态、锁和文件身份，退出后退役 App 与归档，单留 retained-symbols、结果、截图和日志。s32-oldcheck、s32-retired。快盘 62,886,256,640 → 72,270,282,752 B，净增 9,384,026,112 B。保留 faf89e4c 和回退双包、模型及所有用户资料。
+
+### A12 · 24 行复核索引
+
+表内的 R、C、A 分别指 D-RC-04、D-RC-05、D-ARCH-01 的历史证据。检查目录、生成参数或单条成功不等于同一包全流程实跑。Small Music 的 #20 是旧入口，#21 是其新节点，不能把它们相加作为独立模型数。声明数含未对外提供项。
+
+|序|对象|沿用范围或差距|
+|--|--|--|
+|1|FLUX.2 Dev BF16|A 256² 分层引擎，节点及快速生成仍缺|
+|2|Wan2.1|A 引擎 64×48，欠两入口|
+|3|LTX2.5|A 参数，欠最小请求|
+|4|H3|A 参数，欠最小请求|
+|5|Klein Q8|A 快速生成停止重开，C 模板|
+|6|Qwen2.5 1.5B Q4|C 单次、节点、取消、重开|
+|7|Qwen2.5 7B Q4|同上|
+|8|Klein BF16|S33 旧副本实际运行到节点并冷开，未证明重新计算|
+|9|LTX2.3 Q8 配 Q4|R 快速生成分层播放|
+|10|LTX2.3 BF16|A 参数，未在本包重跑|
+|11|ACE XL F32|R 快速生成分层|
+|12|MRT2 export|A 快速生成停止、冷开|
+|13|SwiftF0|A 哼唱识别，CPU 节点|
+|14|Qwen3.5 9B Q4|C 对话、取消、模板、重开|
+|15|Qwen2.5 0.5B|A 既有回答不正确，未作为质量通过|
+|16|Qwen2.5 32B|A 参数|
+|17|Qwen3.5 9B BF16|A 声明投影|
+|18|Qwen3.8 27B BF16|A 声明投影|
+|19|Qwen3.8 27B Q4|A 声明投影|
+|20|Small Music 既有路径|A 兼容引擎|
+|21|Small Music 节点|C S29，生成、变体和局部重绘，容器实播|
+|22|Medium 节点|S33 同包三功能、播放、取消、重开|
+|23|Small SFX 节点|C A9，准确来源需访问授权，未实跑|
+|24|歌声节点|S33 同包改词改音，CPU、MPS、导出和重开|
+
+### S32 · 复查与空间
+
+`logs/s32-serial.log` 逐包对照产物与归档，arm64 主程序、dSYM 一致。`logs/s32-matrix.log`、`tests/model-matrix-586807a7.json` 核签名包内索引及每个在供配置的引擎编号、版本和任务声明，相对 faf89e4c 的 23 项无差异。`review/rc05-586807a7-first.png` 是新 QA 冷开实图。更新入口后，仅退役 faf89e4c 的旧隔离编译缓存，未删回退包、符号、归档和用户资料。`logs/s32-caches-review.log`、`logs/s32-caches-done.log`，快盘可用量 59,970,158,592 → 61,952,512,000 B。
+
+### S33 · 最终普通 QA 的 Medium 容器
+
+- 2026.12.29-2352，生产 586807a7108baf4879dd7553b870fe77c6b12eb3。实际操作仅使用独立 archqav586807a7。没装时运行被阻止，按直接使用原文件从舟选择 6.88 GB 完整包。变体未接声音时提示“先接一段声音”、开始按钮不可用。实图和 AX 在 run-20261229-arch-tail/review，前缀 rc05-586807a7-，后接 medium-plan-missing、medium-verified32、no-sound。
+- 生成 6 秒、8 步、种子 42 的钢琴与弦乐，通过容器保存到项目资产库，重新从资产库加到画布，接入原始音频做强度 0.65 的变体和 2–4 秒重绘。三次运行均已完成、已保存，按播放键读到位置 87024 / 79498 / 81379。事件流 113.854 / 108.359 / 83.038 秒，含读取等成本。实图 med-{gen,var,rep}-{ready,run,after,out} 和 medium-saved-library。
+- tests/native-rc05-586807a7/comparison.json 与按摘要命名的真实结果。项目存档 SHA-256 和每个音频核对通过，三份 WAV 各 2,116,844 字节、44.1 kHz 双声道 Float32，无非有限数。重绘分三个两秒区间与源比较，改变字节数 0、635813、0。未替用户判断听感。
+
+### S33 · 歌声、停止、失败和冷开
+
+- 同一 2352 普通 QA 从本机分别选声库和声码器，直接使用不可选，明确确认复制到独立测试库。新建歌声示例 CPU 6 秒，换成“春风吹过山间小路”并改音高后分别用 CPU 和 MPS 声码器各生成 8 秒。三条事件时间 29.863 / 35.514 / 31.693 秒。声码器之外不推断设备。44.1 kHz、单声道 Float32。将第二行读音改为 zzzz，提示缺读音，失败记录保留，修正后可运行。
+- 容器播放，存入项目资产库，从展开视图的歌声详情导出至独立空目录。歌声合成.wav 1,411,244 B，SHA-256 9072d2be7e400e248512e4fb729a01be799bb6aca68fedbddfd6269dfadba2a1 与 MPS 产物相同。实图 voice-{bank,both,target,library,example-out,error-record,tuned,tuned-cpu-out,mps-out,preview,inlibrary,exp5,exported}。
+- Medium 变体运行中点停止，显示正在停止，子进程结束后已停止、已保存，未增加未完成 WAV。另用独立 120 秒配置，需求 14,941,407,396 B 超过 12,884,901,888 B 预算，实际拒绝。证据 med-{stop-running,stopping,stop-result,budget-final}。
+- 正常退出后从同一路径冷开，原六份音频、各自参数、失败与取消记录仍在。歌声与停止前的 Medium 结果均重播，读到位置 53156、42807。图 cold-33、voicereopen、stopcold、stopreplay。tests/native-rc05-586807a7/{voice-final,beforecold,afterreopen}.json 及所列摘要 WAV，后两份逐字节相等。正常退出 QA，未启动桌面包。
+
+### S33 · 旧测试项目
+
+- tests/s33-check-qa19.json 固定 v19 原件 19 份摘要。仅打开 run-20261229-arch-tail/qa/arch586807a7-qa19.dproject 独立副本，2352 实际升 v21。原路径逐文件复核不变。
+- 切换 E04 工作流，直接使用原文件添加 Klein BF16。执行“运行到此节点”，512 × 512，4 步，42，ssdLayered，读到已完成与已保存。正常退出，重新指定同一副本冷开，核存档及 PNG。两条记录各有独立步骤 ID，新记录有新的安装凭据，原参数及输出逐项相同。PNG 摘要 6b2d7216cd828ad951b79a229a68fb2fb643df9274833eb0cf9b3316fd34c9c8。两条都引用同一件作品，允许复用，缺新的执行记录，不据此宣称重新推理。
+- tests/s33-qa19-comparison.json，review/rc05-586807a7-{s33-old,oldchart,original-qa19klein,qa19-added,old-plan,qa19image-run,qa19image-after,qa19-cold}。仅操作测试进程，最后正常退出。

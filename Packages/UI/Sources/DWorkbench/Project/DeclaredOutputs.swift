@@ -101,6 +101,9 @@ extension InferenceRequest {
     /// Reading a frozen document must not reopen the old installation.
     /// Enqueue additionally pins the supplied engine, recipe and artifact owner.
     func documentInput(directory: URL? = nil) throws -> InferenceInput {
+        if input.capability == .audioPitchAnalysis {
+            return .pitch(try documentAnalysis(directory: directory))
+        }
         guard case .declared(let call) = input, call.task == .image else { return input }
         guard model.installationID != nil, model.revision?.isEmpty == false else {
             throw ProjectStoreError.invalidTransition
@@ -130,10 +133,10 @@ extension InferenceRequest {
                 guard directory.absoluteURL == call.outputDirectory.absoluteURL,
                       let candidate = DeclaredModel.supplied.first(where: { $0.id == call.modelID }),
                       candidate.executionRevision == model.revision,
-                      try candidate.invocation(for: .pitch, inputs: call.inputs, parameters: [:],
-                                               outputDirectory: directory) == call else {
+                      call.task == .pitch, call.outputDirectory == directory else {
                     throw ProjectStoreError.invalidTransition
                 }
+                _ = try candidate.checkedInvocation(call, mismatch: ProjectStoreError.invalidTransition)
             }
         } else if model.revision != PitchAnalysisRequest.modelSHA256 {
             throw ProjectStoreError.invalidTransition

@@ -317,8 +317,52 @@ private struct Fixture {
         let unset = try spec.invocation(for: .image, inputs: ports, parameters: [:], outputDirectory: folder)
         let zero = try spec.invocation(for: .image, inputs: ports, parameters: ["seed": .number(0)], outputDirectory: folder)
         #expect(unset.seed == nil && zero.seed == 0)
+        #expect(try spec.checkedInvocation(unset) == unset)
+        #expect(try spec.checkedInvocation(zero) == zero)
         #expect(throws: InferenceFailure.self) {
             _ = try spec.invocation(for: .image, inputs: ports, parameters: ["seed": .number(-1)], outputDirectory: folder)
+        }
+    }
+
+    @Test(arguments: EngineTask.allCases)
+    func checkedFrozenInputsPinDeclarationAndOutput(_ task: EngineTask) throws {
+        let f = try Fixture(task), root = URL(fileURLWithPath: "/owned/Tasks", isDirectory: true)
+        let frozen = try f.spec.invocation(for: task, inputs: f.input, parameters: ["seed": .number(Decimal(UInt64.max))],
+                                           method: .layered, outputDirectory: root)
+        let decoded = try JSONDecoder().decode(EngineInvocation.self, from: JSONEncoder().encode(frozen))
+        let checked = try f.spec.checkedInvocation(decoded)
+        #expect(checked == frozen)
+        let other = try Fixture(task)
+        #expect(throws: InferenceFailure.self) { try other.spec.checkedInvocation(decoded) }
+        let child = root.appendingPathComponent("reservation", isDirectory: true)
+        if task == .video || task == .music || task == .speech {
+            let remote = try #require(URL(string: "file://elsewhere/owned/Tasks/reservation/"))
+            #expect(throws: InferenceFailure.self) { try f.spec.checkedInvocation(checked, reserving: remote) }
+            for path in ["file://:4567/owned/Tasks/reservation/", "file://user@/owned/Tasks/reservation/",
+                         "file:///owned/Tasks/other%2Freservation/", "file:///owned/Tasks/%2e%2e/"] {
+                let url = try #require(URL(string: path))
+                #expect(throws: InferenceFailure.self) { try f.spec.checkedInvocation(checked, reserving: url) }
+            }
+            let moved = try f.spec.checkedInvocation(checked, reserving: child)
+            #expect(moved.outputDirectory == child && moved.method == frozen.method && moved.seed == UInt64.max)
+            #expect(try f.spec.checkedInvocation(moved) == moved)
+            #expect(throws: InferenceFailure.self) { try f.spec.checkedInvocation(checked, reserving: root.deletingLastPathComponent()) }
+        } else {
+            #expect(throws: InferenceFailure.self) { try f.spec.checkedInvocation(checked, reserving: child) }
+        }
+    }
+
+    @Test func frozenFieldsMustNotBeRepairedByNewDefaults() throws {
+        let f = try Fixture(.pitch)
+        guard case .declared(let call) = try f.request().input else { Issue.record("fixture"); return }
+        let bytes = try JSONEncoder().encode(call)
+        for field in ["width", "seed"] {
+            var raw = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            var values = try #require(raw["parameters"] as? [String: Any])
+            if field == "seed" { values[field] = 42 } else { values.removeValue(forKey: field) }
+            raw["parameters"] = values
+            let bad = try JSONDecoder().decode(EngineInvocation.self, from: JSONSerialization.data(withJSONObject: raw))
+            #expect(throws: InferenceFailure.self) { try f.spec.checkedInvocation(bad) }
         }
     }
 
@@ -422,14 +466,19 @@ private struct Fixture {
         }
     }
 
-    @Test func withdrawnDeclaresHistoryButIsNotOfferedForExecution() throws {
-        let spec = try definition(.speech, model: "former", engine: "engine") {
+    @Test(arguments: EngineTask.allCases)
+    func withdrawnDeclaresHistoryButIsNotOfferedForExecution(_ task: EngineTask) async throws {
+        let original = try Fixture(task)
+        let request = try original.request()
+        let engine = original.spec.engine.id
+        let spec = try definition(task, model: original.spec.id, engine: engine) {
             $0.replacingOccurrences(of: "\"offered\":true", with: "\"offered\":false")
         }
-        try spec.validate(engines: ["engine": 2], keys: keys)
-        let adapter = try RegisteredEngine(id: "engine", versions: ["engine": 2], engine: Probe(),
+        try spec.validate(engines: [engine: 2], keys: keys)
+        let adapter = try RegisteredEngine(id: engine, versions: [engine: 2], engine: Probe(),
                                            models: [spec], languageKeys: keys, authorize: { _ in (FileManager.default.temporaryDirectory, .installation) })
         #expect(adapter.descriptor.capabilities.isEmpty)
+        await #expect(throws: InferenceFailure.self) { try await adapter.estimate(request) }
     }
 
     @Test func registrationDoesNotDisplacePendingApproval() async throws {
