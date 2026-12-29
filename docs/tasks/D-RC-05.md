@@ -113,3 +113,7 @@ t18unit3.log 的未围栏 JSON 在增量与最终解析时都发生了自动标�
 旧分支备份在舟卷 D-Archive/D-local-heads-20261229-c3c28b15.bundle，SHA-256 211be5510d016ab46ba996ff45aa379856930320e747adfa284af885de9962fd。bundle verify 和 415 个分支的名称与提交比对通过。logs/bundle-all-local.log 尾部按分支头查 54721d91 没有命中，另核它是 codex/d-audio-project-01 分支 e5d24f4e 的祖先。未删除或推送旧分支。
 
 两包均为 2026.12.29-1401。签名核验后桌面入口指向固定试用标识，未启动此包。旧入口、双方摘要与回退位置见 tests/desktop-c3c28b15.json。
+
+### A9 · Stable Audio 3 接到节点（2026-12-29）
+
+Small Music、Small SFX、Medium 的生成、变体、重绘都由各自声明提供，保留历史安装配方，不从仓库版本猜选规格。原有命令行保留。条件字段、接入声音检查、秒与采样帧换算和省内存选择走公共表单。修前失败 a9ui1（同仓库同 revision 的未限定身份错误落到 Small Music、卡片用途缺失），a9ui3（未限定身份仍显示为可选）。三种规格一律按声明区分，查不到明确所有者的旧身份不得代用。a9ui4 三组共 41 项、a9mlx1 后端 37 项、a9py 155+8、decl-a9 与 a9guard4 为组件及结构证据，支持表 400 行。Small Music、Medium 等普通包三模式出声与冷开，Small SFX 缺权重。上述不算真人听感验收。

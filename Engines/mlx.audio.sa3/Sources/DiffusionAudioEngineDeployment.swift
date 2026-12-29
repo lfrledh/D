@@ -10,18 +10,33 @@ extension DiffusionAudioEngine: EngineFactory {
     public static func install(_ context: EngineLaunch) throws -> [EngineInstallation] {
         let backend: MLXAudioBackend
         if let engine = context.resources {
-            backend = try MLXAudioBackend(configuration: .init(
-                pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
-                vendorDirectory: engine.vendorDirectory, modelManifest: engine.modelManifest,
-                artifactDirectory: context.artifacts, profile: .smMusic, accessBootstrapRoot: engine.accessRoot,
-                confirmDeployment: engine.confirmUnchanged))
+            let root = engine.modelManifest.deletingLastPathComponent()
+            let configs = try context.models.map { spec -> AudioBackendConfiguration in
+                guard spec.engine.id == engineID,
+                      case .string(let raw)? = spec.engine.config["profile"],
+                      let profile = AudioBackendProfile(rawValue: raw) else {
+                    throw InferenceFailure.invalidRequest("Invalid audio profile")
+                }
+                return .init(pythonExecutable: engine.pythonExecutable, providerScript: engine.providerScript,
+                    vendorDirectory: engine.vendorDirectory,
+                    modelManifest: root.appendingPathComponent(profile.rawValue + ".json"),
+                    artifactDirectory: context.artifacts, profile: profile, accessBootstrapRoot: engine.accessRoot,
+                    confirmDeployment: engine.confirmUnchanged)
+            }
+            let implementation = try DiffusionAudioEngine(configurations: configs)
+            backend = try MLXAudioBackend(implementation: implementation, id: engineID,
+                directory: context.artifacts, mode: .subprocess, defaultBudget: context.budget) { _, _ in
+                    throw InferenceFailure.invalidRequest("Audio requires an explicit model declaration")
+                }
         } else {
             guard let local = try developmentBackend(context) else { return [] }
             backend = local
         }
-        return [.init(backend, capability: .audio(backend.executionCapability)) { reference, _ in
-            let audio = AudioRequest(operation: .generate, prompt: "Model registration", durationSeconds: 6, seed: 42, steps: 8)
-            _ = try await backend.estimate(InferenceRequest.freeze(model: reference, input: .audio(audio)))
+        return [.init(backend, capability: .task) { reference, spec in
+            guard backend.declarations.contains(spec), spec.offered else {
+                throw InferenceFailure.inputIntegrityChanged("Unregistered audio declaration")
+            }
+            _ = try await backend.implementation.inspect(reference, residency: .full, declaration: spec)
             return reference
         }]
     }

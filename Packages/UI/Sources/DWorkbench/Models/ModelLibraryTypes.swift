@@ -211,7 +211,7 @@ public enum ModelCatalog {
         entry.availableDeclaration?.tasks.contains { $0.task == .pitch } == true
     }
     public static let flux2ID = "flux2-klein-4b-q8"
-    public static func entries() throws -> [ModelCatalogEntry] { try FrozenModelCatalog.entries() + DeclaredModel.entries() }
+    public static func entries() throws -> [ModelCatalogEntry] { try DeclaredModel.inventory() }
     public static func flux2() throws -> ModelCatalogEntry {
         guard let row = try FrozenModelCatalog.entries().first(where: { $0.id == flux2ID }),
               let declaration = try DeclaredModel.catalog.get().models.first(where: { $0.id == row.id }) else {

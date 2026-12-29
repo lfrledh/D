@@ -418,6 +418,7 @@ public struct WorkflowRegistry: Sendable {
         for key in inputs.keys where ports[key] == nil {
             throw DIssue(nodeID: node.id, port: key, code: "workflow.validation.unknownInput")
         }
+        try DeclaredFieldRules.checkConnections(node, present: connectedPorts.union(inputs.keys))
         for port in definition.inputs where port.required || connectedPorts.contains(port.id) {
             guard inputs[port.id] != nil else {
                 throw DIssue(nodeID: node.id, port: port.id, code: "workflow.validation.boundInputNotReady")

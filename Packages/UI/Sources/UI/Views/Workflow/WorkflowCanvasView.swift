@@ -3134,7 +3134,9 @@ struct WorkflowFieldEditor: View {
                 TextField(title, text: textBinding).disabled(readOnly)
             }
         case .integer:
-            if let timingText {
+            if let rate = DeclaredFieldRules.sampleRate(field.id, operation: operationID) {
+                AudioBoundaryEditor(title: title, frames: integerBinding, sampleRate: rate).disabled(readOnly)
+            } else if let timingText {
                 // A formatted integer binding alone cannot report cleared or unfinished input.
                 TextField(title, text: Binding(
                     get: { timingText.wrappedValue ?? value.integer.map { String($0) } ?? "" },
@@ -3899,36 +3901,6 @@ enum WorkflowCanvasPresentation {
         language: UILanguageStore?
     ) -> String {
         workflowText(language, "workflow.operation.\(definition.id).detail", fallback: definition.detail)
-    }
-
-    @MainActor static func choiceTitle(fieldID: String, value: String, language: UILanguageStore?) -> String {
-        if ["thinking", "preserveThinking", "reasoningEffort"].contains(fieldID),
-           ["model", "on", "off", "low", "medium", "high", "xhigh"].contains(value) {
-            return workflowText(language, "chat.configurationValue." + value)
-        }
-        if fieldID == "memoryStrategySelection" {
-            return workflowText(language, value == "automatic" ? "memory.automatic" : "memory.fixed")
-        }
-        guard fieldID == "loadingStrategy" else { return value }
-        if value == "automatic" { return workflowText(language, "memory.automatic") }
-        if value == "resident" { return workflowText(language, "memory.resident") }
-        if value == "ssdLayered" { return workflowText(language, "memory.layered") }
-        guard value == "staged" else { return value }
-        return workflowText(language, "workflow.loading.staged")
-    }
-
-    @MainActor static func fieldTitle(
-        operationID: String,
-        field: WorkflowFieldDefinition,
-        language: UILanguageStore?
-    ) -> String {
-        if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) { return workflowText(language, "memory.loading") }
-        return workflowText(language, "workflow.operation.\(operationID).field.\(field.id)", fallback: field.title)
-    }
-
-    @MainActor static func fieldHelp(operationID: String, field: WorkflowFieldDefinition, language: UILanguageStore?) -> String? {
-        guard field.id == "referenceAutoFit" || field.id == "thinkingBudgetTokens" else { return nil }
-        return workflowText(language, "workflow.operation.\(operationID).field.\(field.id).help")
     }
 
     /// The executor publishes a temporary review value outside declared ports.

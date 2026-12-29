@@ -78,19 +78,24 @@ struct ReleaseModelCatalogTests {
         }
     }
 
-    @Test func retiredAudioOnlySupportsHistoricalReferences() throws {
+    @Test func revivedMusicKeepsItsAcquisitionRecipeAndRejectsLegacyAliases() throws {
         let id = "stable-audio-small-music"
         let release = try #require(try ModelCatalog.entries().first { $0.id == id })
         let declaration = try #require(DeclaredModel.supplied.first { $0.id == id })
         let task = try #require(declaration.tasks.first)
         let binding = DeclaredModel(model: declaration, schema: task)
-        #expect(!declaration.offered)
+        #expect(declaration.offered)
         #expect(declaration.revision == release.revision)
-        #expect(binding.identity == "music:" + release.revision)
-        #expect(!WorkbenchModelAvailability.offers(catalogID: id))
-        #expect(!WorkbenchModelAvailability.offers(configurationIdentity: binding.identity))
+        #expect(binding.identity == "music:" + id + "@" + release.revision)
+        #expect(!WorkbenchModelAvailability.offers(configurationIdentity: "music:" + release.revision))
+        #expect(WorkbenchModelAvailability.offers(catalogID: id))
+        #expect(WorkbenchModelAvailability.offers(configurationIdentity: binding.identity))
         #expect(!WorkbenchModelAvailability.offers(configurationIdentity: "audio:" + release.revision))
-        #expect(DeclaredModel.route(binding.id) == nil)
+        #expect(DeclaredModel.route(binding.id)?.model == declaration)
+        let original = try #require(try FrozenModelCatalog.entries().first { $0.id == id })
+        #expect(original.workflowIdentity == nil)
+        #expect(try ModelLibrary.recipeIdentity(original) == ModelLibrary.recipeIdentity(release))
+        #expect(release.acquisitionDisclosure == original.acquisitionDisclosure)
         for legacy in ["sm-music", "sm-sfx", "medium"] {
             #expect(!WorkbenchModelAvailability.offers(descriptorID: legacy))
         }
@@ -98,19 +103,15 @@ struct ReleaseModelCatalogTests {
 
     @Test func newCatalogModelNodesDoNotEncodeDefaultAsUserFixedLoading() throws {
         for entry in try ModelCatalog.entries() {
-            // SA3 is the existing separate audio entry; SwiftF0 has one bounded
-            // CPU working set. Neither invents a redundant node loading choice.
-            if entry.id == "stable-audio-small-music" {
-                #expect(entry.workflowProfileID == nil)
-                continue
-            }
             let route = try #require(entry.workflowProfileID)
             let definition = try #require(WorkflowRegistry.standard.operation(route)?.definition)
             if let declaration = DeclaredModel.route(route) {
                 // The request builder supplies automatic. A newly created draft
                 // must not freeze an inherited preference as a manual override.
                 let node = definition.makeNode()
-                #expect(node.parameters["loadingStrategy"] == nil)
+                if declaration.model.manualLowMemoryMethod != nil {
+                    #expect(node.parameters["loadingStrategy"] == .text("automatic"))
+                } else { #expect(node.parameters["loadingStrategy"] == nil) }
                 #expect(node.parameters["memoryStrategySelection"] == nil)
                 #expect(node.parameters["modelID"] == .text(declaration.identity))
                 continue
@@ -147,7 +148,17 @@ struct ReleaseModelCatalogTests {
         let digest = try String(contentsOf: pin, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let source = try FrozenModelCatalog.decode(Data(contentsOf: resource), expectedSHA256: digest)
         #expect(try FrozenModelCatalog.entries() == source)
-        #expect(try ModelCatalog.entries() == source + DeclaredModel.entries())
+        let actual = try ModelCatalog.entries()
+        for (old, row) in zip(source, actual) {
+            if old.workflowProfileID == nil, let declaration = row.availableDeclaration {
+                let profile = try #require(declaration.tasks.first)
+                let binding = DeclaredModel(model: declaration, schema: profile)
+                #expect(row.workflowProfileID == binding.id && row.workflowIdentity == binding.identity)
+                #expect(try ModelLibrary.recipeIdentity(row) == ModelLibrary.recipeIdentity(old))
+                #expect(row.files == old.files && row.acquisitionDisclosure == old.acquisitionDisclosure)
+            } else { #expect(old == row) }
+        }
+        #expect(actual.count >= source.count)
     }
 
     @Test func catalogIntegrityIsIndependentOfReleaseCount() throws {
@@ -326,7 +337,12 @@ struct ReleaseModelCatalogTests {
         }
         let entries = frozen.filter { entry in !modules.contains { $0.id == entry.id } }
         #expect(catalog.count == 20 + modules.count + extras.count)
-        #expect(frozen.allSatisfy { catalog.contains($0) })
+        for original in frozen {
+            let row = try #require(catalog.first { $0.id == original.id })
+            #expect(try ModelLibrary.recipeIdentity(row) == ModelLibrary.recipeIdentity(original))
+            #expect(row.title == original.title && row.memoryGuidance == original.memoryGuidance)
+            #expect(row.acquisitionDisclosure == original.acquisitionDisclosure)
+        }
         for spec in extras {
             let row = try #require(catalog.first { $0.id == spec.id })
             #expect(row.repository == spec.repository && row.revision == spec.revision)

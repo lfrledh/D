@@ -110,9 +110,18 @@ extension ModelLibrary {
            route.model == model, route.identity == recipeChoice {
             recipeChoice = route.kind.rawValue + ":" + model.executionRevision
         }
+        var profile = entry.workflowProfileID
+        if let op = profile, let route = DeclaredModel.route(op),
+           route.identity == entry.workflowIdentity, route.model == entry.installationDeclaration,
+           let row = try FrozenModelCatalog.entries().first(where: { $0.id == entry.id }),
+           row.workflowProfileID == nil, row.workflowIdentity == nil, row.files == entry.files,
+           row.installationDeclaration == route.model {
+            profile = nil
+            recipeChoice = nil
+        }
         let recipe = Recipe(id: entry.id, repository: entry.repository, revision: entry.revision,
                             files: entry.files, preparation: entry.preparation,
-                            workflowProfileID: entry.workflowProfileID, workflowIdentity: recipeChoice)
+                            workflowProfileID: profile, workflowIdentity: recipeChoice)
         return DChecksum.sha256(try encoder.encode(recipe))
     }
 }

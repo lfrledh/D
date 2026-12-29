@@ -66,6 +66,8 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     public let executionNamespace: String?
     /// Distinct configurations may execute at the same pinned repository revision.
     /// Scope the workflow choice, never the source pin or the engine reference.
+    /// Optional manual method. Absence preserves the earlier editor and automatic admission.
+    public let manualLowMemoryMethod: LowMemoryMethod?
     public let workflowNamespace: String?
     public var workflowRevision: String {
         (workflowNamespace.map { $0 + "@" } ?? "") + executionRevision
@@ -105,6 +107,10 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
             && !files.isEmpty && Set(files.map { $0.path.lowercased() }).count == files.count, "source")
         if commandOnly == true {
             try requireModel(!offered && allowsCommand, "command-only model cannot be offered")
+        }
+        if manualLowMemoryMethod != nil {
+            try requireModel(residency.contains(.low) && residency.contains(.full)
+                && tasks.allSatisfy { !$0.parameters.contains(where: { $0.id == "loadingStrategy" }) }, "loading method")
         }
         if let workflowNamespace {
             try requireModel(workflowNamespace == id, "workflow namespace must be the declaration id")

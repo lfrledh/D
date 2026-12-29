@@ -14,8 +14,8 @@ struct IsolatedDiffusionDriver: Sendable {
         engine = try .init(configuration: configuration)
         workspace = configuration.artifactDirectory
         let catalog = try MLXAudioBackend.catalog(id: DiffusionAudioEngine.descriptor.id, mode: .subprocess)
-        guard let row = catalog.1.first(where: { $0.engine.config["profile"] == .string(configuration.profile.rawValue) }), !row.offered else {
-            throw InferenceFailure.invalidRequest("The control requires a retired model")
+        guard let row = catalog.1.first(where: { $0.engine.config["profile"] == .string(configuration.profile.rawValue) }), row.offered else {
+            throw InferenceFailure.invalidRequest("The control requires the registered profile")
         }
         if usingFixture {
             var obj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(row)) as! [String: Any]

@@ -48,12 +48,30 @@ struct DeclaredModel: Sendable {
         return supplied.first { $0.id == entry.id }?.display.operationTitle
     }
 
-    static let availability: [String: Bool] = Dictionary(supplied.flatMap { model in
-        model.tasks.map { (DeclaredModel(model: model, schema: $0).identity, model.offered) }
-    }, uniquingKeysWith: { $0 && $1 })
+    static let availability: [String: Bool] = {
+        var result = Dictionary(supplied.flatMap { model in
+            model.tasks.map { (DeclaredModel(model: model, schema: $0).identity, model.offered) }
+        }, uniquingKeysWith: { $0 && $1 })
+        // Never offer an unqualified revision when only namespaced choices exist.
+        // Preserve an explicit original route if another model still owns it.
+        for model in supplied where model.workflowNamespace != nil {
+            for task in model.tasks {
+                let key = WorkflowModelKind(engineTask: task.task).rawValue + ":" + model.executionRevision
+                if result[key] == nil { result[key] = false }
+            }
+        }
+        return result
+    }()
+    /// Preserve the acquisition recipe of a historical, installable row while
+    /// enabling an exact signed declaration to supply its first execution route.
     private static let newEntries = Result<[EngineDeclaration], Error> {
-        let existing = Set(try FrozenModelCatalog.entries().map(\.id))
-        return try catalog.get().models.filter { $0.commandOnly != true && !existing.contains($0.id) }
+        let existing = try FrozenModelCatalog.entries()
+        return try catalog.get().models.filter { model in
+            guard model.commandOnly != true else { return false }
+            guard let row = existing.first(where: { $0.id == model.id }) else { return true }
+            return row.workflowProfileID == nil && row.workflowIdentity == nil && row.imageProfile == nil &&
+                row.installationDeclaration == model && model.offered
+        }
     }
     static let routes: [DeclaredModel] = (try? newEntries.get().flatMap { model in
         model.tasks.map { DeclaredModel(model: model, schema: $0) }
@@ -68,11 +86,20 @@ struct DeclaredModel: Sendable {
               localPreparedOnly: model.assembly == .localComponentSet)
     }
 
-    static func entries() throws -> [ModelCatalogEntry] {
-        try newEntries.get().map { model in
+    static func inventory() throws -> [ModelCatalogEntry] {
+        var rows = try FrozenModelCatalog.entries()
+        for model in try newEntries.get() {
             guard let first = model.tasks.first else { throw InferenceFailure.invalidRequest("Missing task") }
-            return DeclaredModel(model: model, schema: first).entry
+            let route = DeclaredModel(model: model, schema: first)
+            if let index = rows.firstIndex(where: { $0.id == model.id }) {
+                let old = rows[index]
+                rows[index] = .init(id: old.id, title: old.title, repository: old.repository, revision: old.revision,
+                    files: old.files, workflowProfileID: route.id, workflowIdentity: route.identity,
+                    preparation: old.preparation, modelSpec: old.modelSpec, memoryGuidance: old.memoryGuidance,
+                    provenance: old.provenance, acquisitionDisclosure: old.acquisitionDisclosure, localPreparedOnly: old.localPreparedOnly)
+            } else { rows.append(route.entry) }
         }
+        return rows
     }
 }
 
@@ -80,7 +107,13 @@ extension EngineParameter {
     func field() throws -> WorkflowFieldDefinition {
         switch (type, self.default) {
         case (.seed, .number(let value)): return .init(id, helpKey, .text(multiline: false), .text(value.description))
-        case (.text, .text(let value)): return .init(id, helpKey, .text(multiline: true), .text(value))
+        case (.text, .text(let value)):
+            if let choices = oneOf {
+                let names = choices.compactMap { if case .text(let option) = $0 { return option }; return nil }
+                guard names.count == choices.count, names.contains(value) else { throw InferenceFailure.invalidRequest(id) }
+                return .init(id, helpKey, .choice(names), .text(value))
+            }
+            return .init(id, helpKey, .text(multiline: true), .text(value))
         case (.boolean, .flag(let value)): return .init(id, helpKey, .flag, .flag(value))
         case (.integer, .number(let value)):
             if let number = Int(value.description) { return .init(id, helpKey, .integer, .integer(number)) }
@@ -187,6 +220,22 @@ extension ModelCatalogEntry {
               model.tasks.contains(where: { DeclaredModel(model: model, schema: $0).identity == identity })
         else { return nil }
         return model
+    }
+
+    func selectionIdentity(_ kind: WorkflowModelKind, _ revision: String) -> String {
+        if let spec = installationDeclaration, spec.executionRevision == revision,
+           spec.workflowNamespace != nil {
+            return kind.rawValue + ":" + spec.workflowRevision
+        }
+        return kind.rawValue + ":" + revision
+    }
+
+    func matchesExecution(_ kind: WorkflowModelKind, _ revision: String?, _ identity: String) -> Bool {
+        guard let revision, selectionIdentity(kind, revision) == identity else { return false }
+        if let op = workflowProfileID, let route = DeclaredModel.route(op) {
+            return route.identity == identity && route.model == availableDeclaration && route.model.executionRevision == revision
+        }
+        return true
     }
 
     /// A source revision and an executable file digest can be different.

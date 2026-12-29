@@ -1617,7 +1617,7 @@ public final class ProjectSession {
             let artifact = entry.directArtifactRevision
             let revision = artifact ?? lease.reference.revision
             guard artifact == nil || lease.reference.revision == entry.revision,
-                  identity == kind.rawValue + ":" + (revision ?? "") else { throw DIssue(code: "state.failure.installationNodeModelIdentityMismatch") }
+                  entry.matchesExecution(kind, revision, identity) else { throw DIssue(code: "state.failure.installationNodeModelIdentityMismatch") }
             let reference: ModelReference
             let backendID: String
             var operationID: String?, textCapability: TextExecutionCapability?, imageRecipe: WorkflowImageRecipe?, videoRecipe: WorkflowVideoRecipe?
@@ -1699,7 +1699,7 @@ public final class ProjectSession {
         else if let operation = entry.workflowProfileID,
                 let known = WorkflowRegistry.standard.operation(operation)?.definition.modelKind { kind = known }
         else { throw DIssue(code: "state.failure.modelFilesRequirePreparation") }
-        let identity = kind.rawValue + ":" + (execution?.executionRevision ?? entry.directArtifactRevision ?? entry.revision)
+        let identity = entry.selectionIdentity(kind, execution?.executionRevision ?? entry.directArtifactRevision ?? entry.revision)
         let binding = try await resolveInstalledWorkflowModel(id, kind: kind, identity: identity, session: session, library: library)
         await binding.release()
         let installationSnapshot = await library.checkAvailability(ids: [id])
@@ -2467,7 +2467,7 @@ public final class ProjectSession {
             let catalog = try ModelCatalog.entries()
             for identity in try WorkflowModelBookmarks(settings: settings).installationIdentities() where !choices.contains(where: { $0.id == identity }) {
                 guard let kind = WorkflowModelKind(rawValue: String(identity.prefix { $0 != ":" })),
-                      let entry = catalog.first(where: { identity == kind.rawValue + ":" + $0.revision || identity == $0.workflowIdentity }) else { continue }
+                      let entry = catalog.first(where: { $0.workflowIdentity.map { $0 == identity } ?? (identity == kind.rawValue + ":" + $0.revision) }) else { continue }
                 choices.append(.init(id: identity, kind: kind, displayName: entry.displayTitle))
             }
             for choice in explicitModelChoices where !choices.contains(where: { $0.id == choice.id }) { choices.append(choice) }
