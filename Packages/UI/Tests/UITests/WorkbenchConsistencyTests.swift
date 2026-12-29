@@ -922,7 +922,8 @@ extension WorkbenchConsistencyTests {
                     + (operation.inputs + operation.outputs).flatMap { [$0.title, $0.dataType, $0.detail, $0.requirement.condition ?? ""] }
                     + operation.parameters.flatMap { [$0.title, $0.defaultValue, $0.acceptedValues, $0.detail] }
             }
-        #expect(descriptions.allSatisfy { !$0.hasPrefix("modelNode.") && !$0.hasPrefix("consistency.model.precision.") })
+        let untranslated = descriptions.filter { $0.hasPrefix("modelNode.") || $0.hasPrefix("consistency.model.precision.") }
+        #expect(untranslated.isEmpty)
         for (index, value) in descriptions.enumerated() { #expect(value.range(of:"[\\p{Han}&&\\p{L}]",options:.regularExpression)==nil, "Owned description \(identifier) [\(index)]: \(value)") }
         for operation in display.operations {
             if ModelNodeUILocalization.usesRegistry(source) {

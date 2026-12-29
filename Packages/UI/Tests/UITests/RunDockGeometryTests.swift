@@ -18,9 +18,18 @@ import Testing
         let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
             resolveText: { throw DIssue("No inference") }, resolveImage: { throw DIssue("No inference") }))
         await controller.load()
+        // The dock now reports run status, independent of the node count.
+        // Run a real input-only step, then switch to an unrun graph.
+        controller.addExample("textToImage")
+        let input = try #require(controller.graph?.nodes.first { $0.operationID == "d.text.input" })
+        await controller.run(target: input.id, only: true)
+        let run = try #require(controller.runs.last)
+        try #require(run.status == .completed)
+        let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let host = NSHostingView(rootView: WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
             onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in })
-            .testingOverlayState(WorkbenchSidebarState(leading: true, trailing: true)))
+            .testingOverlayState(WorkbenchSidebarState(leading: true, trailing: true))
+            .environment(\.dLanguageStore, language))
         host.frame = CGRect(x: 0, y: 0, width: 1280, height: 800)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
@@ -32,11 +41,12 @@ import Testing
                     try #require(HostingControlClick.control("workflow-records", in: host)).frame)
         }
         let center = window.convertToScreen(host.convert(host.bounds, to: nil)).midX
-        let empty = try await settledFrames()
+        let completed = try await settledFrames()
         controller.addExample("textToImage")
-        let filled = try await settledFrames()
-        #expect(filled.records.maxX > empty.records.maxX + 1, "The bar must grow for this check to mean anything")
-        for frames in [empty, filled] {
+        try #require(controller.rootGraph?.id != run.graph.id)
+        let unrun = try await settledFrames()
+        #expect(unrun.records.maxX > completed.records.maxX + 1, "The bar must grow for this check to mean anything")
+        for frames in [completed, unrun] {
             #expect(abs(frames.dock.midX - center) <= 0.5)
             #expect(abs(frames.dock.maxX - frames.records.maxX - 6) <= 1)
         }
