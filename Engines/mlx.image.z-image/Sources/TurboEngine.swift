@@ -92,9 +92,10 @@ public actor TurboEngine: ModelEngine {
                 }
                 flow = TurboFlow(weights: tensors, shape: .release)
             }
+            let caption = try flow.caption(text)
             for (sigma, next) in zip(sigmas, sigmas.dropFirst()) {
                 try Task.checkCancellation()
-                let prediction = try flow.predict(x, text: text, sigma: sigma)
+                let prediction = try flow.predict(x, caption: caption, sigma: sigma)
                 x = TurboFlow.advance(x, prediction: prediction, from: sigma, to: next)
                 MLX.eval(x)
                 try flow.blocks?.verifyFileIdentities()

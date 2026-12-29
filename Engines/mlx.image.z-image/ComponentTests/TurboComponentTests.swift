@@ -150,13 +150,13 @@ struct TurboComponentTests {
         let weights = try loadArrays(url: root.appendingPathComponent("denoiser.safetensors"))
         let flow = TurboFlow(weights: weights, shape: .init(axes: [4, 6, 6], heads: 4, layers: 2, refiners: 1))
         #expect(throws: InferenceFailure.self) {
-            try flow.predict(MLXArray.zeros([1, 16, 7, 12]), text: text, sigma: 0.5)
+            try flow.predict(MLXArray.zeros([1, 16, 7, 12]), caption: flow.caption(text), sigma: 0.5)
         }
         let sigma = try TurboFlow.sigmas(steps: 9)
         try check("sigma", MLXArray(sigma))
         // Feed each component the reference at its input boundary to isolate errors.
         let x = try #require(values["x"])
-        try check("denoised", flow.predict(x, text: #require(values["text"]), sigma: sigma[3]))
+        try check("denoised", flow.predict(x, caption: flow.caption(#require(values["text"])), sigma: sigma[3]))
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let part = "transformer/diffusion_pytorch_model.safetensors"
         try FileManager.default.createDirectory(at: staging.appendingPathComponent("transformer"),
@@ -165,12 +165,25 @@ struct TurboComponentTests {
         try FileManager.default.copyItem(at: root.appendingPathComponent("denoiser.safetensors"),
                                          to: staging.appendingPathComponent(part))
         let stream = try TurboFlow.layered(from: staging, files: Flux2FileSet(paths: [part]), shape: flow.shape)
-        let predicted = try stream.predict(x, text: #require(values["text"]), sigma: sigma[3])
+        let predicted = try stream.predict(x, caption: stream.caption(#require(values["text"])), sigma: sigma[3])
         try check("denoised", predicted)
-        let full = try flow.predict(x, text: #require(values["text"]), sigma: sigma[3])
+        let full = try flow.predict(x, caption: flow.caption(#require(values["text"])), sigma: sigma[3])
         #expect(all(predicted .== full).item(Bool.self))
+        let originalText = try #require(values["text"])
+        let cached = try stream.caption(originalText)
+        var latent = x
+        for (start, end) in zip(sigma, sigma.dropFirst()) {
+            let direct = try flow.predict(latent, caption: flow.caption(originalText), sigma: start)
+            let held = try stream.predict(latent, caption: cached, sigma: start)
+            #expect(all(direct .== held).item(Bool.self))
+            latent = TurboFlow.advance(latent, prediction: held, from: start, to: end)
+            MLX.eval(latent)
+        }
+        let distinct = try stream.predict(x, caption: stream.caption(-originalText), sigma: sigma[3])
+        #expect(!all(predicted .== distinct).item(Bool.self))
+        #expect(try all(predicted .== stream.predict(x, caption: cached, sigma: sigma[3])).item(Bool.self))
         try FileManager.default.removeItem(at: staging.appendingPathComponent(part))
-        #expect(throws: (any Error).self) { try stream.predict(x, text: text, sigma: sigma[3]) }
+        #expect(throws: (any Error).self) { try stream.predict(x, caption: cached, sigma: sigma[3]) }
         let next = try TurboFlow.advance(x, prediction: #require(values["denoised"]), from: sigma[3], to: sigma[4])
         try check("stepped", next)
         let rgb = try TurboFlow.decode(#require(values["stepped"]), from: root, files: files, dtype: .float32)

@@ -157,9 +157,28 @@ struct TurboFlow {
         return residual + delta
     }
 
-    func predict(_ x: MLXArray, text: MLXArray, sigma: Float) throws -> MLXArray {
-        guard x.ndim == 4, x.dim(0) == 1, x.dim(1) == 16, text.ndim == 2, text.dim(0) > 0,
-              text.dim(0) <= 512, (0...1).contains(sigma), x.dim(2) > 0, x.dim(3) > 0,
+    /// Fixed for one prompt. Only the image and joint blocks consume diffusion time.
+    struct Caption {
+        fileprivate let values, phase: MLXArray
+    }
+
+    func caption(_ text: MLXArray) throws -> Caption {
+        guard text.ndim == 2, text.dim(0) > 0, text.dim(0) <= 512 else { throw Self.malformed }
+        try Task.checkCancellation()
+        var context = try padded(linear(norm(text, "cap_embedder.0"), "cap_embedder.1", bias: true), "cap_pad_token")
+        let cp = phases(context.dim(0)) { [$0 + 1, 0, 0] }
+        for i in 0..<shape.refiners {
+            context = try block(context, "context_refiner.\(i)", cp, time: nil)
+            MLX.eval(context)
+        }
+        MLX.eval(context, cp)
+        try blocks?.verifyFileIdentities()
+        return .init(values: context, phase: cp)
+    }
+
+    func predict(_ x: MLXArray, caption: Caption, sigma: Float) throws -> MLXArray {
+        guard x.ndim == 4, x.dim(0) == 1, x.dim(1) == 16,
+              (0...1).contains(sigma), x.dim(2) > 0, x.dim(3) > 0,
               x.dim(2) % 2 == 0, x.dim(3) % 2 == 0 else { throw Self.malformed }
         let h = x.dim(2) / 2, w = x.dim(3) / 2
         let t = (1000 - sigma * 1000)
@@ -169,13 +188,12 @@ struct TurboFlow {
         let time = try linear(silu(hidden), "t_embedder.mlp.2", bias: true)
         let patches = x.reshaped(16, h, 2, w, 2).transposed(1, 3, 2, 4, 0).reshaped(h * w, 64)
         var image = try padded(linear(patches, "all_x_embedder.2-1", bias: true), "x_pad_token")
-        var context = try padded(linear(norm(text, "cap_embedder.0"), "cap_embedder.1", bias: true), "cap_pad_token")
+        let context = caption.values
         let offset = context.dim(0) + 1
         let ip = phases(image.dim(0)) { $0 < h * w ? [offset, $0 / w, $0 % w] : [0, 0, 0] }
-        let cp = phases(context.dim(0)) { [$0 + 1, 0, 0] }
+        let cp = caption.phase
         for i in 0..<shape.refiners {
             image = try block(image, "noise_refiner.\(i)", ip, time: time)
-            context = try block(context, "context_refiner.\(i)", cp, time: nil)
         }
         var joint = concatenated([image, context], axis: 0)
         let phase = concatenated([ip, cp], axis: 1)
