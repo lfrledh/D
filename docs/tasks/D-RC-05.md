@@ -67,3 +67,49 @@ t18unit3.log 的未围栏 JSON 在增量与最终解析时都发生了自动标�
 首次 QA 制作停在预制资源检查，原音频脚本不含本轮规格和文件身份核验。另查出发行构建会强求仅调试的进程引擎。正式资源要求继续对每个启用引擎完整核对来源和唯一归属，排除调试专属文件并拒绝夹带。见 `candidates/qa/cacbbe1e*/build-invoke.log` 和 `logs/pack-guard2.log`（48 项通过）。两套音频配置的源文件与引擎仍保留。
 
 音频资源复核仅有执行脚本和对应清单两处变化。脚本新增规格校验和授权文件逐项比对，导入集合相同，236 个原测试文件的内容及清单一致。检查原资源身份及两边的全量目录摘要后，按新摘要固定发行裁剪。见 `tests/prepared-05/delta.json`、`sa3.diff`。
+
+### 首次双包与普通应用实跑
+
+产品 `c3c28b156b879067ff89c4cd422843f2713ecab2`，资源 `f6d5c011db76771594dd4c0d81e687e1389577d25ce6d5215316f4f8fdc4e326`。上一次 QA 归档在 Xcode 脚本读不到 CommandInvocation.swift 时失败，此版补齐沙盒输入。证据根下 candidates/{qa,clean}/产品完整提交/D.app。QA 2026.12.29-1401 为专属试用身份。证据在各自 prelaunch.json、release-facts.json、modules.json 和 verify.out。
+
+| 项 | 这次实际操作和结果 | 证据（相对证据根） |
+|---|---|---|
+| T08 | 从空 QA 库分别直接使用 Qwen3.5 9B 4bit、FLUX.2 Klein 4B Q8 原文件。中英模板分别真实执行。规划未思考，上限 2048，输出 160、150 token，均到 248046。每次两条提示各三张 512²、4 步、种子 42–44。各 6 个不同原图及对应 6 个缩放转换结果。正常退出后再开，两个运行快照、来源关系及原件摘要均复核 | tests/t08-c3c28b15-{zh,en}.json、review/rc05-c3c28b15-t08-* |
+| T01 | 首次新对话关思考。三句灯塔故事显示正文约 10.302 秒，93 字，58 token，解码 16.956 token/s。显式打开思考后再新建仍为开 | tests/t01-t02-c3c28b15.json、review/rc05-c3c28b15-t01-* |
+| T02 | 停在思考 791 字、无正文。点直接回答后同一提问多一次关思考的尝试，正文 133 字，前次内容保留，会话设置仍开。退出重开后记录一致 | review/rc05-c3c28b15-t02-*、tests/native-rc05.jsonl |
+| T03、T11 | T03 只确认迟点可开，原探针等独立按钮标识超时，父视图的标识覆盖了该值，不能算达成首次点按的时限。T11 切至新图后显示 Not run yet | review/rc05-c3c28b15-t03-first-late、t11-{pre,post}-switch |
+
+### 旧工作区操作清单
+
+按 40913986 的父提交 `62798f3b56aced950871c1dad1d6f44568eeb63f` 对照 c3c28b15。下表记源码入口，缺口需设计方确定位置。未删旧项目数据，未把恢复 CLI 当作恢复界面。模型参数和引擎另见 [支持清单](../model-support.tsv)。
+
+| 旧页操作 | 现行位置 | 缺口或边界 |
+|---|---|---|
+| 项目新建、打开、最近、模型管理与选用 | ProjectChooserView、ModelLibraryView、WorkbenchModelCard、WorkflowModelRoutes | 入口在 |
+| 各类独立文档的新建、选择、改名、保存与离开保护 | DualWorkbenchView、Quick、聊天与画布各自保存 | 无 ModalityDocumentList 等价跨类型入口 |
+| 任务进度、取消、定位、找回遗留成果 | Quick 历史、画布 activity、WorkflowRunRecoveryButton | recoverArtifacts 无旧 WorkbenchTasks 调用 |
+| 录音授权、开始、结束、取消和失败恢复，导入声音 | WorkbenchAssetImportCommand、WorkflowHostView.onRecord、WorkflowCaptureRecoveryView | 未找到单独重载原声 |
+| 格式、波形、播放暂停跳转、帧选区 | QuickAudioPlayer、WorkflowViewerContent、WorkflowAssetContainerView、d.audio.trim | 缺波形拖选、原位选区试听 |
+| 保存或放弃片段、备注、导出原声、片段与当前范围 | WorkbenchAssetExportCommand、截取后 d.value.export | 缺多片段、备注、选区直接导出和放弃 |
+| Stable Audio 选安装、看能力、从原声或候选起草 | DiffusionAudioBinding、DiffusionAudioEngineDeployment.command | 三种规格缺普通应用入口 |
+| 生成、变体、区间重绘，时长、种子、步数、引导、强度、加载、取消 | 同上，三种规格各三种功能 | CLI 可达，待接节点 |
+| MRT2 文字、种子、时长、音符条件 | QuickAudioSettings、d.music.generate 的 notes、chords | 条件需走工作流 |
+| 音名或 MIDI、时长、起点、增删、示例、条件文件导入导出 | d.value.input、音高输出、JSON/MIDI 导出 | 缺 MusicConditionEditor 和专用格式入口 |
+| 声音切换、播放、导出、采用、拒绝、恢复、再创作 | QuickAudioCandidate、QuickAudioPlayer、QuickGenerationView、d.asset.choose | 缺独立文档的原声恢复、采用和拒绝往返及变体重绘 |
+| 音高分析整段或片段，选模型、开始、停止 | d.audio.trim、d.music.pitch、analyzePitch | 无具名片段直选 |
+| 音高连续帧、音符与置信度、边界和人声提示 | pitchOutputs、WorkflowDatumSnapshotView、d.music.render | 无旧并列摘要和边界提示 |
+| 确认、放弃或导出原始分析 | d.value.export 用 auto 可得 pitch.json | 无发布前确认或放弃。强选 json 导出引用 |
+| 视频带入、调参、运行 | Quick 视频和 WorkflowVideoRecipe | 缺旧 continueDocumentInQuick 调用 |
+| 视频预览、停止、导出、采用、拒绝、恢复 | VideoPreview、QuickGenerationView、WorkflowViewerContent、d.asset.choose | 文档采用、拒绝、恢复标记缺，离开停止未测 |
+| 图像缩略图、收藏、采用、缩放、平移 | QuickMediaViewport、QuickResultToolbar、PixelCanvas、SharedAssetMetadataPanel | 文档采用标记缺 |
+| 并排联动、复位、对照种子、尺寸、步数及提示 | d.asset.choose、运行详情 | 无双画布同步和参数差异对照 |
+| 图像名称、备注、收藏、采用或撤销、导出、再创作 | SharedAssetMetadataPanel、WorkflowViewerSession.saveMetadata、WorkbenchAssetExportCommand、QuickGenerationView | 缺旧文档采用与直接带入 |
+| 外部 PNG 配方读入、核对、分享/私有写出、重建 | 仅有运行复用和资产导出 | 未见 RecipeHandoffView 等价入口 |
+| 手写保存文稿、改写选区、调额度、短文设置、开始取消 | d.text.input、d.text.rewrite、Quick 文字与聊天设置 | 无原位选区改写及短文预设 |
+| 原文对照、保留部分、采用拒绝、撤销替换保存 | d.text.confirm、WorkflowReviewForm、ChatMessageTools | 缺同一选区比较替换撤销 |
+| 资料导入切换移除，选段、问题、提问取消 | ChatProjectAttachmentSheet、ChatWorkbenchView、ChatController | 无持久摘录及资料问答笔记 |
+| 部分、失败和未存回答，历史和引文，采用拒绝、撤销保存 | ChatMessageTools、来源和发送内容、回答版本 | 缺引文逐条对应、写回文稿、撤销采用 |
+
+旧分支备份在舟卷 D-Archive/D-local-heads-20261229-c3c28b15.bundle，SHA-256 211be5510d016ab46ba996ff45aa379856930320e747adfa284af885de9962fd。bundle verify 和 415 个分支的名称与提交比对通过。logs/bundle-all-local.log 尾部按分支头查 54721d91 没有命中，另核它是 codex/d-audio-project-01 分支 e5d24f4e 的祖先。未删除或推送旧分支。
+
+两包均为 2026.12.29-1401。签名核验后桌面入口指向固定试用标识，未启动此包。旧入口、双方摘要与回退位置见 tests/desktop-c3c28b15.json。
