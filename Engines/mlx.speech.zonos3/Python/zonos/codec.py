@@ -240,8 +240,8 @@ def sinc_resample(
 
 
 class CodecDecoder:
-    def __init__(self, path: str | Path):
-        f = NativeFile(path)
+    def __init__(self, path: str | Path, config: bytes):
+        f = NativeFile(path, config)
         if f.arch != ARCH:
             raise ValueError(
                 f"{path}: not a ZONOS3 Mini iSTFT decoder checkpoint (architecture {f.arch!r})"
@@ -310,8 +310,8 @@ class CodecDecoder:
         return self.res_biases is not None
 
     @classmethod
-    def load(cls, path: str | Path) -> CodecDecoder:
-        return cls(path)
+    def load(cls, path: str | Path, config: bytes) -> CodecDecoder:
+        return cls(path, config)
 
     # -------------------------------------------------------------------------------------------------- trunk
     def _trunk(self, codes: mx.array) -> tuple[mx.array, mx.array]:

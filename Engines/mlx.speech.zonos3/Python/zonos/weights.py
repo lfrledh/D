@@ -104,10 +104,10 @@ class TensorStore(nn.Module):
 class NativeFile:
     """Read a converted component's metadata and tensors; no GGUF runtime dependency."""
 
-    def __init__(self, path):
+    def __init__(self, path, config: bytes):
         self.root = Path(path)
         self.path = str(self.root)
-        self.config = json.loads((self.root / "config.json").read_text())
+        self.config = json.loads(config)
         self.arch = self.meta("general.architecture")
         self.weights = mx.load(str(self.root / "model.safetensors"))
         self.host = {}

@@ -62,10 +62,11 @@ def settings(root, declaration, call):
     if (not isinstance(text, str) or not text.strip() or voice not in voices or language not in ("en", "zh", "ja")
             or type(seed) is not int or not 0 <= seed <= 0xFFFFFFFF):
         raise ValueError("Invalid speech parameters")
-    return config, text, voice, language, seed, control_file(root, files, "voices/" + voices[voice])
+    codec = control_file(root, files, "codec/config.json")
+    return config, text, voice, language, seed, control_file(root, files, "voices/" + voices[voice]), codec
 
 
-def render(root, config, text, voice, language, seed, embedding):
+def render(root, config, text, voice, language, seed, embedding, codec):
     import mlx.core as mx
     import numpy as np
     from zonos import Model, ModelConfig
@@ -74,7 +75,7 @@ def render(root, config, text, voice, language, seed, embedding):
     recipe.model_path = str(root)
     engine = Model(recipe)
     engine.load_weights(str(root / "model.safetensors"), strict=True)
-    Model.post_load_hook(engine, root, voice, embedding)
+    Model.post_load_hook(engine, root, voice, embedding, codec)
     sample = next(engine.generate(text, voice=voice, lang_code=language, seed=seed))
     mx.eval(sample.audio)
     pcm = np.asarray(sample.audio, dtype="<f4")

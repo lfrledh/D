@@ -20,6 +20,9 @@ class BuiltInVoiceTests(unittest.TestCase):
         self.voices = {p["path"].split("/")[1].split("_")[0].lower(): p["path"].split("/")[1]
                        for p in self.spec["files"] if p["path"].startswith("voices/")}
         (self.root / "voices.json").write_text(json.dumps(self.voices))
+        self.codec = self.root / "codec/config.json"
+        self.codec.parent.mkdir()
+        self.codec.write_bytes(b'{"version":1}')
         self.config = self.root / "config.json"
         self.config.write_text(json.dumps({"backbone": {"text_tokenizer_spec": {"path": "tokenizer.json"}}}))
         self.call = dict(inputs={"text": [{"text": {"_0": "Sample"}}]},
@@ -42,7 +45,7 @@ class BuiltInVoiceTests(unittest.TestCase):
         old = voice.read_bytes()
         frozen = synthesize.settings(self.root, self.spec, self.call)
         voice.write_bytes(old[::-1])
-        self.assertEqual(frozen[-1], old)
+        self.assertEqual(frozen[5], old)
         with self.assertRaises(ValueError):
             synthesize.settings(self.root, self.spec, self.call)
         voice.unlink()
@@ -64,6 +67,20 @@ class BuiltInVoiceTests(unittest.TestCase):
         moved = self.root / "external"
         folder.rename(moved)
         folder.symlink_to(moved, target_is_directory=True)
+        with self.assertRaises((ValueError, OSError)):
+            synthesize.settings(self.root, self.spec, self.call)
+
+    def test_codec_snapshot_and_link(self):
+        old = self.codec.read_bytes()
+        frozen = synthesize.settings(self.root, self.spec, self.call)
+        self.codec.write_bytes(b'{"version":2}')
+        self.assertEqual(frozen[6], old)
+        with self.assertRaises(ValueError):
+            synthesize.settings(self.root, self.spec, self.call)
+        self.codec.unlink()
+        other = self.root / "other"
+        other.write_bytes(old)
+        self.codec.symlink_to(other)
         with self.assertRaises((ValueError, OSError)):
             synthesize.settings(self.root, self.spec, self.call)
 
