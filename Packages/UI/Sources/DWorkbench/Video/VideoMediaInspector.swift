@@ -23,18 +23,18 @@ public enum VideoMediaInspector {
         try await inspectShape(at: url, expected: nil, policy: nil, timeoutSeconds: timeoutSeconds)
     }
 
-    static func inspectCopy(at url: URL, request: InferenceRequest?) async throws -> VideoAssetMetadata {
+    static func inspectCopy(at url: URL, request: InferenceRequest?, archived: WorkflowMediaOutput? = nil) async throws -> VideoAssetMetadata {
         switch request?.input {
         case .video(let video)?: return try await inspect(at: url, expected: video)
-        case .declared(let call)?: return try await inspect(at: url, call: call)
+        case .declared(let call)?: return try await inspect(at: url, call: call, archived: archived)
         default: return try await inspectImported(at: url)
         }
     }
 
     private struct SoundTrack: Sendable { let requiredAudioSampleRate: Int? }
 
-    static func inspect(at url: URL, call: EngineInvocation) async throws -> VideoAssetMetadata {
-        let format = try DeclaredVideoFormat(call)
+    static func inspect(at url: URL, call: EngineInvocation, archived: WorkflowMediaOutput? = nil) async throws -> VideoAssetMetadata {
+        let format = try DeclaredVideoFormat(call, archived: archived)
         let shape = VideoMediaShape(width: format.width, height: format.height, frameCount: format.frameCount,
                                     frameRate: format.frameRate)
         // A signed generation has its own rational clock. A 17-frame output

@@ -92,6 +92,8 @@ public struct EngineInstallation: Sendable {
     }
 
     public let backend: any InferenceBackend
+    /// Reuse the engine's lossless argument projection without acquiring a device.
+    public let mediaInvocation: @Sendable (InferenceRequest) throws -> EngineInvocation
     public let models: [EngineDeclaration]
     public let capability: Capability
     public let validate: @Sendable (ModelReference, EngineDeclaration) async throws -> ModelReference
@@ -101,6 +103,14 @@ public struct EngineInstallation: Sendable {
                 cleanup: @escaping @Sendable () async throws -> Void = {},
                 validate: @escaping @Sendable (ModelReference, EngineDeclaration) async throws -> ModelReference) {
         self.backend = backend
+        self.mediaInvocation = { request in
+            let bound = try backend.projected(request)
+            guard case .declared(let call) = bound.input, call.task.resultMediaType != nil,
+                  bound.model == request.model, bound.id == request.id else {
+                throw InferenceFailure.inputIntegrityChanged("Invalid media binding")
+            }
+            return call
+        }
         self.models = backend.declarations
         self.capability = capability
         self.cleanup = cleanup

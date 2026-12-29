@@ -8,6 +8,25 @@ struct QuickRecipeInstallation: Codable, Equatable, Sendable {
     let selected: UUID
     let executable: UUID
     let revision: String
+
+    static func execution(for request: InferenceRequest, in records: [InferenceExecutionRecord]) throws -> UUID {
+        guard let original = request.model.installationID else { throw QuickRecipeFailure.incompleteParameters }
+        let completed = records.filter { $0.requestID == request.id && $0.state == .completed }
+        guard !completed.isEmpty else { return original }
+        guard completed.count == 1, let record = completed.first, record.model == request.model else {
+            throw QuickRecipeFailure.incompleteParameters
+        }
+        guard let execution = record.executionModel, execution != request.model else { return original }
+        guard let id = execution.installationID, execution.revision == request.model.revision,
+              record.executionStarted == true, record.preparationIdentity?.isEmpty == false,
+              record.method == request.explicitLowMemoryMethod || record.executionModelIdentityToken?.isEmpty == false
+        else { throw QuickRecipeFailure.incompleteParameters }
+        // Explicit selection goes straight to preparation, without an automatic plan seal.
+        if let fixed = request.explicitLowMemoryMethod {
+            guard record.explicitlySelected, record.method == fixed else { throw QuickRecipeFailure.incompleteParameters }
+        }
+        return id
+    }
 }
 
 /// Non-presentational failures. The caller owns its selection and recovery UI.
@@ -52,7 +71,7 @@ extension WorkflowController {
               record.operationID == run.draft.node.operationID,
               let request = record.request, request == published.request,
               published.parents.count == record.parents.count,
-              let installation = run.installationID, let effective = request.model.installationID,
+              let installation = run.installationID,
               let revision = request.model.revision, !revision.isEmpty,
               let identity = run.draft.node.parameters["modelID"]?.string, !identity.isEmpty,
               record.metadata["modelIdentity"] == identity,
@@ -65,6 +84,7 @@ extension WorkflowController {
                   new.projectID == result.projectID else { throw QuickRecipeFailure.missingInput }
             mapping[old] = new
         }
+        let effective = try QuickRecipeInstallation.execution(for: request, in: run.executionRecords ?? [])
         let pin = QuickRecipeInstallation(identity: identity, selected: installation,
                                           executable: effective, revision: revision)
         let graph = try recipeGraph(run, record: record, input: request.input, mapping: mapping,
@@ -147,6 +167,12 @@ extension WorkflowController {
             guard try image.resolvedReferences().count == refs.count,
                   refs == record.parents else { throw QuickRecipeFailure.missingInput }
             output = .list
+        case (.video, .declared(let call)) where call.task == .video:
+            guard call.matchesMediaOperation(model.operationID, revision: installation.revision),
+                  prompt == call.prompt, seed == call.seed, p["width"]?.integer == (try call.positive("width")),
+                  p["height"]?.integer == (try call.positive("height")), p["steps"]?.integer == (try call.positive("steps")),
+                  p["frameCount"]?.integer == (try call.positive("frameCount")) else { throw bad }
+            output = .video
         case (.video, .video(let video)):
             guard prompt == video.prompt, seed == video.seed, p["width"]?.integer == video.width,
                   p["height"]?.integer == video.height, p["steps"]?.integer == video.steps,
@@ -158,6 +184,10 @@ extension WorkflowController {
                   p["durationFrames"]?.integer == audio.noteSequence?.durationFrames else { throw bad }
             if run.draft.inputs["notes"] == nil && run.draft.inputs["chords"] == nil,
                audio.noteSequence?.notes != nil { throw QuickRecipeFailure.missingInput }
+            output = .audio
+        case (.audio, .declared(let call)) where call.task == .music:
+            guard call.matchesMediaOperation(model.operationID, revision: installation.revision),
+                  prompt == call.prompt, seed == call.seed else { throw bad }
             output = .audio
         case (.audio, .audio(let audio)):
             guard prompt == audio.prompt, seed == audio.seed else { throw bad }

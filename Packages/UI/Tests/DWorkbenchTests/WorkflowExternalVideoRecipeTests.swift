@@ -7,6 +7,40 @@ import Testing
 
 @Suite("External video node recipes")
 struct WorkflowExternalVideoRecipeTests {
+    @MainActor @Test func configuredVideoOwnersPinEachProfileAndRejectAChangedBackend() throws {
+        let root = URL(fileURLWithPath: "/owned.dproject/Tasks", isDirectory: true)
+        for profile in ExternalVideoExecutionProfile.allCases {
+            let recipe = WorkflowVideoRecipe(profile: profile)
+            let row = try #require(ModelCatalog.publicInventory.first { $0.workflowProfileID == recipe.operationID })
+            let spec = try #require(row.availableDeclaration)
+            var node = try #require(WorkflowRegistry.standard.operation(recipe.operationID)?.definition).makeNode()
+            node.parameters["memoryStrategySelection"] = .text("fixed")
+            node.parameters["streamWeights"] = .flag(true)
+            let video = try recipe.request(node: node, prompt: "motion", seed: 42)
+            let id = ModelID()
+            let source = ModelReference(directory: root, revision: profile.modelIdentity, installationID: id.rawValue)
+            let binding = try WorkflowModelBinding(identity: #require(row.workflowIdentity), reference: source,
+                backendID: profile.backendID, installationID: id, operationID: recipe.operationID, videoRecipe: recipe)
+            let input = try InferenceRequest.freeze(id: UUID(), model: source, input: .video(video))
+            let call = try spec.invocation(for: .video, inputs: ["prompt": [.text(video.prompt)]],
+                parameters: ["seed": .number(42)], method: .streaming, outputDirectory: root)
+            @MainActor func host(_ id: String) -> WorkbenchSession {
+                WorkbenchSession(engine: WorkflowFixtureEngine(directory: root), backendID: "fixture",
+                    status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
+                    validateModel: { _ in }, mediaBindings: [spec.id: .init(backendID: id, project: { _ in call })])
+            }
+            #expect(throws: (any Error).self) {
+                try binding.installedMedia(input, in: host("wrong"), operation: recipe.operationID, root: root)
+            }
+            let result = try binding.installedMedia(input, in: host(profile.backendID), operation: recipe.operationID, root: root)
+            guard case .declared(let projected) = result.input else { Issue.record("Missing motion recipe"); return }
+            #expect(projected.matchesMediaOperation(recipe.operationID, revision: profile.modelIdentity))
+            #expect(projected.seed == video.seed && projected.prompt == video.prompt && projected.method == .streaming)
+            #expect(result.explicitLowMemoryMethod == input.explicitLowMemoryMethod)
+            #expect(ProjectFiles.taskOwner(projected.outputDirectory.lastPathComponent) == result.id)
+        }
+    }
+
     @Test func registeredNodesFreezeDistinctProfilesAndStreamingDoesNotChangeNumerics() throws {
         let registry = WorkflowRegistry.standard
         var identities = Set<String>()

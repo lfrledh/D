@@ -204,6 +204,7 @@
       },
       "output": {
         "format": "audio/wav",
+        "deliveredFrameProfile": "ace-step-1.5-xl-sft-mlx-f32-v1",
         "channels": 2,
         "sampleRate": 48000
       },

@@ -289,7 +289,7 @@ extension ProjectStore {
     func publishDeclaredVideo(_ data: Data, request: InferenceRequest, name: String, parents: [WorkflowAssetReference],
                               operationID: String, assetID: UUID, details: [String: String]) async throws -> WorkflowPublishedAsset {
         guard case .declared(let call) = request.input, call.task == .video,
-              DeclaredModel.route(operationID)?.model.id == call.modelID else {
+              call.matchesMediaOperation(operationID, revision: request.model.revision) else {
             throw InferenceFailure.inputIntegrityChanged("Unexpected video operation")
         }
         let format = WorkflowMediaFormat.descriptor("video/mp4")!

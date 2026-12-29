@@ -136,8 +136,9 @@ public struct WorkflowAssetRecord: Codable, Sendable, Equatable {
     public var operationID: String
     public var stepID: UUID?
     enum CodingKeys: String, CodingKey {
-        case reference, parents, operationID, stepID, storedRequest = "request", metadata, messageEnd
+        case reference, parents, operationID, stepID, storedRequest = "request", metadata, messageEnd, mediaOutput
     }
+    var mediaOutput: WorkflowMediaOutput?
     var messageEnd: Int?
     var storedRequest: WorkflowRecordedRequest?
     public var request: InferenceRequest? {

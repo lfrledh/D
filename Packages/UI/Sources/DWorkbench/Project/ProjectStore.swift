@@ -99,11 +99,40 @@ extension ProjectFiles {
     /// ACE reports requested and delivered clocks separately; never crop to fake equality.
     static func expectedWorkflowAudioFrames(_ request: AudioRequest, details: [String: String]) throws -> Int64 {
         guard request.ace != nil else { return try expectedAudioFrames(request) }
-        let frameValue = (request.durationSeconds * 48_000).rounded()
-        guard request.durationSeconds <= 600,
+        return try deliveredFrames(duration: request.durationSeconds, profile: ACERequest.fixedProfile, details: details)
+    }
+
+    /// The generated WAV can include padding or an explicitly measured shortfall.
+    /// Never accept a claimed frame count without the matching clock and receipt.
+    static func reportedFrames(for request: InferenceRequest, details: [String: String],
+                               archived: WorkflowMediaOutput? = nil) throws -> Int64? {
+        switch request.input {
+        case .audio(let audio) where audio.ace != nil:
+            try validateCurrentAudioProfile(audio)
+            return try expectedWorkflowAudioFrames(audio, details: details)
+        case .declared(let call) where call.task == .music:
+            // Old archives have no delivery receipt. This lookup cannot grant
+            // admission. New publications always resolve the signed schema first.
+            if archived == nil && !DeclaredModel.supplied.contains(where: { $0.id == call.modelID }) { return nil }
+            let output = try call.mediaOutput(archived: archived).output
+            guard let value = output["deliveredFrameProfile"] else { return nil }
+            guard case .string(let profile) = value, !profile.isEmpty,
+                  case .int(48_000)? = output["sampleRate"], case .int(2)? = output["channels"],
+                  case .number(let duration)? = call.parameters["duration"],
+                  let seconds = Double(duration.description), seconds > 0 else {
+                throw InferenceFailure.invalidRequest("Invalid output clock")
+            }
+            return try deliveredFrames(duration: seconds, profile: profile, details: details)
+        default: return nil
+        }
+    }
+
+    static func deliveredFrames(duration: Double, profile: String, details: [String: String]) throws -> Int64 {
+        let frameValue = (duration * 48_000).rounded()
+        guard duration <= 600,
               let requested = Int64(exactly: frameValue), requested > 0,
               requested <= Int64.max - 96_000,
-              details["profile"] == ACERequest.fixedProfile,
+              details["profile"] == profile,
               details["requestedFrames"].flatMap(Int64.init) == requested,
               details["effectiveFrames"].flatMap(Int64.init) == requested,
               let delivered = details["deliveredFrames"].flatMap(Int64.init),
@@ -555,8 +584,8 @@ extension ProjectStore {
         if asset.relativePath.hasPrefix("WorkflowAssets/"), asset.role == .result {
             let archive = try editableWorkflow()
             if let record = archive.assets.first(where: { $0.reference.assetID == asset.id }),
-               let request = record.request, case .audio(let audio) = request.input, audio.ace != nil {
-                _ = try ProjectFiles.expectedWorkflowAudioFrames(audio, details: record.metadata)
+               let request = record.request,
+               try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: record.mediaOutput) != nil {
                 return .aceGenerated
             }
         }
@@ -744,24 +773,32 @@ extension ProjectStore {
             if let metadata = asset.metadata.video, let request = record.request {
                 switch request.input {
                 case .video(let video): try metadata.validate(matching: video)
-                case .declared(let call): try metadata.validate(matching: DeclaredVideoFormat(call))
+                case .declared(let call): try metadata.validate(matching: DeclaredVideoFormat(call, archived: record.mediaOutput))
                 default: break
                 }
             }
             if let metadata = asset.metadata.audio, asset.relativePath.hasPrefix("WorkflowAssets/") {
                 var policy: AudioInspectionPolicy = asset.role == .original ? .workflowOriginal : .generated
-                if let request = record.request, case .audio(let audio) = request.input, audio.ace != nil {
-                    try ProjectFiles.validateCurrentAudioProfile(audio)
+                if let request = record.request,
+                   let delivered = try ProjectFiles.reportedFrames(for: request, details: record.metadata, archived: record.mediaOutput) {
                     guard metadata.origin == .modelGenerated, metadata.format.container == .wav,
                           metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
                           metadata.format.bitDepth == 32, metadata.format.floatingPoint,
-                          metadata.format.frameCount == (try ProjectFiles.expectedWorkflowAudioFrames(audio, details: record.metadata)) else {
+                          metadata.format.frameCount == delivered else {
                         throw DIssue(code: "project.failure.aceSavedMediaSpecificationsMismatch")
                     }
                     policy = .aceGenerated
-                } else if case .declared(let call) = record.request?.input,
-                          call.task == .music, call.parameters["durationFrames"] != nil {
-                    try call.checkAudio(metadata.format)
+                } else if case .declared(let call) = record.request?.input, call.task == .music || call.task == .speech {
+                    if record.mediaOutput != nil || DeclaredModel.supplied.contains(where: { $0.id == call.modelID }) {
+                        try call.checkAudio(metadata.format, archived: record.mediaOutput)
+                    } else if call.parameters["durationFrames"] != nil {
+                        let expected = try ProjectFiles.expectedAudioFrames(call.noteArguments())
+                        guard metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
+                              metadata.format.floatingPoint, metadata.format.bitDepth == 32, metadata.format.container == .wav,
+                              metadata.format.frameCount == expected else {
+                            throw DIssue(code: "project.failure.audioOutputSpecificationsMismatch")
+                        }
+                    }
                 }
                 try ProjectFiles.validateAudioFormat(metadata.format, policy: policy)
             }
@@ -866,12 +903,20 @@ extension ProjectStore {
                               request: InferenceRequest?, details: [String: String], assetID: UUID,
                               checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)?,
                               verifiedVideo: VideoAssetMetadata? = nil, copiedAudioOrigin: AudioOrigin? = nil,
+                              copiedOutput: WorkflowMediaOutput? = nil,
                               externalLocation: AssetFileLocation? = nil,
                               copiesPinnedImage: Bool = false,
                               generatedPrompt: String? = nil,
                               stagedCollection: CollectionStaging? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
+        let receipt: WorkflowMediaOutput?
+        if case .declared(let call) = request?.input, [.music, .speech, .video].contains(call.task) {
+            if copiedOutput != nil && operationID != "d.asset.explicit-copy" {
+                throw InferenceFailure.inputIntegrityChanged("Unexpected copied output")
+            }
+            receipt = try call.mediaOutput(archived: copiedOutput)
+        } else { receipt = nil }
         var archive = try editableWorkflow()
         let hash = DChecksum.sha256(data)
         if let externalLocation {
@@ -965,8 +1010,8 @@ extension ProjectStore {
             let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes,
                                              collection: stagedCollection)
             let original = operationID == "d.asset.import"
-            let isACE = request.map { if case .audio(let audio) = $0.input { return audio.ace != nil }; return false } ?? false
-            let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (isACE ? .aceGenerated : .generated))
+            let delivered = try request.flatMap { try ProjectFiles.reportedFrames(for: $0, details: details, archived: receipt) }
+            let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (delivered != nil ? .aceGenerated : .generated))
             guard inspection.contentSHA256 == hash,
                   ProjectFiles.audioMediaType(inspection.format.container) == mediaType else {
                 throw DIssue(code: "project.failure.audioFrozenInputMismatch")
@@ -984,7 +1029,7 @@ extension ProjectStore {
                 }
                 origin = .modelGenerated
             } else if let request, case .declared(let call) = request.input {
-                try call.checkAudio(inspection.format)
+                try call.checkAudio(inspection.format, delivered: delivered, archived: receipt)
                 origin = .modelGenerated
             } else { origin = .programGenerated }
             metadata = .init(audio: .init(format: inspection.format, contentSHA256: hash, origin: copiedAudioOrigin ?? origin))
@@ -1023,8 +1068,9 @@ extension ProjectStore {
         let asset = ProjectAsset(id: assetID, relativePath: "WorkflowAssets/\(assetID.uuidString)/content.\(suffix)",
                                  mediaType: mediaType, role: operationID == "d.asset.import" ? .original : .result, metadata: media, name: name,
                                  fileLocations: externalLocation.map { .init(sha256: hash, byteCount: UInt64(data.count), preferredLocationID: $0.id, locations: [$0]) })
-        let record = WorkflowAssetRecord(reference: ref, parents: parents, operationID: operationID,
+        var record = WorkflowAssetRecord(reference: ref, parents: parents, operationID: operationID,
                                           stepID: stepID, request: request, metadata: details)
+        record.mediaOutput = receipt
         if externalLocation == nil {
             _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes, collection: stagedCollection)
         }
@@ -1222,7 +1268,7 @@ extension ProjectStore {
             if ref.kind == .video {
                 let staged = try store.stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024,
                                                     collection: staging)
-                verifiedVideo = try await VideoMediaInspector.inspectCopy(at: staged, request: snapshot.record.request)
+                verifiedVideo = try await VideoMediaInspector.inspectCopy(at: staged, request: snapshot.record.request, archived: snapshot.record.mediaOutput)
             }
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.
@@ -1237,7 +1283,7 @@ extension ProjectStore {
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
-                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image,
+                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiedOutput: snapshot.record.mediaOutput, copiesPinnedImage: ref.kind == .image,
                 stagedCollection: staging)
             if let staging { staging.assets.append(result) } else { published = true }
             visited[ref] = result.record.reference; return result.record.reference

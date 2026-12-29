@@ -267,6 +267,32 @@ extension WorkflowModelBinding {
             loadingSelection: context.node.parameters["loadingStrategy"]?.string == "automatic" || context.node.parameters["memoryStrategySelection"]?.string == "automatic" ? .automatic : nil)
     }
 
+    /// Validate against the selected operation and the exact execution lease.
+    /// An engine may register several backends with different runtime identifiers.
+    func installedMedia(_ request: InferenceRequest, in session: WorkbenchSession,
+                        operation: String, root: URL) throws -> InferenceRequest {
+        guard reference.installationID != nil || installationID != nil else { return request }
+        // Sessions using only injected, typed backends have no engine catalog.
+        guard !session.mediaBindings.isEmpty else { return request }
+        let rejected = InferenceFailure.inputIntegrityChanged("Changed media installation")
+        let rows = ModelCatalog.publicInventory.filter { $0.workflowIdentity == identity && $0.workflowProfileID == operation }
+        guard reference.installationID != nil, request.model == reference,
+              operationID == operation, rows.count == 1, let spec = rows.first?.availableDeclaration,
+              spec.executionRevision == reference.revision,
+              let adapter = session.mediaBindings[spec.id], adapter.backendID == backendID else { throw rejected }
+        let projected = try adapter.project(request)
+        guard projected.modelID == spec.id, projected.task.capability == request.input.capability,
+              projected.method == request.explicitLowMemoryMethod, projected.outputDirectory.standardizedFileURL.path == root.standardizedFileURL.path
+        else { throw rejected }
+        var fields = projected.parameters
+        if let seed = projected.seed { fields["seed"] = .number(Decimal(seed)) }
+        let call = try spec.invocation(for: projected.task, inputs: projected.inputs, parameters: fields,
+                                      method: projected.method, outputDirectory: root.reservingOutput(for: request.id))
+        guard call.inputs == projected.inputs, call.parameters == projected.parameters, call.seed == projected.seed else { throw rejected }
+        return try InferenceRequest.freeze(id: request.id, model: reference, input: .declared(call),
+            memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
+    }
+
     func noteCall(_ input: AudioRequest, under root: URL, owner: UUID) throws -> EngineInvocation? {
         guard reference.installationID != nil || installationID != nil else { return nil }
         guard installationID == nil || installationID?.rawValue == reference.installationID else {

@@ -30,6 +30,12 @@ struct VideoMediaInspectorTests {
             let saved = InferenceRequest(model: .init(directory: directory, revision: model.executionRevision),
                                          input: .declared(call))
             #expect(try await VideoMediaInspector.inspectCopy(at: file, request: saved) == original)
+            let record = InferenceExecutionRecord(request: saved,
+                backend: .init(id: "video", version: "test", capabilities: [.videoGeneration]), budget: 123)
+            #expect(record.preferredMode == "resident" && !record.explicitlySelected)
+            #expect(call.matchesMediaOperation("d.video.generate", revision: model.executionRevision))
+            #expect(!call.matchesMediaOperation("d.video.generate", revision: "invalid"))
+            #expect(!call.matchesMediaOperation("d.music.generate", revision: model.executionRevision))
         }
     }
 

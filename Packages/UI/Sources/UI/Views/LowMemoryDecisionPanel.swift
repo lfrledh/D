@@ -185,7 +185,7 @@ struct LowMemoryExecutionDetails: View {
             DisclosureGroup(text("executionDetails")) {
                 ForEach(records, id: \.submissionID) { record in
                     VStack(alignment: .leading, spacing: 6) {
-                        let used = record.method?.rawValue ?? record.preferredMode
+                        let used = record.method?.rawValue ?? (record.preferredMode == "full" ? "resident" : record.preferredMode)
                         LabeledContent(text(record.executionStarted == true ? "actualMethod" : record.executionStarted == false ? "proposedMethod" : "unrecordedMethod"), value: text(used == "ssdLayered" ? "layered" : used))
                         if record.explicitlySelected { Text(text("explicit")) }
                         else if let decision = record.decision {
