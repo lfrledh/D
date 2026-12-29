@@ -563,3 +563,19 @@ s4-node1 中节点目录 8 项、安装选择 2 项、界面等四套 49 项测�
 - b9437d09 让图像候选和单次调用共用事件及释放路径。拒绝上次请求、错误父子关系或已更换运行的重试，保留既有可用结果。logs/a39-owner-before、a39-img-after、a39-bound2。
 - 550ca34f 不再用面板是否正在刷新推断安装能否运行。调用方读回验证编号、实际安装及执行副本、文件状态和绑定。logs/a39-read-before、a39-bound2 中撤销旧回执的反例失败，logs/a39-read-full 中相同与变化两类、挂载和撤销均复验，29 + 38 项通过。验证与执行之间仍由使用权保护。
 - a7742f3e 将音频编辑测试移到在用的控制器，移去 3 个无产品调用的转发。b3218bb0 快速音频选项按声明投影，旧默认值和草稿保留。logs/a39-audio、a39-choice2、a39-choice-guard2、a39-full-guard、a39-support。重复与超长计数均为 0，仅测试命中 31 → 28；部分旧请求、专用表单、视频和子进程装配仍有兼容分支，不作「已统一」结论。
+
+### A8 · 0545 源码中只见测试使用的 28 个成员
+
+复查 b3218bb0。用 `python3.12 -B scripts/check-architecture.py --details` 在产品代码相同的工作树列出全部成员，输出保留在 `tests/a43-test-only-b3218bb0.txt`。独立按文件查调用者，未发现扫描范围内误报。表内均未扣减计数，未新增白名单。保留依据是尚无等价替代，不能把只见测试使用说成普通应用已有入口。
+
+| 归属 | 成员 | 保留依据或下一步 |
+|---|---|---|
+| ProjectStore+Documents | createAudioCreation、createVideoCreation、saveAudioCreation、saveVideoCreation、setAudioCandidateRejected、setVideoCandidateRejected | 旧音视频创建、修订核验、拒绝候选和撤销采用。通用工作流没有这些旧文档的准确写入契约。 |
+| ProjectStore+Documents | prepareAudioCreationSource、saveTextSources | 分别冻结旧运行目录的 source.wav、以两份修订原子保存资料和正文。不能用媒体输入和单独保存正文替代。 |
+| ProjectSession+Assets | discardAudioEditorInput、selectAudioClip、setAudioClipInput、setAudioNoteInput、setParameterEditingError | 保留跨项目、关闭期间的守卫和文档身份，不能只测内部控制器。 |
+| ProjectSession+Lifecycle | continueDocumentInQuick、registerTextModel、saveDocumentEdits、selectCreatorMode | 旧草稿参数及引用、安装授权与使用权、导航代次、切换时保存。 |
+| ProjectStore+Jobs | publishMusicCondition、readMusicCondition、readRecipePNG | 旧音乐条件读写、旧图像配方读取，保存时仍有不覆盖及回读核验。 |
+| ProjectStore+Owner、ModelNodeTagStore | chatStorageUsage、setTags | 前者是用户容量设置的查询接口，后者核验现有标签文件及写入内容，不能因缺少调用就让损坏数据被覆盖。 |
+| TextSourcesContext、WorkbenchModel | citations、makeSubmission、exportSavedAudioClip | 旧资料问答的请求和引用核对、按旧文稿片段重新核对范围及导出授权。 |
+| PitchAnalysis | hasVoicedPitch、originalFramePosition | 发声判断和原始录音帧映射。保留音高能力。 |
+| WorkflowServices | streamedTextCharacterCount | 测试直接核对只有思考时服务内部的正文缓冲为空。两个缓冲均私有，仅核外发事件会漏掉未发布的错误正文。保留只读观测，后续若有等价内部断言再移走。 |
