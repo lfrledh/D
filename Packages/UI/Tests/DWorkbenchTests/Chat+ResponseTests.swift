@@ -9,6 +9,130 @@ import UniformTypeIdentifiers
 @testable import DWorkbench
 
 extension ChatTests {
+    @Test func capturedTextSelectionPreservesProvenanceAndRefusesReentrantRebind() async throws {
+        let suite = "chat-freeze-" + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let b = WorkflowModelBookmarks(settings: settings)
+        let a = ModelID(), other = ModelID(), identity = "text:fixture"
+        let unique = try await b.source(identity: identity, kind: .text) { [a] }
+        #expect(unique == .unique(a))
+        await #expect(throws: DIssue.self) {
+            try await b.source(identity: identity, kind: .text) { [a, other] }
+        }
+        await #expect(throws: DIssue.self) {
+            try await b.source(identity: identity, kind: .text) { [] }
+        }
+        await #expect(throws: DIssue.self) {
+            try await b.source(identity: identity, kind: .text) {
+                try b.rememberInstallation(identity: identity, id: other)
+                return [a]
+            }
+        }
+        #expect(try b.selectedSource(identity: identity, kind: .text) == .selected(other))
+        try b.remember(identity: identity, kind: .text, name: "legacy", bookmark: Data([1]))
+        let legacy = try await b.source(identity: identity, kind: .text) { [other] }
+        guard case .directory(let saved) = legacy else { Issue.record("Ignored older directory"); return }
+        #expect(saved.bookmark == Data([1]))
+        try b.remember(identity: identity, kind: .text, name: "legacy", bookmark: Data([2]))
+        #expect(try b.selectedSource(identity: identity, kind: .text) != legacy)
+        try b.rememberInstallation(identity: identity, id: a)
+        let captured = try await b.source(identity: identity, kind: .text) { [other] }
+        #expect(captured == .selected(a))
+        settings.set(["broken": "not a UUID"], forKey: "workbench.workflowImageInstallations.v1")
+        await #expect(throws: DIssue.self) {
+            try await b.source(identity: identity, kind: .text) { [other] }
+        }
+    }
+
+    @Test func editingWhileResolvingInstallationCancelsBeforePreparingSearchOrSend() async throws {
+        let (store, engine, chat) = try await fixture()
+        let sid = try chat.newSession()
+        try configure(chat, session: sid)
+        try chat.updateDraft("send this", sessionID: sid)
+        var entered = false
+        let (resume, signal) = AsyncStream<Void>.makeStream()
+        chat.captureModel = { _ in
+            entered = true
+            for await _ in resume { break }
+            return { _, _ in throw CancellationError() }
+        }
+        let sending = Task { try await chat.send(sessionID: sid) }
+        defer { signal.finish() }
+        try await waitForTestState(.seconds(2), onTimeout: { Issue.record($0) }) { entered }
+        try #require(entered)
+        try chat.updateDraft("not submitted", sessionID: sid)
+        signal.yield(()); signal.finish()
+        await #expect(throws: (any Error).self) { try await sending.value }
+        await chat.waitForCompletion()
+        #expect(chat.selectedSession?.attempts.isEmpty == true)
+        #expect(chat.selectedSession?.messages.isEmpty == true)
+        #expect(chat.selectedSession?.draft == "not submitted")
+        #expect(chat.selectedSession?.toolActivities?.isEmpty != false)
+        #expect(await engine.requests.isEmpty)
+        try await chat.prepareForTermination()
+        try await store.close()
+    }
+
+    @Test func ordinarySendPinsInstallationBeforeChatFlush() async throws {
+        let (store, engine, _) = try await fixture()
+        let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: {
+            .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
+        }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
+        let a = ModelID(), b = ModelID()
+        var selected = a
+        var released: [ModelID] = []
+        func binding(_ id: ModelID, _ identity: String) -> WorkflowModelBinding {
+            .init(identity: identity,
+                  reference: .init(directory: store.rootURL, revision: identity, installationID: id.rawValue),
+                  backendID: "fixture.text", installationID: id,
+                  operationID: WorkflowModelRoutes.qwen35,
+                  textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
+                                        profile: TextExecutionCapability.qwen35VLMProfile),
+                  release: { released.append(id) })
+        }
+        let chat = ChatController(store: store) {
+            let service = WorkflowServices(store: store, session: runtime,
+                installationBookmark: { _ in selected }) { _, identity in
+                    binding(selected, identity)
+                }
+            return service
+        }
+        chat.captureModel = { identity in
+            let id = selected
+            return { _, requested in
+                try #require(identity == requested)
+                return binding(id, identity)
+            }
+        }
+        await chat.load()
+        let sid = try chat.newSession()
+        try configure(chat, session: sid)
+        try chat.updateDraft("first", sessionID: sid)
+        try await chat.flush()
+        let (entered, signal) = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
+        defer { release.signal() }
+        for await _ in entered { break }
+        try await chat.send(sessionID: sid)
+        try await waitForTestState(.seconds(1), onTimeout: { Issue.record($0) }) { chat.writingRevision != nil }
+        try #require(chat.isRunning && chat.writingRevision != nil)
+        #expect(await engine.requests.isEmpty)
+        selected = b
+        release.signal()
+        await blocker.value
+        await chat.waitForCompletion()
+        try #require(chat.selectedSession?.attempts.last?.status == .completed)
+        #expect(await engine.requests.first?.model.installationID == a.rawValue)
+        try await chat.sendAfterDraft("next", sessionID: sid)
+        let ids = await engine.requests.map(\.model.installationID)
+        #expect(ids == [a.rawValue, b.rawValue])
+        #expect(released == [a, b])
+        try await chat.prepareForTermination()
+        try await store.close()
+    }
+
     @Test func exactReplayRejectsReplacementAndRetryOfRejectedReplay() async throws {
         let (store, engine, writer) = try await fixture()
         let id = try writer.newSession()

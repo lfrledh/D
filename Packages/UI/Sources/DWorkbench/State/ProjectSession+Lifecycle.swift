@@ -321,6 +321,10 @@ extension ProjectSession {
             guard let self, self.store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
             return try self.makeExplicitOperationServices(allowDrainingQuick: self.chat?.isRunning == true)
         }
+        controller.captureModel = { [weak self] identity in
+            guard let self, self.store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
+            return try await self.captureChatModel(identity, store: candidate)
+        }
         controller.creationText = { [weak self] key, fallback in self?.creationText(key, fallback) ?? fallback }
         return controller
     }
