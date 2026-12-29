@@ -561,7 +561,6 @@ import Foundation
         return try await publish(context)
     }
 
-    public func readData(_ reference: WorkflowAssetReference) async throws -> Data { try await store.workflowData(reference) }
     public func publishMedia(_ data: Data, mediaType: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] == nil {
             pending[context.stepID] = Publication(id: UUID(), data: data, mediaType: mediaType, metadata: .init(),
@@ -976,17 +975,6 @@ import Foundation
             return result
         } catch { await binding.release(); throw error }
     }
-    public func readLanguageEnd(_ reference: WorkflowAssetReference) async throws -> WorkflowLanguageEnd? {
-        try await store.workflowLanguageContent(reference).end
-    }
-    public func readLanguageResponse(_ reference: WorkflowAssetReference) async throws -> TextResponse? {
-        if let response = try await store.workflowTextResponse(reference) { return response }
-        _ = try await store.workflowData(reference)
-        guard let record = try await store.workflowState().archive?.assets.first(where: { $0.reference == reference }),
-              let encoded = record.metadata["textResponse.v1"] else { return nil }
-        guard encoded.utf8.count <= 4 * 1_048_576 else { throw DIssue(code: "workflow.issue.responseParsingBudget") }
-        return try JSONDecoder().decode(TextResponse.self, from: Data(encoded.utf8))
-    }
     public func generateMusic(_ input: AudioRequest, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
@@ -1067,16 +1055,19 @@ import Foundation
     }
 
 
+    func pitchInput(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> PitchAnalysisRequest {
+        try checkCancellation()
+        if let graphID = context.graphID {
+            return try await store.prepareWorkflowPitchInput(reference, graphID: graphID, runID: context.stepID)
+        }
+        return try await store.prepareQuickPitchInput(reference, runID: context.stepID,
+            expectedNode: context.node, expectedInputs: context.inputs)
+    }
+
     public func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         if pending[context.stepID] != nil { return try await publish(context) }
         let binding = try model(for: context)
-        let input: PitchAnalysisRequest
-        if let graphID = context.graphID {
-            input = try await store.prepareWorkflowPitchInput(reference, graphID: graphID, runID: context.stepID)
-        } else {
-            input = try await store.prepareQuickPitchInput(reference, runID: context.stepID,
-                expectedNode: context.node, expectedInputs: context.inputs)
-        }
+        let input = try await pitchInput(reference, context: context)
         return try await generateMedia(.pitch(input), mediaType: PitchAnalysisResult.mediaType, parents: [reference], binding: binding, context: context)
     }
     private func generateMedia(_ input: InferenceInput, mediaType: String, parents: [WorkflowAssetReference],
@@ -1100,25 +1091,6 @@ import Foundation
         return try await publish(context)
     }
 
-    public func readInputText(_ reference: WorkflowAssetReference) async throws -> String {
-        let content = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
-        guard reference.kind == .text,
-              let body = String(data: try content.ordinaryData(requireComplete: true), encoding: .utf8) else {
-            throw DIssue("Expected UTF-8 text.", code: "project.failure.textUTF8Incomplete")
-        }
-        return body
-    }
-    public func readText(_ reference: WorkflowAssetReference) async throws -> String {
-        let content = try await store.workflowLanguageContent(reference)
-        guard content.end?.inspectionOnly != true else { throw DIssue(code: "partial.inspectionOnly") }
-        return content.rawText
-    }
-    public func verifyAsset(_ reference: WorkflowAssetReference) async throws {
-        _ = try await store.workflowData(reference)
-        if reference.kind == .text, try await store.workflowLanguageContent(reference).end?.inspectionOnly == true {
-            throw DIssue(code: "partial.inspectionOnly")
-        }
-    }
 
 
     private func rewriteFailure(_ raw: WorkflowAssetReference, end: WorkflowLanguageEnd?) -> WorkflowOutputValidationFailure {

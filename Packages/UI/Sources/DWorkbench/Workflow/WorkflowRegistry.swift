@@ -65,6 +65,22 @@ public struct WorkflowRegistry: Sendable {
 
     public func operation(_ id: String) -> WorkflowOperation? { operationsByID[id] }
 
+    /// Inspect selected operations only. A disconnected node remains editable.
+    func connectionIssue(for node: WorkflowNode, present ports: Set<String>, owner: UUID,
+                         tools: [WorkflowToolDefinition]) -> DIssue? {
+        do {
+            try DeclaredFieldRules.checkConnections(node, present: ports)
+        } catch var issue {
+            issue.nodeID = owner
+            return issue
+        }
+        if let port = definition(for: node, tools: tools)?.inputs.first(where: { $0.required && !ports.contains($0.id) }) {
+            return DIssue("Missing required connection", nodeID: owner, port: port.id,
+                                 code: "workflow.plan.connectInput")
+        }
+        return nil
+    }
+
     /// Project the instance's typed interface; display strings never define validation.
     public func definition(for node: WorkflowNode, tools: [WorkflowToolDefinition] = []) -> WorkflowOperationDefinition? {
         guard var result = operation(node.operationID)?.definition else { return nil }

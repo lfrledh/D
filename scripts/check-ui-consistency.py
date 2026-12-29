@@ -370,6 +370,54 @@ COPY_LABELS = {
 }
 
 
+def extension_references(filename, source, by_path):
+    """Resolve sibling extension calls only inside the matching receiver.
+    The Swift convention here is Owner.swift and Owner+Section.swift.
+    Comments, interpolation braces and string data do not change lexical depth.
+    """
+    name, sep, _ = filename.stem.partition("+")
+    if not sep or not re.fullmatch(r"\w+", name):
+        return []
+    owner = by_path.get(filename.with_name(name + ".swift"), "")
+    token = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\])*"|[{}]', re.S)
+
+    def block(text, start):
+        depth = 0
+        inner = []
+        for part in token.finditer(text, start):
+            if part[0] == "{":
+                depth += 1
+                if depth == 1:
+                    opening = part.start()
+            elif part[0] == "}":
+                if depth == 0:
+                    return part.start(), inner
+                depth -= 1
+                if depth == 0:
+                    inner.append((opening, part.end()))
+        return start, []
+
+    decl = re.search(rf"(?m)^(?:(?:public|internal|package|final|open)\s+)*(?:struct|class|enum)\s+{re.escape(name)}\b[^\n{{]*\{{", owner)
+    if not decl:
+        return []
+    _, children = block(owner, decl.end())
+    methods = {}
+    for begin, end in children:
+        head = owner[owner.rfind("\n", 0, begin)+1:begin]
+        if not re.match(r"^\s*(?:@\w+\s+)*(?:(?:public|internal|package|mutating|nonisolated)\s+)*func\s", head):
+            continue
+        method = HELPER.match(head[head.index("func "):] + owner[begin:end])
+        if method and (direct := PREFIX.search(method[2])):
+            methods.setdefault(method[1], set()).add(direct[1])
+    if not methods:
+        return []
+    result = []
+    for ext in re.finditer(rf"(?m)^(?:(?:public|internal|package|private|fileprivate)\s+)?extension\s+{re.escape(name)}\b[^\n{{]*\{{", source):
+        end, _ = block(source, ext.end())
+        result.append((ext.end(), end, methods))
+    return result
+
+
 def consumer_keys(files, resources, keys):
     """Index literal, prefixed, typed and runtime-built keys. Dynamic references are possible consumers."""
     keys = set(keys)
@@ -380,6 +428,10 @@ def consumer_keys(files, resources, keys):
             if command:
                 commands.add(key)
     common_cases = {}
+    # Split Swift extensions use helpers on their owning type. Never join
+    # helpers across modules, unrelated extensions or same-named free functions.
+    files = list(files)
+    by_path = {Path(p): s for p, s in files}
     for path,source in files:
         if Path(path).name == "CommonText.swift":
             common_cases.update(re.findall(r'case (\w+) = "(common\.[\w.]+)"', source))
@@ -397,21 +449,33 @@ def consumer_keys(files, resources, keys):
         # File and line boundaries matter: help calls on adjacent lines do not turn their text into a button label.
         source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
         helpers = {}
+        scopes = extension_references(Path(path), source, by_path)
         for m in HELPER.finditer(source):
             direct = PREFIX.search(m[2])
             wraps = re.search(r'\b(' + '|'.join(GLOBAL_HELPERS) + r')\(\s*\w+,\s*key\b', m[2])
             if direct or wraps:
                 helpers.setdefault(m[1], set()).add(direct[1] if direct else GLOBAL_HELPERS[wraps[1]])
+        def roots_at(name, offset):
+            roots = helpers.get(name, set())
+            if name in GLOBAL_HELPERS:
+                roots = roots | {GLOBAL_HELPERS[name]}
+            if scopes:
+                for start, end, methods in scopes:
+                    if start <= offset < end:
+                        before = source[max(start, offset-64):offset].rstrip()
+                        if not before.endswith(".") or re.search(r"(?<![\w.])self\s*\.$", before):
+                            roots = roots | methods.get(name, set())
+            return roots
         # A literal table passed through a localizer by its loop parameter, common in Commands.
         for seq in re.finditer(r'ForEach\(\s*\[([^\[\]]+)\][^{}]*\{\s*(\w+)\s+in([^{}]{0,480})', source):
             for call in re.finditer(r'\b(\w+)\(\s*(?:\w+,\s*)?'+re.escape(seq[2])+r'\s*\)', seq[3]):
-                roots = helpers.get(call[1],set()) | ({GLOBAL_HELPERS[call[1]]} if call[1] in GLOBAL_HELPERS else set())
+                roots = roots_at(call[1], seq.start(3) + call.start(1))
                 for prefix in roots:
                     for literal in KEY_LITERAL.finditer(seq[1]):
                         found(prefix+literal[1])
         # In a ternary both suffixes belong to the helper, not only to the chosen path today.
         for choice in re.finditer(r'\b(\w+)\(\s*(?:\w+,\s*)?[^()\n,]{1,100}\?\s*"([\w.-]+)"\s*:\s*"([\w.-]+)"',source):
-            roots=helpers.get(choice[1],set()) | ({GLOBAL_HELPERS[choice[1]]} if choice[1] in GLOBAL_HELPERS else set())
+            roots = roots_at(choice[1], choice.start(1))
             for prefix in roots:
                 found(prefix+choice[2]);found(prefix+choice[3])
         for match in KEY_LITERAL.finditer(source):
@@ -423,9 +487,7 @@ def consumer_keys(files, resources, keys):
             found(key, command)
             if helper:
                 name = helper[0].split("(")[0].strip()
-                possible = helpers.get(name, set())
-                if name in GLOBAL_HELPERS:
-                    possible = possible | {GLOBAL_HELPERS[name]}
+                possible = roots_at(name, match.start() - len(before) + helper.start())
                 for prefix in possible:
                     found(prefix + key, command)
                     # Prefix added by a wrapper to a runtime-composed argument, e.g. text("catalog." + entry.id + "." + field).
