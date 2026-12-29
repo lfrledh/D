@@ -1,0 +1,17 @@
+[
+  {
+    "url": "https://huggingface.co/google/magenta-realtime-3/tree/d432ee581d834114ee99e1b11cca1b1d91f5b61b",
+    "revision": "d432ee581d834114ee99e1b11cca1b1d91f5b61b",
+    "evidence": "fixedPublisherModelCard"
+  },
+  {
+    "url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+    "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    "evidence": "fixedLicenseText"
+  },
+  {
+    "url": "https://github.com/magenta/magenta-realtime/tree/2adbefaa4d312f8f795deb201d239560e58370eb",
+    "revision": "2adbefaa4d312f8f795deb201d239560e58370eb",
+    "evidence": "Apache-2.0, magenta_rt/mlx/system.py, generate.py, spectrostream/encode.py. Offline adaptation for the one-step graphs. No Python from the model repository."
+  }
+]

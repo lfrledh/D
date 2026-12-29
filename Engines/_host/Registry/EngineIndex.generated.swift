@@ -12,6 +12,7 @@ import DAdapterPackVideoEngine
 import DAdapterWanEngine
 import DAdapterVisionTextEngine
 #if DEBUG
+import DAdapterAccompanimentEngine
 import DAdapterTurbo
 import DAdapterGemma
 import DAdapterSpeechEngine
@@ -34,6 +35,7 @@ extension CompiledEngines {
         ]
         #if DEBUG
         factories += [
+        AccompanimentEngine.self,
         TurboEngine.self,
         GemmaEngine.self,
         SpeechEngine.self,
