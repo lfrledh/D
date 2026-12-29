@@ -5,6 +5,11 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
+@MainActor protocol ContentViewerLifecycle: AnyObject {
+    func suspend()
+    func reconcile()
+}
+
 /// Presentation facade: native panels and view bindings live here. ProjectSession retains
 /// every task and persistence transaction independently of this facade or any SwiftUI view.
 @MainActor @Observable
@@ -49,8 +54,8 @@ public final class WorkbenchModel {
         request.intent == navigationIntent && request.instance == manifest?.effectiveInstanceID
     }
 
-    @ObservationIgnored let viewers = WorkflowViewerCoordinator()
-    public func suspendContentViewers() { viewers.suspend() }
+    @ObservationIgnored var viewerLifecycle: (any ContentViewerLifecycle)?
+    public func suspendContentViewers() { viewerLifecycle?.suspend() }
     var chatDisplaySettings = ChatDisplayPreferencesState()
     @ObservationIgnored var workflowCanvasViews = WorkflowCanvasViewStateStore()
     @ObservationIgnored private var chatReadingState = ChatReadingStateStore()
@@ -101,13 +106,13 @@ public final class WorkbenchModel {
         projectSession.clearError()
         if id == "last-project" {
             guard projectSession.manifest == nil else { return false }
-            viewers.suspend()
+            viewerLifecycle?.suspend()
             await projectSession.restoreLastProject()
             reportNavigationFailure(onFailure)
             return projectSession.manifest != nil && projectSession.errorMessage == nil
         }
         guard let id = UUID(uuidString: id) else { return false }
-        viewers.suspend()
+        viewerLifecycle?.suspend()
         let opened = await projectSession.openRecentProject(id: id)
         if !opened { reportNavigationFailure(onFailure) }
         return opened
@@ -452,7 +457,7 @@ public final class WorkbenchModel {
     public func createProject(at url: URL) async {
         guard !refuseEditorClose() else { return }
         guard !isChoosingLocation else { return }
-        viewers.suspend()
+        viewerLifecycle?.suspend()
         await projectSession.createProject(at: url)
     }
     @discardableResult public func openProject(at url: URL,
@@ -502,13 +507,13 @@ public final class WorkbenchModel {
             else { choice = await self.chooseProjectSwitchDecision() }
             return self.navigationIntent == intent ? choice : .cancel
         }) else { return false }
-        viewers.reconcile()
+        viewerLifecycle?.reconcile()
         return !projectSession.isChangingProject && projectSession.workflowOpeningID == opened && projectSession.errorMessage == nil
     }
     public func requestClose() async -> Bool {
         guard !refuseEditorClose() else { return false }
         guard !isChoosingLocation else { return false }
-        viewers.suspend()
+        viewerLifecycle?.suspend()
         workflowCanvasViews.flush()
         let closed = await projectSession.requestClose()
         if closed { chatReadingState.reset() }
@@ -517,7 +522,7 @@ public final class WorkbenchModel {
     public func cancelAndCloseProject() async -> Bool {
         guard !refuseEditorClose() else { return false }
         guard !isChoosingLocation else { return false }
-        viewers.suspend()
+        viewerLifecycle?.suspend()
         workflowCanvasViews.flush()
         let closed = await projectSession.cancelAndCloseProject()
         if closed { chatReadingState.reset() }
@@ -537,7 +542,7 @@ public final class WorkbenchModel {
         panel.isExtensionHidden = true
         guard await panel.begin() == .OK, let url = panel.url else { return false }
         projectSession.clearError()
-        viewers.suspend()
+        viewerLifecycle?.suspend()
         await projectSession.createProject(at: url)
         reportNavigationFailure(onFailure)
         return projectSession.errorMessage == nil && projectSession.currentStore?.rootURL.standardizedFileURL == url.standardizedFileURL

@@ -511,19 +511,22 @@ import Foundation
         let binding = try model(for: context)
         let owner = session.artifactStore ?? store
         let root = owner.artifactDirectory.reservingOutput(for: context.stepID)
-        let request = try await route.request(context, binding: binding, host: self, directory: root)
+        var frames: [PreparedVideoFrame] = []
+        defer { for frame in frames { frame.removeIfOwned() } }
+        let request = try await route.request(context, binding: binding, host: self, directory: root, frames: &frames)
         guard case .declared(let call) = request.input else { throw InferenceFailure.invalidRequest("Missing invocation") }
         if route.task == .text {
             return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: call.prompt)
         }
-        return try await performDeclaredMedia(request, route: route, binding: binding, context: context,
+        return try await performDeclaredMedia(request, route: route, binding: binding, context: context, frames: frames,
             parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] })
     }
 
     private func performDeclaredMedia(_ request: InferenceRequest, route: DeclaredModel, binding: WorkflowModelBinding,
-                                     context: WorkflowExecutionContext, parents: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
+                                     context: WorkflowExecutionContext, frames: [PreparedVideoFrame] = [],
+                                     parents: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
         try await publishMediaRequest(request, route: route, binding: binding, context: context,
-                                      parents: parents, mediaType: route.task.resultMediaType, frames: [])
+                                      parents: parents, mediaType: route.task.resultMediaType, frames: frames)
     }
 
     /// The first successful transform is the byte source for every save retry.
@@ -1006,7 +1009,7 @@ import Foundation
             let target = try recipe.request(node: context.node, prompt: prompt, seed: seed)
             for port in ["firstFrame", "lastFrame"] {
                 guard let value = context.inputs[port] else { continue }
-                let frame = try await videoFrame(value, port: port, node: context.node, target: target)
+                let frame = try await videoFrame(value, port: port, node: context.node, width: target.width, height: target.height)
                 frames.append(frame)
             }
             input = try recipe.request(node: context.node, prompt: prompt, seed: seed,
@@ -1028,13 +1031,13 @@ import Foundation
             binding: binding, context: context, frames: frames)
     }
 
-    private func videoFrame(_ value: WorkflowValue, port: String, node: WorkflowNode,
-                            target: VideoRequest) async throws -> PreparedVideoFrame {
+    func videoFrame(_ value: WorkflowValue, port: String, node: WorkflowNode,
+                    width: Int, height: Int) async throws -> PreparedVideoFrame {
         try checkCancellation()
         let ref = try WorkflowExecution.asset(value, kind: .image, port: port, node: node)
         let asset = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).asset
         let bytes = try await store.workflowData(ref)
-        return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, target: target)
+        return try await PreparedVideoFrame.make(bytes, asset: asset, original: ref, port: port, width: width, height: height)
     }
 
 

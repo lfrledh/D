@@ -139,6 +139,30 @@ public struct WorkflowAssetRecord: Codable, Sendable, Equatable {
         case reference, parents, operationID, stepID, storedRequest = "request", metadata, messageEnd, mediaOutput
     }
     var mediaOutput: WorkflowMediaOutput?
+    var recordedOutput: WorkflowMediaOutput? {
+        get throws {
+            guard let request, case .declared(let call) = request.input,
+                  [.video, .music, .speech].contains(call.task) else {
+                guard mediaOutput == nil else { throw InferenceFailure.inputIntegrityChanged("Unexpected media receipt") }
+                return nil
+            }
+            let historical = LegacyMediaContract.output(modelID: call.modelID, revision: request.model.revision, task: call.task)
+            if let mediaOutput {
+                guard call.modelID == mediaOutput.modelID, call.task == mediaOutput.task,
+                      historical == nil || mediaOutput == historical else {
+                    throw InferenceFailure.inputIntegrityChanged("Inconsistent media receipt")
+                }
+            }
+            return mediaOutput ?? historical
+        }
+    }
+
+    func matchesPublishedMedia(_ other: InferenceRequest?, output: WorkflowMediaOutput?) throws -> Bool {
+        let existing = try recordedOutput
+        if existing == nil && output == nil && reference.kind != .audio && reference.kind != .video { return true }
+        return existing == output && request == other
+    }
+
     var messageEnd: Int?
     var storedRequest: WorkflowRecordedRequest?
     public var request: InferenceRequest? {

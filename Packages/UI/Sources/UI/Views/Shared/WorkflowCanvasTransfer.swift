@@ -6,20 +6,6 @@ import DWorkbench
 import Foundation
 import UniformTypeIdentifiers
 
-struct WorkflowCanvasBodyLocation: Codable, Hashable, Sendable {
-    let nodeID: UUID
-    let slot: String
-
-    init(nodeID: UUID, slot: String) {
-        self.nodeID = nodeID
-        self.slot = slot
-    }
-
-    init(_ location: WorkflowBodyLocation) {
-        self.init(nodeID: location.nodeID, slot: location.slot)
-    }
-}
-
 enum WorkflowCanvasTransfer: Codable, Transferable, Equatable, Sendable {
     case operation(id: String, modelID: String?)
     case asset(projectID: UUID, assetID: UUID)

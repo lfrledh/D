@@ -16,6 +16,8 @@ private actor ProbeEngine: ModelEngine {
     let media: URL
     var calls = 0
     var releasing = 0
+    var pins = [URL]()
+    var releasedWithPins = 0
     var truncateOutput = false
     func truncate() { truncateOutput = true }
     var wrongSize = false
@@ -44,6 +46,17 @@ private actor ProbeEngine: ModelEngine {
         let call = job.invocation
         try check(call.residency == .low && job.memoryBudgetBytes == 64, "wrong plan")
         calls += 1
+        if call.task == .video {
+            pins = []
+            for key in ["firstFrame", "lastFrame"] {
+                guard case .frame(let reference)? = call.inputs[key]?.first else { throw Failure("missing normalized frame") }
+                pins.append(reference.url)
+                try check(reference.width == 320 && reference.height == 180, "video frame bounds")
+                let png = try Data(contentsOf: reference.url)
+                try check(png.starts(with: [137,80,78,71]) && png.count == reference.byteCount, "invalid frame")
+                try check(SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined() == reference.contentSHA256, "frame digest")
+            }
+        }
         if block {
             try await emit(.stage("ready"))
             try await Task.sleep(for: .seconds(30))
@@ -93,7 +106,12 @@ private actor ProbeEngine: ModelEngine {
         }
         return .init(artifacts: [.init(url: url, mediaType: call.task.resultMediaType!)])
     }
-    func release() { releasing += 1 }
+    func release() {
+        if pins.count == 2 && pins.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) {
+            releasedWithPins += 1
+        }
+        releasing += 1
+    }
 }
 
 @main private enum Probe {
@@ -257,6 +275,22 @@ private actor ProbeEngine: ModelEngine {
         } else {
             node.parameters[route.task == .text ? "task" : route.task == .speech ? "text" : "prompt"] = .text("test")
         }
+        if route.task == .video {
+            let context = CGContext(data: nil, width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            for key in ["firstFrame", "lastFrame"] {
+                context.setFillColor((key == "firstFrame" ? CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+                                                           : CGColor(red: 0, green: 0, blue: 1, alpha: 1)))
+                context.fill(CGRect(x: 0, y: 0, width: 640, height: 360))
+                let jpeg = NSMutableData()
+                let output = CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil)!
+                CGImageDestinationAddImage(output, context.makeImage()!, nil)
+                try check(CGImageDestinationFinalize(output), "encode frame")
+                let original = try await store.publishWorkflowAsset(data: jpeg as Data, mediaType: "image/jpeg",
+                    name: "Frame", operationID: "d.asset.import")
+                inputs[key] = .asset(original.record.reference)
+            }
+        }
         try WorkflowRegistry.standard.validate(node)
         guard let archive = try await store.workflowState().archive else { throw Failure("workflow read") }
         let graph = WorkflowGraph(nodes: [node])
@@ -268,19 +302,20 @@ private actor ProbeEngine: ModelEngine {
             let step = UUID()
             var call = WorkflowExecutionContext(node: node, stepID: step, inputs: inputs, graphID: graph.id)
             if route.task == .text {
+                var frames = [WorkflowServices.PreparedVideoFrame]()
                 let wired: [String: WorkflowValue] = ["prompt": .data(.text("test"))]
                 let binding = WorkflowModelBinding(identity: route.identity, reference: reference,
                     backendID: spec.engine.id, installationID: id, operationID: route.id, release: {})
                 let directory = store.artifactDirectory.appendingPathComponent(step.uuidString)
                 do {
                     _ = try await route.request(.init(node: node, stepID: step, inputs: wired), binding: binding,
-                                                host: execution, directory: directory)
+                                                host: execution, directory: directory, frames: &frames)
                     throw Failure("literal and connected text both accepted")
                 } catch InferenceFailure.invalidRequest {}
                 var connected = node
                 connected.parameters["task"] = .text("")
                 call = .init(node: connected, stepID: step, inputs: wired, graphID: graph.id)
-                let planned = try await route.request(call, binding: binding, host: execution, directory: directory)
+                let planned = try await route.request(call, binding: binding, host: execution, directory: directory, frames: &frames)
                 try check(planned.priority == (route.ordered ? .background : nil), "lost admission priority")
             }
             if route.task == .image {
@@ -301,6 +336,20 @@ private actor ProbeEngine: ModelEngine {
             let result = try await execution.executeCall(call)
             guard case .outputs(let values) = result, let ref = values["output"]?.asset,
                   ref.kind == route.output else { throw Failure("output") }
+            if route.task == .video {
+                let record = try await store.assetMetadataSnapshot(id: ref.assetID, reference: ref).record
+                guard case .declared(let made)? = record?.request?.input else { throw Failure("missing video call") }
+                for key in ["firstFrame", "lastFrame"] {
+                    guard case .frame(let frame)? = made.inputs[key]?.first else { throw Failure("missing receipt") }
+                    guard let source = inputs[key]?.asset else { throw Failure("missing source") }
+                    let untouched = try await store.workflowData(source)
+                    try check(untouched.starts(with: [0xff,0xd8]) && record?.metadata[key + ".originalSHA256"] == source.sha256,
+                              "wrong original")
+                    try check(record?.metadata[key + ".originalAssetID"] == source.assetID.uuidString, "swapped endpoints")
+                    try check(!FileManager.default.fileExists(atPath: frame.url.path), "temporary frame still present")
+                    try check(record?.metadata[key + ".normalizedSHA256"] == frame.contentSHA256, "lost frame provenance")
+                }
+            }
             await execution.finish()
         } catch { await execution.finish(); throw error }
         print("OK workflow", route.task)
@@ -390,6 +439,12 @@ private actor ProbeEngine: ModelEngine {
         await quick.waitForCompletion()
         try check(quick.state.runs.last?.status == .cancelled, "stop")
         try check(await engine.releasing == completed + 1, "cancel not drained")
+        if route.task == .video {
+            try check(await engine.releasedWithPins == completed + 1, "frame lifetime before release")
+            let pins = await engine.pins
+            try check(pins.count == 2 && pins.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) },
+                      "frames not removed after stop")
+        }
         try await quick.prepareForTermination()
         await runtime.shutdown()
         print("OK stopped", route.task)

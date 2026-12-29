@@ -37,14 +37,10 @@ public struct VideoOutputInspectionPolicy: Sendable, Equatable {
             try capability.validate(request)
             revision = capability.modelRevision
         }
-        let matches = try DeclaredModel.catalog.get().models.filter {
-            $0.executionRevision == revision && $0.tasks.contains { $0.task == .video }
-        }
-        guard matches.count == 1, let model = matches.first,
-              let schema = model.tasks.first(where: { $0.task == .video }) else {
+        guard let output = LegacyMediaContract.video(revision: revision) else {
             throw VideoInspectionError.invalid("未知视频执行配方", presentationCode: "media.video.invalid.unknownVideoExecutionRecipe")
         }
-        return try Self(modelID: model.id, output: schema.output)
+        return try Self(modelID: output.modelID, output: output.output)
     }
 }
 

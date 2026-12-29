@@ -283,7 +283,18 @@ struct WorkflowViewerCallIdentity:Hashable {
     }
 }
 
-@MainActor final class WorkflowViewerCoordinator {
+extension WorkbenchModel {
+    /// One coordinator per owning workbench. Views create it on first use;
+    /// state changes only need to notify an existing preview.
+    var viewers: WorkflowViewerCoordinator {
+        if let existing = viewerLifecycle as? WorkflowViewerCoordinator { return existing }
+        let coordinator = WorkflowViewerCoordinator()
+        viewerLifecycle = coordinator
+        return coordinator
+    }
+}
+
+@MainActor final class WorkflowViewerCoordinator: ContentViewerLifecycle {
     @MainActor private final class Window {
         let session: WorkflowViewerSession
         let panel: WorkbenchChildPanelHandle

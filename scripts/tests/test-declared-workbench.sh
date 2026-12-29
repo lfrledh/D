@@ -44,6 +44,7 @@ for task in ["text.generate","image.generate","video.generate","music.generate",
     if task in ["image.generate","video.generate"]:
         params.update(width=320, height=180)
     if task == "video.generate":
+        inputs.update(firstFrame={"required":False},lastFrame={"required":False})
         params.update(frameRate=24, frameCount=24)
         output = {"audio":False}
     if task == "audio.pitch":
