@@ -294,16 +294,14 @@ struct SharedModelVariantCard: View {
                 let issue = insertionIssue(definition.id)
                 HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     Button { choose(); add(definition.id) } label: {
-                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                            Text(title).font(sidebarFont(WorkbenchDesign.Font.body)).fontWeight(selected ? .semibold : .regular)
-                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        WorkflowMiniNodeLabel(symbol: "cube", title: title, detail: caption)
+                            .help(caption)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
-                }.padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
-                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused, tracksHover: false))
-                    .workflowLocalDrag { drag(definition.id) }
+                }
+                    .modifier(WorkflowMiniNodeAppearance(selected: selected, focused: focused))
+                    .workflowNodeCardDrag { drag(definition.id) }
             }
             if functions.count > 3 {
                 WorkbenchActionRow(t(expanded ? "fewer" : "more"), icon: expanded ? "chevron.up" : "chevron.down", opens: false) { expanded.toggle() }

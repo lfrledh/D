@@ -306,9 +306,9 @@ struct WorkflowGraphSurface: View {
                               !readOnly, let target = controller.canvasInsertionTarget(),
                               let issueToken = libraryDropIssues.token(for: scope) else { return false }
                         let raw = geometry.rawPoint(forDisplayPoint: CGPoint(
-                            x: location.x / effectiveZoom - edge.width, y: location.y / effectiveZoom - edge.height))
-                        let destination = WorkflowLibraryDropTarget.hit(CGPoint(x: location.x / effectiveZoom - edge.width,
-                            y: location.y / effectiveZoom - edge.height), graph: graph, geometry: geometry,
+                            x: location.x / renderZoom - edge.width, y: location.y / renderZoom - edge.height))
+                        let destination = WorkflowLibraryDropTarget.hit(CGPoint(x: location.x / renderZoom - edge.width,
+                            y: location.y / renderZoom - edge.height), graph: graph, geometry: geometry,
                             centers: measuredPortCenters, sizes: cardSizes)
                         let custom = provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
                         if !custom {
@@ -321,6 +321,7 @@ struct WorkflowGraphSurface: View {
                                 return true
                             }
                         }
+                        let origin = WorkflowNodeDragOrigin.current, dropZoom = renderZoom
                         let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
                         Task { @MainActor in
                             do {
@@ -334,7 +335,8 @@ struct WorkflowGraphSurface: View {
                                         }
                                     } else {
                                         if value.libraryPayload != nil, destination == .blocked { throw DIssue("Drop target does not accept this source.", code: "container.dropTarget") }
-                                        _ = acceptSurfaceDrop([value], at: raw, scope: scope)
+                                        let insertion = origin?.insertionPoint(raw, bytes: bytes, value: value, zoom: dropZoom) ?? raw
+                                        _ = acceptSurfaceDrop([value], at: insertion, scope: scope)
                                     }
                                 }
                                 else if let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL {
@@ -1425,5 +1427,19 @@ private struct WorkflowContainerControlRegion: ViewModifier {
     let nodeID: UUID?
     func body(content: Content) -> some View {
         if let nodeID { content.workflowNodeControl(nodeID) } else { content }
+    }
+}
+
+extension WorkflowNodeDragOrigin {
+    @MainActor func insertionPoint(_ point: CGPoint, bytes: Data, value: WorkflowCanvasTransfer, zoom: CGFloat) -> CGPoint {
+        guard data == bytes, zoom > 0 else { return point }
+        let width: CGFloat
+        switch value {
+        case .operation(let id, _): width = WorkflowAssetContainer.isContainer(id) ? CGFloat(WorkflowLayout.containerWidth(nil)) : WorkflowCanvasLayoutPolicy.nodeWidth
+        case .tool: width = WorkflowCanvasLayoutPolicy.nodeWidth
+        default: return point
+        }
+        return CGPoint(x: point.x - offset.x / zoom + width / 2,
+                       y: point.y - offset.y / zoom + WorkflowNodePortLayout.titleHeight / 2)
     }
 }

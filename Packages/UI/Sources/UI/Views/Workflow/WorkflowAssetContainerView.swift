@@ -427,8 +427,9 @@ struct ContainerProjectionIdentity: Equatable {
                     }.padding(.bottom, WorkbenchDesign.Space.gap)
                 }
                 if compactNode && review {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
-                        ForEach(rows) { item in square(item).workflowNodeControl(node.id) }
+                    let visual = grid
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: visual ? (rows.count == 1 ? 1 : 2) : WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
+                        ForEach(rows) { item in square(item, crop: visual && rows.count > 1).workflowNodeControl(node.id) }
                         if rows.isEmpty {
                             ForEach(0..<3, id: \.self) { _ in
                                 RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale).fill(palette.ink(WorkbenchDesign.Ink.block))
@@ -576,24 +577,34 @@ struct ContainerProjectionIdentity: Equatable {
         if submission != nil { return t("continueSaved") }
         return t(otherWaitingCall == nil ? "useContinue" : "confirm", ["count": String(chosen.count)])
     }
-    private func square(_ item: ContainerItem) -> some View {
+    private func square(_ item: ContainerItem, crop: Bool) -> some View {
         let shape = WorkbenchControlShape.rounded(WorkbenchDesign.Radius.block * scale)
         let unavailable = item.value == nil || item.failure != nil || !mutable
             || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true
-        return shape.fill(palette.ink(WorkbenchDesign.Ink.block)).aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let reference = item.value?.asset {
-                    let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
-                    WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
-                        try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
-                    }, exactVersion: reference.sha256)
-                } else if let failure = item.failure {
-                    WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:])
-                        .font(cardCaption()).foregroundStyle(.red).padding(WorkbenchDesign.Space.iconLabelGap * scale)
-                } else {
-                    Text(name(item)).font(cardCaption()).lineLimit(3).padding(WorkbenchDesign.Space.iconLabelGap * scale)
-                }
+        let content = Group {
+            if let reference = item.value?.asset {
+                let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
+                WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
+                    try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
+                }, exactVersion: reference.sha256,
+                   imageMode: crop && reference.kind == .image ? .fill : .fit)
+            } else if let failure = item.failure {
+                WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:])
+                    .font(cardCaption()).foregroundStyle(.red).padding(WorkbenchDesign.Space.iconLabelGap * scale)
+            } else {
+                Text(name(item)).font(cardCaption()).lineLimit(3).padding(WorkbenchDesign.Space.iconLabelGap * scale)
             }
+        }
+        return Group {
+            if rows.count == 1, item.value?.asset?.kind == .image {
+                content.frame(maxWidth: .infinity)
+                    .background(shape.fill(palette.ink(WorkbenchDesign.Ink.block)))
+            } else {
+                shape.fill(palette.ink(WorkbenchDesign.Ink.block))
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { content }
+            }
+        }
             .clipShape(shape)
             .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection * scale) } }
             .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor))
@@ -660,12 +671,16 @@ struct ContainerProjectionIdentity: Equatable {
                         let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
                         let preview = WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
                             try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
-                        }, exactVersion: reference.sha256)
+                        }, exactVersion: reference.sha256,
+                           imageMode: tile && !single && reference.kind == .image ? .fill : .fit)
                         // On the canvas the thumbnail moves the card. The hand
                         // remains the asset drag source in both presentations.
                         if tile {
                             if single && reference.kind == .image {
                                 preview.frame(maxWidth: .infinity, minHeight: 38 * scale)
+                            } else if reference.kind == .image {
+                                Color.clear.aspectRatio(1, contentMode: .fit)
+                                    .overlay { preview }.clipped()
                             } else {
                                 preview.frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
                             }

@@ -916,10 +916,8 @@ public struct SharedLibraryBrowser: View {
                     if canInsert { dispatch(.add, key: entry.id) }
                     else { focusedKey = entry.id; compactDetailKey = entry.id }
                 } label: {
-                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                        Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body, weight: selectedKeys.contains(entry.id) ? .semibold : .regular))
-                        Text(entry.item.detail).lineLimit(2).help(entry.item.detail).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    WorkflowMiniNodeLabel(symbol: "function", title: entry.item.title, detail: entry.item.detail)
+                        .help(entry.item.detail)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : CommonText.details.text(language))
                 Button {
                     if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
@@ -929,11 +927,11 @@ public struct SharedLibraryBrowser: View {
                     .accessibilityLabel(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
                 Button { focusedKey = entry.id; compactDetailKey = entry.id } label: { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(CommonText.details.text(language)).help(CommonText.details.text(language))
-            }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
-                .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, tracksHover: false))
+            }
+                .modifier(WorkflowMiniNodeAppearance(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
-                .workflowLocalDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                .workflowNodeCardDrag { dragProvider(for: entry.id) }
                 .accessibilityIdentifier("shared-library-entry-" + entry.id)
             assignedTagButtons(entry)
         }
