@@ -369,3 +369,4 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - N04 · 新视频任务留空，原稿不改。首次回归 `logs/n348-quick.log` 共 12 处依赖原英文示例，首尾帧与重开测试现在显式给出原输入，另断言新建为空。`logs/n348-recheck.log` 原测试通过。
 - N08 · 按本次输入开始时的谱重排，清除多余尾停，保留内部停顿与已有音高时长，插入按钮整项换行。第一次选择根包未匹配，改跑引擎实际目标 `logs/n08-engine.log` 两项通过。
 - N05 · 紧凑与展开视图共用分组条件，按模态后的列表计数，保留资产页原有筛选恢复。`logs/n5-11-recheck.log` 的 SharedLibraryBrowserTests 通过。
+- N06 · 节点、栏和属性中的同名信息去重，补短精度，模型允许两行。Magenta RealTime 2 及绮萱按语言显示。`variantNamesKeepDistinctSuffixes` 通过。动态分组键改用插值，`logs/ns2-gates.log` 未定位键为零。

@@ -1118,7 +1118,7 @@
     "workflow.operation.d.music.generate.input.notes": "Note conditions (optional; may be explicitly empty)",
     "workflow.operation.d.music.generate.input.prompt": "Creative intent",
     "workflow.operation.d.music.generate.output.output": "Music",
-    "workflow.operation.d.music.generate.title": "Controlled Music Sample",
+    "workflow.operation.d.music.generate.title": "Magenta RealTime 2",
     "workflow.operation.d.music.keys.detail": "Duration-weighted scale matching. Scores are not probabilities and do not decide for the user.",
     "workflow.operation.d.music.keys.input.input": "Notes",
     "workflow.operation.d.music.keys.output.output": "Candidate list",
@@ -8253,6 +8253,7 @@
     "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker.choice.vivian": "Vivian",
     "workflow.input.musicRequired": "Describe the music you want.",
     "workflow.input.descriptionTooLong": "That’s too long. Try a shorter description.",
-    "library.filter.found": "{count} found"
+    "library.filter.found": "{count} found",
+    "modelNode.family.DiffSinger": "Qixuan"
   }
 }

@@ -21,6 +21,12 @@ struct WorkflowBaseline02Tests {
         id: "d.test.model", title: "模型操作", detail: "", inputs: [], outputs: [], modelKind: .text
     )
 
+    @Test func variantNamesKeepDistinctSuffixes() {
+        #expect(ModelNodeUILocalization.remainder("Stable Audio 3 · Small Music", below: "Stable Audio 3 · Small Music").isEmpty)
+        #expect(ModelNodeUILocalization.remainder("LTX 2.3 dev · 8-bit / Gemma", below: "LTX 2.3 dev") == "8-bit / Gemma")
+        #expect(ModelNodeUILocalization.remainder("A2 · 4-bit", below: "A") == "A2 · 4-bit")
+    }
+
     @Test func exactModelNamesKeepSeparateNodeInstancesAndAnnotations() {
         let choices = [WorkflowModelChoice(id: "text:A", kind: .text, displayName: "模型 A")]
         let first = WorkflowNode(operationID: modelDefinition.id, title: "写一首诗",

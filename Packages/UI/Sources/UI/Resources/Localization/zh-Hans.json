@@ -1120,7 +1120,7 @@
     "workflow.operation.d.music.generate.input.notes": "音符条件（可选；可显式为空）",
     "workflow.operation.d.music.generate.input.prompt": "创作意图",
     "workflow.operation.d.music.generate.output.output": "音乐",
-    "workflow.operation.d.music.generate.title": "受控音乐小样",
+    "workflow.operation.d.music.generate.title": "Magenta RealTime 2",
     "workflow.operation.d.music.keys.detail": "时长加权音阶匹配；分数不是概率，不替用户决定。",
     "workflow.operation.d.music.keys.input.input": "音符",
     "workflow.operation.d.music.keys.output.output": "候选列表",
@@ -8253,6 +8253,7 @@
     "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker.choice.vivian": "Vivian",
     "workflow.input.musicRequired": "先写一句你想要的音乐。",
     "workflow.input.descriptionTooLong": "描述太长了，请删短一些。",
-    "library.filter.found": "找到 {count} 个"
+    "library.filter.found": "找到 {count} 个",
+    "modelNode.family.DiffSinger": "绮萱"
   }
 }

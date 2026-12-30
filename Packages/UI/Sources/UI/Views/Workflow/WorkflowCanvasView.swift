@@ -869,7 +869,7 @@ struct WorkflowNodeInspector: View {
                     } else { inspectorMenuButton(menu.rows()) }
                 }
             }
-            if let detail = resolved.detail {
+            if let detail = resolved.detail, controller.registry.operation(node.operationID)?.definition.modelKind == nil {
                 Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -981,7 +981,8 @@ struct WorkflowNodeInspector: View {
                     change: target.flatMap { modelPicker(for: $0) },
                     canChange: !readOnly && controller.canEditCanvas,
                     changeUnavailableReason: canvasHelpReason(controller, readOnly: readOnly, language: languageStore),
-                    usingDefault: model.automatic)
+                    usingDefault: model.automatic,
+                    heading: WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
                 if let target, let selection = model.selection, selection.isAutomatic {
                     WorkbenchActionRow(workflowText(languageStore, "modelManagement.selectResource"), icon: "pin", opens: false) {
                         guard !readOnly else { return }
@@ -1061,7 +1062,8 @@ struct WorkflowNodeInspector: View {
                     }.disabled(readOnly || !controller.canEditCanvas)
                 }
                 let visible = definition.fields.filter {
-                    WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
+                    !(definition.modelKind != nil && $0.id == "modelID")
+                    && WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
                 }
                 ForEach(visible.filter { !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
                     fieldEditor(field, node: node, definition: definition, model: model)

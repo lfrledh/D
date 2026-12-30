@@ -277,7 +277,6 @@ struct SharedModelVariantCard: View {
         let precision = SharedModelLibraryCard.descriptor(entry).map {
             ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
         }
-        let caption = ModelNodeUILocalization.caption(entry.item.title, precision: precision)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             if functions.isEmpty {
                 Button(action: info) {
@@ -296,7 +295,12 @@ struct SharedModelVariantCard: View {
                     Button { choose(); add(definition.id) } label: {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                             Text(title).font(sidebarFont(WorkbenchDesign.Font.body)).fontWeight(selected ? .semibold : .regular)
-                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
+                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            let detail = ModelNodeUILocalization.variant(entry.item.title, precision: precision, below: title)
+                            if !detail.isEmpty {
+                                Text(detail).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
