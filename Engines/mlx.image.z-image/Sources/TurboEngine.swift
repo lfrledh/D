@@ -1,4 +1,3 @@
-#if DEBUG || D_EXTENSION_QA
 import DCore
 import DInference
 import DMLXBackend
@@ -187,4 +186,3 @@ struct TurboPublications {
         if let first { throw first }
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if DEBUG || D_EXTENSION_QA
 import DInference
 import Flux2
 import Foundation
@@ -209,4 +208,3 @@ struct TurboFlow {
         return out[0..<(h * w)].reshaped(h, w, 2, 2, 16).transposed(4, 0, 2, 1, 3).reshaped(x.shape)
     }
 }
-#endif

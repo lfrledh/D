@@ -202,11 +202,11 @@
     "decoder": 167639366
   },
   "preparation": [],
-  "offered": false,
+  "offered": true,
+  "commandLine": false,
   "manualLowMemoryMethod": "layered",
-  "extensionTrial": true,
   "verification": [
-    "D-MODELS-01. Isolated QA only. See the trial record for full-weight evidence and remaining checks."
+    "D-MODELS-01 S42–44. Three 512x512 layered generations, including Quick and workflow on signed QA. See the test record for the exact inputs and remaining checks."
   ],
   "acquisitionDisclosure": {
     "version": 2,

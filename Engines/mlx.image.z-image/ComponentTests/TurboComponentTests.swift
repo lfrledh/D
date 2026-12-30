@@ -25,26 +25,26 @@ struct TurboComponentTests {
         try bundle.loadAndReturnError()
     }
 
-    @Test func signedButNotOffered() throws {
+    @Test func offeredExactlyOnceInBothApplicationCatalogs() throws {
         let catalog = try SignedEngineIndex.catalog.get()
         let models = catalog.models.filter { $0.engine.id == TurboEngine.engineID }
         let spec = try #require(models.first)
         #expect(models.count == 1)
+        #expect(spec.offered && spec.extensionTrial == nil && !spec.allowsCommand)
         #if DEBUG
-        #expect(!spec.offered)
-        #expect(catalog.forExtensionTrial.models.contains { $0.id == spec.id && $0.offered })
-        #else
-        #expect(spec.offered)
+        let trials = catalog.forExtensionTrial
+        #expect(trials.models.filter { $0.id == spec.id && $0.offered }.count == 1)
         #endif
-        #expect(spec.extensionTrial == true)
         #expect(spec.preparation.isEmpty && spec.manualLowMemoryMethod == .layered)
-        #expect(!catalog.projection(includingDevelopment: false).models.contains { $0.id == spec.id })
+        let release = catalog.projection(includingDevelopment: false)
+        #expect(release.models.filter { $0.id == spec.id && $0.offered }.count == 1)
+        #expect(release.engines.filter { $0.id == spec.engine.id }.count == 1)
         #expect(spec.files.count == 19 && spec.files.reduce(UInt64(0)) { $0 + $1.size } == 32_848_305_533)
         let host = try TurboEngine.install(.init(models: models, artifacts: FileManager.default.temporaryDirectory,
             budget: 12 << 30, resources: nil, localConfiguration: nil, observer: { _ in }))
         let adapter = try #require(host.first)
         #expect(adapter.models == models)
-        #expect(adapter.backend.descriptor.capabilities.isEmpty)
+        #expect(adapter.backend.descriptor.capabilities == [.imageGeneration])
         #expect(throws: InferenceFailure.self) {
             try spec.invocation(for: .image, inputs: ["prompt": [.text("sun")]],
                                 parameters: ["guidance": .number(1)], outputDirectory: FileManager.default.temporaryDirectory)
@@ -82,12 +82,8 @@ struct TurboComponentTests {
         let source = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_WEIGHTS"]), isDirectory: true)
         let destination = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_OUTPUT"]), isDirectory: true)
         let catalog = try SignedEngineIndex.catalog.get()
-        #if DEBUG
-        let trials = catalog.forExtensionTrial
-        #else
-        let trials = catalog
-        #endif
-        let spec = try #require(trials.models.first { $0.engine.id == TurboEngine.engineID && $0.offered })
+        let release = catalog.projection(includingDevelopment: false)
+        let spec = try #require(release.models.first { $0.engine.id == TurboEngine.engineID && $0.offered })
         let engine = TurboEngine(root: destination)
         let model = ModelReference(directory: source, revision: spec.executionRevision, installationID: UUID())
         let requestID = UUID()

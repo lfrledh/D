@@ -79,7 +79,6 @@
     },
     {
       "converters": {},
-      "developmentOnly": true,
       "id": "mlx.image.z-image",
       "mode": "native",
       "tasks": [
@@ -7062,6 +7061,7 @@
         ],
         "version": 2
       },
+      "commandLine": false,
       "display": {
         "deviceKey": "modelManagement.catalog.z-image-turbo.device",
         "distilled": true,
@@ -7080,7 +7080,6 @@
         "id": "mlx.image.z-image",
         "minVersion": 1
       },
-      "extensionTrial": true,
       "files": [
         {
           "digestAlgorithm": "gitBlobSHA1",
@@ -7200,7 +7199,7 @@
         "encoderResident": 777917440,
         "workspaceBytes": 8589934592
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "Tongyi-MAI/Z-Image-Turbo",
       "residency": [
@@ -7269,7 +7268,7 @@
         }
       ],
       "verification": [
-        "D-MODELS-01. Isolated QA only. See the trial record for full-weight evidence and remaining checks."
+        "D-MODELS-01 S42–44. Three 512x512 layered generations, including Quick and workflow on signed QA. See the test record for the exact inputs and remaining checks."
       ]
     },
     {

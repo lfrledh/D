@@ -7,19 +7,18 @@ import DAdapterMusicEngine
 import DAdapterDiffusionAudioEngine
 import DAdapterDevImageEngine
 import DAdapterKleinEngine
+import DAdapterTurbo
 import DAdapterTextEngine
 import DAdapterPackVideoEngine
 import DAdapterWanEngine
 import DAdapterVisionTextEngine
 #if DEBUG
 import DAdapterAccompanimentEngine
-import DAdapterTurbo
 import DAdapterNarrationEngine
 import DAdapterGemma
 import DAdapterSpeechEngine
 #elseif D_EXTENSION_QA
 import DAdapterAccompanimentEngine
-import DAdapterTurbo
 import DAdapterNarrationEngine
 import DAdapterGemma
 #endif
@@ -34,6 +33,7 @@ extension CompiledEngines {
         DiffusionAudioEngine.self,
         DevImageEngine.self,
         KleinEngine.self,
+        TurboEngine.self,
         TextEngine.self,
         PackVideoEngine.self,
         WanEngine.self,
@@ -42,7 +42,6 @@ extension CompiledEngines {
         #if DEBUG
         factories += [
         AccompanimentEngine.self,
-        TurboEngine.self,
         NarrationEngine.self,
         GemmaEngine.self,
         SpeechEngine.self,
@@ -50,7 +49,6 @@ extension CompiledEngines {
         #elseif D_EXTENSION_QA
         factories += [
         AccompanimentEngine.self,
-        TurboEngine.self,
         NarrationEngine.self,
         GemmaEngine.self,
         ]

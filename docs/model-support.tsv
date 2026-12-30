@@ -394,14 +394,14 @@ wan21-t2v-1.3b-bf16	BF16	video.generate	option.scheduleShift	Models/wan21-t2v-1.
 wan21-t2v-1.3b-bf16	BF16	video.generate	option.seed	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	profile.wan21-t2v-1.3b-bf16-v1	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	d-infer --declaration	d.video.generate	1	1	-
 wan21-t2v-1.3b-bf16	BF16	video.generate	prepare.mlx.video.wan21.original-names-tensor-shards.v1.all	Models/wan21-t2v-1.3b-bf16/model.json	Engines/mlx.video.wan21/Sources/WanEngineDeployment.swift	—	d.video.generate	1	1	-
-z-image-turbo	BF16 / F32	image.generate	execute	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	input.prompt	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	memory.full	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	option.width	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	option.height	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	option.steps	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	option.guidance	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	option.seed	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo	BF16 / F32	image.generate	execute	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	input.prompt	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	memory.full	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	option.width	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	option.height	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	option.steps	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	option.guidance	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
+z-image-turbo	BF16 / F32	image.generate	option.seed	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
 gemma4-12b-it-q4	4-bit	text.generate	execute	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
 gemma4-12b-it-q4	4-bit	text.generate	input.images	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
 gemma4-12b-it-q4	4-bit	text.generate	input.messages	Models/gemma4-12b-it-q4/model.json	Engines/mlx.vlm.gemma4/Sources/GemmaDeployment.swift	—	—	0	0	-
@@ -423,7 +423,7 @@ magenta-realtime-3	MLX export	music.generate	role.bass	Models/magenta-realtime-3
 magenta-realtime-3	MLX export	music.generate	role.drums	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
 magenta-realtime-3	MLX export	music.generate	role.other	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
 magenta-realtime-3	MLX export	music.generate	option.seed	Models/magenta-realtime-3/model.json	Engines/mlx.audio.mrt3/Sources/AccompanimentEngineDeployment.swift	—	—	0	0	-
-z-image-turbo	BF16 / F32	image.generate	memory.low	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo	BF16 / F32	image.generate	memory.low	Models/z-image-turbo/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	d.engine.image.generate.z-image-turbo	1	0	-
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	execute	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	input.text	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	memory.full	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
