@@ -1,4 +1,4 @@
-import DWorkbench
+@testable import DWorkbench
 import Foundation
 import Observation
 import Synchronization
@@ -80,6 +80,9 @@ import Testing
             #expect(item.parameterScale?.noteKey?.isEmpty == false && item.weightSummary != nil)
         }
         #expect(ModelNodeCatalog.entries.first { $0.id == "video.model.ltx-2.3-dev-bf16-full-v1" }?.parameterScale?.scope == .officialPublished)
+        let archived = try #require(ModelNodeCatalog.entries.first { $0.id == "sm-music" })
+        #expect(archived.parameterScale == nil && archived.declaredParameterCount == nil)
+        #expect(archived.unrecordedScaleReasonKey == "model.spec.unknown.stableAudioConflict")
         #expect(ModelNodeCatalog.entries.first { $0.id == "sm-sfx" }?.parameterScale == nil)
         #expect(ModelNodeCatalog.entries.first { $0.id == "sm-sfx" }?.unrecordedScaleReasonKey == "model.spec.unknown.stableAudioConflict")
     }
@@ -193,6 +196,49 @@ extension WorkflowClosurePresentationTests {
 
 
 extension WorkflowClosurePresentationTests {
+    @Test func declaredCardsPreferExactSpecificationsAndUseRecordedFieldsOnly() throws {
+        let descriptors = ModelNodeCatalog.entries.filter { ModelNodeCatalog.supplementalIDs.contains($0.id) }
+        let other = try #require(ModelNodeCatalog.entries.first {
+            !ModelNodeCatalog.supplementalIDs.contains($0.id) && $0.modality == .text && $0.parameterScale != nil && $0.weightSummary != nil
+        })
+        #expect(!descriptors.isEmpty)
+        let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
+        for descriptor in descriptors {
+            let owner = try #require(DeclaredModel.supplied.first { $0.id == descriptor.id })
+            let details = owner.display.specifications?.first { $0.descriptorID == descriptor.id }
+            if let details {
+                #expect(descriptor.parameterScale == details.scale)
+                #expect(descriptor.weightSummary == (details.weightKey ?? details.weight))
+            } else {
+                #expect(descriptor.weightSummary == owner.display.precision)
+                #expect(descriptor.declaredParameterCount == owner.display.parameterCount)
+            }
+            for locale in ["zh-Hans", "en"] {
+                try language.select(locale)
+                let fields = ModelSpecificationPresentation(descriptor: descriptor, language: language)
+                if details == nil, let count = owner.display.parameterCount {
+                    #expect(fields.parameterValue == count.formatted())
+                }
+                if let scale = details?.scale { #expect(fields.parameterValue.hasPrefix(scale.publishedBillions + "B")) }
+                if details?.unknownKey != nil {
+                    #expect(fields.parameterValue == workflowText(language, "model.spec.unrecorded"))
+                }
+            }
+            let substitutions = [(owner.repository + "-other", owner.revision),
+                                 (owner.repository, owner.revision + "-other"),
+                                 (other.modelIdentity, other.revision)]
+            for (repository, revision) in substitutions where repository != owner.repository || revision != owner.revision {
+                let foreign = ModelNodeDescriptor(id: descriptor.id, modality: descriptor.modality, title: descriptor.title,
+                    summary: descriptor.summary, modelIdentity: repository, revision: revision, engine: descriptor.engine,
+                    device: descriptor.device, precision: "FP32", availability: descriptor.availability,
+                    deploymentNote: descriptor.deploymentNote, operations: descriptor.operations,
+                    notes: descriptor.notes, evidencePaths: descriptor.evidencePaths)
+                #expect(foreign.parameterScale == nil)
+                #expect(foreign.declaredParameterCount == nil && foreign.weightSummary == nil)
+            }
+        }
+    }
+
     @Test func modelFieldsAlwaysShowBothFactsWithoutGuessingVersionsOrComponentCounts() throws {
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let known = try #require(ModelNodeCatalog.entries.first { $0.modelIdentity == "Qwen/Qwen3.5-9B" })
