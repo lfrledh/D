@@ -34,3 +34,8 @@
 - 旧档无编辑重开。原试用包的 3 个快照仅版本、集合顺序不同。构造合法旧序列并连续重开，修前两次错误生成版本和改写清单（`logs/arch45-before.log`，其余 202 项通过）。按稳定顺序编码，旧字节不同时用同一个编码器复核。外部修改和版本检查照旧。修后 37 项通过，包括无改动重开、等价 Unicode 实际编辑、已加载文件被改动（`logs/cold-fixed.log`）。静态复核树 `8d9ecd90`。
 - 块 1、2（部分）。7 个旧音频的反序列化入口归入 LegacyMigration，Wan 的两种预算算法归引擎。声明请求的加载选择与记录共读同一字段。旧类型仍会在部分新任务生成执行副本，保留在公共扫描，未把 12 处选择分支算作已去掉。直接引用 425 → 414，并集 432 → 421。前后同组请求、计划及记录 72 项通过（`logs/arch-before12.log`、`logs/arch12-visible-check.log`）。复核 `4bf8a4aa` 后将仍活跃的兼容分支留在原文件，未采用早期试统计 402。
 - 块 3 计算部分。两个图像引擎分别声明共享数学模块，视频调节代码归外部视频引擎。独立复核 `519d0128` 后将共享模块和安装检查目录纳入架构计数，循环 0、超长 0、测试独用 28。初次 SwiftPM 缺视频临时目录、找不到本机已编译的 Metal 资源，失败保留。指定临时根、将同构建的 metallib 临时链接到测试宿主旁后移除。迁移前后同组 36 项均通过（小张量数值、帧身份及终止、预算，非真实大模型）。引用 414 → 391，并集 421 → 398。见 `logs/arch3-{before,fixtures-before,build,fixtures-after,scan,neutral}.log`。
+
+### 商店预检的打包准备
+
+- 依据固定整套清单筛出歌声运行时的测试代码。保留 SciPy 统计函数，`scipy/stats/__init__.py` 直接依赖两项。只有歌声引擎下精确路径、精确摘要才不按测试文件名拦截，仍检查内容标志。三份 Python 语法和时区数据已有相同摘要，补齐歌声路径。没有把新权重加入豁免。旧测试读取迁移前的路径、另一项把歌声误当 ACE，修正测试定位与预期映射，并补文件改变时拒绝精简、路径和标志反例。检查 26 项通过，见 `logs/store-{checks-before,combined,checks-final}.log`、`tests/engine-drops-before.json`。与打包后实查分开。
+- 新版 [商店文字](../release/商店文字.md) 已同步，Qwen2.5 0.5B 的十份下载文件合计 289,599,545 字节。Apple 的[所需理由 API 说明](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)列出 iOS、iPadOS、tvOS、visionOS 和 watchOS，未列 macOS。保留已有系统偏好用途声明。未提交商店，不替用户填写正式加密申报、联系方式或图标。

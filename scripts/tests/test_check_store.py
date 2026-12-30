@@ -153,8 +153,8 @@ class StoreTests(unittest.TestCase):
         self.put(store.CATALOG, SOURCE.read_bytes())
         self.put(str(Path(store.CATALOG).with_suffix(".sha256")), SOURCE.with_suffix(".sha256").read_bytes())
         for model, reader in store.READERS.items():
-            backend = "Video" if model == store.WAN else "Audio"
-            self.put(store.ENGINES + reader, (ROOT / "Backends" / backend / "Python" / Path(reader).name).read_bytes())
+            backend = {store.WAN: "mlx.video.wan21", store.ACE: "mlx.audio.ace15xl", store.MRT: "mlx.audio.mrt2"}[model]
+            self.put(store.ENGINES + reader, (ROOT / "Engines" / backend / "Python" / Path(reader).name).read_bytes())
         self.put(store.ENGINES + "ACEMusicEngine.dengine/vendor/acestep/core/generation/handler/loader.py",
                  b"torch.load(checkpoint / 'silence_latent.pt', weights_only=True)")
         self.assertEqual(self.invoke(), 1)
@@ -281,6 +281,24 @@ class StoreTests(unittest.TestCase):
             store.check_executable_resources(row, self.app, store.inventory(self.app)[0]["entries"], {}, core)
             self.assertEqual(not row.errors, expected)
             self.put(path + "resource.py", b"xyz")
+
+    def test_statistical_methods_require_exact_path_digest_and_no_test_marker(self):
+        from unittest.mock import patch
+        for rel in store.STATISTICAL_METHODS:
+            self.put(rel, b"bad bytes")
+            self.assertIn(rel, store.inventory(self.app)[2])
+            sample = b"def legitimate_function(): pass"
+            other = rel.replace("/scipy/stats/", "/wrong/")
+            self.put(other, sample)
+            self.put(rel, sample)
+            with patch.dict(store.STATISTICAL_METHODS, {rel: hashlib.sha256(sample).hexdigest()}):
+                hits = store.inventory(self.app)[2]
+                self.assertIn(other, hits)
+                self.assertNotIn(rel, hits)
+            sample = b"D_STOREKIT_LOCAL_TEST"
+            self.put(rel, sample)
+            with patch.dict(store.STATISTICAL_METHODS, {rel: hashlib.sha256(sample).hexdigest()}):
+                self.assertIn(rel, store.inventory(self.app)[2])
 
     def test_real_payload_gates_and_marker_across_blocks(self):
         self.put("script.data", b" " * (1024 * 1024 - 4) + b"d.localtest.tip.tier1")
