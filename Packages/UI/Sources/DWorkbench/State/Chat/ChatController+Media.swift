@@ -60,7 +60,7 @@ extension ChatController {
                   current.contains(media),
                   let entry = models.first(where: { $0.workflowIdentity == media.identity &&
                       $0.workflowProfileID == media.operationID }) else { return nil }
-            return .init(offer: media, title: entry.title)
+            return .init(offer: media, title: entry.displayTitle)
         }
         guard options.contains(where: { $0.offer == offer.offer }) else { return nil }
         return .init(sessionID: sessionID, job: offer, options: options)

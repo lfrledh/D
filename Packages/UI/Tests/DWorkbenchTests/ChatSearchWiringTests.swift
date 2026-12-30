@@ -188,6 +188,8 @@ struct ChatSearchWiringTests {
         #expect(a.mediaOffers == [offer] && a.status == .partial && a.languageEnd?.cause == .completed)
         let job = try #require(try await chat.mediaProposal(a.id, sessionID: id))
         #expect(job.prompt == "snow cat" && job.references.isEmpty)
+        let review = try #require(try await chat.mediaReview(a.id, sessionID: id))
+        #expect(review.options.first?.title == spec.display.name)
         await #expect(throws: DIssue.self) { try await chat.executeTool(.generate(job), sessionID: id) }
         var release: CheckedContinuation<Void, Never>?
         chat.mediaOfferProvider = { _ in
