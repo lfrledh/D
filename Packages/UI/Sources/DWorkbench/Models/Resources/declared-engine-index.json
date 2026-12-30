@@ -1506,6 +1506,44 @@
       ]
     },
     {
+      "acquisitionDisclosure": {
+        "access": "publicRepository",
+        "checkedAt": "2026-12-30",
+        "components": [
+          {
+            "id": "repository",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedConversionCard",
+                "revision": "73bcf09092aa277861d5a191b989b666f7f32e8f",
+                "url": "https://huggingface.co/mlx-community/gemma-4-12B-it-4bit/tree/73bcf09092aa277861d5a191b989b666f7f32e8f"
+              }
+            ]
+          },
+          {
+            "id": "upstream",
+            "scopes": [
+              "weights"
+            ],
+            "sources": [
+              {
+                "evidence": "fixedOriginalModelCard",
+                "revision": "43c9d014b231474fa7212dbb48a762566c2b255d",
+                "url": "https://huggingface.co/google/gemma-4-12B-it/tree/43c9d014b231474fa7212dbb48a762566c2b255d"
+              },
+              {
+                "evidence": "fixedLicenseText",
+                "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+                "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+              }
+            ]
+          }
+        ],
+        "version": 2
+      },
       "commandLine": true,
       "display": {
         "deviceKey": "modelManagement.catalog.gemma4-12b-it-q4.device",
@@ -2611,7 +2649,13 @@
         "family": "Magenta",
         "name": "Magenta RealTime 3",
         "precision": "MLX export",
-        "purposeKey": "modelManagement.catalog.magenta-realtime-3.purpose"
+        "purposeKey": "modelManagement.catalog.magenta-realtime-3.purpose",
+        "specifications": [
+          {
+            "descriptorID": "magenta-realtime-3",
+            "weightKey": "model.spec.weight.graphUnknown"
+          }
+        ]
       },
       "engine": {
         "config": {

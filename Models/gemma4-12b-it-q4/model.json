@@ -173,6 +173,44 @@
   "preparation": [],
   "offered": false,
   "extensionTrial": true,
+  "acquisitionDisclosure": {
+    "version": 2,
+    "checkedAt": "2026-12-30",
+    "access": "publicRepository",
+    "components": [
+      {
+        "id": "repository",
+        "scopes": [
+          "weights"
+        ],
+        "sources": [
+          {
+            "url": "https://huggingface.co/mlx-community/gemma-4-12B-it-4bit/tree/73bcf09092aa277861d5a191b989b666f7f32e8f",
+            "revision": "73bcf09092aa277861d5a191b989b666f7f32e8f",
+            "evidence": "fixedConversionCard"
+          }
+        ]
+      },
+      {
+        "id": "upstream",
+        "scopes": [
+          "weights"
+        ],
+        "sources": [
+          {
+            "url": "https://huggingface.co/google/gemma-4-12B-it/tree/43c9d014b231474fa7212dbb48a762566c2b255d",
+            "revision": "43c9d014b231474fa7212dbb48a762566c2b255d",
+            "evidence": "fixedOriginalModelCard"
+          },
+          {
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  },
   "verification": [
     "D-MODELS-01. Pinned distribution. Full precision of the supplied 4-bit installation. Acceptance pending."
   ],

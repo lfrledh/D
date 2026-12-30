@@ -6,6 +6,12 @@
     "family": "Magenta",
     "name": "Magenta RealTime 3",
     "precision": "MLX export",
+    "specifications": [
+      {
+        "descriptorID": "magenta-realtime-3",
+        "weightKey": "model.spec.weight.graphUnknown"
+      }
+    ],
     "purposeKey": "modelManagement.catalog.magenta-realtime-3.purpose",
     "engineLabel": "MLX · Magenta RealTime 3",
     "deviceKey": "modelManagement.catalog.magenta-realtime-3.device"
