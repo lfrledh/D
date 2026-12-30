@@ -371,3 +371,4 @@ S22 第二版 logs/s22-after2.log 两个转入用例通过，保留旧目标失�
 - N05 · 紧凑与展开视图共用分组条件，按模态后的列表计数，保留资产页原有筛选恢复。`logs/n5-11-recheck.log` 的 SharedLibraryBrowserTests 通过。
 - N06 · 节点、栏和属性中的同名信息去重，补短精度，模型允许两行。Magenta RealTime 2 及绮萱按语言显示。`variantNamesKeepDistinctSuffixes` 通过。动态分组键改用插值，`logs/ns2-gates.log` 未定位键为零。
 - N07 · 配套文件入口折叠置底，结果行上下各 10。区分选择目录与主动更改复制选项、添加配套文件，保留在途操作保护。普通包关闭行为待验。
+- N11 · 容器有无快照都按实际收到数选英文单复数，1.1 在同线合入后再核。语言与引用检查见 `logs/ns2-gates.log`。

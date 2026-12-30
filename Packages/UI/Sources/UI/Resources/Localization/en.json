@@ -8255,6 +8255,7 @@
     "workflow.input.descriptionTooLong": "That’s too long. Try a shorter description.",
     "library.filter.found": "{count} found",
     "modelNode.family.DiffSinger": "Qixuan",
-    "modelManagement.local.components": "Models Requiring Additional Files"
+    "modelManagement.local.components": "Models Requiring Additional Files",
+    "container.arrivedOne": "{count} item received"
   }
 }

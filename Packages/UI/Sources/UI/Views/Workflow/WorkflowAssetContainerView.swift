@@ -747,9 +747,10 @@ struct ContainerProjectionIdentity: Equatable {
         return t("batch", ["index": String(index)]) + (date.map { " · " + WorkflowHumanPresentation.date($0, language: language) } ?? "")
     }
     private var arrivalSummary: String {
-        guard let snapshot else { return t("arrived", ["count": String(rows.count)]) }
+        let arrived = t(rows.count == 1 ? "arrivedOne" : "arrived", ["count": String(rows.count)])
+        guard let snapshot else { return arrived }
         let failures = snapshot.stage?.attempts.filter { [.failed, .cancelled].contains($0.state) }.count ?? snapshot.runs.filter { [.failed, .cancelled].contains($0.status) }.count
-        return t("arrived", ["count": String(rows.count)]) + (failures == 0 ? "" : " · " + t("failed") + " \(failures)")
+        return arrived + (failures == 0 ? "" : " · " + t("failed") + " \(failures)")
     }
     private func transferSources(_ items: [ContainerItem]) -> [WorkflowLibrarySource] {
         var seen = Set<String>()
