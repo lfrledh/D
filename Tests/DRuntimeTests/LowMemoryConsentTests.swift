@@ -43,6 +43,48 @@ private actor PlanningBackend: InferenceExecutionPlanning {
 
 @Suite("Explicit low-memory permission", .timeLimit(.minutes(1)))
 struct LowMemoryConsentTests {
+    @Test func streamingOnlyChangesTheLoadingFieldOnVideoSnapshots() throws {
+        let model = ModelReference(directory: URL(fileURLWithPath: "/exact-video"), revision: "r1", installationID: UUID())
+        func frame(_ n: String) -> VideoFrameReference {
+            .init(url: URL(fileURLWithPath: "/frames/\(n).png"), width: 832, height: 480,
+                  byteCount: 12345, contentSHA256: String(repeating: n, count: 64))
+        }
+        let unknown = ExecutionProfileReference(identifier: "probe.video.unrecognized", revision: 4)
+        func input(_ options: VideoAdapterOptions?, _ profile: ExecutionProfileReference) -> InferenceInput {
+            .video(.init(prompt: "same", negativePrompt: "negative", width: 832, height: 480, frameCount: 17,
+                frameRate: .init(numerator: 24000, denominator: 1001), steps: 50, guidanceScale: 4,
+                scheduleShift: 5, seed: .max, executionProfile: profile, adapterOptions: options,
+                firstFrame: frame("1"), lastFrame: frame("2")))
+        }
+        let stg = Float(bitPattern: 0x3f80_0001)
+        let pairs: [(VideoAdapterOptions, VideoAdapterOptions)] = [
+            (.wan(streamWeights: false), .wan(streamWeights: true)),
+            (.h3(streamWeights: false), .h3(streamWeights: true)),
+            (.ltx(streamWeights: false, spatiotemporalGuidance: stg),
+             .ltx(streamWeights: true, spatiotemporalGuidance: stg))
+        ]
+        for (base, expected) in pairs {
+            let resident = try InferenceRequest.freeze(model: model, input: input(base, unknown),
+                memoryBudgetBytes: 123456, priority: .background, loadingSelection: .automatic)
+            let streaming = try resident.lowMemoryRequest(method: .streaming)
+            let matched = try InferenceRequest.freeze(id: resident.id, model: model, input: input(expected, unknown),
+                memoryBudgetBytes: 123456, priority: .background)
+            #expect(streaming == matched)
+            #expect(try streaming.lowMemoryRequest(method: .streaming) == streaming)
+            #expect(streaming.explicitLowMemoryMethod == .streaming)
+            #expect(resident.explicitLowMemoryMethod == nil)
+            #expect(throws: InferenceFailure.self) {
+                try InferenceRequest.freeze(model: model, input: streaming.input, loadingSelection: .automatic)
+            }
+            #expect(try JSONDecoder().decode(InferenceRequest.self, from: JSONEncoder().encode(streaming)) == streaming)
+        }
+        // An unknown historical profile with no adapter remains readable but
+        // cannot acquire the default legacy streaming strategy.
+        let old = try InferenceRequest.freeze(model: model, input: input(nil, unknown))
+        #expect(old.explicitLowMemoryMethod == nil)
+        #expect(throws: InferenceFailure.self) { try old.lowMemoryRequest(method: .streaming) }
+    }
+
     @Test func wanAndSA3PlansPreserveEverySemanticFieldAndRoundTrip() throws {
         let model = ModelReference(directory: URL(fileURLWithPath: "/exact-original"), revision: "fixed")
         let audio = AudioRequest(operation: .generate, prompt: "unchanged", durationSeconds: 8,

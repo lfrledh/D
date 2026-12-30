@@ -46,7 +46,7 @@
   "Sources/DInference/ExternalVideoExecutionProfile.swift": 14,
   "Sources/DInference/ExternalVideoModelManifest.swift": 7,
   "Sources/DInference/ImageExecutionCapability.swift": 30,
-  "Sources/DInference/InferenceExecutionPlan.swift": 12,
+  "Sources/DInference/InferenceExecutionPlan.swift": 10,
   "Sources/DInference/PitchAnalysis.swift": 1,
   "Sources/DInference/TextExecutionCapability.swift": 12,
   "Sources/DInference/TextVisualReference.swift": 1,
