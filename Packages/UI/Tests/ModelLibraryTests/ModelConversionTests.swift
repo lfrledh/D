@@ -49,6 +49,13 @@ struct ModelConversionTests {
         for declaration in models {
             let entry = try #require(ModelCatalog.entries().first { $0.id == declaration.id })
             #expect(entry.installationDeclaration == declaration)
+            #expect(entry.requiresFormatConversion == declaration.preparation.contains { $0.residency == nil })
+            #expect(entry.preparesAdditionalFiles == declaration.preparation.contains { $0.residency != nil })
+            if declaration.preparation.contains(where: { $0.converter == "decoder-layers-f32" }) {
+                #expect(entry.retainedFilesDescriptionKey == "modelManagement.local.aceDerived")
+            } else if !entry.preparesAdditionalFiles {
+                #expect(entry.retainedFilesDescriptionKey == nil)
+            }
             let first = try #require(entry.files.first)
             let changed = ModelFile(path: first.path, size: first.size, sha256: String(repeating: "f", count: first.sha256.count),
                 digestAlgorithm: first.digestAlgorithm, sourceRepository: first.sourceRepository, sourceRevision: first.sourceRevision)
@@ -56,10 +63,33 @@ struct ModelConversionTests {
                 let other = ModelCatalogEntry(id: entry.id, title: entry.title, repository: repository,
                     revision: entry.revision, files: files, preparation: entry.preparation, localPreparedOnly: entry.localPreparedOnly)
                 #expect(other.installationDeclaration == nil)
+                #expect(!other.requiresFormatConversion)
+                #expect(!other.preparesAdditionalFiles)
+                #expect(other.retainedFilesDescriptionKey == nil)
                 #expect(ModelVideoPreparation.profile(for: other) == nil)
                 #expect(other.additionalPreparationBytes == nil)
             }
         }
+    }
+
+    @Test func historicalLayerNoticeNeedsTheEntireLegacyInventory() throws {
+        let current = try #require(ModelCatalog.entries().first { $0.id == LegacyDecoderInventory.catalogID })
+        let legacy = LegacyDecoderInventory.legacyInstallation(current)
+        #expect(legacy.installationDeclaration == nil)
+        #expect(legacy.preparesAdditionalFiles)
+        #expect(legacy.retainedFilesDescriptionKey == "modelManagement.local.aceDerived")
+        var files = legacy.files
+        let i = try #require(files.firstIndex { $0.path.hasSuffix(".py") })
+        let file = files[i]
+        files[i] = ModelFile(path: file.path, size: file.size, sha256: String(repeating: "f", count: 64),
+            digestAlgorithm: file.digestAlgorithm, sourceRepository: file.sourceRepository,
+            sourceRevision: file.sourceRevision, remotePath: file.remotePath, source: file.source)
+        let altered = ModelCatalogEntry(id: legacy.id, title: legacy.title, repository: legacy.repository,
+            revision: legacy.revision, files: files, workflowProfileID: legacy.workflowProfileID,
+            workflowIdentity: legacy.workflowIdentity, preparation: legacy.preparation, modelSpec: legacy.modelSpec,
+            memoryGuidance: legacy.memoryGuidance, provenance: legacy.provenance, acquisitionDisclosure: legacy.acquisitionDisclosure)
+        #expect(!altered.preparesAdditionalFiles)
+        #expect(altered.retainedFilesDescriptionKey == nil)
     }
 
     @Test func fixedSpaceAppliesOnlyToExactSourceInventories() throws {

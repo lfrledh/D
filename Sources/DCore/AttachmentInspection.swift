@@ -64,6 +64,8 @@ public protocol ExecutionPackInspection: ConversionInspection {
 /// The converter implementation owns the format. Its inventory, never a
 /// journal, limits which leaves the application can publish or reclaim.
 public protocol AttachmentInspection: ConversionInspection {
+    /// Optional localized detail describing the actual files retained by this recipe.
+    static var retainedFilesDescriptionKey: String? { get }
     static var directory: String { get }
     static var recipe: String { get }
     static var completionLeaf: String { get }
@@ -71,4 +73,8 @@ public protocol AttachmentInspection: ConversionInspection {
     static func estimate(in source: any InstallationReader) throws -> UInt64
     static func inspect(_ prepared: any InstallationReader, source: any InstallationReader,
                         files: [AttachmentFile], previous: [AttachmentFile]) throws -> [AttachmentFile]
+}
+
+public extension AttachmentInspection {
+    static var retainedFilesDescriptionKey: String? { nil }
 }

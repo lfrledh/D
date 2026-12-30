@@ -5185,7 +5185,7 @@
     "modelManagement.local.chooseLibraryRoot": "请选择原模型库文件夹，不要选择库内的安装子目录。",
     "modelManagement.local.originalUnsupported": "此格式不能直接使用原文件，请选择“复制到模型库”。",
     "modelManagement.local.conversionHelp": "此模型需要转换成应用支持的格式。创建副本时会完成转换，原文件保持不变。",
-    "modelManagement.local.size": "预计模型文件占用：{size}",
+    "modelManagement.local.size": "所选文件预计大小：{size}",
     "modelManagement.local.auxiliarySize": "预计附属文件占用：{size}",
     "modelManagement.local.temporarySize": "处理期间还需约 {size} 临时空间",
     "modelManagement.local.spaceUnknown": "额外空间需求暂时无法估算。",

@@ -341,6 +341,14 @@ extension WorkflowClosurePresentationTests {
         #expect(b.value == nil)
     }
 
+    @Test func unavailableOriginalNeverSuggestsThatTheOriginalOrACopyWasChosen() {
+        #expect(ModelFileUseChoices.selected(.external, supportsOriginal: false) == nil)
+        #expect(ModelFileUseChoices.selected(.external, supportsOriginal: true) == .external)
+        #expect(ModelFileUseChoices.selected(.managed, supportsOriginal: false) == .managed)
+        #expect(ModelFileUseChoices.selected(.managed, supportsOriginal: true) == .managed)
+        #expect(ModelFileUseChoices.selected(.foreignLibrary, supportsOriginal: true) == nil)
+    }
+
     @Test func approvedB2CopyIsAvailableInBothLanguagesAndDoesNotAlterIdentity() throws {
         let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
         let keys = ["local.original", "local.copy", "local.copyRegister", "local.originalUnsupported", "local.registered", "local.copied", "missingFiles", "offlineDrive", "fileAuthorization", "multipleFiles", "recordChanged", "tokenizerExternal", "refreshAvailability.help"]

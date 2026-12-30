@@ -222,7 +222,9 @@ struct ModelFileCopyDecisionPanel: View {
         MemoryDecisionLayout {
             ModelFileUseChoices(storage: $storage, supportsOriginal: false, reasonKey: "modelManagement.local.lowMemoryCopyRequired")
             Text(text("local.copyHelp"))
-            Text(text("local.aceDerived")).workbenchSheetFont(WorkbenchDesign.Font.caption).fixedSize(horizontal: false, vertical: true)
+            if let key = proposal.retainedFilesDescriptionKey {
+                Text(workflowText(language, key)).workbenchSheetFont(WorkbenchDesign.Font.caption).fixedSize(horizontal: false, vertical: true)
+            }
             if let destination = proposal.destination {
                 DisclosureGroup(CommonText.technicalInformation.text(language)) {
                     LabeledContent(text("local.destination"), value: destination.path).textSelection(.enabled)

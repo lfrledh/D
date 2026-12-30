@@ -5185,7 +5185,7 @@
     "modelManagement.local.chooseLibraryRoot": "Choose the original model library folder instead of an installation inside it.",
     "modelManagement.local.originalUnsupported": "This format cannot use the original files directly. Choose “Copy to model library”.",
     "modelManagement.local.conversionHelp": "This model needs to be converted to a supported format. The conversion takes place when the copy is created. The original files will remain unchanged.",
-    "modelManagement.local.size": "Estimated model file size: {size}",
+    "modelManagement.local.size": "Estimated size of selected files: {size}",
     "modelManagement.local.auxiliarySize": "Estimated auxiliary-file storage: {size}",
     "modelManagement.local.temporarySize": "About {size} of additional temporary storage is needed during processing",
     "modelManagement.local.spaceUnknown": "Additional storage requirements cannot be estimated yet.",

@@ -169,26 +169,16 @@ private extension InferenceInput {
         case (.image(var value), .layered):
             value.loadingStrategy = .ssdLayered; changed = .image(value)
         case (.audio(var value), .layered):
-            if var ace = value.ace {
-                ace.loadingStrategy = .ssdLayered
-                value.parameters = .aceStep15(ace)
-            } else if var diffusion = value.diffusion {
-                diffusion.loadingStrategy = .ssdLayered
-                value.parameters = .diffusion(diffusion)
-            } else { throw InferenceFailure.invalidRequest("This audio operation has no layered strategy.") }
+            guard let plan = value.layeredSnapshot else {
+                throw InferenceFailure.invalidRequest("This audio operation has no layered strategy.")
+            }
+            value.parameters = plan.parameters
             changed = .audio(value)
         case (.video(var value), .streaming):
-            switch value.adapterOptions {
-            case .wan: value.adapterOptions = .wan(streamWeights: true)
-            case .h3: value.adapterOptions = .h3(streamWeights: true)
-            case .ltx(_, let guidance):
-                value.adapterOptions = .ltx(streamWeights: true, spatiotemporalGuidance: guidance)
-            case nil:
-                guard value.executionProfile == VideoExecutionCapability.wan21.profile else {
-                    throw InferenceFailure.invalidRequest("This video request has no streaming strategy.")
-                }
-                value.adapterOptions = .wan(streamWeights: true)
+            guard let plan = value.streamingSnapshot else {
+                throw InferenceFailure.invalidRequest("This video request has no streaming strategy.")
             }
+            value.adapterOptions = plan.options
             changed = .video(value)
         default: throw InferenceFailure.invalidRequest("Unsupported execution organization.")
         }
@@ -202,14 +192,46 @@ private extension InferenceInput {
         case .image(let v):
             return (v.loadingStrategy == .ssdLayered ? .layered : nil, v.loadingStrategy?.rawValue ?? "staged")
         case .audio(let v):
-            let layered = v.ace?.loadingStrategy == .ssdLayered || v.diffusion?.loadingStrategy == .ssdLayered
-            return (layered ? .layered : nil, v.ace?.loadingStrategy.rawValue ?? v.diffusion?.loadingStrategy?.rawValue ?? "resident")
+            guard let plan = v.layeredSnapshot else { return (nil, "resident") }
+            return (plan.active ? .layered : nil, plan.recorded)
         case .video(let v):
-            switch v.adapterOptions {
-            case .wan(true), .h3(true), .ltx(true, _): return (.streaming, "streaming")
-            default: return (nil, "resident")
-            }
+            return v.streamingSnapshot?.active == true ? (.streaming, "streaming") : (nil, "resident")
         default: return (nil, "resident")
+        }
+    }
+}
+
+// For a typed request, project the recorded loading flag and the only
+// permitted low-memory change together. Never derive either from a model name.
+private extension AudioRequest {
+    var layeredSnapshot: (active: Bool, recorded: String, parameters: AudioSynthesisParameters)? {
+        if var settings = diffusion {
+            let original = settings.loadingStrategy ?? .resident
+            settings.loadingStrategy = .ssdLayered
+            return (original == .ssdLayered, original.rawValue, .diffusion(settings))
+        }
+        if var settings = ace {
+            let original = settings.loadingStrategy
+            settings.loadingStrategy = .ssdLayered
+            return (original == .ssdLayered, original.rawValue, .aceStep15(settings))
+        }
+        return nil
+    }
+}
+
+private extension VideoRequest {
+    var streamingSnapshot: (active: Bool, options: VideoAdapterOptions)? {
+        switch adapterOptions {
+        case .wan(let active):
+            return (active, .wan(streamWeights: true))
+        case .h3(let active):
+            return (active, .h3(streamWeights: true))
+        case .ltx(let active, let guidance):
+            return (active, .ltx(streamWeights: true, spatiotemporalGuidance: guidance))
+        case nil:
+            // Only the original profile predates the explicit adapter.
+            guard executionProfile == VideoExecutionCapability.wan21.profile else { return nil }
+            return (false, .wan(streamWeights: true))
         }
     }
 }

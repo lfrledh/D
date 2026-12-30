@@ -752,6 +752,7 @@ public struct ModelFilePreparationProposal: Identifiable, Sendable {
     public let requiredFreeBytes: UInt64
     public let availableBytes: UInt64?
     public let alreadyAuthorized: Bool
+    public let retainedFilesDescriptionKey: String?
     let conversionReceipt: String
     let sourceRoot: ModelFileIdentity
     let sourceTree: ModelRequiredTree
@@ -786,6 +787,13 @@ public struct ModelFolderUsage: Equatable, Sendable {
 }
 
 extension ModelCatalogEntry {
+    public var requiresFormatConversion: Bool { ModelConvertedPackage.applies(self) }
+    public var preparesAdditionalFiles: Bool { ModelAttachment.requiresInspection(self) }
+    public var retainedFilesDescriptionKey: String? {
+        guard preparesAdditionalFiles else { return nil }
+        return (try? ModelAttachment(self))?.retainedFilesDescriptionKey
+    }
+
     public var folderUsage: ModelFolderUsage {
         let output: UInt64?
         if localPreparedOnly {
