@@ -487,6 +487,7 @@ struct QuickGenerationView: View {
                 quick.setFieldText(field.id, text: $0, draftID: draft.id)
             },
             samplingFocus: samplingFocus, sidebarField: true)
+            .id(draft.id)
             .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
         QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
         if field.id == "frameCount" {
@@ -1002,40 +1003,52 @@ struct QuickParameterField: View {
     var body: some View {
         if sidebarField {
             let palette = preferences.resolvedAppearance.palette(for: scheme)
-            HStack {
-                Text(title).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: WorkbenchDesign.Space.compactInset)
-                switch field.kind {
-                case .integer, .decimal:
-                    TextField(title, text: numericBinding)
-                        .textFieldStyle(.plain).focused($numberFocused)
-                        .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                        .frame(width: WorkbenchDesign.Control.numberFieldWidth).frame(minHeight: WorkbenchDesign.Height.control)
-                        .background(palette.ink(numberFocused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
-                        .accessibilityIdentifier("quick-field-" + field.id)
-                case .choice(let options):
-                    WorkbenchPicker(title, selection: stringBinding) {
-                        WorkbenchChoiceForEach(options, id: \.self) { option in
-                            WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
-                                .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
+            Group {
+                if field.id == "negativePrompt" {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                        Text(title)
+                        regularField
+                    }.padding(.vertical, WorkbenchDesign.Space.compactInset)
+                } else {
+                    HStack {
+                        Text(title).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: WorkbenchDesign.Space.compactInset)
+                        switch field.kind {
+                        case .integer, .decimal:
+                            TextField(title, text: numericBinding)
+                                .textFieldStyle(.plain).focused($numberFocused)
+                                .onSubmit { commitNumber() }
+                                .onChange(of: numberFocused) { _, focused in if !focused { commitNumber() } }
+                                .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                                .frame(width: WorkbenchDesign.Control.numberFieldWidth).frame(minHeight: WorkbenchDesign.Height.control)
+                                .background(palette.ink(numberFocused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
+                                .accessibilityIdentifier("quick-field-" + field.id)
+                        case .choice(let options):
+                            WorkbenchPicker(title, selection: stringBinding) {
+                                WorkbenchChoiceForEach(options, id: \.self) { option in
+                                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
+                                        .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
+                                }
+                            }.labelsHidden().accessibilityLabel(title)
+                        case .flag:
+                            Toggle(title, isOn: Binding(get: { value.flag ?? false }, set: { onChange(.flag($0)) }))
+                                .labelsHidden().toggleStyle(.switch).tint(palette.accentColor)
+                        case .text(let multiline):
+                            if multiline { regularField }
+                            else {
+                                TextField(title, text: stringBinding).textFieldStyle(.plain)
+                                    .multilineTextAlignment(.trailing).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                                    .frame(maxWidth: WorkbenchDesign.Control.textFieldMaxWidth, minHeight: WorkbenchDesign.Height.control)
+                                    .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
+                            }
                         }
-                    }.labelsHidden().accessibilityLabel(title)
-                case .flag:
-                    Toggle(title, isOn: Binding(get: { value.flag ?? false }, set: { onChange(.flag($0)) }))
-                        .labelsHidden().toggleStyle(.switch).tint(palette.accentColor)
-                case .text(let multiline):
-                    if multiline { regularField }
-                    else {
-                        TextField(title, text: stringBinding).textFieldStyle(.plain)
-                            .multilineTextAlignment(.trailing).padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                            .frame(maxWidth: WorkbenchDesign.Control.textFieldMaxWidth, minHeight: WorkbenchDesign.Height.control)
-                            .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
                     }
                 }
             }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.row)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("quick-row-" + field.id)
                 .help(fieldHelp)
+                .onChange(of: ownerID) { _, _ in frameEdit = nil }
         } else { regularField }
     }
     private var fieldHelp: String {
@@ -1087,6 +1100,8 @@ struct QuickParameterField: View {
                 TextField(title, text: numericBinding)
                     .textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .focused($numberFocused)
+                    .onSubmit { commitNumber() }
+                    .onChange(of: numberFocused) { _, focused in if !focused { commitNumber() } }
                     .accessibilityIdentifier("quick-field-" + field.id)
                     .task(id: focusRequest) {
                         guard let request = focusRequest else { return }
@@ -1099,8 +1114,18 @@ struct QuickParameterField: View {
         }
     }
     private var stringBinding: Binding<String> { .init(get: { value.string ?? "" }, set: { onChange(.text($0)) }) }
+    @State private var frameEdit: String?
+    private func commitNumber() {
+        frameEdit = nil
+    }
     private var numericBinding: Binding<String> {
-        Binding(get: { raw ?? numberString }, set: { text in
+        Binding(get: { frameEdit ?? raw ?? numberString }, set: { text in
+            if field.id == "frameCount", let frames = DeclaredFieldRules.snappedFrames(text, operation: operationID) {
+                frameEdit = text
+                onRaw(String(frames))
+                return
+            }
+            frameEdit = nil
             if let samplingFocus,
                operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38,
                samplingFocus.ignoresDisplayEcho(fieldID: field.id, raw: raw, new: text,

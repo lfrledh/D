@@ -2,6 +2,10 @@ import Foundation
 import DInference
 
 extension QuickAudioPresentation {
+    static func requiresSource(_ node: WorkflowNode) -> Bool {
+        ["cover", "repaint"].contains(node.parameters["mode"]?.string ?? "")
+    }
+
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }

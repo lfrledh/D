@@ -43,6 +43,13 @@ struct WorkflowFieldEditor: View {
         return label + " · " + WorkflowCanvasPresentation.kind(automaticKind, language: languageStore)
     }
 
+    private func timingNumber(_ text: String) -> Int? {
+        if field.id == "frameCount", let frames = DeclaredFieldRules.snappedFrames(text, operation: operationID) {
+            return frames
+        }
+        return Int(text)
+    }
+
     private var title: String {
         WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: languageStore)
     }
@@ -96,7 +103,7 @@ struct WorkflowFieldEditor: View {
                     get: { timingText.wrappedValue ?? value.integer.map { String($0) } ?? "" },
                     set: { text in
                         timingText.wrappedValue = text
-                        if let number = Int(text) { onChange(.integer(number)) }
+                        if let number = timingNumber(text), number != value.integer { onChange(.integer(number)) }
                     }
                 ))
                 .disabled(readOnly)
@@ -106,7 +113,7 @@ struct WorkflowFieldEditor: View {
                     if !focused { timingText.wrappedValue = nil }
                 }
                 .onChange(of: value) { _, updated in
-                    if let text = timingText.wrappedValue, Int(text) != updated.integer {
+                    if let text = timingText.wrappedValue, timingNumber(text) != updated.integer {
                         timingText.wrappedValue = nil
                     }
                 }
