@@ -55,6 +55,8 @@ import Testing
             vault.state.withLock { $0.failPoint = nil; $0.denyAllRemoval = false; $0.denyCleanupOnFault = false }
         }
         owner = nil
+        // Reopen the exact interrupted index. shutdown() would persist again.
+        try await waitForTestIndexUnlock(in: ModelDirectory.canonicalURL(root))
         let cold = try await make(root, vault)
         #expect(await cold.snapshot().downloadCredentialConnected)
         try await cold.disconnectDownloadCredential()
@@ -77,6 +79,8 @@ import Testing
             vault.state.withLock { $0.failPoint = nil }
         }
         owner = nil
+        // Reopen the exact interrupted index. shutdown() would persist again.
+        try await waitForTestIndexUnlock(in: ModelDirectory.canonicalURL(root))
         let cold = try await make(root, vault)
         #expect(try index(root)["downloadCredentialAccount"] as? String == published)
         try await cold.disconnectDownloadCredential()
