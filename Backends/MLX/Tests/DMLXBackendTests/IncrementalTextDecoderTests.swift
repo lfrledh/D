@@ -60,6 +60,44 @@ struct IncrementalTextDecoderTests {
         #expect(try decoder.consume("原文") == nil)
         #expect(try decoder.consume("原文", final: true) == nil)
     }
+
+    @Test func installedTemplateRemovesOnlyOneSourceLineEnding() {
+        for ending in ["\n", "\r", "\r\n"] {
+            let source = "{{ 'answer\\n' }}\n"
+            #expect(LocalTokenizer.installedSourceForRendering(source + ending) == source)
+        }
+        #expect(LocalTokenizer.installedSourceForRendering("{{ 'answer\\n' }}") == "{{ 'answer\\n' }}")
+    }
+
+    // Fixed test-mlx.sh 0.5B fixture, revision a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3.
+    // Reference from the original embedded template with add_generation_prompt=true.
+    @Test func singleUserPromptMatchesLocalReferenceTokens() async throws {
+        let directory = try realModelDirectory()
+        var files = [String: UInt64]()
+        for name in ["tokenizer.json", "tokenizer_config.json"] {
+            files[name] = UInt64(try Data(contentsOf: directory.appendingPathComponent(name)).count)
+        }
+        let selected = LocalModelFileSet(revision: "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3", files: files)
+        let tokenizer = try await LocalTokenizerLoader(fileSet: selected).loadLocal(from: directory)
+        let input = UserInput(prompt: "12+13 等于几？只回答数字")
+        let tokens = try tokenizer.applyChatTemplate(
+            messages: DefaultMessageGenerator().generate(from: input), tools: input.tools,
+            additionalContext: input.additionalContext)
+        let expected = [
+            151644, 8948, 198, 2610, 525, 1207, 16948, 11, 3465, 553,
+            54364, 14817, 13, 1446, 525, 264, 10950, 17847, 13, 151645,
+            198, 151644, 872, 198, 16, 17, 10, 16, 18, 10236,
+            255, 231, 34204, 99195, 11319, 91680, 102104, 82587, 151645, 198,
+            151644, 77091, 198
+        ]
+        #expect(tokens == expected)
+        let preview = try tokenizer.preview(messages: DefaultMessageGenerator().generate(from: input),
+                                            tools: input.tools, additionalContext: input.additionalContext)
+        #expect(preview.0 == tokenizer.sourceTemplate)
+        #expect(preview.1.hasSuffix("<|im_start|>assistant\n"))
+        #expect(preview.2 == expected)
+    }
+
     @Test("Fixed local tokenizer delivers the whole Unicode text without loading weights")
     func actualTokenizerRoundtrip() async throws {
         let directory = try realModelDirectory()
