@@ -57,7 +57,7 @@ struct ChatToolsPanel: View {
     var body: some View {
         Group {
             VStack(alignment: .leading, spacing: 8) {
-                if !chat.isTemporary {
+                if chat.mediaWorkspaceAvailable {
                     ChatSettingSwitch(title: workflowText(copyLanguage, "chat.media.enabled"),
                         isOn: Binding(get: { chat.mediaPolicy.enabled }, set: { chat.mediaPolicy.setEnabled($0) }))
                 }

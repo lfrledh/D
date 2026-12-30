@@ -8443,6 +8443,8 @@
     "modelNode.family.DiffSinger": "绮萱",
     "modelManagement.local.components": "需要配套文件的模型",
     "container.arrivedOne": "已收到 {count} 项",
-    "workflow.parameter.sourceDuration": "和原来的声音一样长"
+    "workflow.parameter.sourceDuration": "和原来的声音一样长",
+    "chat.media.keep": "保存这项结果",
+    "chat.media.keepPrompt": "将这项结果保存到快速工作区？生成时的描述和临时对话不会一起保存。"
   }
 }

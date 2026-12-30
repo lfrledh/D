@@ -117,6 +117,7 @@ package final class ImageArtifactTransaction {
         try png.withUnsafeBytes { bytes in
             try DFileIO.writeAll(bytes, to: fd, checkpoint: { try Task.checkCancellation() }) { _ in Self.ioFailure("Write generated image (check disk space and external drive)") }
         }
+        try DPrivateOutput.record(fd, in: directoryFD, under: rootFD, bytes: png)
         guard fsync(fd) == 0 else { throw Self.ioFailure("Flush generated image to disk") }
         let savedIdentity = try readAndValidate(temporaryName, expected: identity, png: png, width: width, height: height)
         try Task.checkCancellation()

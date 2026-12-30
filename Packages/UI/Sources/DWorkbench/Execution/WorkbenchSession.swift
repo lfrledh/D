@@ -34,6 +34,8 @@ public struct WorkbenchSession: Sendable {
     public let pitchModel: ModelReference?
     /// Explicit owner of backend output files when several workspaces share one runtime.
     public var artifactStore: ProjectStore? = nil
+    public var privateOutputTasks: Set<EngineTask> = []
+    public var temporaryFactory: (@Sendable (URL) async throws -> WorkbenchSession)?
     public let engine: any InferenceEngine
     public let backendID: String
     public let status: @Sendable () async -> WorkbenchRuntimeStatus
@@ -55,6 +57,7 @@ public struct WorkbenchSession: Sendable {
             videoCapability: videoCapability, videoAdapters: videoAdapters, modelAdapters: modelAdapters, mediaBindings: mediaBindings, defaultMemoryBudgetBytes: defaultMemoryBudgetBytes,
             pitchBackendID: pitchBackendID, pitchModel: pitchModel, lowMemoryDecisions: lowMemoryDecisions)
         value.artifactStore = artifactStore
+        value.temporaryFactory = temporaryFactory
         return value
     }
 

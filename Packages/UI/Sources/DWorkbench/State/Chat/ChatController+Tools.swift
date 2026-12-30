@@ -323,7 +323,7 @@ extension ChatController {
     @discardableResult public func confirmMedia(_ shown: ChatMediaGeneration, sessionID: UUID,
         choice: String? = nil, prompt: String? = nil, automatic: Bool = false) async throws -> UUID {
         let epoch = mediaPolicy.epoch
-        guard !isTemporary, shown.approved == nil,
+        guard mediaWorkspaceAvailable, shown.approved == nil,
               mediaPolicy.begin(shown.sourceAttemptID, session: sessionID, automatic: automatic)
         else { throw DIssue(code: "chat.error.invalidToolRecord") }
         defer { mediaPolicy.finish(shown.sourceAttemptID) }
@@ -364,7 +364,7 @@ extension ChatController {
                              automaticallyApproved: Bool = false) async throws -> UUID {
         if case .generate(let shown) = request {
             guard automatic == nil, !mcpPermission, approved == shown,
-                  state.selectedSessionID == sessionID, mediaPolicy.enabled, !isTemporary,
+                  state.selectedSessionID == sessionID, mediaPolicy.enabled, mediaWorkspaceAvailable,
                   !isBusy, pendingSaveAttemptID == nil
             else { throw DIssue(code: "chat.error.invalidToolRecord") }
         }

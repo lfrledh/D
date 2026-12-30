@@ -9,6 +9,48 @@ struct AdmissionPriorityTests {
         let original = request()
         return .init(id: original.id, model: original.model, input: original.input, priority: .background)
     }
+    @Test func privateRootCannotRetireAnUnconfirmedWorker() async throws {
+        let input = request()
+        let failure = InferenceFailure.resourceCleanupUnconfirmed("owned group still uncertain")
+        let child = ControlledBackend(plans: [input.id: TestPlan(failure: failure)])
+        let scheduler = try runtime([ControlledBackend()])
+        let quarantine = try await scheduler.workspace(backends: [child])
+        let independent = try await scheduler.workspace(backends: [ControlledBackend()])
+        let run = try await quarantine.submit(input, backendID: "controlled")
+        #expect(await run.outcome() == .failed(failure))
+        await #expect(throws: InferenceFailure.self) { try await quarantine.finish() }
+        try await independent.finish()
+    }
+
+    @Test func privateBackendSharesAdmissionButNeverFallsBackToProject() async throws {
+        let pause = TestGate(), a = request(), b = request()
+        let parent = ControlledBackend(plans: [a.id: TestPlan(releaseGate: pause)])
+        let child = ControlledBackend()
+        let scheduler = try runtime([parent])
+        await #expect(throws: InferenceFailure.self) {
+            _ = try await scheduler.workspace(backends: [ControlledBackend(id: "other")])
+        }
+        let privateRoot = try await scheduler.workspace(backends: [child])
+        let first = try await scheduler.submit(a, backendID: "controlled")
+        await pause.waitForArrival()
+        let second = try await privateRoot.submit(b, backendID: "controlled")
+        #expect(await scheduler.snapshot().queuedRunIDs == [b.id])
+        #expect(await child.observations().calls.isEmpty)
+        await #expect(throws: InferenceFailure.self) { try await privateRoot.finish() }
+        await pause.open()
+        await expectCompleted(first)
+        await expectCompleted(second)
+        #expect(await child.observations().calls.contains(.executeStarted(b.id)))
+        #expect(await !parent.observations().calls.contains(.executeStarted(b.id)))
+        try await privateRoot.finish()
+        let next = request()
+        await #expect(throws: InferenceFailure.self) {
+            _ = try await privateRoot.submit(next, backendID: "controlled")
+        }
+        let third = try await scheduler.submit(next, backendID: "controlled")
+        await expectCompleted(third)
+    }
+
     @Test func legacyRequestRoundTripsWithoutInventingExplicitPriority() throws {
         let old = request(), data = try JSONEncoder().encode(old)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

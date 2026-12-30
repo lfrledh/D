@@ -88,6 +88,7 @@ import Observation
         try requireLoaded(); guard !isDiscarding, allowsSubmission() else { throw DIssue(code: "chat.error.sessionClosing") }
         let id = UUID(); externalActivities.insert(id); return id
     }
+    func hasExternalActivity(_ token: UUID) -> Bool { externalActivities.contains(token) }
     public func endExternalActivity(_ id: UUID) { externalActivities.remove(id) }
     public func discardTemporary() async throws {
         guard isTemporary else { throw DIssue(code: "chat.error.discardTemporaryOnly") }

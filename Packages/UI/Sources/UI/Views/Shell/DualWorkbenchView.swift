@@ -762,10 +762,18 @@ public struct DualWorkbenchView: View {
                                                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
                                             }
                                         },
-                                        onRetainTemporary: { [intent = navigationIntent, project = canvasModel.projectSession.currentStore] reference, useInWorkflow, activity in
+                                        onRetainTemporary: { [intent = navigationIntent, project = canvasModel.projectSession.currentStore, target = automaticQuickModel.projectSession.currentStore] reference, useInWorkflow, activity in
                                             let session = chat.state.selectedSessionID
                                             guard let destination = automaticQuickModel.projectSession.currentStore else { throw DIssue(code: "consistency.ownedIssue.e0") }
-                                            let saved = try await chat.retainTemporaryText(reference, in: destination, admittedActivity: activity)
+                                            let saved: WorkflowAssetReference
+                                            if reference.kind == .text {
+                                                saved = try await chat.retainTemporaryText(reference, in: destination, admittedActivity: activity)
+                                            } else {
+                                                guard !useInWorkflow, self.chat === chat, navigationIntent == intent, target === destination else {
+                                                    throw DIssue(code: "chat.error.sessionChangedBeforeRun")
+                                                }
+                                                saved = try await chat.retainTemporaryMedia(reference, in: destination, admittedActivity: activity)
+                                            }
                                             await refreshLibrary(checkModels: false)
                                             try Task.checkCancellation()
                                             if useInWorkflow, navigationIntent == intent, chat.state.selectedSessionID == session,

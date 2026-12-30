@@ -8443,6 +8443,8 @@
     "modelNode.family.DiffSinger": "Qixuan",
     "modelManagement.local.components": "Models Requiring Additional Files",
     "container.arrivedOne": "{count} item received",
-    "workflow.parameter.sourceDuration": "Same length as the original"
+    "workflow.parameter.sourceDuration": "Same length as the original",
+    "chat.media.keep": "Save This Result",
+    "chat.media.keepPrompt": "Save this result to the quick workspace? The prompt and temporary conversation will stay private."
   }
 }

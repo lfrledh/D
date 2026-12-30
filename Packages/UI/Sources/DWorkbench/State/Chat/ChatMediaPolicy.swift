@@ -16,14 +16,35 @@ import DInference
     public private(set) var epoch = UUID()
 
     func configure(settings: UserDefaults?, temporary: Bool) {
+        privateOutputTasks.removeAll()
+        hasPrivateWorkspace = false
         isolated = temporary
         self.settings = temporary ? nil : settings
         if !temporary && settings != nil { Self.peers.add(self) }
         enabled = !temporary && (settings?.object(forKey: Self.key) as? Bool ?? true)
     }
 
+    private(set) var hasPrivateWorkspace = false
+
+    func allowIsolatedGeneration(settings: UserDefaults?, tasks: Set<EngineTask>) {
+        guard isolated else { return }
+        privateOutputTasks = tasks
+        hasPrivateWorkspace = !tasks.isEmpty
+        apply(settings?.object(forKey: Self.key) as? Bool ?? true)
+    }
+
+    // In a private workspace require the producing transaction itself to
+    // attest all scratch files. Ordinary media proposals have their own
+    // persistent project lifecycle. A task name alone grants no file rights.
+    func permitsOutput(_ task: EngineTask) -> Bool {
+        guard isolated else { return true }
+        return hasPrivateWorkspace && privateOutputTasks.contains(task)
+    }
+
+    private var privateOutputTasks: Set<EngineTask> = []
+
     public func setEnabled(_ value: Bool) {
-        guard !isolated, enabled != value else { return }
+        guard (!isolated || hasPrivateWorkspace), enabled != value else { return }
         settings?.set(value, forKey: Self.key)
         apply(value)
         if let settings {

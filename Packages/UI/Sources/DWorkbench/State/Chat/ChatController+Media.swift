@@ -2,6 +2,29 @@ import Foundation
 import DInference
 
 extension ChatController {
+    public var mediaWorkspaceAvailable: Bool { !isTemporary || mediaPolicy.hasPrivateWorkspace }
+    /// Caller must present an explicit save confirmation. Only the selected bytes
+    /// go to the destination, never the tool request, lineage or conversation.
+    public func retainTemporaryMedia(_ ref: WorkflowAssetReference, in destination: ProjectStore,
+                                    admittedActivity token: UUID) async throws -> WorkflowAssetReference {
+        func check() throws {
+            guard isTemporary, mediaWorkspaceAvailable, isLoaded,
+                  store !== destination, hasExternalActivity(token),
+                  let session = selectedSession, session.toolActivities?.contains(where: { activity in
+                      guard case .generate(let job) = activity.request, activity.output == ref,
+                            activity.status == .completed else { return false }
+                      return selectedPath.contains { $0.attemptID == job.sourceAttemptID }
+                  }) == true else { throw DIssue(code: "chat.error.invalidToolRecord") }
+        }
+        try check()
+        let (bytes, type) = try await store.temporaryMedia(ref)
+        try Task.checkCancellation()
+        try check()
+        return try await destination.acceptPrivateResult(bytes, type: type,
+            name: creationText("chat.creation.retainedTemporaryResult", "Temporary chat · selected result"),
+            digest: ref.sha256)
+    }
+
     /// Declining still checks the saved proposal and current leaf, but needs no live installation.
     func declinableProposal(_ id: UUID, sessionID: UUID) async throws -> ChatMediaGeneration? {
         try await checkedMediaProposal(id, sessionID: sessionID, provider: nil)?.job
@@ -13,7 +36,7 @@ extension ChatController {
         try requireLoaded()
         let owner = state.sessions[try index(sessionID)]
         let epoch = mediaPolicy.epoch
-        guard mediaPolicy.enabled, !isTemporary, !isBusy, !isDiscarding, allowsSubmission(), pendingSaveAttemptID == nil,
+        guard mediaPolicy.enabled, mediaWorkspaceAvailable, !isBusy, !isDiscarding, allowsSubmission(), pendingSaveAttemptID == nil,
               state.selectedSessionID == sessionID, !owner.archived, owner.contextChoices?.deletedAt == nil,
               let source = owner.attempts.last(where: { $0.id == id }),
               !hasUnsavedResult(id), source.sessionID == sessionID, source.assistantMessageID == owner.selectedLeafID,
@@ -73,7 +96,7 @@ extension ChatController {
         var node = input
         var additions: [ChatMediaOffer]?
         var checked: TextTemplatePreview?
-        if mediaPolicy.enabled, !isTemporary, node.parameters["outputMode"] == .text("response"), let provider = mediaOfferProvider {
+        if mediaPolicy.enabled, mediaWorkspaceAvailable, node.parameters["outputMode"] == .text("response"), let provider = mediaOfferProvider {
             let capacity = ChatMediaOffer.capacity(for: node)
             if capacity > 0 {
                 let prior = state.sessions[try index(sessionID)]
@@ -135,7 +158,8 @@ extension ChatController {
         try requireLoaded()
         let owner = state.sessions[try index(sessionID)]
         let registry = WorkflowRegistry.standard, offer = job.effectiveOffer
-        guard mediaPolicy.enabled, !isTemporary, state.selectedSessionID == sessionID, activeToolSessionID == sessionID, mediaRunID == id,
+        guard mediaPolicy.enabled, mediaWorkspaceAvailable, mediaPolicy.permitsOutput(offer.task),
+              state.selectedSessionID == sessionID, activeToolSessionID == sessionID, mediaRunID == id,
               owner.attempts.first(where: { $0.id == job.sourceAttemptID })?.assistantMessageID == owner.selectedLeafID,
               owner.toolActivities?.last?.id == id, owner.toolActivities?.last?.status == .running,
               owner.toolActivities?.last?.request == .generate(job),

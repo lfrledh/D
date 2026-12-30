@@ -885,7 +885,7 @@ extension ChatWorkbenchView {
                                 report(error.localizedDescription, for: session.id, code: ChatToolIssue.code(error),
                                        arguments: ChatToolIssue.arguments(error) ?? [:])
                             } else { report(nil, for: session.id) }
-                        })
+                        }, retainResult: onRetainTemporary)
                 }
             }
         }

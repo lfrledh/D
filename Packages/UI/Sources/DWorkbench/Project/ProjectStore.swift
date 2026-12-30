@@ -908,7 +908,8 @@ extension ProjectStore {
                               externalLocation: AssetFileLocation? = nil,
                               copiesPinnedImage: Bool = false,
                               generatedPrompt: String? = nil,
-                              stagedCollection: CollectionStaging? = nil) throws -> WorkflowPublishedAsset {
+                              stagedCollection: CollectionStaging? = nil,
+                              privateFiles: UnpublishedFiles? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
         let receipt: WorkflowMediaOutput?
@@ -1010,7 +1011,7 @@ extension ProjectStore {
         }
         if format.kind == .audio {
             let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes,
-                                             collection: stagedCollection)
+                                             collection: privateFiles ?? stagedCollection)
             let original = operationID == "d.asset.import"
             let delivered = try request.flatMap { try ProjectFiles.reportedFrames(for: $0, details: details, archived: receipt) }
             let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (delivered != nil ? .aceGenerated : .generated))
@@ -1074,7 +1075,7 @@ extension ProjectStore {
                                           stepID: stepID, request: request, metadata: details)
         record.mediaOutput = receipt
         if externalLocation == nil {
-            _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes, collection: stagedCollection)
+            _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes, collection: privateFiles ?? stagedCollection)
         }
         try checkpoint?(.assetDurable)
         if stagedCollection != nil { return .init(record: record, asset: asset) }
@@ -1086,7 +1087,7 @@ extension ProjectStore {
     /// An existing unregistered file must match exactly. A collection tracks
     /// only files it creates exclusively, including audio and video inspection.
     func stageWorkflowMedia(_ data: Data, assetID: UUID, suffix: String, limit: Int,
-                                    collection: CollectionStaging? = nil) throws -> URL {
+                                    collection: UnpublishedFiles? = nil) throws -> URL {
         try checkLocation()
         guard data.count <= limit else { throw DIssue(code: "project.failure.mediaReadBudgetExceeded") }
         let folder = try ProjectFiles.openOrCreateDirectory("WorkflowAssets", in: borrowedRootDescriptor)
@@ -1124,12 +1125,15 @@ extension ProjectStore {
 
     /// Owned by one collection operation across actor suspensions. Pin each new
     /// inode until publication or rollback so an inode number cannot be recycled.
-    final class CollectionStaging {
+    class UnpublishedFiles {
+        fileprivate var files: [(id: UUID, name: String, fd: Int32, identity: AssetFileFingerprint, hash: String)] = []
+        deinit { for file in files { Darwin.close(file.fd) } }
+    }
+
+    final class CollectionStaging: UnpublishedFiles {
         fileprivate let target: WorkflowCollection.CollectionTarget
         fileprivate var assets: [WorkflowPublishedAsset] = []
-        fileprivate var files: [(id: UUID, name: String, fd: Int32, identity: AssetFileFingerprint, hash: String)] = []
         fileprivate init(_ target: WorkflowCollection.CollectionTarget) { self.target = target }
-        deinit { for file in files { Darwin.close(file.fd) } }
 
         // A surviving identical file must remain reusable after interruption.
         // Notes and chords encode the destination versions of their parents.
@@ -1143,7 +1147,7 @@ extension ProjectStore {
         }
     }
 
-    private func discardUnpublishedCollection(_ staging: CollectionStaging) {
+    private func discardUnpublishedCollection(_ staging: UnpublishedFiles) {
         guard !staging.files.isEmpty, pendingManifest == nil,
               (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
         for file in staging.files.reversed() {
@@ -1345,6 +1349,40 @@ extension ProjectStore {
             throw cause
         }
     }
+    func acceptPrivateResult(_ bytes: Data, type: String, name: String,
+                             digest: String) async throws -> WorkflowAssetReference {
+        guard !isTemporaryChatStorage, DChecksum.sha256(bytes) == digest,
+              let format = WorkflowMediaFormat.descriptor(type),
+              [.image, .audio, .video].contains(format.kind) else { throw ProjectStoreError.invalidTransition }
+        let id = UUID()
+        let staging = UnpublishedFiles()
+        defer { discardUnpublishedCollection(staging) }
+        var video: VideoAssetMetadata?
+        if format.kind == .video {
+            let url = try stageWorkflowMedia(bytes, assetID: id, suffix: format.suffix, limit: format.maximumBytes,
+                                             collection: staging)
+            video = try await VideoMediaInspector.inspectCopy(at: url, request: nil, archived: nil)
+        }
+        try Task.checkCancellation()
+        return try publishWorkflowAsset(data: bytes, mediaType: type, metadata: .init(),
+            name: name, parents: [], operationID: "d.chat.retain-temporary-result", stepID: nil,
+            request: nil, details: ["selectedContentSHA256": digest], assetID: id, checkpoint: nil,
+            verifiedVideo: video, copiedAudioOrigin: format.kind == .audio ? .modelGenerated : nil,
+            copiesPinnedImage: format.kind == .image, privateFiles: staging).record.reference
+    }
+
+    func temporaryMedia(_ ref: WorkflowAssetReference) throws -> (Data, String) {
+        guard isTemporaryChatStorage, [.audio, .image, .video].contains(ref.kind),
+              ref.projectID == manifest.id, let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
+              let format = WorkflowMediaFormat.descriptor(asset.mediaType),
+              try editableWorkflow().assets.contains(where: { $0.reference == ref && $0.stepID != nil }) else {
+            throw DIssue(code: "chat.error.invalidToolRecord")
+        }
+        let bytes = try readAssetData(asset, limit: format.maximumBytes, cancellable: true)
+        try verifyWorkflowDigest(bytes, reference: ref)
+        return (bytes, asset.mediaType)
+    }
+
     func selectedTemporaryText(_ ref: WorkflowAssetReference) throws -> Data {
         guard isTemporaryChatStorage, ref.kind == .text, ref.projectID == manifest.id,
               let asset = manifest.assets.first(where: { $0.id == ref.assetID }),

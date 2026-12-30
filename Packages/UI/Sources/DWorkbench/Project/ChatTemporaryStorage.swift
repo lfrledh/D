@@ -1,4 +1,5 @@
 import CryptoKit
+import DCore
 import Darwin
 import OSLog
 import Foundation
@@ -41,6 +42,9 @@ import Foundation
         var flag: UInt8 = 1
         guard fsetxattr(project, receiptName, &flag, 1, 0, XATTR_CREATE) == 0,
               fsync(project) == 0 else { throw ProjectFiles.error() }
+        let tasks = try ProjectFiles.openRelativeDirectory("Tasks", in: project)
+        defer { Darwin.close(tasks) }
+        try DPrivateOutput.prepare(tasks)
         let manifest = try ProjectFiles.openRelativeFile("project.json", in: project)
         defer { Darwin.close(manifest) }
         let bytes = try ProjectFiles.read(relative: "project.json", in: project, limit: 1024 * 1024)
@@ -127,7 +131,14 @@ import Foundation
             let required: Set<String> = ["project.json", ".project.lock", "Audio", "Tasks"]
             guard resuming || required.isSubset(of: names),
                   names.isSubset(of: required.union(["quick-chat.json", "Workflows", "WorkflowAssets"])) else { return nil }
-        case "Audio", "Tasks": guard names.isEmpty else { return nil }
+        case "Audio": guard names.isEmpty else { return nil }
+        case "Tasks":
+            guard names.allSatisfy({ ProjectFiles.taskOwner($0) != nil }) else { return nil }
+        case let task where ProjectFiles.taskOwner(task) != nil:
+            guard (resuming && names.isEmpty) || names == ["image.png"] || names == [".image.partial"] ||
+                  names == ["output.mp4"] || names == ["job"] else { return nil }
+        case "job":
+            guard (resuming && names.isEmpty) || names == ["output.wav"] else { return nil }
         case "Workflows":
             guard names.allSatisfy({ name in
                 UUID(uuidString: String(name.dropLast(5))).map { $0.uuidString + ".json" == name } == true
@@ -145,7 +156,8 @@ import Foundation
             var info = stat()
             guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
             let identity = AssetFileFingerprint(info)
-            let isFolder = scope == "WorkflowAssets" ||
+            let isFolder = scope == "WorkflowAssets" || scope == "Tasks" ||
+                (ProjectFiles.taskOwner(scope) != nil && name == "job") ||
                 (scope == sessionFilename && ["Audio", "Tasks", "Workflows", "WorkflowAssets"].contains(name))
             let fd = try isFolder ? ProjectFiles.openRelativeDirectory(name, in: directory) :
                 ProjectFiles.openRelativeFile(name, in: directory)

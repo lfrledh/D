@@ -10,6 +10,9 @@ struct ChatMediaReviewSlot: View {
     let messageID: UUID
     let preview: (WorkflowAssetReference) -> Void
     let issue: (Error?) -> Void
+    let retainResult: ((WorkflowAssetReference, Bool, UUID) async throws -> Void)?
+    @State private var confirming: WorkflowAssetReference?
+    @State private var retaining = false
     @Environment(\.dLanguageStore) private var language
     @Environment(\.workbenchContentVisible) private var contentVisible
     @State private var review: ChatMediaReview?
@@ -71,6 +74,28 @@ struct ChatMediaReviewSlot: View {
                     .buttonStyle(ChatRowButtonStyle())
                     .accessibilityLabel(workflowText(language, "chat.preview"))
                     .accessibilityIdentifier("chat-result-\(ref.assetID)-\(ref.version)")
+                    if chat.isTemporary, let retainResult, activity.status == .completed {
+                        Button(workflowText(language, "chat.media.keep")) { confirming = ref }
+                            .disabled(retaining || chat.isBusy)
+                            .confirmationDialog(workflowText(language, "chat.media.keepPrompt"),
+                                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                                titleVisibility: .visible, presenting: confirming) { selected in
+                                Button(workflowText(language, "chat.media.keep")) {
+                                    guard !retaining, selected == ref, self.activity?.output == selected else { return }
+                                    retaining = true
+                                    Task { @MainActor in
+                                        defer { retaining = false }
+                                        do {
+                                            guard chat.selectedSession?.id == sessionID else { return }
+                                            let token = try chat.beginExternalActivity()
+                                            defer { chat.endExternalActivity(token) }
+                                            try await retainResult(selected, false, token)
+                                            issue(nil)
+                                        } catch { issue(error) }
+                                    }
+                                }
+                            }
+                    }
                 }
                 if activity.status == .running && chat.mediaRunID == activity.id {
                     HStack {

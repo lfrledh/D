@@ -9,8 +9,8 @@ import UI
 enum AppSessionFactory {
     nonisolated static func makeSession(artifactDirectory: URL,
         packages: [String: EngineResources] = [:],
-        modelLibrary: ModelLibrary? = nil, lowMemoryDecisions: LowMemoryDecisionStore? = nil) async throws -> WorkbenchSession {
-        let stages = BackendStageMonitor()
+        modelLibrary: ModelLibrary? = nil, lowMemoryDecisions: LowMemoryDecisionStore? = nil,
+        shared: InferenceRuntime? = nil, stages: BackendStageMonitor = BackendStageMonitor()) async throws -> WorkbenchSession {
         let memoryBudgetBytes = ResourceBudgetPolicy().inferenceBudgetBytes(
             physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
         let modules = try AppModelModules.assemble(artifactDirectory: artifactDirectory, stages: stages,
@@ -62,13 +62,15 @@ enum AppSessionFactory {
                 }
             }
         } else { prepareModelFiles = nil }
-        let runtime = try InferenceRuntime(
+        let runtime = try shared ?? InferenceRuntime(
             backends: backends,
             configuration: try RuntimeConfiguration(memoryBudgetBytes: memoryBudgetBytes,
                                                     maximumQueuedRuns: 8, allowsRequestBudgetIncrease: true),
             decideLowMemory: decideLowMemory, prepareModelFiles: prepareModelFiles)
-        return WorkbenchSession(
-            engine: modelLibrary.map { ModelLibraryInferenceEngine(base: runtime, library: $0) as any InferenceEngine } ?? runtime,
+        let scope = try await shared?.workspace(backends: backends)
+        let execution: any InferenceEngine = scope.map { $0 as any InferenceEngine } ?? runtime
+        var result = WorkbenchSession(
+            engine: modelLibrary.map { ModelLibraryInferenceEngine(base: execution, library: $0) as any InferenceEngine } ?? execution,
             backendID: modules.image?.id ?? "unavailable",
             status: {
                 let snapshot = await runtime.snapshot()
@@ -80,8 +82,12 @@ enum AppSessionFactory {
                                               state: state, phaseCode: phaseCode(snapshot.phase, stage: stage),
                                               lowMemoryMethod: snapshot.lowMemoryMethod, admittedUptime: snapshot.admittedUptime)
             },
-            shutdown: { await runtime.shutdown() },
+            shutdown: {
+                if let scope { try? await scope.finish() }
+                else { await runtime.shutdown() }
+            },
             cleanup: {
+                try await scope?.finish()
                 var failure: (any Error)?
                 do { try await modules.cleanup() } catch { failure = error }
                 for module in installed {
@@ -102,6 +108,20 @@ enum AppSessionFactory {
             videoCapability: modules.video?.capability, videoAdapters: modules.videoAdapters,
             modelAdapters: modelAdapters, mediaBindings: modules.mediaBindings, defaultMemoryBudgetBytes: memoryBudgetBytes,
             pitchBackendID: modules.pitchID, lowMemoryDecisions: lowMemoryDecisions)
+        if scope != nil {
+            // ImageArtifactTransaction issues the authenticated file receipt.
+            // External providers also create request and result files for which
+            // we must not infer private deletion authority from paths.
+            result.privateOutputTasks = [.image]
+        }
+        if shared == nil {
+            result.temporaryFactory = { directory in
+                try await makeSession(artifactDirectory: directory, packages: packages,
+                    modelLibrary: modelLibrary, lowMemoryDecisions: lowMemoryDecisions,
+                    shared: runtime, stages: stages)
+            }
+        }
+        return result
     }
 
     nonisolated private static func jobState(_ phase: RuntimeSnapshot.Phase?,

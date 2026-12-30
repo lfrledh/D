@@ -1,5 +1,6 @@
 import Darwin
 import DInference
+import DCore
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -11,6 +12,102 @@ private actor TemporaryFixtureEngine: InferenceEngine {
 }
 @Suite("Temporary chat ownership", .serialized) @MainActor
 struct ChatTemporaryTests {
+    @Test func onlyPrivateMediaBytesEnterTheOtherProject() async throws {
+        let (_, destination, parent, settings) = try await fixture()
+        let scope = try await ChatTemporaryStorage.create(in: parent)
+        let ordinary = ChatMediaPolicy(), policy = ChatMediaPolicy()
+        ordinary.configure(settings: settings, temporary: false)
+        ordinary.setEnabled(false)
+        policy.configure(settings: settings, temporary: true)
+        policy.setEnabled(true)
+        #expect(!policy.enabled && !policy.hasPrivateWorkspace)
+        policy.allowIsolatedGeneration(settings: settings, tasks: [.image])
+        #expect(policy.permitsOutput(.image) && !policy.permitsOutput(.music))
+        #expect(!policy.permitsOutput(.video) && !policy.permitsOutput(.speech))
+        #expect(ordinary.permitsOutput(.video) && ordinary.permitsOutput(.music))
+        #expect(policy.hasPrivateWorkspace && !policy.enabled)
+        policy.setEnabled(true)
+        #expect(policy.enabled && !ordinary.enabled)
+        let data = try WorkflowMusicPrograms.render(sequence: .init(clock: .seconds, notes: [], duration: 0.5), sampleRate: 16000)
+        let ref = try await scope.store.publishWorkflowAsset(data: data, mediaType: "audio/wav",
+            name: "private-source", operationID: "d.audio.trim", stepID: UUID(),
+            details: ["prompt": "secret"]).record.reference
+        let (audio, format) = try await scope.store.temporaryMedia(ref)
+        #expect(audio == data)
+        await #expect(throws: (any Error).self) {
+            _ = try await destination.temporaryMedia(ref)
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await destination.acceptPrivateResult(audio, type: format, name: "copy", digest: String(repeating: "0", count: 64))
+        }
+        let invalid = Data("private invalid audio or video".utf8)
+        for type in ["audio/wav", "video/mp4"] {
+            await #expect(throws: (any Error).self) {
+                _ = try await destination.acceptPrivateResult(invalid, type: type, name: "bad", digest: DChecksum.sha256(invalid))
+            }
+            let folder = destination.artifactDirectory.deletingLastPathComponent().appendingPathComponent("WorkflowAssets")
+            if FileManager.default.fileExists(atPath: folder.path) {
+                let files = try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+                #expect(!files.contains { $0.hasSuffix("content.wav") || $0.hasSuffix("content.mp4") })
+            }
+        }
+        #expect(await destination.snapshot().assets.isEmpty)
+        let result = try await destination.acceptPrivateResult(audio, type: format, name: "copy", digest: ref.sha256)
+        #expect(result.projectID != ref.projectID && result.assetID != ref.assetID)
+        let saved = try await destination.readOnlyAsset(id: result.assetID, reference: result)
+        #expect(saved.metadata.record?.parents == [])
+        #expect(saved.metadata.record?.metadata["prompt"] == nil)
+        #expect(saved.metadata.record?.request == nil)
+        try await scope.store.close()
+        #expect(try scope.discardClosedStore())
+        #expect(try await destination.workflowData(result) == data)
+        try await destination.close()
+    }
+
+    @Test(arguments: ["image.png", ".image.partial"])
+    func privateImageReceiptRequiresExactUnchangedOutput(_ leaf: String) async throws {
+        let (_, store, parent, _) = try await fixture()
+        let cache = try await ChatTemporaryStorage.create(in: parent)
+        let run = UUID()
+        let directory = cache.store.artifactDirectory.appendingPathComponent(run.uuidString + "-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let file = directory.appendingPathComponent(leaf)
+        let bytes = Data("private-output".utf8)
+        let root = try ProjectFiles.openDirectory(cache.store.artifactDirectory)
+        defer { Darwin.close(root) }
+        let owner = try ProjectFiles.openRelativeDirectory(directory.lastPathComponent, in: root)
+        defer { Darwin.close(owner) }
+        let writer = openat(owner, leaf, O_WRONLY | O_CLOEXEC | O_EXCL | O_CREAT | O_NOFOLLOW, 0o600)
+        try #require(writer >= 0)
+        let stream = FileHandle(fileDescriptor: writer, closeOnDealloc: true)
+        try stream.write(contentsOf: bytes)
+        try DPrivateOutput.record(writer, in: owner, under: root, bytes: bytes)
+        try stream.close()
+        let artifact = ArtifactReference(url: file, mediaType: "image/png")
+        await #expect(throws: ProjectStoreError.self) {
+            _ = try await cache.store.readWorkflowBackendImage(artifact, runID: UUID())
+        }
+        if leaf == "image.png" {
+            let read = try await cache.store.readWorkflowBackendImage(artifact, runID: run)
+            #expect(read == bytes)
+        } else {
+            await #expect(throws: ProjectStoreError.self) {
+                _ = try await cache.store.readWorkflowBackendImage(artifact, runID: run)
+            }
+        }
+        try await cache.store.close()
+        let detached = parent.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.moveItem(at: file, to: detached)
+        try bytes.write(to: file, options: .withoutOverwriting)
+        #expect(try !cache.discardClosedStore())
+        #expect(try Data(contentsOf: file) == bytes)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: detached, to: file)
+        #expect(try cache.discardClosedStore())
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        try await store.close()
+    }
+
     @Test func interruptedDiscardResumesOnlyTheRecordedRemainder() async throws {
         let (_, store, parent, _) = try await fixture()
         let other = try await ChatTemporaryStorage.create(in: parent)
@@ -272,13 +369,47 @@ struct ChatTemporaryTests {
         try owned.discardClosedStore()
         try await store.close()
     }
-    private func fixture() async throws -> (ProjectSession, ProjectStore, URL, UserDefaults) {
+    @Test func failedPrivateFactoryDoesNotPublishChildAndCanRetry() async throws {
+        actor Factory {
+            var first = true
+            func make() throws -> WorkbenchSession {
+                if first {
+                    first = false
+                    throw ProjectStoreError.invalidTransition
+                }
+                var value = WorkbenchSession(engine: TemporaryFixtureEngine(), backendID: "fixture",
+                    status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+                    shutdown: {}, cleanup: {}, validateModel: { _ in })
+                value.privateOutputTasks = [.image]
+                return value
+            }
+        }
+        let factory = Factory()
+        let (owner, store, parent, _) = try await fixture(factory: { _ in try await factory.make() })
+        await #expect(throws: ProjectStoreError.self) {
+            _ = try await owner.startTemporaryChat(in: parent)
+        }
+        #expect(owner.temporaryChatSession == nil)
+        let child = try await owner.startTemporaryChat(in: parent)
+        #expect(child.chat?.mediaWorkspaceAvailable == true)
+        #expect(child.chat?.isTemporary == true)
+        let same = try await owner.startTemporaryChat(in: parent)
+        #expect(child === same)
+        let closed = try await owner.endTemporaryChat()
+        #expect(closed == .cleared)
+        try await store.close()
+    }
+    private func fixture(factory: (@Sendable (URL) async throws -> WorkbenchSession)? = nil) async throws -> (ProjectSession, ProjectStore, URL, UserDefaults) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("TempChat-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("LongTerm.dproject"), name: "long term")
         let runtime = WorkbenchSession(engine: TemporaryFixtureEngine(), backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
         let settings = try #require(UserDefaults(suiteName: "ChatTemporaryTests." + UUID().uuidString))
-        let owner = ProjectSession(sessionFactory: { _ in runtime.borrowed(artifactStore: store) }, settings: settings)
+        let owner = ProjectSession(sessionFactory: { _ in
+            var session = runtime.borrowed(artifactStore: store)
+            session.temporaryFactory = factory
+            return session
+        }, settings: settings)
         try await owner.activateInternalWorkspace(store)
         return (owner, store, root.appendingPathComponent("Temporary"), settings)
     }

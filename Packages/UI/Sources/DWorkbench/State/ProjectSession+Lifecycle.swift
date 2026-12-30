@@ -278,24 +278,60 @@ extension ProjectSession {
     }
 
     public func startTemporaryChat(in cacheParent: URL) async throws -> ProjectSession {
-        if let temporaryChatSession { return temporaryChatSession }
         guard !changingTemporaryChat, !closePending, !isChangingProject, let session, let store else { throw DIssue(code: "state.failure.workspaceNotReady") }
+        if let existing = temporaryChatSession {
+            guard let active = existing.temporaryChatStorage?.store, existing.currentStore === active,
+                  existing.chat?.isLoaded == true, existing.chat?.selectedSession != nil,
+                  !existing.closePending, !existing.isChangingProject else {
+                throw DIssue(code: "state.failure.temporarySessionSwitching")
+            }
+            return existing
+        }
         changingTemporaryChat = true; defer { changingTemporaryChat = false }
         let owned = try await ChatTemporaryStorage.create(in: cacheParent, name: creationText("chat.creation.temporaryWorkspace", "Temporary chat"), creationNames: creationNames)
-        // Borrow the current execution owner; never construct a second model engine.
+        // Use the parent's scheduler with a capability bound to this exact cache.
+        // Text-only hosts may still borrow the parent, but cannot generate media.
         let borrowed = session.borrowed(artifactStore: session.artifactStore ?? store)
-        let child = ProjectSession(sessionFactory: { _ in borrowed }, settings: settings,
+        let directory = owned.store.artifactDirectory
+        let child = ProjectSession(sessionFactory: { requested in
+            guard requested.absoluteURL == directory.absoluteURL else { throw ProjectStoreError.invalidTransition }
+            guard let factory = borrowed.temporaryFactory else { return borrowed }
+            let scoped = try await factory(directory)
+            guard scoped.artifactStore == nil, scoped.temporaryFactory == nil else {
+                await scoped.shutdown()
+                throw ProjectStoreError.invalidTransition
+            }
+            return scoped
+        }, settings: settings,
             modelLibrary: modelLibrary, audioEnabled: audioEnabled, audioRecordingEnabled: audioRecordingEnabled,
             closeDecision: { .cancel })
         child.creationText = creationText
         child.isTemporaryChatWorkspace = true
         child.temporaryChatStorage = owned
-        temporaryChatSession = child // Retain cleanup ownership even if activation fails.
-        try await child.activateInternalWorkspace(owned.store)
-        guard let chat = child.chat, chat.isLoaded else { throw DIssue(child.chat?.error ?? "临时会话未打开。", code: child.chat?.errorCode ?? "project.failure.temporaryChatNotOpen", arguments: child.chat?.errorArguments ?? [:]) }
-        _ = try chat.newSession(title: creationText("refinement.shell.temporary", "Temporary chat"))
-        child.refreshWorkflowModels()
-        return child
+        do {
+            try await child.activateInternalWorkspace(owned.store)
+            try Task.checkCancellation()
+            guard self.store === store, !closePending, !isChangingProject,
+                  let chat = child.chat, chat.isLoaded else {
+                throw DIssue(child.chat?.error ?? "临时会话未打开。", code: child.chat?.errorCode ?? "project.failure.temporaryChatNotOpen", arguments: child.chat?.errorArguments ?? [:])
+            }
+            _ = try chat.newSession(title: creationText("refinement.shell.temporary", "Temporary chat"))
+            child.refreshWorkflowModels()
+            temporaryChatSession = child
+            return child
+        } catch {
+            // Nothing was offered to the caller yet. A failed close retains
+            // the owner for explicit drain, never as a ready conversation.
+            child.closePending = true
+            if child.currentStore == nil {
+                if (try? await owned.store.close()) != nil { _ = try? owned.discardClosedStore() }
+            } else if await child.closeDrainedProject() {
+                _ = try? owned.discardClosedStore()
+            } else {
+                temporaryChatSession = child
+            }
+            throw error
+        }
     }
     public enum TemporaryChatCloseResult: Sendable, Equatable { case notOpen, cleared, closedWithCache }
     @discardableResult public func endTemporaryChat() async throws -> TemporaryChatCloseResult {
@@ -321,13 +357,20 @@ extension ProjectSession {
             guard let self, self.store === candidate else { throw DIssue(code: "state.failure.chatProjectClosedOrChanged") }
             return try self.makeExplicitOperationServices(allowDrainingQuick: self.chat?.isRunning == true)
         }
-        if !controller.isTemporary {
+        let ephemeral = controller.isTemporary && temporaryChatStorage?.store === candidate &&
+            session != nil && session?.artifactStore == nil
+        if ephemeral, let session {
+            controller.mediaPolicy.allowIsolatedGeneration(settings: settings, tasks: session.privateOutputTasks)
+        }
+        if !controller.isTemporary || ephemeral {
             controller.mediaOfferProvider = { [weak self, weak controller] id in
                 guard let self, let controller, self.store === candidate, self.chat === controller,
                       controller.mediaPolicy.enabled else { return [] }
                 let choices = await self.verifiedMediaOffers(sessionID: id)
                 guard self.chat === controller, controller.mediaPolicy.enabled else { return [] }
-                return controller.includingPreviousImage(choices, sessionID: id)
+                return controller.includingPreviousImage(choices.filter {
+                    controller.mediaPolicy.permitsOutput($0.task)
+                }, sessionID: id)
             }
         }
         controller.captureModel = { [weak self] identity in

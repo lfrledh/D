@@ -25,12 +25,54 @@ public actor InferenceRuntime: InferenceEngine {
         let events: BoundedInferenceEvents
         let completion: RunCompletion
         let approvedPressurePlan: InferenceExecutionPlan?
+        let workspaceID: UUID?
         var cancellationRequested = false
         var pressureStopped = false
     }
 
     private let configuration: RuntimeConfiguration
     private let backends: [String: any InferenceBackend]
+    private var quarantinedWorkspace: UUID?
+    private var workspaces: [UUID: [String: any InferenceBackend]] = [:]
+
+    /// The composition root supplies fresh adapters rooted in a private cache.
+    /// They share this actor's queue, pressure decisions, cancellation and drain.
+    /// Nothing in a saved request can select a workspace or change its root.
+    public struct Workspace: InferenceEngine {
+        fileprivate let runtime: InferenceRuntime
+        fileprivate let id: UUID
+
+        public func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
+            try await runtime.submit(request, backendID: backendID, approvedPressurePlan: nil, workspaceID: id)
+        }
+
+        public func finish() async throws { try await runtime.retire(id) }
+    }
+
+    public func workspace(backends candidates: [any InferenceBackend]) throws -> Workspace {
+        guard !isClosed else { throw InferenceFailure.runtimeClosed }
+        var registry: [String: any InferenceBackend] = [:]
+        for candidate in candidates {
+            let key = candidate.descriptor.id
+            guard backends[key]?.descriptor == candidate.descriptor,
+                  registry.updateValue(candidate, forKey: key) == nil else {
+                throw InferenceFailure.unknownBackend(key)
+            }
+        }
+        let id = UUID()
+        workspaces[id] = registry
+        return Workspace(runtime: self, id: id)
+    }
+
+    private func retire(_ id: UUID) throws {
+        guard quarantinedWorkspace != id else {
+            throw InferenceFailure.resourceCleanupUnconfirmed("Private outputs still in use")
+        }
+        guard !entries.values.contains(where: { $0.workspaceID == id }) else {
+            throw InferenceFailure.invalidRequest("Workspace still active")
+        }
+        workspaces.removeValue(forKey: id)
+    }
     private let decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)?
     private let prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)?
     private var entries: [UUID: Entry] = [:]
@@ -68,12 +110,17 @@ public actor InferenceRuntime: InferenceEngine {
     }
 
     private func submit(_ request: InferenceRequest, backendID: String,
-                        approvedPressurePlan: InferenceExecutionPlan?) throws -> InferenceRun {
+                        approvedPressurePlan: InferenceExecutionPlan?, workspaceID: UUID? = nil) throws -> InferenceRun {
         try Task.checkCancellation()
         guard !isClosed else { throw InferenceFailure.runtimeClosed }
         try request.validate()
         let budget = try configuration.budget(for: request)
-        guard let backend = backends[backendID] else { throw InferenceFailure.unknownBackend(backendID) }
+        let registry: [String: any InferenceBackend]
+        if let workspaceID {
+            guard let scoped = workspaces[workspaceID] else { throw InferenceFailure.runtimeClosed }
+            registry = scoped
+        } else { registry = backends }
+        guard let backend = registry[backendID] else { throw InferenceFailure.unknownBackend(backendID) }
         let admitted: InferenceRequest
         if backend is any DeclaredEngineBackend, request.memoryBudgetBytes == nil {
             // Resolve the host default only on the execution copy, including pressure retries.
@@ -92,7 +139,7 @@ public actor InferenceRuntime: InferenceEngine {
         let token = UUID()
         entries[id] = Entry(token: token, submittedUptime: ProcessInfo.processInfo.systemUptime,
                             request: admitted, backend: backend,
-                            events: events, completion: completion, approvedPressurePlan: approvedPressurePlan)
+                            events: events, completion: completion, approvedPressurePlan: approvedPressurePlan, workspaceID: workspaceID)
         if request.priority != .background,
            let background = queue.firstIndex(where: { entries[$0]?.request.priority == .background }) {
             queue.insert(id, at: background)
@@ -110,7 +157,7 @@ public actor InferenceRuntime: InferenceEngine {
                                 return InferencePressureRetry(plan: plan) { [weak self] in
                                     try await completion.consumePressureRetry()
                                     guard let self else { throw InferenceFailure.runtimeClosed }
-                                    return try await self.submit(request, backendID: backendID, approvedPressurePlan: plan)
+                                    return try await self.submit(request, backendID: backendID, approvedPressurePlan: plan, workspaceID: workspaceID)
                                 }
                             })
     }
@@ -444,6 +491,7 @@ public actor InferenceRuntime: InferenceEngine {
         // retains the process-wide compute lease. No queued operation may start.
         var refused: [Entry] = []
         if case .failed(.resourceCleanupUnconfirmed) = outcome {
+            quarantinedWorkspace = entry.workspaceID
             isClosed = true
             refused = queue.compactMap { entries.removeValue(forKey: $0) }
             queue.removeAll()

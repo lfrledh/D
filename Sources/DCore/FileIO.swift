@@ -64,3 +64,34 @@ public enum DFileIO {
         !value.isEmpty && value != "." && value != ".." && !value.utf8.contains(47) && !value.utf8.contains(0)
     }
 }
+
+
+/// A marker on the application-created private task root is a request for
+/// receipts, never deletion authority. Receipts are issued only by the writer
+/// while it still owns the exclusive descriptor, not when reading by name.
+public enum DPrivateOutput {
+    private static let key = "com.d.temporary-chat.v1"
+
+    public static func prepare(_ root: Int32) throws {
+        var s = stat()
+        guard fstat(root, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileWriteUnknown) }
+        let flag = Data("\(s.st_dev):\(s.st_ino)".utf8)
+        guard flag.withUnsafeBytes({ fsetxattr(root, key, $0.baseAddress, $0.count, 0, XATTR_CREATE) }) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    public static func record(_ file: Int32, in parent: Int32, under root: Int32, bytes: Data) throws {
+        var id = stat(), d = stat(), f = stat()
+        var flag = [UInt8](repeating: 0, count: 128)
+        let count = flag.withUnsafeMutableBytes { fgetxattr(root, key, $0.baseAddress, $0.count, 0, 0) }
+        guard count > 0, fstat(root, &id) == 0, Data(flag.prefix(count)) == Data("\(id.st_dev):\(id.st_ino)".utf8) else { return }
+        guard fstat(file, &f) == 0, fstat(parent, &d) == 0, f.st_nlink == 1,
+              f.st_mode & S_IFMT == S_IFREG, f.st_size == bytes.count else { throw CocoaError(.fileWriteUnknown) }
+        var proof = Data("\(d.st_dev):\(d.st_ino):\(f.st_dev):\(f.st_ino):".utf8)
+        proof.append(contentsOf: DChecksum.digest(bytes))
+        guard proof.withUnsafeBytes({ fsetxattr(file, key, $0.baseAddress, $0.count, 0, XATTR_CREATE) }) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+}
