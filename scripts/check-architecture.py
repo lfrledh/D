@@ -48,7 +48,8 @@ def measure(root, details=False):
     def engines(leaf):
         return sorted(p.relative_to(root) for p in (root / "Engines").glob("*/" + leaf) if p.is_dir())
 
-    product = dict(source_files(("D", "Sources", "Packages/UI/Sources", "Backends/MLX/Sources", *engines("Sources"))))
+    product = dict(source_files(("D", "Sources", "Packages/UI/Sources", "Backends/MLX/Sources",
+                                 *engines("Sources"), *engines("Shared"), *engines("InspectionIndex"))))
     if not all(any(f.parts[:4] == ("Packages", "UI", "Sources", key) for f in product)
                for key in ("DWorkbench", "UI")):
         raise SystemExit("Missing workbench or UI modules")

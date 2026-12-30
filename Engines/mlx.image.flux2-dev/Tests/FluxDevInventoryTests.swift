@@ -1,3 +1,4 @@
+import DFlux2Support
 @testable import DAdapterDevImageEngine
 import CryptoKit
 import DInference

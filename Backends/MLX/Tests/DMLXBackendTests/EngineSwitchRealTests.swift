@@ -1,3 +1,4 @@
+import DFlux2Support
 @testable import DAdapterKleinEngine
 @testable import DAdapterVisionTextEngine
 import AVFoundation

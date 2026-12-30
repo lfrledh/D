@@ -35,9 +35,36 @@ let libraries: [Target.Dependency] = [
     .product(name: "Hub", package: "swift-transformers"),
     .product(name: "Jinja", package: "swift-jinja"),
 ]
+// Shared implementation code is owned by the engines, not the backend API.
+// Each adapter opts into its private dependencies. The integration tests can
+// exercise them directly without making sibling adapters import one another.
+let sharedPath = "EnginePackages/_host/Shared"
+let sharedRoot = root.appendingPathComponent(sharedPath)
+let sharedLibraries = try FileManager.default.contentsOfDirectory(atPath: sharedRoot.path).sorted().filter { !$0.hasPrefix(".") }
+let sharedTargets: [Target] = try sharedLibraries.map { name in
+    let dir = sharedRoot.appendingPathComponent(name)
+    let attrs = try dir.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+    guard attrs.isDirectory == true, attrs.isSymbolicLink != true,
+          name.first?.isLetter == true, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+        fatalError("Invalid shared engine module: " + name)
+    }
+    return .target(name: name, dependencies: [.target(name: "DMLXBackend")] + libraries, path: sharedPath + "/" + name)
+}
+func sharedDependencies(for source: String) throws -> [Target.Dependency] {
+    let url = root.appendingPathComponent(source).deletingLastPathComponent().appendingPathComponent("shared.json")
+    guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+    guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+        fatalError("Linked shared module list")
+    }
+    let names = try JSONDecoder().decode([String].self, from: Data(contentsOf: url))
+    guard names.count == Set(names).count, Set(names).isSubset(of: Set(sharedLibraries)) else {
+        fatalError("Unknown or duplicate shared engine module")
+    }
+    return names.map { .target(name: $0) }
+}
 let engineTargets: [Target] = try engines.map {
     let inspection = root.appendingPathComponent($0.path).deletingLastPathComponent().appendingPathComponent("Inspection")
-    var dependencies: [Target.Dependency] = ["DMLXBackend"] + libraries
+    var dependencies: [Target.Dependency] = ["DMLXBackend"] + libraries + (try sharedDependencies(for: $0.path))
     if FileManager.default.fileExists(atPath: inspection.path) {
         let files = try FileManager.default.contentsOfDirectory(atPath: inspection.path).filter { $0.hasSuffix("Inspection.swift") }
         guard let file = files.first, files.count == 1 else { fatalError("Missing or ambiguous inspector") }
@@ -55,7 +82,7 @@ let componentTests: [Target] = try engines.compactMap { entry in
     guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
         fatalError("Linked engine test directory")
     }
-    return .testTarget(name: entry.name + "Tests", dependencies: [.target(name: entry.name)] + libraries,
+    return .testTarget(name: entry.name + "Tests", dependencies: [.target(name: entry.name)] + libraries + (try sharedDependencies(for: entry.path)),
                        path: relative)
 }
 
@@ -101,7 +128,7 @@ let package = Package(
             .product(name: "Flux2", package: "flux2-swift"),
             .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Tokenizers", package: "swift-transformers"),
-        ] + adapters),
-    ] + engineTargets + componentTests,
+        ] + adapters + sharedLibraries.map { .target(name: $0) }),
+    ] + sharedTargets + engineTargets + componentTests,
     swiftLanguageModes: [.v6]
 )
