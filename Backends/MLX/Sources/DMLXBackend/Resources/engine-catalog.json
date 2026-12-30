@@ -41,10 +41,8 @@
     },
     {
       "converters": {},
-      "developmentOnly": true,
       "id": "mlx.audio.mrt3",
       "mode": "subprocess",
-      "signedTrialProcess": true,
       "tasks": [
         "music.generate"
       ],
@@ -2643,6 +2641,7 @@
         ],
         "version": 2
       },
+      "commandLine": false,
       "display": {
         "deviceKey": "modelManagement.catalog.magenta-realtime-3.device",
         "engineLabel": "MLX · Magenta RealTime 3",
@@ -2665,7 +2664,6 @@
         "id": "mlx.audio.mrt3",
         "minVersion": 1
       },
-      "extensionTrial": true,
       "files": [
         {
           "digestAlgorithm": "sha256",
@@ -2721,7 +2719,7 @@
         "baseBytes": 3393967236,
         "workspaceBytes": 4294967296
       },
-      "offered": false,
+      "offered": true,
       "preparation": [],
       "repository": "google/magenta-realtime-3",
       "residency": [
@@ -2769,7 +2767,7 @@
         }
       ],
       "verification": [
-        "D-MODELS-01. Offline MLX with a complete last hop. Real graph and encoder, three inputs. Pending packaged verification."
+        "D-MODELS-01. Offline MLX with a complete last hop. Real graph and encoder, three inputs. Signed extension QA 1026 verified source selection, stop, generation, playback and cold reopen before channel promotion."
       ]
     },
     {

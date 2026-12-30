@@ -1,5 +1,4 @@
 // Generated from process.json by scripts/check-engine-catalog.py. Do not edit.
-#if DEBUG || D_EXTENSION_QA
 import DCore
 import DInference
 import DMLXBackend
@@ -20,4 +19,3 @@ extension AccompanimentEngine: EngineFactory {
             configuration: ["maxSourceSeconds": .int(120), "sampleRate": .int(48000)], workspace: 4294967296)
     }
 }
-#endif

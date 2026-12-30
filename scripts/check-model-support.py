@@ -13,7 +13,7 @@ FLOOR = Path("docs/model-support.tsv")
 HEADER = ["model", "precision", "task", "feature", "declaration", "implementation", "cli", "ui",
           "offered", "original", "approvalDate"]
 # No automatic update action. Removing a contract row requires a reviewed change.
-KEY_DIGEST = "3781d1ef14e344375ef1e612aa857bbea7ff413a6f455b76bd56903c6c568c63"
+KEY_DIGEST = "9462002b316b6844ebf026808291881ad048bed6d16bfa9aedd2a3411b9a8fc1"
 INDEX = Path("Packages/UI/Sources/DWorkbench/Models/Resources")
 
 
