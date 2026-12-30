@@ -5,6 +5,30 @@ import Testing
 
 @Suite("Inline melody and offline installation")
 struct WorkflowScoreTests {
+    @Test @MainActor func incompleteInlineScoreIsSavableButNotRunnable() throws {
+        let route = try #require(DeclaredModel.routes.first { $0.acceptsScoreSources && $0.model.offered })
+        let registry = WorkflowRegistry.standard
+        let operation = try #require(registry.operation(route.id))
+        var node = operation.definition.makeNode()
+        let owner = UUID()
+        #expect(registry.connectionIssue(for: node, present: [], owner: owner, tools: []) == nil)
+        var grid = try #require(route.model.initialMelody)
+        grid.draftLyrics = "风"
+        #expect(try !MelodyTimeline(grid).canRun)
+        node.parameters["notes"] = .text(String(decoding: try JSONEncoder().encode(grid), as: UTF8.self))
+        let reopened = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+        #expect(reopened == node)
+        let issue = registry.connectionIssue(for: reopened, present: [], owner: owner, tools: [])
+        #expect(issue?.code == "melody.unreadable")
+        #expect(issue?.nodeID == owner)
+        let draft = QuickDraft(id: UUID().uuidString, node: reopened)
+        #expect(QuickAudioPresentation.validationIssue(draft)?.code == "melody.unreadable")
+        // Connected values replace draft parameters later, at invocation.
+        for source in ["pitch", "lyrics"] {
+            #expect(registry.connectionIssue(for: reopened, present: [source], owner: owner, tools: []) == nil)
+        }
+    }
+
     @Test @MainActor func scoreInputsStayLocalToInvocation() throws {
         let route = try #require(DeclaredModel.routes.first(where: { $0.acceptsScoreSources && $0.model.offered }))
         let definition = try #require(WorkflowRegistry.standard.operation(route.id)?.definition)

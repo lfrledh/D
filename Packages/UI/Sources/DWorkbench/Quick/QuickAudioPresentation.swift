@@ -73,11 +73,8 @@ extension QuickAudioPresentation {
         if !frozenInputs && requiresWorkflow(draft) {
             return .init("This creation uses advanced audio settings. Continue in the node workflow.", code: "quick.audio.complex")
         }
-        if DeclaredModel.route(draft.node.operationID)?.acceptsScoreSources == true,
-           draft.inputs["lyrics"] == nil, draft.inputs["pitch"] == nil {
-            guard let raw = draft.node.parameters["notes"]?.string,
-                  let grid = try? JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8)),
-                  (try? MelodyTimeline(grid).canRun) == true else { return .init(code: "melody.unreadable") }
+        if let issue = DeclaredFieldRules.inlineScoreIssue(draft.node, present: Set(draft.inputs.keys)) {
+            return issue
         }
         switch form(for: draft) {
         case .timedPrompt:

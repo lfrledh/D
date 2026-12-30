@@ -447,6 +447,31 @@ extension QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test func unfinishedMelodyTransfersToCanvasWithoutExecution() async throws {
+        let route = try #require(DeclaredModel.routes.first { $0.acceptsScoreSources && $0.model.offered })
+        var grid = try #require(route.model.initialMelody)
+        grid.draftLyrics = ""
+        let op = try #require(WorkflowRegistry.standard.operation(route.id))
+        var node = op.definition.makeNode()
+        node.parameters["notes"] = .text(String(decoding: try JSONEncoder().encode(grid), as: UTF8.self))
+        let draft = QuickDraft(id: UUID().uuidString, node: node)
+        let (store, engine, quick, canvas) = try await fixture()
+        canvas.addBlankGraph()
+        let target = try #require(canvas.canvasInsertionTarget())
+        try await canvas.insertQuickSettings(draft, target: target)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush()
+        try await canvas.close()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let archive = try #require(try await reopened.workflowState().archive)
+        let saved = try #require(archive.graphs.flatMap { $0.nodes }.first { $0.operationID == route.id })
+        #expect(saved.parameters == node.parameters)
+        let issue = WorkflowRegistry.standard.connectionIssue(for: saved, present: [], owner: saved.id, tools: [])
+        #expect(issue?.code == "melody.unreadable")
+        try await reopened.close()
+    }
+
     @Test func historicalEstimateKeepsItsWireShapeAfterQuickEditAndReopen() async throws {
         let (store, _, quick, _) = try await fixture()
         try await quick.flush()

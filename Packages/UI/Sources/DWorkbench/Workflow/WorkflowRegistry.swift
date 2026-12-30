@@ -61,7 +61,8 @@ public struct WorkflowRegistry: Sendable {
     /// Inspect selected operations only. A disconnected node remains editable.
     func connectionIssue(for node: WorkflowNode, present ports: Set<String>, owner: UUID,
                          tools: [WorkflowToolDefinition]) -> DIssue? {
-        do {
+        do throws(DIssue) {
+            if let issue = DeclaredFieldRules.inlineScoreIssue(node, present: ports) { throw issue }
             try DeclaredFieldRules.checkConnections(node, present: ports)
         } catch var issue {
             issue.nodeID = owner

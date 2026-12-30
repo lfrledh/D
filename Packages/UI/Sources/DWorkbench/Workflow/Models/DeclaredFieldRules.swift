@@ -11,6 +11,17 @@ extension EngineTaskSchema {
 }
 
 public enum DeclaredFieldRules {
+    // A draft can contain unfinished lyrics. Check only the selected operation
+    // at run time, and defer a connected score until both inputs are resolved.
+    static func inlineScoreIssue(_ node: WorkflowNode, present: Set<String>) -> DIssue? {
+        guard present.isDisjoint(with: ["lyrics", "pitch"]),
+              DeclaredModel.route(node.operationID)?.acceptsScoreSources == true else { return nil }
+        guard let raw = node.parameters["notes"]?.string,
+              let grid = try? JSONDecoder().decode(MelodyGrid.self, from: Data(raw.utf8)),
+              (try? MelodyTimeline(grid).canRun) == true else { return DIssue(code: "melody.unreadable") }
+        return nil
+    }
+
     static func checkConnections(_ node: WorkflowNode, present: Set<String>) throws(DIssue) {
         guard let route = DeclaredModel.route(node.operationID) else { return }
         for rule in route.schema.activeRules(for: node) {
