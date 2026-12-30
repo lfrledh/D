@@ -731,6 +731,28 @@ class ReleasePackagingTests(unittest.TestCase):
         from unittest.mock import patch
         source = self.root / "source"
         engines = {name: write_engine(source / "Engines", name) for name in ENGINE_NAMES}
+        # This fixture verifies a whole Xcode destination. Give each ordinary
+        # generated provider its real pinned source but a tiny test interpreter.
+        repo = PREPARE.resolve().parents[1]
+        for package, (key, recipe, model_id) in self.core.shipping_processes(repo).items():
+            contract = self.core.contracts_for([package])[package]
+            addition = patch.dict(CONTRACTS, {package: tuple(contract[field] for field in
+                                 ("kind", "providerScript", "vendorDirectory", "required"))})
+            addition.start()
+            self.addCleanup(addition.stop)
+            engine = write_engine(source / "Engines", package)
+            sources = self.core._process_sources(repo, key, recipe, model_id)
+            for rel, origin in sources.items():
+                (engine / rel).write_bytes(origin.read_bytes())
+            rewrite_engine_manifest(engine, package)
+            self.core.inspect_engine(engine, package)
+            (engine / recipe["script"]).write_bytes(b"stale")
+            rewrite_engine_manifest(engine, package)
+            with self.assertRaisesRegex(self.core.ResourceError, "stale"):
+                self.core.inspect_engine(engine, package)
+            (engine / recipe["script"]).write_bytes(sources[recipe["script"]].read_bytes())
+            rewrite_engine_manifest(engine, package)
+            engines[package] = engine
         name = "AudioEngine.dengine"
         library = engines[name] / "vendor/opaque"
         library.write_bytes(self.fat)
@@ -815,12 +837,26 @@ class CapacityAndCloneTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(); self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
 
+    def test_non_trial_target_requires_all_shipping_recipes_and_no_private_ones(self):
+        from unittest.mock import patch
+        core = self.core
+        ordinary = dict.fromkeys(core.ENGINE_CONTRACTS, {})
+        with patch.object(core, "shipping_processes", return_value={"live": ()}), \
+             patch.object(core, "trial_processes", return_value={"dev": ()}):
+            core.validate_trial_destination({"engines": dict(ordinary, live={})}, {})
+            for invalid in (ordinary, dict(ordinary, dev={}), dict(ordinary, live={}, dev={})):
+                with self.assertRaises(core.ResourceError):
+                    core.validate_trial_destination({"engines": invalid}, {})
+
     def test_trial_copy_requires_a_matching_isolated_target(self):
         from unittest.mock import patch
         core = self.core
         names = dict.fromkeys(core.ENGINE_CONTRACTS, {})
         manifest = {"engines": dict(names, trial={})}
         validate = core.validate_trial_destination
+        shipping = patch.object(core, "shipping_processes", return_value={})
+        shipping.start()
+        self.addCleanup(shipping.stop)
         validate({"engines": names}, {})
         sha = "1234abcd" * 5
         file = self.root / "Info.plist"

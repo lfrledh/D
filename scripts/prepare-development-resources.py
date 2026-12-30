@@ -130,6 +130,14 @@ ENGINE_CONTRACTS["ChatPython.dengine"] = {
 
 
 def trial_processes(root):
+    return _signed_processes(root, trial=True)
+
+
+def shipping_processes(root):
+    return _signed_processes(root, trial=False)
+
+
+def _signed_processes(root, *, trial):
     helper = Path(__file__).resolve().with_name("check-engine-catalog.py")
     _regular_info(helper, "catalog validator")
     spec = importlib.util.spec_from_file_location("d_build_catalog", helper)
@@ -139,9 +147,9 @@ def trial_processes(root):
     spec.loader.exec_module(m)
     try:
         catalog = m.collect(root)["catalog"]
-        return m.trial_processes(root, catalog)
+        return (m.trial_processes if trial else m.shipping_processes)(root, catalog)
     except (ValueError, TypeError, KeyError, AttributeError, OSError, IndexError) as exc:
-        raise ResourceError(f"invalid signed trial recipe: {exc}") from exc
+        raise ResourceError(f"invalid signed process recipe: {exc}") from exc
 
 
 def validate_trial_destination(manifest, env):
@@ -150,7 +158,11 @@ def validate_trial_destination(manifest, env):
     bundle = env.get("PRODUCT_BUNDLE_IDENTIFIER", "")
     trial = bundle.startswith("first-test.D.preview.extqav")
     flag = "D_EXTENSION_QA" in env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
-    if not extra and not trial and not flag:
+    root = Path(__file__).resolve().parents[1]
+    public = set(shipping_processes(root))
+    if not public <= extra:
+        raise ResourceError("missing shipping process")
+    if not trial and not flag and extra == public:
         return
     if not (trial and flag and env.get("CONFIGURATION") == "Release"):
         raise ResourceError("trial configuration does not match destination")
@@ -162,10 +174,30 @@ def validate_trial_destination(manifest, env):
     if (data.get("DDeliveryChannel") != "local-preview" or data.get("DBuildConfiguration") != "Release"
             or not re.fullmatch(r"[0-9a-f]{40}", sha)
             or bundle != "first-test.D.preview.extqav" + sha[:8]
-            or extra != set(trial_processes(Path(__file__).resolve().parents[1]))
+            or extra != public | set(trial_processes(root))
             or data.get("DResourceManifestSHA256") != hashlib.sha256(
                 json.dumps(manifest, sort_keys=True).encode()).hexdigest()):
         raise ResourceError("trial package or identity mismatch")
+
+
+def _process_sources(root, key, recipe, model_id):
+    """Resolve only repository-owned files for an audited generated process."""
+    result = {"model.json": root / "Models" / model_id / "model.json"}
+    for rel in [recipe["script"], *recipe["dependencies"], "provider/d_audio_access.py"]:
+        suffix = rel.removeprefix("provider/")
+        candidates = [root / "Backends/Audio/Python" / suffix, *(root / "Engines").glob("*/Python/" + suffix)]
+        sources = [path for path in candidates if path.exists() or path.is_symlink()]
+        if len(sources) != 1 or rel in result:
+            raise ResourceError("missing or ambiguous process dependency: " + rel)
+        source, = sources
+        if rel == recipe["script"] and source != root / "Engines" / key / "Python" / suffix:
+            raise ResourceError("foreign process entry point")
+        result[rel] = source
+    for path in result.values():
+        if path.resolve() != path or not _inside(root, path):
+            raise ResourceError("linked or external process source")
+        _regular_info(path, "signed process input")
+    return result
 
 
 def contracts_for(names):
@@ -174,7 +206,8 @@ def contracts_for(names):
         return ENGINE_CONTRACTS
     root = Path(__file__).resolve().parents[1]
     result = dict(ENGINE_CONTRACTS)
-    for name, (_, recipe, model_id) in trial_processes(root).items():
+    packages = [*shipping_processes(root).items(), *trial_processes(root).items()]
+    for name, (key, recipe, model_id) in packages:
         if name.casefold() in {s.casefold() for s in result}:
             raise ResourceError("duplicate engine package")
         if name not in extra:
@@ -183,9 +216,10 @@ def contracts_for(names):
                     "provider/d_audio_access.py", *recipe["dependencies"])
         if len(required) != len({p.casefold() for p in required}):
             raise ResourceError("duplicate signed dependency")
+        sources = _process_sources(root, key, recipe, model_id)
         result[name] = dict(kind=recipe["kind"], providerScript=recipe["script"],
             vendorDirectory="provider", required=required,
-            modelSHA=_hash_regular(root / "Models" / model_id / "model.json", "trial model")[0])
+            sourceDigests={rel: _hash_regular(path, "process source")[0] for rel, path in sources.items()})
     return result
 
 
@@ -510,8 +544,11 @@ def inspect_engine(root: Path, name: str) -> dict[str, Any]:
         if required not in declared:
             raise ResourceError(f"{name} engine manifest lacks required file: {required}")
 
-    if "modelSHA" in contracts[name] and declared["model.json"]["sha256"] != contracts[name]["modelSHA"]:
-        raise ResourceError("invalid embedded trial declaration")
+    if "sourceDigests" in contracts[name]:
+        actual = {rel: file["sha256"] for rel, file in declared.items()
+                  if rel == "model.json" or rel.startswith("provider/")}
+        if actual != contracts[name]["sourceDigests"]:
+            raise ResourceError("unexpected, stale or missing signed process source")
     inventory = _walk_engine(root, maximum_files, manifest_limit)
     vendor_directory = contracts[name]["vendorDirectory"]
     if vendor_directory not in inventory["directories"]:

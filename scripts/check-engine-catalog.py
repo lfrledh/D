@@ -198,29 +198,46 @@ def bind_processes(root, catalog, generate=False):
 
 
 def trial_processes(root, catalog):
-    """Return only audited, source-built subprocesses. Never read recipes from installations."""
+    return _signed_processes(root, catalog, trial=True)
+
+
+def shipping_processes(root, catalog):
+    return _signed_processes(root, catalog, trial=False)
+
+
+def _signed_processes(root, catalog, *, trial):
+    """The compiled channel and a sealed recipe must agree. Never trust an installation."""
     signed = {}
     for engine in catalog["engines"]:
-        if "signedTrialProcess" not in engine:
-            continue
         key = engine["id"]
-        if (engine["signedTrialProcess"] is not True or engine.get("developmentOnly") is not True or
-                engine.get("mode") != "subprocess" or engine.get("converters") != {}):
-            raise ValueError("invalid trial process")
-        models = [m for m in catalog["models"] if m["engine"]["id"] == key
-                  and m.get("extensionTrial") is True]
-        if (len(models) != 1 or models[0].get("offered") is not False or
-                models[0].get("commandOnly") or models[0].get("preparation") != []):
-            raise ValueError("invalid trial process declaration")
         package = root / "Engines" / key
-        recipe = read(package / "process.json")
+        path = package / "process.json"
+        if trial:
+            if "signedTrialProcess" not in engine:
+                continue
+            if engine["signedTrialProcess"] is not True or engine.get("developmentOnly") is not True:
+                raise ValueError("invalid trial process")
+        elif engine.get("developmentOnly") is True or not (path.exists() or path.is_symlink()):
+            continue
+        elif "signedTrialProcess" in engine:
+            raise ValueError("trial marker on shipping process")
+        if (engine.get("mode") != "subprocess" or engine.get("converters") != {}
+                or path.resolve() != path or not path.is_file()):
+            raise ValueError("invalid signed process")
+        models = [m for m in catalog["models"] if m["engine"]["id"] == key]
+        expected_offer = not trial
+        if (len(models) != 1 or models[0].get("offered") is not expected_offer
+                or models[0].get("extensionTrial") is not (True if trial else None)
+                or models[0].get("commandOnly") or models[0].get("preparation") != []):
+            raise ValueError("invalid signed process declaration")
+        recipe = read(path)
         factory, source = process_binding(engine, recipe, catalog["models"])
         target = package / "Sources" / (factory + "Deployment.swift")
         if target.resolve() != target or target.read_text() != source:
-            raise ValueError("missing or stale trial registration")
+            raise ValueError("missing or stale signed process registration")
         name = factory + ".dengine"
         if name.casefold() in {n.casefold() for n in signed}:
-            raise ValueError("duplicate trial factory")
+            raise ValueError("duplicate signed process factory")
         signed[name] = (key, recipe, models[0]["id"])
     return signed
 
@@ -245,7 +262,11 @@ def factory_source(root, catalog):
         names.extend(found)
     shipping, experiments, trials = [], [], []
     selected = set()
-    private = {key for key, _, _ in trial_processes(root, catalog).values()}
+    trial_packages = trial_processes(root, catalog)
+    installed = shipping_processes(root, catalog)
+    if {n.casefold() for n in installed} & {n.casefold() for n in trial_packages}:
+        raise ValueError("duplicate signed package across channels")
+    private = {key for key, _, _ in trial_packages.values()}
     for model in catalog.get("models", []):
         if "extensionTrial" not in model:
             continue

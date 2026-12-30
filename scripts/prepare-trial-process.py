@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble isolated trial process providers from sealed runtime inventories."""
+"""Assemble approved and isolated trial process providers from sealed runtime inventories."""
 import argparse
 import hashlib
 import importlib.util
@@ -104,7 +104,8 @@ def prepare(source, extra, output, identity, team):
     sys.modules[spec.name] = resources
     spec.loader.exec_module(resources)
     out = core._absolute_output(str(output))
-    key, recipe, model_id = resources.trial_processes(ROOT)[out.name]
+    packages = resources.shipping_processes(ROOT) | resources.trial_processes(ROOT)
+    key, recipe, model_id = packages[out.name]
     package = ROOT / "Engines" / key
     source = core._absolute_directory(str(source), "verified engines")
     extra = core._absolute_directory(str(extra), "ABI-matched site-packages")
@@ -130,15 +131,9 @@ def prepare(source, extra, output, identity, team):
         subprocess.run(["/usr/bin/install_name_tool", "-change",
                         "@rpath/libjaccl.dylib", "@loader_path/libjaccl.dylib",
                         str(d / SITE / "mlx/lib/libmlx.dylib")], check=True)
-        for rel in [recipe["script"], *recipe["dependencies"], "provider/d_audio_access.py"]:
-            path = rel.removeprefix("provider/")
-            sources = [AUDIO / "Python" / path, *(ROOT / "Engines").glob("*/Python/" + path)]
-            origin, = [p for p in sources if p.exists() or p.is_symlink()]
+        for rel, origin in resources._process_sources(ROOT, key, recipe, model_id).items():
             core._reject_symlink_ancestors(origin.parent, rel)
-            if rel == recipe["script"] and origin != package / "Python" / path:
-                raise ValueError("Wrong provider entry")
             copy_file(origin, d / rel)
-        copy_file(ROOT / "Models" / model_id / "model.json", d / "model.json")
         for name in ("LICENSE", "SOURCE"):
             if (package / name).exists():
                 copy_file(package / name, d / name)

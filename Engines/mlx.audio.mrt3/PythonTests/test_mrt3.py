@@ -5,7 +5,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / p) for p in (
-    "Engines/mlx.audio.mrt3/Python", "Engines/mlx.audio.mrt2/Python", "Backends/Audio/Python")]
+    "Engines/mlx.audio.mrt3/Python", "Backends/Audio/Python")]
 from accompany import input_track
 from d_audio_contract import wave_chunks, ContractError
 from d_mrt3_export import generate

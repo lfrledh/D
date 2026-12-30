@@ -18,8 +18,8 @@ DISTRIBUTIONS = {
     "sentencepiece": "0.2.2", "ai_edge_litert": "2.2.0",
 }
 PACKAGES = ("mlx", "numpy", "sentencepiece", "ai_edge_litert")
-MODULE = ("d_audio_mrt2_backend.py", "d_mrt2_export.py")
-PROVIDERS = ("d_audio_mrt2_contract.py", "d_audio_access.py", "d_audio_contract.py")
+MODULE = ("d_audio_mrt2_backend.py",)
+PROVIDERS = ("d_mrt2_export.py", "d_audio_mrt2_contract.py", "d_audio_access.py", "d_audio_contract.py")
 
 
 def copy_runtime(python_root: Path, site: Path, target: Path) -> None:

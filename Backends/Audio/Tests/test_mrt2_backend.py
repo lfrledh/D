@@ -687,8 +687,8 @@ class MRT2BackendTests(unittest.TestCase):
         provider.mkdir()
         for name in ("d_audio_access.py", "d_audio_contract.py", "d_audio_mrt2_contract.py"):
             shutil.copyfile(PYTHON_DIR / name, provider / name)
-        for name in ("d_mrt2_export.py", "d_audio_mrt2_backend.py"):
-            shutil.copyfile(MODULE / name, provider / name)
+        shutil.copyfile(PYTHON_DIR / "d_mrt2_export.py", provider / "d_mrt2_export.py")
+        shutil.copyfile(MODULE / "d_audio_mrt2_backend.py", provider / "d_audio_mrt2_backend.py")
 
         def failure(args, expected):
             packet = {"protocol": "d-engine/1", "action": "run", "id": RUN_ID, "payload": inputs(args),

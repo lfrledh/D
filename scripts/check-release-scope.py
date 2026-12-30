@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,11 @@ def verify(bundle, *, store_commit=None):
         raise ValueError("trial process without eligible model")
     claimed = set()
     installed = list(contents.rglob("*.dengine"))
+    # The resource builder owns the conventional runtime list. Generated
+    # packages must be claimed below, even after an engine is removed.
+    core = runpy.run_path(str(Path(__file__).with_name("prepare-development-resources.py")))
+    standard = core["ENGINE_CONTRACTS"]
+    allowed = {resources / "Engines" / name for name in standard}
     for engine in engines:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", engine):
             raise ValueError("invalid engine identifier")
@@ -89,36 +95,42 @@ def verify(bundle, *, store_commit=None):
         deployment, = sources.glob("*Deployment.swift")
         source = deployment.read_text()
         name, = re.findall(r"^extension (\w+): EngineFactory \{", source, re.M)
-        if engine not in excluded:
+        shipping = engine not in excluded
+        recipe = sources.parent / "process.json"
+        if shipping:
             # A sibling engine can contain the same factory name as a suffix.
             # Check its generated module too. Runtime registration has its own test.
             required.update((name, "DAdapter" + deployment.name.removesuffix("Deployment.swift")))
-            continue
-        if engine in selected:
+            if not (recipe.exists() or recipe.is_symlink()):
+                continue
+        elif engine in selected:
             required.add(name)
         else:
             forbidden.update([name, "DAdapter" + deployment.name[:-len("Deployment.swift")]])
         directories = set(re.findall(r'(?:\.init|EnginePackageLayout)\(\s*directory:\s*"([^"]+\.dengine)"', source))
-        recipe = sources.parent / "process.json"
         if recipe.exists() or recipe.is_symlink():
             if recipe.is_symlink() or directories != {name + ".dengine"} or json.loads(
                     recipe.read_bytes()).get("factory") != name:
                 raise ValueError("invalid experimental process package")
-        if engine in signed:
+        if shipping or engine in signed:
             if (not recipe.is_file() or recipe.is_symlink() or name.casefold() in claimed
                     or f'BackendDescriptor(id: "{engine}",' not in source):
                 raise ValueError("invalid signed trial factory")
             claimed.add(name.casefold())
         for directory in directories:
             matches = [p for p in installed if p.name.casefold() == directory.casefold()]
-            if engine not in selected or engine not in signed:
+            if not shipping and (engine not in selected or engine not in signed):
                 if matches:
                     raise ValueError("unexpected runtime " + directory)
                 continue
             expected = resources / "Engines" / directory
+            allowed.add(expected)
             if (matches != [expected] or not expected.is_dir()
                     or any(p.is_symlink() for p in (resources, expected.parent, expected))):
-                raise ValueError("missing, moved or duplicated trial runtime " + directory)
+                raise ValueError("missing, moved or duplicated process runtime " + directory)
+            models_for_process = [m["id"] for m in index["models"] if m["engine"]["id"] == engine]
+            if len(models_for_process) != 1 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", models_for_process[0]):
+                raise ValueError("missing or ambiguous process declaration")
             spec = json.loads(recipe.read_bytes())
             for rel in ["python/bin/python3", "model.json", "provider/d_audio_access.py",
                         spec["script"], *spec["dependencies"]]:
@@ -126,6 +138,14 @@ def verify(bundle, *, store_commit=None):
                 if (not path.is_file() or path.resolve() != expected.resolve() / rel
                         or not path.resolve().is_relative_to(expected.resolve())):
                     raise ValueError("missing or linked trial dependency " + rel)
+            sources = core["_process_sources"](ROOT, engine, spec, models_for_process[0])
+            for rel, source in sources.items():
+                if (expected / rel).read_bytes() != source.read_bytes():
+                    if rel == "model.json":
+                        raise ValueError("stale embedded process declaration")
+                    raise ValueError("stale process provider " + rel)
+    if any(pkg not in allowed or pkg.is_symlink() or not pkg.is_dir() for pkg in installed):
+        raise ValueError("unexpected or detached engine runtime")
     binaries = [contents / "MacOS" / info["CFBundleExecutable"]]
     for framework in (contents / "Frameworks").glob("*.framework"):
         binary = framework / framework.stem

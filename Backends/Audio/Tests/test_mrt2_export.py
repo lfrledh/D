@@ -15,8 +15,6 @@ import numpy as np
 
 PYTHON_DIR = Path(__file__).resolve().parents[1] / "Python"
 sys.path.insert(0, str(PYTHON_DIR))
-MODULE = Path(__file__).resolve().parents[3] / "Engines/mlx.audio.mrt2/Python"
-sys.path.insert(0, str(MODULE))
 
 import d_mrt2_export as export
 

@@ -302,6 +302,7 @@
 				"$(SRCROOT)/scripts/engine-catalog.swift",
 				"$(SRCROOT)/Sources/DInference/",
 				"$(SRCROOT)/Engines/",
+				"$(SRCROOT)/Backends/Audio/Python/",
 				"$(SRCROOT)/Models/",
 				"$(SRCROOT)/Packages/UI/Sources/UI/Resources/Localization/",
 				"$(SRCROOT)/Packages/UI/Sources/DWorkbench/Models/Resources/declared-engine-index.json",

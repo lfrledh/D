@@ -1599,32 +1599,27 @@ def _validate_shared_providers(root: Path, manifest: dict, contracts: dict) -> N
                 raise BuildError(f"prepared shared provider missing or stale in {name}: {rel}")
 
 
-def _check_trial_providers(root, manifest, private, qa):
+def _check_signed_providers(core, root, manifest, providers, *, required):
     selected = set()
-    for name, (key, recipe, model_id) in private.items():
-        if (name in manifest["engines"]) != qa:
-            raise BuildError("trial package does not match channel: " + name)
-        if not qa:
+    for name, (key, recipe, model_id) in providers.items():
+        if (name in manifest["engines"]) != required:
+            raise BuildError("signed process does not match channel: " + name)
+        if not required:
             continue
         records = manifest["engines"][name]["files"]
         actual = {r["path"]: r["sha256"] for r in records
                   if r["path"].startswith("provider/") or r["path"] == "model.json"}
-        expected = {"model.json": _sha256(root / "Models" / model_id / "model.json")}
-        for rel in [recipe["script"], *recipe["dependencies"], "provider/d_audio_access.py"]:
-            suffix = rel.removeprefix("provider/")
-            candidates = [root / "Backends/Audio/Python" / suffix]
-            candidates.extend((root / "Engines").glob("*/Python/" + suffix))
-            sources = [p for p in candidates if os.path.lexists(p)]
-            if len(sources) != 1 or rel in expected:
-                raise BuildError("missing or ambiguous process dependency: " + rel)
-            src, = sources
+        try:
+            sources = core._process_sources(root, key, recipe, model_id)
+        except core.ResourceError as exc:
+            raise BuildError(str(exc)) from exc
+        expected = {}
+        for rel, src in sources.items():
             _reject_symlink_ancestors(src.parent, rel)
             _regular(src, rel)
-            if rel == recipe["script"] and src != root / "Engines" / key / "Python" / suffix:
-                raise BuildError("foreign process entry point")
             expected[rel] = _sha256(src)
         if actual != expected:
-            raise BuildError("unexpected, missing or stale trial provider: " + name)
+            raise BuildError("unexpected, missing or stale signed provider: " + name)
         selected.add(key)
     return selected
 
@@ -2010,9 +2005,13 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     if cfg["bundleID"].startswith("first-test.D.preview.extqav") and not qa:
         raise BuildError("invalid isolated QA identity")
     private = core.trial_processes(root)
-    selected = _check_trial_providers(root, manifest, private, qa)
+    shipping = core.shipping_processes(root)
+    selected = _check_signed_providers(core, root, manifest, private, required=qa)
+    # A signed recipe pins its own entry point and every dependency, including
+    # providers shared across engines. Validate those against their actual roots.
+    _check_signed_providers(core, root, manifest, shipping, required=True)
     _validate_providers(root, manifest, release=release, selected=selected)
-    stable = {k: v for k, v in manifest["engines"].items() if k not in private}
+    stable = {k: v for k, v in manifest["engines"].items() if k not in private and k not in shipping}
     _validate_shared_providers(root, {"engines": stable}, core.ENGINE_CONTRACTS)
     resource_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     signing_digest = _sha256(signing)

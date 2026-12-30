@@ -88,6 +88,22 @@ class ProcessBindingTests(unittest.TestCase):
             self.bind(True)
         self.assertFalse(self.target.exists())
 
+    def test_shipping_recipe_is_not_implicitly_a_trial(self):
+        self.entry.pop("developmentOnly")
+        self.model.update(id="wave", offered=True, commandLine=False)
+        self.bind(True)
+        catalog = dict(engines=[self.entry], models=[self.model])
+        self.assertEqual(GATE["trial_processes"](self.root, catalog), {})
+        shipping = GATE["shipping_processes"](self.root, catalog)
+        self.assertEqual(shipping, {"ExampleProcess.dengine": (self.entry["id"], self.recipe, "wave")})
+        self.assertNotIn("D_EXTENSION_QA", self.target.read_text())
+        self.assertEqual(GATE["shipping_processes"](self.root, dict(engines=[], models=[])), {})
+        for change in (dict(extensionTrial=True), dict(offered=False), dict(commandOnly=True)):
+            with self.assertRaises(ValueError):
+                GATE["shipping_processes"](self.root, dict(engines=[self.entry], models=[dict(self.model, **change)]))
+        with self.assertRaises(ValueError):
+            GATE["shipping_processes"](self.root, dict(engines=[self.entry], models=[self.model, self.model]))
+
     def test_process_pins_source_bytes_configuration_and_task(self):
         for change in [dict(preparation=[{}]), dict(files=[dict(size=16)]), dict(residency=["layered"]),
                        dict(tasks=[{"task": "music.generate"}])]:
