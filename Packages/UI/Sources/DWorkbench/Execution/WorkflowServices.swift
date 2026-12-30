@@ -1,5 +1,4 @@
 import DInference
-import Darwin
 import Foundation
 
 /// Concrete application operations share the existing Store and runtime. No view or global selected document is consulted.
@@ -1448,12 +1447,6 @@ import Foundation
     }
 
     public func retainedCandidates(stepID: UUID) -> [WorkflowCandidate]? { candidateProgress[stepID] }
-
-    // Creating a child needs both write and search permission on the directory.
-    // This is a preflight only. The store still checks the opened directory identity.
-    nonisolated static func canPublishExport(to directory: URL) -> Bool {
-        FileManager.default.isWritableFile(atPath: directory.path) && Darwin.access(directory.path, X_OK) == 0
-    }
 
     public func export(_ value: WorkflowValue, context: WorkflowExecutionContext) async throws -> WorkflowExportReceipt {
         try checkCancellation()
