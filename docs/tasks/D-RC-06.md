@@ -66,3 +66,7 @@
 ### 商店预检
 
 独立演练归档 `candidates/store/84476bb1…/audit/checks.md` 1–5、7 通过。441 个 Mach-O、104 项非权重数据。保留原隐私清单，[Apple 用途说明](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 所列系统不含 macOS。第 10 项在隔离身份、取消文件优先关联的重签副本真实启动正常退出，前后 62,176 条记录摘要相同，无增删改。见 `trials/store/84476bb1…/{before,after,run,compare}.json`。6、8、9 只在临时配置模拟通过（`tests/simulation-only-84476bb1.json`），正式申报、图标、支持/隐私网址及 C5 实测仍缺。导出正确停止（78），分发证书、私钥及描述文件未备，没有上传。
+
+### 审核人员两条路径
+
+0149 QA 建独立项目，无模型时点「图片批量处理」，保存图为选择资产 → 调整尺寸 → 格式转换 → 导出。空图尚未选资产，没有声称实际导出。选择「文字改写」，点运行，预检明确需要文字模型、禁止开始。通过添加模型→下载推荐选择 Qwen2.5 0.5B Instruct 4-bit，实际下载 289.6 MB，关闭下载后模型已就绪，无需手动登记。运行到确认步骤，看到英文改写，接受后继续，最终状态 completed。审核说明据实更正，查看人工步骤可读回答，原文所说的预览节点并不存在。证据为 `logs/qa-{batch0,batch1,review2…8,fin1}.log`、`review/rc06-84476bb1-{review-batch-nomodel,no-text,tiny-downloaded,tiny-body,rewrite-end}.*`，包括首次未保存就读取图和子菜单自动化未命中的失败记录。首次看到英文改写之前运行 6.13 秒时已进入等待，三次采样中主进程 RSS 最大 661,872 KiB，不能代替独立推理峰值。
