@@ -31,7 +31,7 @@ private struct ChatModelParameterRow: View {
         ChatSettingRow(title: title, numeric: numeric) {
             let editor = input.toggleStyle(.switch).accessibilityLabel(title)
             if case .choice = input.field.kind, let value = input.value.string {
-                editor.help(WorkflowCanvasPresentation.choiceTitle(fieldID: input.field.id, value: value, language: language))
+                editor.help(WorkflowCanvasPresentation.choiceTitle(operationID: input.operationID, fieldID: input.field.id, value: value, language: language))
             } else {
                 editor
             }

@@ -36,7 +36,7 @@ struct WorkflowFieldEditor: View {
     @Environment(\.dLanguageStore) private var languageStore
 
     private func choiceLabel(_ option: String) -> String {
-        let label = WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: languageStore)
+        let label = WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: languageStore)
         guard field.id == "kind", option == "auto", let automaticKind else { return label }
         return label + " · " + WorkflowCanvasPresentation.kind(automaticKind, language: languageStore)
     }

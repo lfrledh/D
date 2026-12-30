@@ -8,6 +8,45 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func everyRegisteredChoiceIsLocalized() throws {
+        let registry = WorkflowRegistry.standard
+        var definitions = registry.definitions
+        if let rewrite = registry.operation("d.text.rewrite")?.definition {
+            for record in CompiledTextRegistration.all {
+                var node = rewrite.makeNode()
+                node.parameters["modelID"] = .text("text:" + record.revision)
+                definitions.append(try #require(registry.definition(for: node)))
+            }
+        }
+        #if DEBUG
+        definitions += CreativeOperations.all.map(\.definition)
+        #endif
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let store = UILanguageStore(preferredLanguages: ["en"])
+        for locale in ["en", "zh-Hans"] {
+            let file = root.appendingPathComponent("Sources/UI/Resources/Localization/" + locale + ".json")
+            let strings = try LanguagePackCodec.decodeBuiltIn(Data(contentsOf: file)).strings
+            try store.select(locale)
+            let template = WorkflowFieldDefinition("chatTemplateOverride", "Template", .text(multiline: true), .text(""))
+            #expect(WorkflowCanvasPresentation.recordedChoiceTitle(operationID: "sample", field: template,
+                value: .text("auto"), language: store) == nil)
+            for definition in definitions {
+                for field in definition.fields {
+                    guard case .choice(let options) = field.kind else { continue }
+                    for value in options {
+                        let exact = "workflow.operation.\(definition.id).field.\(field.id).choice.\(value)"
+                        let shared = WorkflowCanvasPresentation.sharedChoiceKey(fieldID: field.id, value: value)
+                        let expected = try #require(strings[exact] ?? strings[shared], "\(locale) \(exact)")
+                        #expect(!expected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        #expect(WorkflowCanvasPresentation.choiceTitle(operationID: definition.id, fieldID: field.id,
+                            value: value, language: store) == expected)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func everySharedMenuTextExistsInBothProductionPacks() throws {
         let packageRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

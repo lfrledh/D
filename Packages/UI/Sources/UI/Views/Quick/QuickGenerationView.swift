@@ -1010,7 +1010,7 @@ struct QuickParameterField: View {
                 case .choice(let options):
                     WorkbenchPicker(title, selection: stringBinding) {
                         WorkbenchChoiceForEach(options, id: \.self) { option in
-                            WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: language), value: option)
+                            WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
                                 .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
                         }
                     }.labelsHidden().accessibilityLabel(title)
@@ -1063,7 +1063,7 @@ struct QuickParameterField: View {
             case .choice(let options):
                 WorkbenchPicker(title, selection: stringBinding) {
                     WorkbenchChoiceForEach(options, id: \.self) { option in
-                        WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: language), value: option)
+                        WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
                             .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
                     }
                 }.labelsHidden()
