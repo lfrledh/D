@@ -666,8 +666,13 @@ extension ProjectStore {
         // revision and the snapshot on disk. Compare actual encoded bytes too:
         // Swift String equality alone would lose Unicode normalization edits.
         if let current = validatedWorkflowRead, current.pointer == manifest.workflowSnapshot,
-           current.archive == archive, try Self.workflowBytes(archive) == current.bytes {
-            return current.archive
+           current.archive == archive {
+            let bytes = try Self.workflowBytes(archive)
+            // Old writers serialized Set members in arbitrary order. Compare
+            // both decoded values with this encoder if disk bytes differ.
+            if try bytes == current.bytes || bytes == Self.workflowBytes(current.archive) {
+                return current.archive
+            }
         }
         archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets)
