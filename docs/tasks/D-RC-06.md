@@ -51,3 +51,18 @@
 - 修前反例 `logs/q05-oracle-final.log`。D 最后一个 ID 271（两个换行），参考 198（一个换行）。原因是 Swift 模板库保留控制块后文件末尾换行。现只在解释安装模板时去一个源文件行尾，保留表达式里的换行、模板原文、用户消息、独立编辑的模板。预览和发送共用。未改历史记录、采样或用户设置。旧记录未冻结渲染器，再请求时带原参数使用修好的渲染器，不能保证复刻旧随机输出。
 - 同一执行器仅替换末 ID 的对照。温度 0.7、top-p 0.95、上限 4096、种子 42–45，原模板结果分别含 5、25、15、25，多换行时为 4、15、15、25。温度 0、种子 42 两边都答对，十条均正常终止。多换行会改变结果，参考端本身也会算错，不能据此断言旧记录的唯一原因或推算普遍正确率。取证见 `tests/q05-{reference,extra-lf}.json`。Swift 实际分词与预览逐 ID 匹配，后端 73 项通过（`logs/lf-oracle.log`）。
 - 无尾换行的 9B 真实分词器另测两项，安装模板、编辑模板、22/26 token 及思考前缀回归通过，见 `logs/lf-nolf.log`。
+
+
+## 冻结复验 · 84476bb142ebff51551f4ce27c92d8e6964918c0
+
+- 生产工作树未携带未提交文件。全套 `scripts/test-workbench.sh` 汇总 2,936 项，通过 2,893、失败 0、跳过 43。另有 Python 77 项、声明与运行时 272 项。六任务探针逐个选择、运行、重开，缺少视频、音乐、语音引擎后读档和索引失联读档通过。见 `logs/full1.log` 和 `tests/workbench/Logs/`。跳过项包括真实权重、部分在线、专属前台交互等，不能由探针代替。
+- 表内 13 引擎在隔离的 git archive 各移出一次，检查孤立声明拒收、受影响声明移出后其余目录和工厂。两个含独立安装检查器的模块各去掉一次，连同基线与恢复，4 次实际编译启动检查程序通过（`logs/physical.log`）。未逐个构建启动 13 个完整 App。
+- 型号检查仍未达 0。按主规则为 DInference 139、DWorkbench 166、UI 22。并上分隔写法和固定摘要后共 334 行。逐文件、行号及匹配值见 `tests/architecture-334.json`，原始 `logs/arch345-references.log`。误报为 ChatMarkdownView.swift:74 的 h3 字号和 ChatWebPage.swift:236 的 HTML h3。另有 ModelLibraryView.swift:144/153/156/604/614 与 QwenParameterControls.swift:4–6 的历史自动化标识，均未忽略。
+- 剩余的请求构造还被新任务和旧任务共用，直接移至仅解码区将断开真实入口。需在迁移时逐项比对媒体参数、低内存重新提交、安装租约和历史回放。特别是 InferenceExecutionPlan 的旧类型仍有 12 行，工作台的编排、旧模型状态和校验仍与这些类型耦合。没有将这些文件整批改名或排除。
+
+- 首次启动与旧项目。签名 QA 的空容器启动/退出、19 个指定历史文件在旧项目副本打开后连续冷开、退出，清单没有再次变动。上次无编辑仍改写的反例保留，见 `logs/early-first.log`、`logs/qa-{first,old}.log`、`tests/s46-old-read.json`。支持清单对 23 个提供项校对通过。原比较因 MRT2 100→250 和四个声明显式写出采样建议与思考留量而拒绝，逐项核对后其余相等，见 `logs/final-matrix2.log`、`tests/model-matrix-84476bb1.json`。
+- 签名候选 `2026.12.31-0149`。证据根 `candidates/{qa,clean}/84476bb142ebff51551f4ce27c92d8e6964918c0/` 各含 D.app 和 D.xcarchive。资源 `78a6f74e4a98283a52214e388f51095ec81d488c2f965d49832a4e303cbe10cc`。桌面入口由首批 0040 切到 clean，未启动用户包，旧包保留。签名、标识、主程序 SHA-256、归档和符号见 `tests/desktop-84476bb1.json`。
+
+### 商店预检
+
+独立演练归档 `candidates/store/84476bb1…/audit/checks.md` 1–5、7 通过。441 个 Mach-O、104 项非权重数据。保留原隐私清单，[Apple 用途说明](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 所列系统不含 macOS。第 10 项在隔离身份、取消文件优先关联的重签副本真实启动正常退出，前后 62,176 条记录摘要相同，无增删改。见 `trials/store/84476bb1…/{before,after,run,compare}.json`。6、8、9 只在临时配置模拟通过（`tests/simulation-only-84476bb1.json`），正式申报、图标、支持/隐私网址及 C5 实测仍缺。导出正确停止（78），分发证书、私钥及描述文件未备，没有上传。
