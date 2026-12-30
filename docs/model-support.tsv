@@ -460,3 +460,11 @@ zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.en	Models/zonos3-m
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.zh	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	language.ja	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
 zonos3-mini	Q4_0 / Q8_0 · F16 / F32	speech.generate	option.seed	Models/zonos3-mini/model.json	Engines/mlx.speech.zonos3/Sources/NarrationEngineDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	execute	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	input.prompt	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	memory.full	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	option.width	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	option.height	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	option.steps	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	option.guidance	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
+z-image-turbo-dit-q4	DiT Q4 / BF16 / F32	image.generate	option.seed	Models/z-image-turbo-dit-q4/model.json	Engines/mlx.image.z-image/Sources/TurboDeployment.swift	—	—	0	0	-
