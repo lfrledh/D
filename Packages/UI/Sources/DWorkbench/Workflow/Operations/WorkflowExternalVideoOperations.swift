@@ -13,7 +13,7 @@ enum WorkflowExternalVideoOperations {
             ? "FL2VA：文字及可选首帧、尾帧，输出含声音的视频；公开 Base 已作 CFG 蒸馏。首帧按目标尺寸拉伸、尾帧填满裁切；流式加载不改变精度。未接入 Ref2VA。"
             : "非蒸馏 dev：文字及可选首帧，输出含声音的视频；流式加载扩散块，文字编码器和解码器仍需各自的内存。不接受尾帧或任意参考列表。"
         var fields: [WorkflowFieldDefinition] = [
-            .init("promptText", "提示", .text(multiline: true), .text("A small boat on a calm lake.")),
+            .init("promptText", "提示", .text(multiline: true), .text("")),
             .init("width", "宽（32 的倍数）", .integer, .integer(256)),
             .init("height", "高（32 的倍数）", .integer, .integer(256)),
             .init("frameCount", h3 ? "帧数（5+17n，至少22）" : "帧数（8n+1）", .integer, .integer(h3 ? 56 : 49)),

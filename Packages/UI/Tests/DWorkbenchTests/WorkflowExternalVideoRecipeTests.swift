@@ -313,6 +313,8 @@ struct WorkflowExternalVideoServicesTests {
                 backendID: profile.backendID, videoRecipe: recipe)
         }
         var node = try #require(WorkflowRegistry.standard.operation(recipe.operationID)?.definition).makeNode()
+        #expect(node.parameters["promptText"]?.string == "")
+        node.parameters["promptText"] = .text("A small boat on a calm lake.")
         node.parameters["modelID"] = .text("video:" + profile.modelIdentity)
         node.parameters["width"] = .integer(64)
         node.parameters["height"] = .integer(64)
@@ -356,6 +358,7 @@ struct WorkflowExternalVideoServicesTests {
         controller.addNode(operationID: WorkflowVideoRecipe(profile: profile).operationID)
         let nodeID = try #require(controller.selectedNodeID)
         controller.setParameter(nodeID: nodeID, key: "modelID", value: .text(choice.id))
+        controller.setParameter(nodeID: nodeID, key: "promptText", value: .text("A small boat on a calm lake."))
         await controller.run(target: nodeID, only: true)
         #expect(await engine.calls.count == 1)
         let closed = await owner.requestClose()

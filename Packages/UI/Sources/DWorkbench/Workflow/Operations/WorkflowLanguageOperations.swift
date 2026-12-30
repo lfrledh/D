@@ -279,7 +279,7 @@ enum WorkflowLanguageOperations {
     static let video = WorkflowOperation(definition: .init(id: "d.video.generate", title: "Wan2.1-T2V-1.3B", detail: "Wan2.1 T2V；不支持首尾帧或图像条件。",
         inputs: [.init("prompt", "提示", kinds: [.text], required: false)], outputs: [.init("output", "视频", kinds: [.video])],
         fields: [.init("loadingStrategy", "加载方式（精度不变）", .choice(["automatic", "resident", "ssdLayered"]), .text("automatic")),
-            .init("promptText", "提示", .text(multiline: true), .text("A small boat on a calm lake.")),
+            .init("promptText", "提示", .text(multiline: true), .text("")),
             .init("negativePrompt", "负向提示", .text(multiline: true), .text("")),
             .init("width", "宽", .integer, .integer(WorkflowVideoPresets.fullPreview.width)),
             .init("height", "高", .integer, .integer(WorkflowVideoPresets.fullPreview.height)),
