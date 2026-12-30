@@ -38,7 +38,7 @@ extension QuickGenerationTests {
         let index = try #require(legacy.drafts.firstIndex { $0.id == draft.id })
         let oldValues: [String: WorkflowScalar] = ["temperature": .decimal(0.7), "topP": .decimal(0.95)]
         let oldText = ["temperature": "0.700"]
-        for key in WorkflowQwenSampling.keys {
+        for key in WorkflowTextSampling.keys {
             legacy.drafts[index].node.parameters[key] = oldValues[key]
             legacy.drafts[index].fieldText[key] = oldText[key]
         }
@@ -47,11 +47,11 @@ extension QuickGenerationTests {
         let editor = QuickGenerationController(store: store) { throw DIssue("No inference") }
         await editor.load()
         let original = try #require(editor.draft)
-        let recommended = try #require(WorkflowQwenSampling.recommended(operationID: original.node.operationID, thinking: true))
+        let recommended = try #require(WorkflowTextSampling.recommended(operationID: original.node.operationID, thinking: true))
         #expect(editor.replaceSampling(recommended, fieldText: [:], draftID: original.id, nodeID: original.node.id))
         try await editor.flush()
         let applied = try #require(editor.draft)
-        #expect(applied.node.parameters.filter { WorkflowQwenSampling.keys.contains($0.key) } == recommended)
+        #expect(applied.node.parameters.filter { WorkflowTextSampling.keys.contains($0.key) } == recommended)
         #expect(applied.fieldText["maximumOutputTokens"] == "256")
 
         #expect(editor.replaceSampling(oldValues, fieldText: oldText, draftID: original.id, nodeID: original.node.id))

@@ -5,8 +5,7 @@ extension ChatController {
     /// replay and model selection also call updateConfiguration, but do not set this preference.
     public func editParameter(_ key: String, configuration: WorkflowNode, sessionID: UUID) throws {
         try updateConfiguration(configuration, sessionID: sessionID)
-        if key == "thinking", let raw = configuration.parameters[key]?.string,
-           let value = ChatThinkingChoice(rawValue: raw) {
+        if key == "thinking", let value = ChatThinkingChoice(configuration.parameters[key]) {
             thinkingPreference.current = value
         }
     }
@@ -17,11 +16,8 @@ extension ChatController {
            session.configuration == nil, session.messages.isEmpty, session.attempts.isEmpty,
            let choice = session.firstThinkingChoice,
            WorkflowModelRoutes.exposesThinking(node.parameters["modelID"]?.string),
-           WorkflowRegistry.standard.definition(for: node)?.fields.contains(where: { $0.id == "thinking" }) == true {
-            selection.parameters["thinking"] = .text(choice.rawValue)
-            if choice == .off, selection.parameters["reasoningEffort"] != nil {
-                selection.parameters["reasoningEffort"] = .text("model")
-            }
+           let field = WorkflowRegistry.standard.definition(for: node)?.fields.first(where: { $0.id == "thinking" }) {
+            choice.apply(to: &selection, field: field)
         }
         try updateConfiguration(selection, sessionID: sessionID)
         let prefix = sessionID.uuidString + ":"

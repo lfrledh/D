@@ -30,7 +30,8 @@ class SupportTests(unittest.TestCase):
             check(root)
             manifest = root / "Backends/MLX/Package.swift"
             original = manifest.read_text()
-            for edge in ['] + adapters,', '] + engineTargets +', '"DMLXBackend", "DCompiledEngines"']:
+            for edge in ['] + adapters,', '] + sharedTargets +', '+ engineTargets +', 'try sharedDependencies(for: $0.path)', '"DMLXBackend", "DCompiledEngines"']:
+                self.assertIn(edge, original)
                 manifest.write_text(original.replace(edge, "]"))
                 with self.assertRaisesRegex(ValueError, "missing compiled adapters"):
                     check(root)

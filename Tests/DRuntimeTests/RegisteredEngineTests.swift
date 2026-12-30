@@ -107,6 +107,36 @@ private struct Fixture {
 }
 
 @Suite struct RegisteredEngineTests {
+    @Test func validateIndependentTextSamplingBeforeRegistration() throws {
+        let probe = try definition(.text, model: "sample-test", engine: "engine")
+        let raw = try JSONEncoder().encode(probe)
+        let base = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        let advice: [String: Any] = ["temperature": 0.6, "topP": 0.85, "topK": 33,
+                                     "minP": 0.12, "repetitionPenalty": 1, "presencePenalty": -0.1]
+        func validate(_ row: [String: Any]) throws {
+            var object = base
+            var task = try #require((base["tasks"] as? [[String: Any]])?.first)
+            var params = try #require(task["parameters"] as? [[String: Any]])
+            for (key, value) in advice {
+                params.append(["id": key, "type": key == "topK" ? "integer" : "decimal",
+                               "default": value, "group": "advanced", "helpKey": "option"])
+            }
+            params.append(["id": "thinking", "type": "boolean", "default": true, "group": "basic", "helpKey": "option"])
+            task["parameters"] = params
+            task["recommendedSampling"] = ["thinking": row, "ordinary": advice]
+            object["tasks"] = [task]
+            let model = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: object))
+            try model.validate(engines: ["engine": 2], keys: keys)
+        }
+        try validate(advice)
+        for (key, value) in [("topK", 0.25), ("topP", 1.1), ("temperature", -1), ("repetitionPenalty", 0)] {
+            var invalid = advice
+            invalid[key] = value
+            #expect(throws: InferenceFailure.self) { try validate(invalid) }
+        }
+        #expect(throws: InferenceFailure.self) { try validate([:]) }
+    }
+
     @Test func invalidPreparationBudgetsAndLayoutsFailBeforeAdmission() throws {
         func validate(_ metadata: String) throws {
             let model = try definition(.image, model: "example", engine: "engine") { raw in

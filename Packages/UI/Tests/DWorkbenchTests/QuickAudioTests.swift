@@ -34,10 +34,10 @@ struct QuickAudioTests {
 
     @Test func samplingPanelCapabilityMatchesTheExistingProfileEditors() {
         for profile in [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
-            #expect(WorkflowQwenSampling.supportsSamplingPanel(profile))
+            #expect(WorkflowTextSampling.supportsSamplingPanel(profile))
         }
-        #expect(!WorkflowQwenSampling.supportsSamplingPanel(WorkflowModelRoutes.ace))
-        #expect(!WorkflowQwenSampling.supportsSamplingPanel("d.model.language"))
+        #expect(!WorkflowTextSampling.supportsSamplingPanel(WorkflowModelRoutes.ace))
+        #expect(!WorkflowTextSampling.supportsSamplingPanel("d.model.language"))
     }
 
     private func store() async throws -> ProjectStore {

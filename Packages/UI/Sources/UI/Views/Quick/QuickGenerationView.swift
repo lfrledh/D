@@ -25,7 +25,7 @@ struct QuickGenerationView: View {
     @State var exportFeedback: ExportFeedback?
     @State private var exportTicket: UUID?
     @State private var runningSince = Date()
-    @State private var samplingFocus = QwenSamplingFocus()
+    @State private var samplingFocus = TextSamplingFocus()
     @State private var draftArchiveTicket: UUID?
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
@@ -436,7 +436,7 @@ struct QuickGenerationView: View {
                     }) { field in
                         parameterField(field, draft: draft)
                     }
-                    QwenSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
+                    TextSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
                         applySampling(row, draft: draft, undo: undo)
                     }
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
@@ -461,13 +461,13 @@ struct QuickGenerationView: View {
                   value.node.parameters["modelID"] == draft.node.parameters["modelID"] else { return nil }
             return value
         }
-        func read(_ owner: QuickGenerationController) -> QwenSamplingEdit.Snapshot? {
+        func read(_ owner: QuickGenerationController) -> TextSamplingEdit.Snapshot? {
             guard let value = current(owner) else { return nil }
             return .init(values: value.node.parameters.filter { keys.contains($0.key) },
                          raw: value.fieldText.filter { keys.contains($0.key) })
         }
         guard current(quick) == draft, let before = read(quick) else { return }
-        QwenSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
+        TextSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
             before: before, after: .init(values: row), read: read,
             write: { owner, snapshot in
                 guard current(owner) != nil,
@@ -488,8 +488,8 @@ struct QuickGenerationView: View {
             },
             samplingFocus: samplingFocus, sidebarField: true)
             .id(draft.id)
-            .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
-        QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
+            .textSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
+        TextBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
         if field.id == "frameCount" {
             VideoDurationDescription(node: draft.node, raw: draft.fieldText)
                 .padding(.leading, WorkbenchDesign.Space.contentInset)
@@ -989,7 +989,7 @@ struct QuickParameterField: View {
     let onChange: (WorkflowScalar) -> Void
     let raw: String?
     let onRaw: (String) -> Void
-    var samplingFocus: QwenSamplingFocus? = nil
+    var samplingFocus: TextSamplingFocus? = nil
     var titleOverride: String? = nil
     var hidesTitle = false
     var sidebarField = false
@@ -1127,7 +1127,7 @@ struct QuickParameterField: View {
             }
             frameEdit = nil
             if let samplingFocus,
-               operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38,
+               WorkflowTextSampling.supportsSamplingPanel(operationID),
                samplingFocus.ignoresDisplayEcho(fieldID: field.id, raw: raw, new: text,
                                                  displayed: numberString, editing: numberFocused) {
                 return

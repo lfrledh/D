@@ -624,7 +624,7 @@ struct WorkflowInspectorModel {
 }
 
 struct WorkflowNodeInspector: View {
-    @State private var samplingFocus = QwenSamplingFocus()
+    @State private var samplingFocus = TextSamplingFocus()
     @State private var videoFieldText: [String: String] = [:]
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
@@ -1074,7 +1074,7 @@ struct WorkflowNodeInspector: View {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
                         ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition, model: model) }
                         if let graphID = controller.graph?.id {
-                            QwenSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
+                            TextSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
                                 guard !readOnly, controller.canEditCanvas, controller.graph?.id == graphID,
                                       controller.graph?.nodes.first(where: { $0.id == node.id }) == node else { return }
                                 var edited = node
@@ -1124,8 +1124,8 @@ struct WorkflowNodeInspector: View {
                     controller.setParameter(nodeID: node.id, key: field.id, value: $0)
                 })
                 .id(node.id)
-                .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
-            QwenBudgetDescription(node: node, field: field)
+                .textSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
+            TextBudgetDescription(node: node, field: field)
             // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
             if field.id == "frameCount", videoFieldText.allSatisfy({ Int($0.value) == node.parameters[$0.key]?.integer }) {
                 VideoDurationDescription(node: node, raw: videoFieldText)

@@ -322,7 +322,7 @@ enum ChatMessageNotices {
             }
         }()
         return PartialOutputPresentation.answerNotice(response: attempt.response, end: terminal,
-            outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer,
+            outputLimit: attempt.node.parameters[WorkflowTextSampling.outputLimitField(attempt.node)]?.integer,
             hasUnseparatedContent: attempt.response == nil && !attempt.rawText.isEmpty)
     }
 
@@ -409,7 +409,7 @@ struct ChatMessageNoticeView: View {
                     if !emptyNoticeInBubble {
                         Text(PartialOutputPresentation.notice(end,
                             reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
-                            outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
+                            outputLimit: attempt.node.parameters[WorkflowTextSampling.outputLimitField(attempt.node)]?.integer, language: language))
                             .foregroundStyle(.workbenchDetail)
                     }
                     if !ChatMessageNotices.genericFailure(attempt), let issue = ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: emptyNoticeInBubble) {

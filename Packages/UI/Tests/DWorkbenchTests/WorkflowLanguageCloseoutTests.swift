@@ -41,14 +41,59 @@ struct WorkflowLanguageCloseoutTests {
         }
     }
 
+    @Test func explicitReasoningDefaultsDoNotBecomeAbsentOptions() throws {
+        let model = try #require(DeclaredModel.supplied.first { $0.tasks.contains { $0.zeroThinkingBudget != nil } })
+        let schema = try #require(model.tasks.first { $0.zeroThinkingBudget != nil })
+        let route = DeclaredModel(model: model, schema: schema)
+        var node = try route.operation().definition.makeNode()
+        #expect(WorkflowTextSampling.outputLimitField(node) == "maximumOutput")
+        node.parameters["thinking"] = .flag(true)
+        node.parameters["thinkingBudget"] = .integer(0)
+        let active = try route.parameters(node)
+        #expect(active["thinking"] == .flag(true))
+        #expect(active["thinkingBudget"] == .number(0))
+        node.parameters["thinking"] = .flag(false)
+        #expect(try route.parameters(node)["thinking"] == .flag(false))
+        node.parameters["thinking"] = nil
+        node.parameters["thinkingBudget"] = nil
+        let old = try route.parameters(node)
+        #expect(old["thinking"] == nil && old["thinkingBudget"] == nil)
+    }
+
+    @Test func samplingAdviceComesOnlyFromCompatibleDeclarations() throws {
+        func schema(_ count: Int) throws -> EngineTaskSchema {
+            let raw = """
+            {"task":"text.generate","inputs":{"messages":{"required":true}},"output":{"format":"test"},
+             "parameters":[],"recommendedSampling":{
+              "thinking":{"topK":\(count),"temperature":0.6,"topP":0.8,"minP":0.1,"presencePenalty":0.7,"repetitionPenalty":1.1},
+              "ordinary":{"topK":7,"temperature":0.4,"topP":0.7,"minP":0.2,"presencePenalty":0,"repetitionPenalty":1.2}}}
+            """
+            return try JSONDecoder().decode(EngineTaskSchema.self, from: Data(raw.utf8))
+        }
+        let declaration = try schema(33)
+        let profile = try #require(WorkflowTextSampling.shared([declaration, declaration]))
+        let on = try #require(WorkflowTextSampling.project(profile, thinking: true))
+        let off = try #require(WorkflowTextSampling.project(profile, thinking: false))
+        #expect(on["topK"] == .integer(33) && on["minP"] == .decimal(0.1))
+        #expect(off["topK"] == .integer(7) && off["repetitionPenalty"] == .decimal(1.2))
+        let incompatible = try schema(32)
+        #expect(WorkflowTextSampling.shared([declaration, incompatible]) == nil)
+        #expect(WorkflowTextSampling.shared([declaration, nil]) == nil)
+        #expect(WorkflowTextSampling.shared([]) == nil)
+        for (value, enabled) in [(WorkflowScalar.flag(true), true), (.flag(false), false),
+                                 (.text("off"), false), (.text("on"), true), (.text("model"), true)] {
+            #expect(WorkflowTextSampling.usesThinking(["thinking": value]) == enabled)
+        }
+    }
+
     @Test func reasoningDefaultsAndHistoricalRequests() throws {
         for (id, thinkingPresence) in [(WorkflowModelRoutes.qwen35, 1.5), (WorkflowModelRoutes.qwen38, 0)] {
             var node = try #require(WorkflowRegistry.standard.operation(id)).definition.makeNode()
-            let row = try #require(WorkflowQwenSampling.recommended(operationID: id, thinking: true))
+            let row = try #require(WorkflowTextSampling.recommended(operationID: id, thinking: true))
             #expect(row.count == 6)
             #expect(row.allSatisfy { node.parameters[$0.key] == $0.value })
             #expect(row["presencePenalty"] == .decimal(thinkingPresence))
-            let off = try #require(WorkflowQwenSampling.recommended(operationID: id, thinking: false))
+            let off = try #require(WorkflowTextSampling.recommended(operationID: id, thinking: false))
             #expect(off["temperature"] == .decimal(0.7) && off["topP"] == .decimal(0.8))
             #expect(node.parameters["thinkingBudgetTokens"] == .integer(0))
             #expect(try WorkflowLanguageMessageForm.thinking(node.parameters)?.thinkingBudgetTokens == 0)
@@ -72,7 +117,7 @@ struct WorkflowLanguageCloseoutTests {
             #expect(TextRequest.effectiveThinkingBudget(0, maxTokens: maximum) == limit)
             #expect(TextRequest.effectiveThinkingBudget(maximum, maxTokens: maximum) == maximum)
         }
-        #expect(WorkflowQwenSampling.recommended(operationID: "d.model.language", thinking: true) == nil)
+        #expect(WorkflowTextSampling.recommended(operationID: "d.model.language", thinking: true) == nil)
     }
 
     @Test func layeredSupportUsesExactProfileAndPreservesSavedChoice() throws {

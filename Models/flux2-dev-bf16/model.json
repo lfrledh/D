@@ -218,6 +218,20 @@
       }
     ]
   },
+  "tensorLayout": {
+    "textShards": 10,
+    "diffusionShards": 7,
+    "nestedText": true,
+    "hidden": 5120,
+    "width": 6144,
+    "layers": 40,
+    "doubleBlocks": 8,
+    "singleBlocks": 48,
+    "vaeType": "F32",
+    "packed8": false,
+    "matchArchivedRevision": false,
+    "archivedProfile": "d.image.flux2-dev"
+  },
   "engine": {
     "id": "mlx.image.flux2-dev",
     "minVersion": 1,

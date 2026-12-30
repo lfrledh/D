@@ -278,30 +278,21 @@ extension ProjectSession {
     }
 
     func defaultWorkflowModel(_ kind: WorkflowModelKind) -> String {
-        switch kind {
-        case .text: textReference.map { "text:" + ($0.revision ?? $0.directory.lastPathComponent) } ?? ""
-        case .music: musicReference.map { "music:" + ($0.revision ?? $0.directory.lastPathComponent) } ?? ""
-        case .video: videoReference.map { "video:" + ($0.revision ?? $0.directory.lastPathComponent) } ?? ""
-        case .pitch: pitchModelIdentity
-        case .image: selectedModelRevision.map { "image:" + $0 } ?? modelLease.map { "image:" + $0.url.lastPathComponent } ?? ""
-        }
+        if kind == .pitch { return pitchModelIdentity }
+        if kind == .image, let selectedModelRevision { return "image:" + selectedModelRevision }
+        guard let slot = DirectorySlot(rawValue: kind.rawValue), let reference = heldDirectories[slot]?.reference else { return "" }
+        return kind.rawValue + ":" + (reference.revision ?? reference.directory.lastPathComponent)
     }
     func rememberCurrentWorkflowModels() throws {
         let bookmarks = WorkflowModelBookmarks(settings: settings)
-        for (kind, ref, lease) in [(WorkflowModelKind.music, musicReference, musicModelLease), (.video, videoReference, videoModelLease)] {
-            if let ref, let lease {
-                let identity = kind.rawValue + ":" + (ref.revision ?? ref.directory.lastPathComponent)
-                if try bookmarks.installation(for: identity) == nil,
-                   try !bookmarks.entries().contains(where: { $0.identity == identity && $0.kind == kind }) {
-                    try bookmarks.remember(identity: identity, kind: kind, name: ref.directory.lastPathComponent, bookmark: lease.bookmark)
-                }
+        for kind in [WorkflowModelKind.music, .video, .text] {
+            guard let slot = DirectorySlot(rawValue: kind.rawValue), let held = heldDirectories[slot] else { continue }
+            let identity = defaultWorkflowModel(kind)
+            if try bookmarks.installation(for: identity) == nil,
+               try !bookmarks.entries().contains(where: { $0.identity == identity && (kind == .text || $0.kind == kind) }) {
+                try bookmarks.remember(identity: identity, kind: kind, name: held.reference.directory.lastPathComponent,
+                                       bookmark: held.lease.bookmark)
             }
-        }
-        if let ref = textReference, let lease = textModelLease,
-           try bookmarks.installation(for: "text:" + (ref.revision ?? ref.directory.lastPathComponent)) == nil,
-           try !bookmarks.entries().contains(where: { $0.identity == "text:" + (ref.revision ?? ref.directory.lastPathComponent) }) {
-            try bookmarks.remember(identity: "text:" + (ref.revision ?? ref.directory.lastPathComponent),
-                kind: .text, name: ref.directory.lastPathComponent, bookmark: lease.bookmark)
         }
         if let id = selectedModelID, let revision = selectedModelRevision,
            try bookmarks.installation(for: "image:" + revision) == nil,
@@ -452,9 +443,9 @@ extension ProjectSession {
         return nil
     }
     private func rememberModelAvailability(identity: String, installation: ModelID, snapshot: ModelLibrarySnapshot) {
-        modelAvailabilityObservations[identity] = .init(installation: installation,
+        modelObservations.select(identity, row: .init(installation: installation,
             record: snapshot.records.first { $0.id == installation },
-            control: snapshot.resources.first { $0.record.id == installation }?.control)
+            control: snapshot.resources.first { $0.record.id == installation }?.control))
     }
     /// Only dependencies of the currently open graph are requested by the host.
     /// Nested control bodies and pinned tool bodies belong to that graph.
@@ -497,9 +488,21 @@ extension ProjectSession {
         do {
             let bookmarks = WorkflowModelBookmarks(settings: settings)
             let identities = try bookmarks.installationIdentities()
-            modelAvailabilityObservations = modelAvailabilityObservations.filter { identities.contains($0.key) }
             let legacy = Set(try bookmarks.entries().map(\.identity))
             var choices = [String: [ModelID]](), selected = [String: ModelID]()
+            func supportsSelection(_ entry: ModelCatalogEntry, _ identity: String) -> Bool {
+                guard let session else { return false }
+                if session.modelAdapters.contains(where: { $0.identity == identity })
+                    || session.videoAdapters.contains(where: { "video:" + $0.modelIdentity == identity })
+                    || WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity) { return true }
+                // Only direct legacy hosts lack registered engine adapters.
+                switch entry.workflowProfileID {
+                case "d.model.language": return session.validateTextModel != nil
+                case "d.music.generate": return session.validateMusicModel != nil
+                case "d.video.generate": return session.validateVideoModel != nil
+                default: return false
+                }
+            }
             for entry in snapshot.catalog {
                 guard let id = entry.workflowIdentity, !legacy.contains(id) else { continue }
                 if !WorkbenchModelAvailability.offers(catalogID: entry.id) {
@@ -508,21 +511,19 @@ extension ProjectSession {
                     selected[id] = try bookmarks.installation(for: id)
                     continue
                 }
-                guard let session,
-                      session.modelAdapters.contains(where: { $0.identity == id })
-                      || session.videoAdapters.contains(where: { "video:" + $0.modelIdentity == id })
-                      || WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: id)
-                      || (entry.workflowProfileID == "d.model.language" && session.validateTextModel != nil)
-                      || (entry.workflowProfileID == "d.music.generate" && session.validateMusicModel != nil)
-                      || (entry.workflowProfileID == "d.video.generate" && session.validateVideoModel != nil) else { continue }
+                guard supportsSelection(entry, id) else { continue }
                 choices[id] = snapshot.runnableResources(identity: id).map { $0.record.id }
                 if let installation = try bookmarks.installation(for: id) { selected[id] = installation }
+            }
+            let previousObservations = modelObservations
+            var next = InstallationObservations()
+            // Resolve every throwing bookmark lookup before changing readiness.
+            let bindings = try identities.compactMap { identity in
+                try bookmarks.installation(for: identity).map { (identity, $0) }
             }
             if workflowInstallations != choices { workflowInstallations = choices }
             if preferredInstallations != selected { preferredInstallations = selected }
             let demands = demanded ?? openGraphModelIdentities
-            let currentUnbound = Set(snapshot.catalog.compactMap(\.workflowIdentity)).subtracting(identities).subtracting(legacy)
-            unboundModelAvailabilityObservations = unboundModelAvailabilityObservations.filter { currentUnbound.contains($0.key) }
             for entry in snapshot.catalog {
                 guard let identity = entry.workflowIdentity, !identities.contains(identity), !legacy.contains(identity) else { continue }
                 let ready = snapshot.runnableResources(identity: identity)
@@ -530,17 +531,10 @@ extension ProjectSession {
                     .map { ModelAvailabilityObservation(installation: $0.record.id, record: $0.record, control: $0.control) }
                 // Progress/lease timestamps never reset an execution failure or
                 // propagate through the entire graph. Only file-state changes do.
-                let previous = unboundModelAvailabilityObservations[identity]
+                let previous = previousObservations[.automatic(identity)]
+                next.replace(.automatic(identity), with: observations)
                 guard previous != observations else { continue }
-                unboundModelAvailabilityObservations[identity] = observations
-                let supported = session.map { session in
-                    session.modelAdapters.contains { $0.identity == identity }
-                    || session.videoAdapters.contains { "video:" + $0.modelIdentity == identity }
-                    || (WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity))
-                    || (entry.workflowProfileID == "d.model.language" && session.validateTextModel != nil)
-                    || (entry.workflowProfileID == "d.music.generate" && session.validateMusicModel != nil)
-                    || (entry.workflowProfileID == "d.video.generate" && session.validateVideoModel != nil)
-                } ?? false
+                let supported = supportsSelection(entry, identity)
                 let state: SharedLibraryReadiness = !supported ? .unsupported : (ready.count == 1 ? .unknown : (ready.isEmpty ? .unprepared : .unavailable))
                 if explicitModelReadiness[identity] != state { explicitModelReadiness[identity] = state }
                 modelIssue(ready.count > 1 ? DIssue("Multiple file records exist for this model.", code: "state.model.multipleFiles") : nil, identity: identity)
@@ -552,12 +546,12 @@ extension ProjectSession {
                     Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) }
                 }
             }
-            for identity in identities {
-                guard let id = try bookmarks.installation(for: identity) else { continue }
+            for (identity, id) in bindings {
                 let record = snapshot.records.first { $0.id == id }
                 let observation = ModelAvailabilityObservation(installation: id, record: record,
                     control: snapshot.resources.first { $0.record.id == id }?.control)
-                let previous = modelAvailabilityObservations.updateValue(observation, forKey: identity)
+                let previous = previousObservations[.selected(identity)]?.first
+                next.replace(.selected(identity), with: [observation])
                 let installed = record?.registrationState == .registered && record?.state == .installed && record?.availability == .available
                 // A recovered copy reopens preparation/selection, never execution.
                 // An unchanged ready snapshot must preserve real adapter failures.
@@ -581,6 +575,7 @@ extension ProjectSession {
                 }
                 if installed, !deferringChecks.contains(identity) { Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) } }
             }
+            modelObservations = next
         } catch { workflow?.reportIssue(DIssue.presentation(for: error) ?? DIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
     private func workflowBindingMatches(_ choice: WorkflowModelChoice, installation: ModelID?, bookmark: Data?) -> Bool {

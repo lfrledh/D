@@ -95,6 +95,25 @@
   "tasks": [
     {
       "task": "text.generate",
+      "zeroThinkingBudget": "reserveAnswerQuarter",
+      "recommendedSampling": {
+        "thinking": {
+          "temperature": 1,
+          "topP": 0.95,
+          "topK": 20,
+          "minP": 0,
+          "presencePenalty": 1.5,
+          "repetitionPenalty": 1
+        },
+        "ordinary": {
+          "temperature": 0.7,
+          "topP": 0.8,
+          "topK": 20,
+          "minP": 0,
+          "presencePenalty": 1.5,
+          "repetitionPenalty": 1
+        }
+      },
       "inputs": {
         "prompt": {
           "required": false

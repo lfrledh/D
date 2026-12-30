@@ -146,16 +146,16 @@ enum WorkflowLanguageOperations {
     static func makeLanguage(id: String, title: String, visual: Bool,
                              skipsPriorReasoningForNewQuery: Bool = false) -> WorkflowOperation {
         let tokens = tokenDefaults(visual: visual)
-        let sampling = WorkflowQwenSampling.recommended(operationID: id, thinking: true) ?? [:]
+        let sampling = WorkflowTextSampling.recommended(operationID: id, thinking: true) ?? [:]
         let visualInputs: [WorkflowPortDefinition] = visual ? [
             .init("images", "有序参考图像", kinds: [.image, .list], required: false, assetListKind: .image),
             .init("video", "视频（2 FPS抽帧，无音频理解）", kinds: [.video, .list], required: false, assetListKind: .video)] : []
         let visualFields: [WorkflowFieldDefinition] = visual ? [
             .init("thinkingBudgetTokens", "Maximum reasoning tokens", .integer, .integer(0)),
             .init("topK", "Top K", .integer, sampling["topK"] ?? .integer(0)),
-            .init("minP", "Min P", .decimal, .decimal(0)),
+            .init("minP", "Min P", .decimal, sampling["minP"] ?? .decimal(0)),
             .init("presencePenalty", "Presence penalty", .decimal, sampling["presencePenalty"] ?? .decimal(0)),
-            .init("repetitionPenalty", "Repetition penalty", .decimal, .decimal(1)),
+            .init("repetitionPenalty", "Repetition penalty", .decimal, sampling["repetitionPenalty"] ?? .decimal(1)),
             .init("minimumPixels", "每图最小像素（0使用模型配置）", .integer, .integer(0)),
             .init("maximumPixels", "每图最大像素（0使用模型配置）", .integer, .integer(0)),
             .init("maximumVideoFrames", "抽帧安全预算", .integer, .integer(64)),

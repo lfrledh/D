@@ -432,7 +432,7 @@ struct ChatWorkbenchView: View {
     @State var advancedModelSettingsExpanded = false
     @State var limitFocusRequest: UUID?
     @State var limitFocusSessionID: UUID?
-    @State private var samplingFocus = QwenSamplingFocus()
+    @State private var samplingFocus = TextSamplingFocus()
     @State var contextExpanded = false
     @State var organizationExpanded = false
     @State var organizationRequest = 0
@@ -899,10 +899,12 @@ struct ChatWorkbenchView: View {
 
     @ViewBuilder private func parameterFields(_ session: ChatSession, definition: WorkflowOperationDefinition?, advanced: Bool) -> some View {
         if let node = session.configuration, let definition {
-            let common = ["thinking", "maximumOutputTokens", "thinkingBudgetTokens", "temperature", "topP"]
-            let fields = advanced ? definition.fields.filter {
+            let common = ["thinking", "maximumOutputTokens", "maximumOutput", "thinkingBudgetTokens",
+                          "thinkingBudget", "temperature", "topP"]
+            let editable = definition.fields.filter { !DeclaredFieldRules.hides($0.id, on: node) }
+            let fields = advanced ? editable.filter {
                 !["modelID", "task", "messagesJSON", "outputMode"].contains($0.id) && !common.contains($0.id)
-            } : common.compactMap { key in definition.fields.first { $0.id == key } }
+            } : common.compactMap { key in editable.first { $0.id == key } }
             let prefix = session.id.uuidString + ":"
             let raw = Dictionary(uniqueKeysWithValues: chat.parameterText.compactMap { key, value -> (String, String)? in
                 key.hasPrefix(prefix) ? (String(key.dropFirst(prefix.count)), value) : nil
@@ -922,15 +924,15 @@ struct ChatWorkbenchView: View {
                         changeNumeric(field: field, raw: raw, node: node, sessionID: session.id)
                     },
                     samplingFocus: samplingFocus,
-                    focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
+                    focusRequest: field.id == WorkflowTextSampling.outputLimitField(node) && limitFocusSessionID == session.id ? limitFocusRequest : nil,
                     focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
                     .chatSettingsRow()
                     .id(field.id + "-" + session.id.uuidString)
-                    .qwenSamplingField(field, operationID: node.operationID, owner: session.id.uuidString, focus: samplingFocus)
-                QwenBudgetDescription(node: node, field: field, raw: raw)
+                    .textSamplingField(field, operationID: node.operationID, owner: session.id.uuidString, focus: samplingFocus)
+                TextBudgetDescription(node: node, field: field, raw: raw)
             }
             if !advanced {
-                QwenSamplingControls(node: node, raw: raw, owner: session.id.uuidString, focus: samplingFocus) { row, undo in
+                TextSamplingControls(node: node, raw: raw, owner: session.id.uuidString, focus: samplingFocus) { row, undo in
                     applySampling(row, sessionID: session.id, node: node, undo: undo)
                 }
             }
@@ -945,9 +947,9 @@ struct ChatWorkbenchView: View {
                   current.parameters["modelID"] == node.parameters["modelID"] else { return nil }
             return current
         }
-        func read(_ owner: ChatController) -> QwenSamplingEdit.Snapshot? {
+        func read(_ owner: ChatController) -> TextSamplingEdit.Snapshot? {
             guard let current = current(owner) else { return nil }
-            var result = QwenSamplingEdit.Snapshot(values: current.parameters.filter { keys.contains($0.key) })
+            var result = TextSamplingEdit.Snapshot(values: current.parameters.filter { keys.contains($0.key) })
             for key in keys {
                 let input = sessionID.uuidString + ":" + key
                 result.raw[key] = owner.parameterText[input]
@@ -956,7 +958,7 @@ struct ChatWorkbenchView: View {
             return result
         }
         guard current(chat) == node, let before = read(chat) else { return }
-        QwenSamplingEdit.apply(to: chat, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
+        TextSamplingEdit.apply(to: chat, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
             before: before, after: .init(values: row), read: read,
             write: { owner, replacement in
                 guard var updated = current(owner) else { return false }

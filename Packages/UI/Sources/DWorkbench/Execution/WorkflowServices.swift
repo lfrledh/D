@@ -894,13 +894,13 @@ import Foundation
         guard !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !messagesJSON.isEmpty else { throw DIssue(code: "workflow.issue.emptyLanguageRequest") }
         let prompt = task + (content.map { "\n\nContent:\n" + $0 } ?? "")
         let capability = binding.textCapability ?? session.textCapability
-        let visual = capability?.profile == TextExecutionCapability.qwen35VLMProfile
+        let roles = capability?.contract.inputRoles ?? []
         // The scope includes partial preparation, validation, preview and the
         // entire run (including drain and any retry of the frozen request).
         var prepared: [PreparedVisualInput] = []
         defer { for image in prepared { image.removeIfOwned() } }
         if let value = context.inputs["images"] {
-            guard visual else { throw DIssue(code: "workflow.issue.imageInputUnsupported") }
+            guard roles.contains(.image) else { throw DIssue(code: "workflow.issue.imageInputUnsupported") }
             let references = try WorkflowPortDefinition("images", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets(value)
             for reference in references {
                 try checkCancellation()
@@ -918,7 +918,7 @@ import Foundation
         let images = prepared.map(\.reference)
         var videos: [TextVideoReference] = []
         if let value = context.inputs["video"] {
-            guard visual else { throw DIssue(code: "workflow.issue.videoInputUnsupported") }
+            guard roles.contains(.video) else { throw DIssue(code: "workflow.issue.videoInputUnsupported") }
             let references = try WorkflowPortDefinition("video", "", kinds: [.video, .list], required: false, assetListKind: .video).resolveAssets(value)
             for reference in references {
                 let (url, asset) = try await store.workflowMedia(reference)
@@ -934,7 +934,7 @@ import Foundation
         } else if videos.count > 1 {
             messages = [.init(role: .user, parts: images.map(TextMessagePart.image) + videos.map(TextMessagePart.video) + [.text(prompt)])]
         }
-        let processing: TextVisualProcessing? = visual && (!images.isEmpty || !videos.isEmpty) ? .init(
+        let processing: TextVisualProcessing? = !images.isEmpty || !videos.isEmpty ? .init(
             minimumPixels: (p["minimumPixels"]?.integer ?? 0) == 0 ? nil : p["minimumPixels"]?.integer,
             maximumPixels: (p["maximumPixels"]?.integer ?? 0) == 0 ? nil : p["maximumPixels"]?.integer,
             maximumVideoFrames: p["maximumVideoFrames"]?.integer ?? 64) : nil

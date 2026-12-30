@@ -174,6 +174,24 @@ struct ReleaseModelContractTests {
         }
     }
 
+    @MainActor @Test func installationObservationsNeverAliasDifferentCopiesOrInferSelection() throws {
+        let a = ModelID(), b = ModelID()
+        var table = ProjectSession.InstallationObservations()
+        let first = ProjectSession.ModelAvailabilityObservation(installation: a, record: nil, control: nil)
+        let other = ProjectSession.ModelAvailabilityObservation(installation: b, record: nil, control: nil)
+        table.replace(.automatic("x"), with: [])
+        #expect(table[.automatic("x")] == [])
+        #expect(table[.selected("x")] == nil)
+        table.replace(.automatic("x"), with: [first, other])
+        table.select("y", row: first)
+        table.select("x", row: other)
+        #expect(table[.automatic("x")] == nil)
+        #expect(table[.selected("x")] == [other])
+        #expect(table[.selected("y")] == [first])
+        table.select("x", row: first)
+        #expect(table[.selected("x")] == [first])
+    }
+
     @Test func catalogDraftsRespectExactIdentityAndSupply() throws {
         for op in ["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
             let supplied = TextModelProfiles.definitions.contains { $0.profile.operationID == op && $0.offered }
@@ -195,6 +213,23 @@ struct ReleaseModelContractTests {
             if draft.kind == .image {
                 #expect(WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity) == (entry.imageProfile != nil))
                 #expect(!WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: "image:other"))
+                if entry.imageProfile != nil {
+                    var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+                    old["workflowIdentity"] = nil
+                    func decode(_ object: [String: Any]) throws -> ModelCatalogEntry {
+                        try JSONDecoder().decode(ModelCatalogEntry.self, from: JSONSerialization.data(withJSONObject: object))
+                    }
+                    let legacy = try decode(old)
+                    #expect(WorkflowModelRoutes.usesPrimaryImageBackend(legacy, identity: identity))
+                    var altered = old
+                    altered["id"] = "fixture-foreign"
+                    let foreign = try decode(altered)
+                    #expect(!WorkflowModelRoutes.usesPrimaryImageBackend(foreign, identity: identity))
+                    altered = old
+                    altered["revision"] = String(repeating: "f", count: 40)
+                    let revision = try decode(altered)
+                    #expect(!WorkflowModelRoutes.usesPrimaryImageBackend(revision, identity: "image:" + revision.revision))
+                }
             }
             if draft.kind == .text, let module = CompiledTextRegistration.identity(identity) {
                 #expect(module.matches(entry))

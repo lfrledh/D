@@ -52,6 +52,7 @@
       "converters": {},
       "id": "mlx.image.flux2-dev",
       "mode": "native",
+      "requiresTensorLayout": true,
       "tasks": [
         "image.generate"
       ],
@@ -61,6 +62,7 @@
       "converters": {},
       "id": "mlx.image.flux2-klein",
       "mode": "native",
+      "requiresTensorLayout": true,
       "tasks": [
         "image.generate"
       ],
@@ -923,6 +925,20 @@
           "task": "image.generate"
         }
       ],
+      "tensorLayout": {
+        "archivedProfile": "d.image.flux2-dev",
+        "diffusionShards": 7,
+        "doubleBlocks": 8,
+        "hidden": 5120,
+        "layers": 40,
+        "matchArchivedRevision": false,
+        "nestedText": true,
+        "packed8": false,
+        "singleBlocks": 48,
+        "textShards": 10,
+        "vaeType": "F32",
+        "width": 6144
+      },
       "verification": [
         "D-ARCH-01/S2: signed file list and admission, fixed revision",
         "RELEASE_MODEL_MATRIX.zh-CN.md"
@@ -1199,6 +1215,19 @@
           "task": "image.generate"
         }
       ],
+      "tensorLayout": {
+        "diffusionShards": 1,
+        "doubleBlocks": 5,
+        "hidden": 2560,
+        "layers": 36,
+        "matchArchivedRevision": true,
+        "nestedText": false,
+        "packed8": false,
+        "singleBlocks": 20,
+        "textShards": 2,
+        "vaeType": "BF16",
+        "width": 3072
+      },
       "verification": [
         "D-ARCH-01/S2: signed file list and admission, fixed revision",
         "RELEASE_MODEL_MATRIX.zh-CN.md"
@@ -1468,6 +1497,19 @@
           "task": "image.generate"
         }
       ],
+      "tensorLayout": {
+        "diffusionShards": 1,
+        "doubleBlocks": 5,
+        "hidden": 2560,
+        "layers": 36,
+        "matchArchivedRevision": true,
+        "nestedText": false,
+        "packed8": true,
+        "singleBlocks": 20,
+        "textShards": 2,
+        "vaeType": "BF16",
+        "width": 3072
+      },
       "verification": [
         "D-ARCH-01/S2: signed file list and admission, fixed revision",
         "RELEASE_MODEL_MATRIX.zh-CN.md"
@@ -4477,7 +4519,26 @@
               "unit": "fps"
             }
           ],
-          "task": "text.generate"
+          "recommendedSampling": {
+            "ordinary": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 0.7,
+              "topK": 20,
+              "topP": 0.8
+            },
+            "thinking": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 1,
+              "topK": 20,
+              "topP": 0.95
+            }
+          },
+          "task": "text.generate",
+          "zeroThinkingBudget": "reserveAnswerQuarter"
         }
       ],
       "verification": [
@@ -4772,7 +4833,26 @@
               "unit": "fps"
             }
           ],
-          "task": "text.generate"
+          "recommendedSampling": {
+            "ordinary": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 0.7,
+              "topK": 20,
+              "topP": 0.8
+            },
+            "thinking": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 1,
+              "topK": 20,
+              "topP": 0.95
+            }
+          },
+          "task": "text.generate",
+          "zeroThinkingBudget": "reserveAnswerQuarter"
         }
       ],
       "verification": [
@@ -5215,7 +5295,26 @@
               "type": "boolean"
             }
           ],
-          "task": "text.generate"
+          "recommendedSampling": {
+            "ordinary": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 0.7,
+              "topK": 20,
+              "topP": 0.8
+            },
+            "thinking": {
+              "minP": 0,
+              "presencePenalty": 0,
+              "repetitionPenalty": 1,
+              "temperature": 1,
+              "topK": 20,
+              "topP": 0.95
+            }
+          },
+          "task": "text.generate",
+          "zeroThinkingBudget": "reserveAnswerQuarter"
         }
       ],
       "verification": [
@@ -5556,7 +5655,26 @@
               "type": "boolean"
             }
           ],
-          "task": "text.generate"
+          "recommendedSampling": {
+            "ordinary": {
+              "minP": 0,
+              "presencePenalty": 1.5,
+              "repetitionPenalty": 1,
+              "temperature": 0.7,
+              "topK": 20,
+              "topP": 0.8
+            },
+            "thinking": {
+              "minP": 0,
+              "presencePenalty": 0,
+              "repetitionPenalty": 1,
+              "temperature": 1,
+              "topK": 20,
+              "topP": 0.95
+            }
+          },
+          "task": "text.generate",
+          "zeroThinkingBudget": "reserveAnswerQuarter"
         }
       ],
       "verification": [

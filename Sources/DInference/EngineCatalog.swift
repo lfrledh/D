@@ -11,6 +11,7 @@ public struct EngineRegistration: Codable, Sendable, Equatable {
     public let mode: Mode
     public let tasks: [EngineTask]
     public let converters: [String: Int]
+    public let requiresTensorLayout: Bool?
 }
 
 public struct EngineCatalog: Codable, Sendable, Equatable {
@@ -67,6 +68,8 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
                     "conflicting specification")
             }
             try spec.validate(engines: versions, keys: languageKeys)
+            try requireModel((implementations[spec.engine.id]?.requiresTensorLayout == true) == (spec.tensorLayout != nil),
+                             "missing or unexpected tensor layout")
             let internalEngine = implementations[spec.engine.id]?.developmentOnly == true
             try requireModel(!internalEngine || !spec.offered, "development-only engine cannot be offered")
             try requireModel(internalEngine || !spec.preparation.contains {
