@@ -28,53 +28,22 @@ public extension InferenceRequest {
     /// This helper grants no permission and does not assert backend support.
     func lowMemoryRequest(method: LowMemoryMethod) throws -> Self {
         let changed: InferenceInput
-        switch (input, method) {
-        case (.declared(let call), _): changed = .declared(call.selecting(method))
-        case (.text(var value), .layered):
-            value.loadingStrategy = .ssdLayered; changed = .text(value)
-        case (.image(var value), .layered):
-            value.loadingStrategy = .ssdLayered; changed = .image(value)
-        case (.audio(var value), .layered):
-            if var ace = value.ace {
-                ace.loadingStrategy = .ssdLayered
-                value.parameters = .aceStep15(ace)
-            } else if var diffusion = value.diffusion {
-                diffusion.loadingStrategy = .ssdLayered
-                value.parameters = .diffusion(diffusion)
-            } else { throw InferenceFailure.invalidRequest("This audio operation has no layered strategy.") }
-            changed = .audio(value)
-        case (.video(var value), .streaming):
-            switch value.adapterOptions {
-            case .wan: value.adapterOptions = .wan(streamWeights: true)
-            case .h3: value.adapterOptions = .h3(streamWeights: true)
-            case .ltx(_, let guidance):
-                value.adapterOptions = .ltx(streamWeights: true, spatiotemporalGuidance: guidance)
-            case nil:
-                guard value.executionProfile == VideoExecutionCapability.wan21.profile else {
-                    throw InferenceFailure.invalidRequest("This video request has no streaming strategy.")
-                }
-                value.adapterOptions = .wan(streamWeights: true)
-            }
-            changed = .video(value)
-        default: throw InferenceFailure.invalidRequest("Unsupported execution organization.")
+        if case .declared(let call) = input {
+            changed = .declared(call.selecting(method))
+        } else {
+            changed = try input.selectingLegacy(method)
         }
         return try Self.freeze(id: id, model: model, input: changed, memoryBudgetBytes: memoryBudgetBytes,
                                priority: priority, loadingSelection: nil)
     }
 
-    var explicitLowMemoryMethod: LowMemoryMethod? {
-        switch input {
-        case .declared(let v): return v.method
-        case .text(let v): return v.loadingStrategy == .ssdLayered ? .layered : nil
-        case .image(let v): return v.loadingStrategy == .ssdLayered ? .layered : nil
-        case .audio(let v): return v.ace?.loadingStrategy == .ssdLayered || v.diffusion?.loadingStrategy == .ssdLayered ? .layered : nil
-        case .video(let v):
-            switch v.adapterOptions {
-            case .wan(true), .h3(true), .ltx(true, _): return .streaming
-            default: return nil
-            }
-        default: return nil
+    var explicitLowMemoryMethod: LowMemoryMethod? { frozenLoading.method }
+
+    fileprivate var frozenLoading: (method: LowMemoryMethod?, recorded: String) {
+        if case .declared(let invocation) = input {
+            return (invocation.method, invocation.method?.rawValue ?? "resident")
         }
+        return input.legacyLoading
     }
 }
 
@@ -153,15 +122,10 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
     public init(request: InferenceRequest, backend: BackendDescriptor, budget: UInt64, submissionID: UUID = UUID()) {
         state = .evaluating; executionStarted = false; requestID = request.id; self.submissionID = submissionID; requested = request.loadingSelection; self.backend = backend
         model = request.model; self.budget = budget
-        switch request.input {
-        case .declared(let call): preferredMode = call.method?.rawValue ?? "resident"
-        case .text(let input): preferredMode = input.loadingStrategy?.rawValue ?? "resident"
-        case .image(let input): preferredMode = input.loadingStrategy?.rawValue ?? "staged"
-        case .audio(let input): preferredMode = input.ace?.loadingStrategy.rawValue ?? input.diffusion?.loadingStrategy?.rawValue ?? "resident"
-        case .video: preferredMode = request.explicitLowMemoryMethod == .streaming ? "streaming" : "resident"
-        default: preferredMode = "resident"
-        }
-        method = request.explicitLowMemoryMethod; explicitlySelected = method != nil
+        let mode = request.frozenLoading
+        preferredMode = mode.recorded
+        method = mode.method
+        explicitlySelected = mode.method != nil
     }
 
     /// The application may resolve a previously consented copy before backend
@@ -191,5 +155,61 @@ public extension Array where Element == InferenceExecutionRecord {
             else { result.append(record) }
         }
         return result
+    }
+}
+
+/// Bridge for pre-declaration requests. Only the execution copy changes;
+/// stored preferences and historical labels must round-trip unchanged.
+private extension InferenceInput {
+    func selectingLegacy(_ method: LowMemoryMethod) throws -> Self {
+        let changed: Self
+        switch (self, method) {
+        case (.text(var value), .layered):
+            value.loadingStrategy = .ssdLayered; changed = .text(value)
+        case (.image(var value), .layered):
+            value.loadingStrategy = .ssdLayered; changed = .image(value)
+        case (.audio(var value), .layered):
+            if var ace = value.ace {
+                ace.loadingStrategy = .ssdLayered
+                value.parameters = .aceStep15(ace)
+            } else if var diffusion = value.diffusion {
+                diffusion.loadingStrategy = .ssdLayered
+                value.parameters = .diffusion(diffusion)
+            } else { throw InferenceFailure.invalidRequest("This audio operation has no layered strategy.") }
+            changed = .audio(value)
+        case (.video(var value), .streaming):
+            switch value.adapterOptions {
+            case .wan: value.adapterOptions = .wan(streamWeights: true)
+            case .h3: value.adapterOptions = .h3(streamWeights: true)
+            case .ltx(_, let guidance):
+                value.adapterOptions = .ltx(streamWeights: true, spatiotemporalGuidance: guidance)
+            case nil:
+                guard value.executionProfile == VideoExecutionCapability.wan21.profile else {
+                    throw InferenceFailure.invalidRequest("This video request has no streaming strategy.")
+                }
+                value.adapterOptions = .wan(streamWeights: true)
+            }
+            changed = .video(value)
+        default: throw InferenceFailure.invalidRequest("Unsupported execution organization.")
+        }
+        return changed
+    }
+
+    var legacyLoading: (method: LowMemoryMethod?, recorded: String) {
+        switch self {
+        case .text(let v):
+            return (v.loadingStrategy == .ssdLayered ? .layered : nil, v.loadingStrategy?.rawValue ?? "resident")
+        case .image(let v):
+            return (v.loadingStrategy == .ssdLayered ? .layered : nil, v.loadingStrategy?.rawValue ?? "staged")
+        case .audio(let v):
+            let layered = v.ace?.loadingStrategy == .ssdLayered || v.diffusion?.loadingStrategy == .ssdLayered
+            return (layered ? .layered : nil, v.ace?.loadingStrategy.rawValue ?? v.diffusion?.loadingStrategy?.rawValue ?? "resident")
+        case .video(let v):
+            switch v.adapterOptions {
+            case .wan(true), .h3(true), .ltx(true, _): return (.streaming, "streaming")
+            default: return (nil, "resident")
+            }
+        default: return (nil, "resident")
+        }
     }
 }

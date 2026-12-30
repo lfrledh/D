@@ -150,6 +150,25 @@ private struct Fixture {
             memoryBudgetBytes: 136, priority: .background, loadingSelection: .automatic)
         let copy = ModelReference(directory: fixture.model.directory.appendingPathComponent("copy"),
                                   revision: revision, installationID: UUID())
+        let backend = BackendDescriptor(id: fixture.spec.engine.id, version: "1", capabilities: [task.capability])
+        for method in [LowMemoryMethod.layered, .streaming] {
+            let selected = try original.lowMemoryRequest(method: method)
+            let call = try fixture.spec.invocation(for: task, inputs: fixture.input, parameters: [:],
+                method: method, outputDirectory: FileManager.default.temporaryDirectory)
+            #expect(selected.input == .declared(call))
+            #expect(selected.loadingSelection == nil && original.explicitLowMemoryMethod == nil)
+            #expect(selected.id == original.id && selected.model == original.model)
+            #expect(selected.memoryBudgetBytes == 136 && selected.priority == .background)
+            let log = InferenceExecutionRecord(request: selected, backend: backend, budget: 136)
+            #expect(log.preferredMode == method.rawValue && log.method == method && log.explicitlySelected)
+            #expect(throws: InferenceFailure.self) {
+                try InferenceRequest.freeze(model: selected.model, input: selected.input, loadingSelection: .automatic)
+            }
+            #expect(throws: InferenceFailure.self) {
+                try InferenceExecutionPlan(request: selected, method: method == .layered ? .streaming : .layered,
+                    strategyVersion: 1, modelIdentityToken: "seal").validateSemantics(original: original)
+            }
+        }
         let prepared = try original.bindingExecutionFiles(copy)
         #expect(prepared.model == copy && original.model == fixture.model)
         #expect(prepared.input == original.input && prepared.id == original.id)

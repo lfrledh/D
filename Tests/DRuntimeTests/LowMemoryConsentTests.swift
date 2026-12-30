@@ -56,6 +56,12 @@ struct LowMemoryConsentTests {
             let plan = InferenceExecutionPlan(request: selected, method: method, strategyVersion: 1, modelIdentityToken: "sealed")
             try plan.validateSemantics(original: original)
             #expect(selected.explicitLowMemoryMethod == method)
+            let log = InferenceExecutionRecord(request: selected,
+                backend: .init(id: "legacy", version: "1", capabilities: []), budget: 136)
+            #expect(log.preferredMode == (method == .layered ? "ssdLayered" : "streaming"))
+            #expect(selected.loadingSelection == nil && original.loadingSelection == .automatic)
+            #expect(selected.id == original.id && selected.model == original.model)
+            #expect(log.method == method && log.explicitlySelected)
             #expect(try JSONDecoder().decode(InferenceRequest.self, from: JSONEncoder().encode(selected)) == selected)
             #expect(original.explicitLowMemoryMethod == nil)
         }

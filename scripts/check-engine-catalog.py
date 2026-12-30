@@ -265,7 +265,7 @@ def inspection_source(root, catalog):
 
 
 def compile_check(output):
-    sources = sorted((ROOT / "Sources/DInference").glob("*.swift"))
+    sources = sorted((ROOT / "Sources/DInference").rglob("*.swift"))
     subprocess.run(["/usr/bin/xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "6",
                     "-whole-module-optimization", "-Onone", "-parse-as-library",
                     "-module-cache-path", str(output.parent / "Modules"),

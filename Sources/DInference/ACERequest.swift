@@ -1,24 +1,11 @@
 import Foundation
 
 /// Conditions supported by the pinned ACE-Step 1.5 XL SFT profile.
-public enum ACEVocalCondition: Codable, Sendable, Equatable {
+public enum ACEVocalCondition: Encodable, Sendable, Equatable {
     case instrumental
     case lyrics(text: String, language: String)
 
-    private enum Keys: String, CodingKey { case kind, text, language }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        switch try c.decode(String.self, forKey: .kind) {
-        case "instrumental":
-            try requireAudioKeys(decoder, allowed: ["kind"])
-            self = .instrumental
-        case "lyrics":
-            try requireAudioKeys(decoder, allowed: ["kind", "text", "language"])
-            self = .lyrics(text: try c.decode(String.self, forKey: .text),
-                           language: try c.decode(String.self, forKey: .language))
-        default: throw InferenceFailure.invalidRequest("Unknown ACE vocal condition.")
-        }
-    }
+    enum Keys: String, CodingKey { case kind, text, language }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
         switch self {
@@ -36,25 +23,12 @@ public enum ACETimeSignature: String, Codable, Sendable, Equatable {
     case two = "2", three = "3", four = "4", six = "6"
 }
 
-public enum ACEEditOptions: Codable, Sendable, Equatable {
+public enum ACEEditOptions: Encodable, Sendable, Equatable {
     case cover(audioCoverStrength: Float, noiseStrength: Float)
     case repaint(strength: Float)
 
-    private enum Keys: String, CodingKey {
+    enum Keys: String, CodingKey {
         case kind, audioCoverStrength, noiseStrength, strength
-    }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        switch try c.decode(String.self, forKey: .kind) {
-        case "cover":
-            try requireAudioKeys(decoder, allowed: ["kind", "audioCoverStrength", "noiseStrength"])
-            self = .cover(audioCoverStrength: try c.decode(Float.self, forKey: .audioCoverStrength),
-                          noiseStrength: try c.decode(Float.self, forKey: .noiseStrength))
-        case "repaint":
-            try requireAudioKeys(decoder, allowed: ["kind", "strength"])
-            self = .repaint(strength: try c.decode(Float.self, forKey: .strength))
-        default: throw InferenceFailure.invalidRequest("Unknown ACE edit option.")
-        }
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
@@ -76,7 +50,7 @@ public enum ACELoadingStrategy: String, Codable, Sendable, Equatable {
     case ssdLayered
 }
 
-public struct ACERequest: Codable, Sendable, Equatable {
+public struct ACERequest: Encodable, Sendable, Equatable {
     public static let fixedProfile = "ace-step-1.5-xl-sft-mlx-f32-v1"
     public let executionProfile: String
     public let vocal: ACEVocalCondition
@@ -103,26 +77,9 @@ public struct ACERequest: Codable, Sendable, Equatable {
         self.loadingStrategy = loadingStrategy
     }
 
-    private enum Keys: String, CodingKey {
+    enum Keys: String, CodingKey {
         case executionProfile, vocal, bpm, keyScale, timeSignature, steps,
              guidanceScale, referenceAudio, editOptions, loadingStrategy
-    }
-    public init(from decoder: Decoder) throws {
-        try requireAudioKeys(decoder, allowed: ["executionProfile", "vocal", "bpm", "keyScale",
-                                                "timeSignature", "steps", "guidanceScale",
-                                                "referenceAudio", "editOptions", "loadingStrategy"])
-        let c = try decoder.container(keyedBy: Keys.self)
-        executionProfile = try c.decode(String.self, forKey: .executionProfile)
-        vocal = try c.decode(ACEVocalCondition.self, forKey: .vocal)
-        bpm = try c.decodeIfPresent(Int.self, forKey: .bpm)
-        keyScale = try c.decodeIfPresent(String.self, forKey: .keyScale)
-        timeSignature = try c.decodeIfPresent(ACETimeSignature.self, forKey: .timeSignature)
-        steps = try c.decode(Int.self, forKey: .steps)
-        guidanceScale = try c.decode(Float.self, forKey: .guidanceScale)
-        referenceAudio = try c.decodeIfPresent(AudioSourceReference.self, forKey: .referenceAudio)
-        editOptions = try c.decodeIfPresent(ACEEditOptions.self, forKey: .editOptions)
-        loadingStrategy = try c.decodeIfPresent(ACELoadingStrategy.self, forKey: .loadingStrategy) ?? .resident
-        try validate()
     }
 
     public func validate() throws {
