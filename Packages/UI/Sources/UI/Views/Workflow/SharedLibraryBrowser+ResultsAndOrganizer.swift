@@ -391,7 +391,7 @@ extension SharedLibraryBrowser {
     @ViewBuilder func entryRow(_ entry: SharedLibraryBrowserEntry, compact: Bool) -> some View {
         let addIssue = insertionIssue(entry)
         let content = HStack(alignment: .top, spacing: 7) {
-            if entry.item.kind == .asset, let readPreview, entry.item.contentKind == .image || entry.item.contentKind == .video {
+            if entry.item.kind == .asset, let readPreview, entry.item.contentKind == .image || entry.item.contentKind == .video || entry.item.contentKind == .vector {
                 WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) })
                     .frame(width: 84, height: 62)
             } else if entry.item.kind != .asset {

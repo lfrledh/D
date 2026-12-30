@@ -815,6 +815,7 @@
     "workflow.port.accessibility": "{direction}端口，{title}，{detail}",
     "workflow.kind.text": "文字",
     "workflow.kind.image": "图像",
+    "workflow.kind.vector": "矢量图",
     "workflow.kind.images": "图像集合",
     "workflow.kind.receipt": "导出记录",
     "workflow.kind.number": "数字",

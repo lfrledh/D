@@ -133,6 +133,11 @@ public struct WorkflowRegistry: Sendable {
                 .init($0.name, $0.name, kinds: $0.type.portKinds, required: $0.required)
             }
         }
+        if node.operationID == "d.asset.reference", node.assetReference?.kind == .vector {
+            result.outputs = result.outputs.map {
+                .init($0.id, $0.title, kinds: [.vector], required: $0.required, assetListKind: $0.assetListKind)
+            }
+        }
         if WorkflowAssetContainer.hasSelectableInput(node.operationID) {
             let raw = node.parameters["kind"]?.string
             if let kinds = raw == "auto" ? inferred[node.id] : raw.flatMap(WorkflowDataKind.init(rawValue:)).map({ [$0] }) {

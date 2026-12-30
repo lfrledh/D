@@ -300,6 +300,12 @@ extension ProjectFiles {
             }
         }
         for asset in value.assets {
+            if asset.mediaType == VectorDrawing.mediaType {
+                guard asset.role == .result, asset.fileLocations == nil, asset.metadata == .init(),
+                      asset.relativePath == "WorkflowAssets/\(asset.id.uuidString)/content.svg" else {
+                    throw DIssue(code: "project.failure.workflowMediaMetadataTypeMismatch")
+                }
+            }
             guard !asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ProjectStoreError.invalidProject("作品名称不能为空。", presentationCode: "project.failure.artworkNameEmpty")
             }
@@ -766,6 +772,9 @@ extension ProjectStore {
         for record in archive.assets {
             let ref = record.reference
             let output = try record.recordedOutput
+            if ref.kind == .vector, record.request != nil || output != nil {
+                throw DIssue(code: "project.failure.mediaTypeMismatch")
+            }
             guard ref.projectID == manifest.id, let format = WorkflowMediaFormat.descriptor(known[ref.assetID]?.mediaType ?? ""), ref.kind == format.kind,
                   PitchSourceIdentity.isDigest(ref.sha256), let asset = known[ref.assetID],
                   asset.mediaType == known[ref.assetID]?.mediaType else {
@@ -915,6 +924,10 @@ extension ProjectStore {
                               collectingInto baseline: WorkflowAssetCollection? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
+        // Generated drawings are normalized once, before identity and retry checks.
+        // Never rewrite an external original or substitute bytes for a pinned copy.
+        let data = try Self.publicationBytes(data, mediaType: mediaType, metadata: metadata, operationID: operationID,
+            external: externalLocation != nil, hasMediaReceipt: request != nil || verifiedVideo != nil || copiedAudioOrigin != nil || copiedOutput != nil)
         let receipt: WorkflowMediaOutput?
         if case .declared(let call) = request?.input, [.music, .speech, .video].contains(call.task) {
             if copiedOutput != nil && operationID != "d.asset.explicit-copy" {
@@ -1219,7 +1232,9 @@ extension ProjectStore {
 
     func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
                            forChat: Bool = false, collecting target: WorkflowCollection.CollectionTarget?) async throws -> WorkflowAssetReference {
+        guard !forChat || reference.kind != .vector else { throw DIssue(code: "project.failure.mediaTypeMismatch") }
         if source === self { _ = try workflowData(reference); return reference }
+        if forChat { try await source.verifyChatCopySources(reference) }
         if let target {
             let origin = await source.snapshot()
             guard !forChat, target.source == reference, reference.projectID == origin.id,
@@ -1245,7 +1260,7 @@ extension ProjectStore {
             func sameMedia(_ existing: WorkflowAssetRecord) throws -> Bool {
                 try existing.matchesPublishedMedia(snapshot.record.request, output: output)
             }
-            if forChat, snapshot.asset.mediaType == WorkflowTextResponseFile.mediaType ||
+            if forChat, ref.kind == .vector || snapshot.asset.mediaType == WorkflowTextResponseFile.mediaType ||
                 snapshot.record.metadata["textResponse.v1"] != nil {
                 throw DIssue("Private response parent.", code: "chat.error.attachmentNeedsConversion")
             }

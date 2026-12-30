@@ -15,6 +15,7 @@ public enum WorkflowMediaFormat {
         case "application/pdf": (.document, "pdf", 16 * 1_024 * 1_024)
         case DocumentTextExtractor.docxMediaType: (.document, "docx", 16 * 1_024 * 1_024)
         case WorkflowTextResponseFile.mediaType: (.text, "response.json", WorkflowTextResponseFile.maximumBytes)
+        case VectorDrawing.mediaType: (.vector, "svg", VectorDrawing.maximumBytes)
         case "image/png": (.image, "png", 64 * 1_024 * 1_024)
         case "image/jpeg": (.image, "jpg", 64 * 1_024 * 1_024)
         case "image/heic": (.image, "heic", ImageReferencePixels.maximumInputBytes)

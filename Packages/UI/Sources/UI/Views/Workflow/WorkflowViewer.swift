@@ -168,7 +168,7 @@ struct WorkflowViewerCallIdentity:Hashable {
                 let data=try await store.workflowData(reference);guard current(request) else { return }
                 let decoded = try await WorkflowReadOnlyImageDecoder.shared.decode(data)
                 guard current(request) else { return }; image = decoded
-            case .document, .audio:
+            case .document, .audio, .vector:
                 if reference.kind == .audio, snapshot.asset.metadata.audio?.format == nil {
                     throw DIssue(code: "viewer.audioFormatUnavailable")
                 }
@@ -204,6 +204,10 @@ struct WorkflowViewerCallIdentity:Hashable {
         case .image:
             let image = try await WorkflowReadOnlyImageDecoder.shared.decode(content.data)
             guard current(request) else { return }; self.image = image
+        case .vector:
+            let decoded = try await WorkflowReadOnlyImageDecoder.shared.drawing(content.data)
+            guard current(request) else { return }
+            image = decoded
         case .document:
             let result = try await WorkflowReadOnlyImageDecoder.shared.document(content.data, name: content.metadata.asset.relativePath)
             guard current(request) else { return }; text = result
@@ -654,7 +658,7 @@ private struct ViewerWaveform: View {
     }
 }
 
-private actor WorkflowReadOnlyImageDecoder {
+actor WorkflowReadOnlyImageDecoder {
     func inspect(_ url: URL, policy: AudioInspectionPolicy) throws -> AudioInspection {
         try AudioMediaInspector.inspect(at: url, policy: policy)
     }
@@ -673,6 +677,9 @@ private actor WorkflowReadOnlyImageDecoder {
             try data.write(to: file, options: .withoutOverwriting)
             try Task.checkCancellation(); return file
         } catch { try? FileManager.default.removeItem(at: directory); throw error }
+    }
+    func drawing(_ data: Data, pixels: Int = 2048) throws -> CGImage {
+        try WorkflowVectorPreview.decode(data, pixels: pixels)
     }
     func decode(_ data: Data) throws -> CGImage {
         try Task.checkCancellation()

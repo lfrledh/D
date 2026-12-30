@@ -335,6 +335,15 @@ extension ProjectStore {
         guard asset.metadata.video == nil else { throw ProjectStoreError.invalidProject("请使用视频安全导出入口。", presentationCode: "project.failure.safeVideoExportRequired") }
         guard destination.isFileURL, destination.path.hasPrefix("/"),
               !destination.lastPathComponent.isEmpty else { throw ProjectStoreError.unsafePath(destination.path) }
+        if asset.mediaType == VectorDrawing.mediaType {
+            let content = try readOnlyAsset(id: assetID)
+            let parent = try ProjectFiles.openDirectory(destination.deletingLastPathComponent())
+            defer { Darwin.close(parent) }
+            try ProjectFiles.publishExport(to: destination, parent: parent, checkpoint: checkpoint) { target in
+                try content.data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: target) }
+            }
+            return
+        }
         if asset.metadata.audio != nil {
             return try exportAudioAsset(id: assetID, to: destination, checkpoint: checkpoint)
         }

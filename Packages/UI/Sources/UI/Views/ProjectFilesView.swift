@@ -688,11 +688,13 @@ struct ProjectFilesView: View {
                     return "files.verifiedNow"
                 }
             }
-            WorkbenchActionRow(word("findFile"), icon: "link") { relocateFile(item.asset.id) }
-                .help(word("relink.help"))
-            if current?.location.role != .projectCopy { collectAction(item) }
-            WorkbenchActionRow(word("copyLibrary"), icon: "archivebox") { collectToFolder(item.asset.id) }
-                .help(word("move.help"))
+            if item.asset.mediaType != VectorDrawing.mediaType {
+                WorkbenchActionRow(word("findFile"), icon: "link") { relocateFile(item.asset.id) }
+                    .help(word("relink.help"))
+                if current?.location.role != .projectCopy { collectAction(item) }
+                WorkbenchActionRow(word("copyLibrary"), icon: "archivebox") { collectToFolder(item.asset.id) }
+                    .help(word("move.help"))
+            }
         }.disabled(busy)
     }
 

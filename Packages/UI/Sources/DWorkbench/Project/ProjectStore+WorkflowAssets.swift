@@ -347,6 +347,12 @@ extension ProjectStore {
         try checkLocation(); try verifyUnchangedManifest()
         let snapshot = try assetMetadataSnapshot(id: id, reference: reference)
         guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw DIssue(code: "project.failure.assetReadOnlyPreviewUnsupported") }
+        if format.kind == .vector {
+            guard let ref = snapshot.record?.reference, ref.kind == .vector,
+                  ref.assetID == id, reference == nil || reference == ref else {
+                throw DIssue(code: "project.failure.assetFixedVersionMismatch")
+            }
+        }
         let bytes = try readAssetData(snapshot.asset, limit: format.maximumBytes, cancellable: true)
         try Task.checkCancellation()
         let digest = DChecksum.sha256(bytes)
@@ -505,6 +511,8 @@ extension ProjectStore {
             }
             guard let asset = manifest.assets.first(where: { $0.id == assetID }),
                   let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw DIssue(code: "project.failure.assetFormatNotAdapted") }
+            // A drawing can only originate from a published workflow record.
+            guard format.kind != .vector else { throw DIssue(code: "project.failure.assetFixedVersionMismatch") }
             let data = try readAssetData(asset, limit: format.maximumBytes)
             let digest = DChecksum.sha256(data)
             guard assetID != id || expected == nil || (expected?.sha256 == digest && expected?.registeredReference == nil) else { throw DIssue("Dragged original bytes changed before registration.", code: "project.failure.draggedOriginalBytesChangedBeforeRegistration") }

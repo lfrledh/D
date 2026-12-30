@@ -21,6 +21,7 @@ import SwiftUI
 
     private(set) var identity: Identity?
     private(set) var data: Data?
+    private(set) var drawing: CGImage?
     private(set) var pitch: WorkflowPitchSummary?
     private(set) var sourceMetadata: String?
     private(set) var failure: DIssue?
@@ -28,14 +29,14 @@ import SwiftUI
 
     func invalidate() {
         request = nil; identity = nil
-        data = nil; pitch = nil; sourceMetadata = nil; failure = nil
+        data = nil; drawing = nil; pitch = nil; sourceMetadata = nil; failure = nil
     }
 
     func load(identity: Identity, preview: () async throws -> Data?, metadata: () async throws -> String) async {
         guard !Task.isCancelled else { return }
         let request = UUID()
         self.request = request; self.identity = identity
-        data = nil; pitch = nil; sourceMetadata = nil; failure = nil
+        data = nil; drawing = nil; pitch = nil; sourceMetadata = nil; failure = nil
         func isCurrent() -> Bool {
             !Task.isCancelled && self.request == request && self.identity == identity
         }
@@ -44,6 +45,11 @@ import SwiftUI
             guard isCurrent() else { return }
             let source = try await metadata()
             guard isCurrent() else { return }
+            if identity.reference.kind == .vector, let bytes {
+                let thumbnail = try await WorkflowReadOnlyImageDecoder.shared.drawing(bytes, pixels: 512)
+                guard isCurrent() else { return }
+                drawing = thumbnail
+            }
             if identity.reference.kind == .pitch, let bytes {
                 let value = try await Task.detached(priority: .utility) { try WorkflowPitchSummary(bytes) }.value
                 guard isCurrent() else { return }
@@ -52,7 +58,7 @@ import SwiftUI
             data = bytes; sourceMetadata = source
         } catch {
             guard isCurrent() else { return }
-            data = nil; pitch = nil; sourceMetadata = nil; failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            data = nil; drawing = nil; pitch = nil; sourceMetadata = nil; failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }
@@ -117,9 +123,9 @@ struct WorkflowAssetPreview: View {
                         ))
                     }
                 } else if let failure { previewError(failure) } else { ProgressView() }
-            case .image:
+            case .image, .vector:
                 if let data {
-                    if let image = NSImage(data: data) {
+                    if let image = previewImage(data) {
                         Button {
                             if let openViewerAsset { openViewerAsset(reference) }
                             else if let viewerModel,viewerModel.projectSession.workflow === controller {
@@ -180,7 +186,17 @@ struct WorkflowAssetPreview: View {
                 [.audio, .video].contains(reference.kind) ? nil : try await controller.preview(reference)
             }, metadata: { try await controller.metadata(reference) })
         }
-        .onDisappear { if state.identity == identity { state.invalidate() } }
+        .onChange(of: identity) { _, _ in inspectImage = nil }
+        .onDisappear {
+            inspectImage = nil
+            if state.identity == identity { state.invalidate() }
+        }
+    }
+
+    private func previewImage(_ data: Data) -> NSImage? {
+        guard reference.kind == .vector else { return NSImage(data: data) }
+        guard state.identity == identity, let bitmap = state.drawing else { return nil }
+        return NSImage(cgImage: bitmap, size: .zero)
     }
 
     private func previewError(_ message: String) -> some View {

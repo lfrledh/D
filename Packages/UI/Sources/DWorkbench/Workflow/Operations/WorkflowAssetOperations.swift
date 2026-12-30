@@ -5,13 +5,13 @@ enum WorkflowAssetOperations {
     static let assetReference = WorkflowOperation(
         definition: .init(
             id: "d.asset.reference", effect: .assetPublication, title: "项目素材", detail: "引用已发布且不可变的项目素材。", inputs: [],
-            outputs: [.init("output", "素材", kinds: [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document])], interaction: .assetInput
+            outputs: [.init("output", "素材", kinds: [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document, .vector])], interaction: .assetInput
         ),
         execute: { context, services in
             guard let reference = context.node.assetReference else {
                 throw DIssue(nodeID: context.node.id, code: "workflow.validation.projectAssetNotSelected")
             }
-            guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document].contains(reference.kind) else {
+            guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document, .vector].contains(reference.kind) else {
                 throw DIssue(nodeID: context.node.id, code: "workflow.validation.assetReferenceTypeUnsupported")
             }
             try await services.verifyAsset(reference)
@@ -44,7 +44,7 @@ enum WorkflowAssetOperations {
     static let assetExport = WorkflowOperation(
         definition: .init(
             id: "d.asset.export", effect: .externalExport, title: "导出", detail: "媒体与来源清单打包；默认不覆盖、不公开提示词。完整配方仍在项目中可查。",
-            inputs: [.init("input", "内容", kinds: [.text, .image, .images])],
+            inputs: [.init("input", "内容", kinds: [.text, .image, .images, .vector])],
             outputs: [.init("output", "回执", kinds: [.receipt])],
             fields: [.init("fileName", "文件名", .text(multiline: false), .text("export"))]
         ),
@@ -57,7 +57,7 @@ enum WorkflowAssetOperations {
             }
         },
         execute: { context, services in
-            guard let value = context.inputs["input"], [.text, .image, .images].contains(value.kind) else {
+            guard let value = context.inputs["input"], [.text, .image, .images, .vector].contains(value.kind) else {
                 throw DIssue(nodeID: context.node.id, port: "input", code: "workflow.validation.exportInputNotReady")
             }
             let receipt = try await services.export(value, context: context)

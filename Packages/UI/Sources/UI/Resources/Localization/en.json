@@ -813,6 +813,7 @@
     "workflow.port.accessibility": "{direction} port, {title}, {detail}",
     "workflow.kind.text": "Text",
     "workflow.kind.image": "Image",
+    "workflow.kind.vector": "Vector graphic",
     "workflow.kind.images": "Image Collection",
     "workflow.kind.receipt": "Export Record",
     "workflow.kind.number": "Number",

@@ -713,7 +713,7 @@ public struct SharedLibraryBrowser: View {
             contentVisible && insertionController?.assetLibraryOwner == owner
         }
         let kind = entry.item.contentKind
-        let media = kind == .image || kind == .images || kind == .video
+        let media = kind == .image || kind == .images || kind == .video || kind == .vector
         let symbol = kind == .audio ? "waveform" : (kind == .text || kind == .document ? "text.alignleft" : "doc")
         let shape = WorkbenchControlShape.block
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
@@ -722,7 +722,7 @@ public struct SharedLibraryBrowser: View {
                 .overlay {
                     if media, let readPreview {
                         WorkflowLibraryPreview(entry: entry, cache: state.previewCache,
-                            pixels: Int(state.thumbnailSize * 2), load: { try await readPreview(entry) }, imageMode: .fill)
+                            pixels: Int(state.thumbnailSize * 2), load: { try await readPreview(entry) }, imageMode: kind == .vector ? .fit : .fill)
                     } else {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                             Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.largeAction))

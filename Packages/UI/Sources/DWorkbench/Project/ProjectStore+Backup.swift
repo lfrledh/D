@@ -434,6 +434,17 @@ extension ProjectStore {
     /// All readers keep the published digest; a mutable file can never redefine a version.
     func readAssetData(_ asset: ProjectAsset, limit: Int, cancellable: Bool = false) throws -> Data {
         if cancellable { try Task.checkCancellation() }
+        if asset.mediaType == VectorDrawing.mediaType {
+            guard asset.fileLocations == nil, asset.role == .result, asset.metadata == .init(),
+                  asset.relativePath == "WorkflowAssets/\(asset.id.uuidString)/content.svg" else {
+                throw DIssue(code: "project.failure.mediaTypeMismatch")
+            }
+            let data = try ProjectFiles.read(relative: asset.relativePath, in: borrowedRootDescriptor,
+                limit: min(limit, VectorDrawing.maximumBytes), cancellable: cancellable)
+            try Self.checkCanonicalDrawing(data)
+            if cancellable { try Task.checkCancellation() }
+            return data
+        }
         guard let placements = asset.fileLocations else { return try ProjectFiles.read(relative: asset.relativePath, in: borrowedRootDescriptor, limit: limit, cancellable: cancellable) }
         try placements.validate()
         guard let location = placements.locations.first(where: { $0.id == placements.preferredLocationID }) else { throw ProjectStoreError.missingAsset }
@@ -619,6 +630,11 @@ extension ProjectStore {
         guard let index = manifest.assets.firstIndex(where: { $0.id == id }),
               let format = WorkflowMediaFormat.descriptor(manifest.assets[index].mediaType) else { throw ProjectStoreError.missingAsset }
         let asset = manifest.assets[index]
+        if format.kind == .vector {
+            guard locationID == nil || locationID == id else { throw ProjectStoreError.missingAsset }
+            _ = try readOnlyAsset(id: id)
+            return
+        }
         let archive = try workflowState().archive
         let knownDigest = asset.fileLocations?.sha256
             ?? archive?.assets.first(where: { $0.reference.assetID == id })?.reference.sha256
@@ -666,6 +682,7 @@ extension ProjectStore {
         try checkLocation()
         guard let index = manifest.assets.firstIndex(where: { $0.id == id }), let format = WorkflowMediaFormat.descriptor(manifest.assets[index].mediaType) else { throw ProjectStoreError.missingAsset }
         let asset = manifest.assets[index]
+        guard asset.mediaType != VectorDrawing.mediaType else { throw DIssue(code: "project.failure.mediaTypeMismatch") }
         let archive = try workflowState().archive
         guard let expected = asset.fileLocations?.sha256 ?? archive?.assets.first(where: { $0.reference.assetID == id })?.reference.sha256
             ?? asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ?? asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256 else {
@@ -767,6 +784,11 @@ extension ProjectStore {
         try checkLocation(); try Task.checkCancellation()
         guard let index = manifest.assets.firstIndex(where: { $0.id == id }), let format = WorkflowMediaFormat.descriptor(manifest.assets[index].mediaType) else { throw ProjectStoreError.missingAsset }
         let asset = manifest.assets[index]
+        if format.kind == .vector {
+            guard libraryFolder == nil else { throw DIssue(code: "project.failure.mediaTypeMismatch") }
+            _ = try readOnlyAsset(id: id)
+            return
+        }
         let data = try readAssetData(asset, limit: format.maximumBytes)
         let digest = AssetLocationFiles.hash(data)
         // Inspect provenance without publishing a workflow revision as a side effect.

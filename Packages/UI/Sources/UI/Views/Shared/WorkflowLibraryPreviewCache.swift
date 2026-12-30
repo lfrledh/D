@@ -72,7 +72,9 @@ actor WorkflowLibraryPreviewCache {
         let content = try await load(); try Task.checkCancellation()
         let token = content.token
         var result = Preview()
-        if token.kind == .image {
+        if token.kind == .vector {
+            result.image = try WorkflowVectorPreview.decode(content.data, pixels: pixels)
+        } else if token.kind == .image {
             guard let source = CGImageSourceCreateWithData(content.data as CFData, nil) else { throw DIssue(code: "viewer.imageUnreadable") }
             result.image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,

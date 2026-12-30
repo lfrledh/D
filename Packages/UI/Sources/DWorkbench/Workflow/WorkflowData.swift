@@ -35,7 +35,7 @@ public indirect enum WorkflowDataSchema: Codable, Sendable, Equatable {
             case .number(let unit):
                 guard unit == nil || (!(unit?.isEmpty ?? true) && (unit?.utf8.count ?? 0) <= 64) else { throw DIssue(code: "workflow.issue.dataNumberUnitInvalid") }
             case .asset(let kind):
-                guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document].contains(kind) else { throw DIssue(code: "workflow.issue.dataNotMedia") }
+                guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document, .vector].contains(kind) else { throw DIssue(code: "workflow.issue.dataNotMedia") }
             default: break
             }
         }

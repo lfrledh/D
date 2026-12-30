@@ -680,7 +680,7 @@ struct ContainerProjectionIdentity: Equatable {
                 }
                 if let value = item.value {
                     if let reference = value.asset {
-                        if ![WorkflowDataKind.image, .video, .audio, .text, .document].contains(reference.kind) {
+                        if ![WorkflowDataKind.image, .video, .audio, .text, .document, .vector].contains(reference.kind) {
                             WorkflowContainerStructuredAssetInfo(reference: reference, controller: controller)
                         } else {
                         let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
