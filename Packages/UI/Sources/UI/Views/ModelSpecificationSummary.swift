@@ -23,6 +23,8 @@ import SwiftUI
             }
             parameterValue = workflowText(language, "model.spec.parameterValue",
                 arguments: ["count": scale.publishedBillions, "scope": scope])
+        } else if let count = descriptor?.declaredParameterCount {
+            parameterValue = count.formatted()
         } else { parameterValue = unknown }
         if let precision = descriptor?.weightSummary, !precision.isEmpty {
             precisionValue = precision.hasPrefix("model.spec.") ? workflowText(language, precision) : precision

@@ -5,7 +5,23 @@ public typealias ModelParameterScale = EngineSpecification.Scale
 
 public extension ModelNodeDescriptor {
     var parameterScale: ModelParameterScale? {
-        ModelNodeCatalog.parameterScale(modelIdentity: modelIdentity, revision: revision)
+        // Multiple configurations can share one repository and revision. A
+        // descriptor-specific "unknown" must not inherit a sibling's scale.
+        if let item = signedFacts { return item.scale }
+        guard !ModelNodeCatalog.supplementalIDs.contains(id) else { return nil }
+        return ModelNodeCatalog.parameterScale(modelIdentity: modelIdentity, revision: revision)
+    }
+
+    private var declaredDisplay: EngineDeclaration.Display? {
+        guard ModelNodeCatalog.supplementalIDs.contains(id) else { return nil }
+        return DeclaredModel.supplied.first {
+            $0.id == id && $0.repository == modelIdentity && $0.revision == revision
+        }?.display
+    }
+
+    /// Exact count only. No scope or activated count can be inferred from it.
+    var declaredParameterCount: UInt64? {
+        signedFacts == nil ? declaredDisplay?.parameterCount : nil
     }
 
     private var signedFacts: EngineSpecification? {
@@ -16,8 +32,10 @@ public extension ModelNodeDescriptor {
     }
 
     var weightSummary: String? {
-        if let value = ModelNodeCatalog.weightSummaries[modelIdentity + "@" + revision] { return value }
+        let supplemental = ModelNodeCatalog.supplementalIDs.contains(id)
+        if !supplemental, let value = ModelNodeCatalog.weightSummaries[modelIdentity + "@" + revision] { return value }
         if let item = signedFacts { return item.weightKey ?? item.weight }
+        if supplemental { return declaredDisplay?.precision }
         guard ModelNodeCatalog.entries.contains(where: {
             $0.id == id && $0.modelIdentity == modelIdentity && $0.revision == revision
         }) else { return nil }
