@@ -27,7 +27,7 @@ struct QuickAudioSettings: View {
                         QuickAudioParameterInput(title: title, id: "quick-audio-duration", width: WorkbenchDesign.Control.numberFieldWidth,
                             value: Binding(get: {
                                 draft.fieldText["quickDurationSeconds"] ?? QuickAudioPresentation.seconds(
-                                    frames: draft.node.parameters["durationFrames"]?.integer ?? 100)
+                                    frames: draft.node.parameters["durationFrames"]?.integer ?? 250)
                             }, set: { quick.setAudioDurationSeconds($0, draftID: draft.id) }))
                             .help(audioText(language, "durationGrid"))
                     }

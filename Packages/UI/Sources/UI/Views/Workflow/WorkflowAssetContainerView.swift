@@ -336,6 +336,7 @@ struct ContainerProjectionIdentity: Equatable {
         return (step.decision?.selectedItemIDs ?? step.containerSelectionDraft ?? []).contains(item.itemID)
     }
     private var chosen: [ContainerItem] { rows.filter(selected) }
+    private var audioRows: Bool { !rows.isEmpty && rows.allSatisfy { $0.value?.kind == .audio } }
     private var grid: Bool { !rows.isEmpty && rows.allSatisfy { [WorkflowDataKind.image, .video].contains($0.value?.kind ?? .receipt) } }
     private var mutable: Bool { review && submission == nil && snapshot.map { WorkflowContainerPresentation.hasUndecidedFilter($0.calls) } == true }
     var body: some View {
@@ -426,7 +427,11 @@ struct ContainerProjectionIdentity: Equatable {
                         if !projectAsset { selectionControls }
                     }.padding(.bottom, WorkbenchDesign.Space.gap)
                 }
-                if compactNode && review {
+                if compactNode && audioRows {
+                    LazyVStack(spacing: 8 * scale) {
+                        ForEach(rows) { row($0, tile: true, single: rows.count == 1) }
+                    }
+                } else if compactNode && review {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                         ForEach(rows) { item in square(item).workflowNodeControl(node.id) }
                         if rows.isEmpty {
@@ -660,11 +665,14 @@ struct ContainerProjectionIdentity: Equatable {
                         let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
                         let preview = WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
                             try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
-                        }, exactVersion: reference.sha256)
+                        }, exactVersion: reference.sha256, waveformTint: palette.accentColor,
+                           waveformHeight: reference.kind == .audio ? 44 * scale : nil)
                         // On the canvas the thumbnail moves the card. The hand
                         // remains the asset drag source in both presentations.
                         if tile {
-                            if single && reference.kind == .image {
+                            if reference.kind == .audio {
+                                preview.frame(maxWidth: .infinity)
+                            } else if single && reference.kind == .image {
                                 preview.frame(maxWidth: .infinity, minHeight: 38 * scale)
                             } else {
                                 preview.frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
@@ -672,7 +680,9 @@ struct ContainerProjectionIdentity: Equatable {
                             Text(name(item)).fontWeight(currentItem == item.id || selected(item) ? .semibold : .medium)
                                 .lineLimit(1).truncationMode(.tail).help(name(item))
                         } else {
-                            let thumbnail = preview.frame(minWidth: grid ? 140 * scale : nil, minHeight: grid ? 105 * scale : 38 * scale, maxHeight: grid ? 105 * scale : 38 * scale)
+                            let size: CGFloat = reference.kind == .audio ? 68 : (grid ? 105 : 38)
+                            let thumbnail = preview.frame(minWidth: grid ? 140 * scale : nil,
+                                maxWidth: .infinity, minHeight: size * scale, maxHeight: size * scale)
                             if compactNode { thumbnail }
                             else { thumbnail.workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) } }
                         }

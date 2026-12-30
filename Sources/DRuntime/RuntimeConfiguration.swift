@@ -34,4 +34,5 @@ public struct RuntimeSnapshot: Sendable, Equatable {
     public let queuedRunIDs: [UUID]
     public let reservedBytes: UInt64
     public let lowMemoryMethod: LowMemoryMethod?
+    public var admittedUptime: TimeInterval? = nil
 }

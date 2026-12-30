@@ -12,6 +12,46 @@ import UniformTypeIdentifiers
 @testable import DWorkbench
 
 extension WorkflowLifecycleTests {
+    @Test func queuedTimeNeverCountsAsProcessing() throws {
+        let state = WorkflowCallActivityState()
+        let node = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition.makeNode()
+        let id = UUID(), previous = UUID()
+        let now = ProcessInfo.processInfo.systemUptime
+        state.begin(.init(node: node, stepID: UUID(), inputs: [:]), waitsForAdmission: true)
+        state.beginRequest(id)
+        state.observe(.init(activeRunID: previous, phase: nil, queuedRunIDs: [id], state: .releasing,
+                            admittedUptime: now - 30), requestID: id)
+        state.update()
+        #expect(state.current?.elapsedSeconds == 0)
+        state.observe(.init(activeRunID: id, phase: nil, queuedRunIDs: [], phaseCode: "awaitingLowMemoryDecision"), requestID: id)
+        #expect(state.current?.elapsedSeconds == 0)
+        state.observe(.init(activeRunID: id, phase: nil, queuedRunIDs: [], state: .generating,
+                            admittedUptime: now - 2), requestID: id)
+        let elapsed = try #require(state.current?.elapsedSeconds)
+        #expect(elapsed >= 2 && elapsed < 30)
+        state.admitted(now - 100, requestID: id)
+        #expect(state.current?.elapsedSeconds == elapsed)
+        state.settle(requestID: id)
+        let stopped = try #require(state.current?.elapsedSeconds)
+        state.admitted(now - 100, requestID: id)
+        state.update()
+        #expect(state.current?.elapsedSeconds == stopped)
+        state.beginRequest(id)
+        state.update(phase: "releasing")
+        state.observe(.init(activeRunID: id, phase: nil, queuedRunIDs: [],
+                            admittedUptime: now - 1), requestID: id)
+        state.settle(requestID: id)
+        let retried = try #require(state.current?.elapsedSeconds)
+        #expect(retried >= stopped + 0.9 && retried < stopped + 30)
+        state.beginRequest(id)
+        state.admitted(now - 10, requestID: id)
+        state.settle(requestID: id, rejected: true)
+        #expect(state.current?.elapsedSeconds == retried)
+        state.end(phase: "completed")
+        state.admitted(now - 100, requestID: id)
+        #expect(state.current?.finished == true)
+    }
+
     @Test func runtimeObservationNeedsBothQueueAndReleaseAndExactRequest() async throws {
         let activity = WorkflowCallActivityState()
         let node = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition.makeNode()

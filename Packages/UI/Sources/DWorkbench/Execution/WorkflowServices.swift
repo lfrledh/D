@@ -463,7 +463,7 @@ import Foundation
         if recordedExecutionStep != context.stepID {
             recordedExecutionStep = context.stepID; recordedExecutions.removeAll(keepingCapacity: false)
         }
-        activity.begin(context)
+        activity.begin(context, waitsForAdmission: operation.definition.modelKind != nil)
         let activityTask = activityBridge()
         defer { activityTask.cancel() }
         publicationContexts[context.stepID] = context
@@ -622,6 +622,7 @@ import Foundation
 
     private func finishInference(_ run: InferenceRun, flush: (RunOutcome) -> Void = { _ in }) async -> RunOutcome {
         let outcome = await run.outcome()
+        activity.settle(requestID: run.id, outcome: outcome)
         flush(outcome)
         activeRun = nil
         await retainExecutionRecord(run)
@@ -1217,6 +1218,8 @@ import Foundation
                 loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
         } catch TextDraftError.noAcceptableCandidate {
             guard let (request, result) = editor.rejectedRewrite else { throw TextDraftError.noAcceptableCandidate }
+            if activity.current?.requestID == nil { activity.beginRequest(request.id) }
+            activity.settle(requestID: request.id, result: result)
             let truncated = result.metadata["stopReason"] == "length" || result.textResponse?.finishReason == .length
             let end = WorkflowLanguageEnd(truncated ? .length : .invalidOutput)
             let content = WorkflowLanguageContent(rawText: result.textResponse?.rawText ?? editor.partialText,
@@ -1232,6 +1235,8 @@ import Foundation
         }
         try checkCancellation()
         guard let candidate = editor.candidate else { throw DIssue(code: "workflow.issue.missingPublishableText") }
+        if activity.current?.requestID == nil { activity.beginRequest(candidate.runID) }
+        activity.settle(requestID: candidate.runID, result: candidate.result)
         pending[context.stepID] = Publication(id: UUID(), data: Data(candidate.replacement.utf8), mediaType: "text/plain",
             metadata: .init(), parents: parents, request: candidate.request,
             details: try candidate.executionDetails()

@@ -78,7 +78,7 @@ enum AppSessionFactory {
                                               phase: phaseTitle(snapshot.phase, stage: stage),
                                               queuedRunIDs: snapshot.queuedRunIDs,
                                               state: state, phaseCode: phaseCode(snapshot.phase, stage: stage),
-                                              lowMemoryMethod: snapshot.lowMemoryMethod)
+                                              lowMemoryMethod: snapshot.lowMemoryMethod, admittedUptime: snapshot.admittedUptime)
             },
             shutdown: { await runtime.shutdown() },
             cleanup: {

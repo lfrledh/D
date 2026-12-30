@@ -145,7 +145,13 @@ struct WorkflowNodeCard: View {
     @State private var resizeTarget: WorkflowCanvasInsertionTarget?
     private var isContainer: Bool { WorkflowAssetContainer.isContainer(node.operationID) }
     private var cardWidth: CGFloat { WorkflowCanvasLayoutPolicy.width(node.id, in: graph) }
-    private var cardHeight: CGFloat { WorkflowCanvasLayoutPolicy.containerHeight(node.id, in: graph) }
+    private var cardHeight: CGFloat {
+        if graph.layout.first(where: { $0.nodeID == node.id })?.height == nil,
+           containerPresentation.rows.count == 1, containerPresentation.rows.first?.value?.kind == .audio {
+            return node.operationID == WorkflowAssetContainer.filterID ? 320 : 300
+        }
+        return WorkflowCanvasLayoutPolicy.containerHeight(node.id, in: graph)
+    }
     @Environment(\.workbenchModelReadiness) private var modelReadiness
     @Environment(\.workflowPrepareNode) private var prepareNode
     @Environment(\.workflowPreparingModels) private var preparingModels

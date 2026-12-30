@@ -2862,7 +2862,7 @@
           },
           "parameters": [
             {
-              "default": 100,
+              "default": 250,
               "group": "basic",
               "helpKey": "workflow.operation.d.music.generate.field.durationFrames",
               "id": "durationFrames",

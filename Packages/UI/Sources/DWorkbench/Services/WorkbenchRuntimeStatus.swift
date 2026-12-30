@@ -3,6 +3,7 @@ import Foundation
 
 public struct WorkbenchRuntimeStatus: Sendable {
     public let activeRunID: UUID?
+    public let admittedUptime: TimeInterval?
     public let phase: String?
     public let state: JobState?
     /// D-owned display identity, separate from a backend's original phase text.
@@ -11,7 +12,8 @@ public struct WorkbenchRuntimeStatus: Sendable {
     public let lowMemoryMethod: LowMemoryMethod?
 
     public init(activeRunID: UUID?, phase: String?, queuedRunIDs: [UUID], state: JobState? = nil,
-                phaseCode: String? = nil, lowMemoryMethod: LowMemoryMethod? = nil) {
+                phaseCode: String? = nil, lowMemoryMethod: LowMemoryMethod? = nil, admittedUptime: TimeInterval? = nil) {
+        self.admittedUptime = admittedUptime
         self.activeRunID = activeRunID
         self.phase = phase
         self.state = state
