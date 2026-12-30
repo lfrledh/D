@@ -109,7 +109,7 @@ struct WorkflowFieldEditor: View {
         case .choice(let choices):
             WorkbenchPicker(title, selection: textBinding) {
                 WorkbenchChoiceForEach(choices, id: \.self) { option in
-                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: languageStore), value: option)
+                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: languageStore), value: option)
                         .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
                 }
             }

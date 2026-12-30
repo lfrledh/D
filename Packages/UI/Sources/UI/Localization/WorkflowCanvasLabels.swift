@@ -97,7 +97,15 @@ enum WorkflowCanvasPresentation {
 }
 
 extension WorkflowCanvasPresentation {
-    @MainActor static func choiceTitle(fieldID: String, value: String, language: UILanguageStore?) -> String {
+    @MainActor static func choiceTitle(
+        operationID: String? = nil, fieldID: String, value: String, language: UILanguageStore?
+    ) -> String {
+        let fallback = sharedChoiceTitle(fieldID: fieldID, value: value, language: language)
+        guard let operationID, !value.isEmpty else { return fallback }
+        return workflowText(language, "workflow.operation.\(operationID).field.\(fieldID).choice.\(value)", fallback: fallback)
+    }
+
+    @MainActor private static func sharedChoiceTitle(fieldID: String, value: String, language: UILanguageStore?) -> String {
         if ["thinking", "preserveThinking", "reasoningEffort"].contains(fieldID),
            ["model", "on", "off", "low", "medium", "high", "xhigh"].contains(value) {
             return workflowText(language, "chat.configurationValue." + value)

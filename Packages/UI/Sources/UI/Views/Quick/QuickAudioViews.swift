@@ -151,13 +151,13 @@ struct QuickAudioSettings: View {
                 }
             case .choice(let options):
                 let selected = options.contains(string.wrappedValue)
-                    ? WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language)
+                    ? WorkflowCanvasPresentation.choiceTitle(operationID: operation, fieldID: id, value: string.wrappedValue, language: language)
                     : label
                 row(label) {
                     WorkbenchMenu(label, keyboardFocusable: true) {
                         WorkbenchPickerOptions(label, selection: string) {
                             WorkbenchChoiceForEach(options, id: \.self) { option in
-                                WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: option, language: language), value: option)
+                                WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operation, fieldID: id, value: option, language: language), value: option)
                                     .disabled(id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: model, strategy: option))
                             }
                         }
@@ -172,7 +172,7 @@ struct QuickAudioSettings: View {
                     }
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .accessibilityLabel(label)
-                    .accessibilityValue(WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language))
+                    .accessibilityValue(WorkflowCanvasPresentation.choiceTitle(operationID: operation, fieldID: id, value: string.wrappedValue, language: language))
                     .help(selected == label ? label : label + " · " + selected)
                 }
                 if id == "loadingStrategy" {

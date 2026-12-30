@@ -120,6 +120,20 @@ struct WorkflowLocalizationTests {
         #expect(workflowProgressText(.init("failureRecordPending"), language: language) == workflowText(language, "workflow.failureRecord.pending"))
     }
 
+    @Test func declaredChoicesUseTheExactOperationAndLeaveUnknownValuesAlone() throws {
+        let operation = "d.engine.music.generate.magenta-realtime-3"
+        for locale in ["zh-Hans", "en"] {
+            let store = UILanguageStore(preferredLanguages: [locale])
+            try store.select(locale)
+            for (value, zh, en) in [("bass", "贝斯", "Bass"), ("drums", "鼓", "Drums"), ("other", "其他", "Other")] {
+                let expected = locale == "en" ? en : zh
+                #expect(WorkflowCanvasPresentation.choiceTitle(operationID: operation, fieldID: "role", value: value, language: store) == expected)
+                #expect(WorkflowCanvasPresentation.choiceTitle(operationID: "test.unknown", fieldID: "role", value: value, language: store) == value)
+            }
+            #expect(WorkflowCanvasPresentation.choiceTitle(operationID: operation, fieldID: "role", value: "future", language: store) == "future")
+        }
+    }
+
     @Test func loadingChoicesTranslateWithoutChangingStoredValues() throws {
         for locale in ["en", "zh-Hans"] {
             let store = UILanguageStore(preferredLanguages: [locale]); try store.select(locale)
