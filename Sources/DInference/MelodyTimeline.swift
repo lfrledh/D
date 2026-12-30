@@ -107,6 +107,13 @@ public struct MelodyTimeline: Sendable, Equatable {
         let v = min(Self.limit, max(0, t))
         return snap ? (v + quarter / 2) / quarter * quarter : v
     }
+    // A note placed with Option can be shorter or earlier than the first grid step.
+    // Snapping a leftward edit must never make it longer or move it to the right.
+    private func adjusted(_ requested: Int64, from current: Int64, snap: Bool) -> Int64 {
+        let target = max(snap ? quarter : 1, snapped(requested, snap))
+        if requested == current { return current }
+        return requested < current ? min(current, target) : max(current, target)
+    }
     private func right(_ i: Int) -> Int64 {
         i + 1 < notes.count ? notes[i + 1].start : Self.limit - tail
     }
@@ -114,8 +121,8 @@ public struct MelodyTimeline: Sendable, Equatable {
     // onset turns this implicit space into an explicit gap, without shifting the rest.
     public mutating func moveOnAxis(_ i: Int, to t: Int64, midi: Int, snap: Bool = true) {
         guard notes.indices.contains(i), (0...127).contains(midi) else { return }
-        let wanted = max(snap ? quarter : 1, snapped(t, snap))
         let offset = leadingPadding
+        let wanted = adjusted(t, from: notes[i].start + offset, snap: snap)
         if i == 0, offset > 0, wanted != offset, !materializeLead() { return }
         move(i, to: wanted - leadingPadding, midi: midi, snap: false)
     }
@@ -131,7 +138,8 @@ public struct MelodyTimeline: Sendable, Equatable {
     }
     public mutating func resize(_ i: Int, length: Int64, snap: Bool = true) {
         guard notes.indices.contains(i) else { return }
-        notes[i].length = min(right(i) - notes[i].start, max(snap ? quarter : 1, snapped(length, snap)))
+        let wanted = adjusted(length, from: notes[i].length, snap: snap)
+        notes[i].length = min(right(i) - notes[i].start, wanted)
     }
     private mutating func materializeLead() -> Bool {
         let offset = leadingPadding

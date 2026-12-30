@@ -52,6 +52,26 @@ func melodyQuarterStepRespectsGridOverride(_ snap: Bool) throws {
     #expect(reopened.notes[0].length == expected)
 }
 
+@Test func melodyGridNeverReversesAnOffGridAdjustment() throws {
+    var t = try MelodyTimeline(.init(rows: [.init(lyric: "云"), .pause, .init(lyric: "光")]))
+    t.moveOnAxis(0, to: 50_000, midi: 60, snap: false)
+    t.resize(0, length: 50_000, snap: false)
+    let note = t.notes[0], step = t.quarter
+    #expect(note.start == 50_000 && note.length == 50_000 && step == 125_000)
+    t.moveOnAxis(0, to: note.start - step, midi: 61)
+    t.resize(0, length: note.length - step)
+    let saved = try JSONEncoder().encode(t.grid)
+    var reopened = try MelodyTimeline(JSONDecoder().decode(MelodyGrid.self, from: saved))
+    #expect(reopened.notes[0].start == 50_000)
+    #expect(reopened.notes[0].length == 50_000)
+    #expect(reopened.notes[0].midi == 61)
+    #expect(reopened.notes[1].start == t.notes[1].start)
+    reopened.moveOnAxis(0, to: note.start + step, midi: 61)
+    reopened.resize(0, length: note.length + step)
+    #expect(reopened.notes[0].start == 125_000)
+    #expect(reopened.notes[0].length == 125_000)
+}
+
 @Test func melodyMovement() throws {
     var t = try MelodyTimeline(.init(rows: [.init(lyric: "云"), .pause, .init(lyric: "光")]))
     #expect(t.quarter == 125000)
