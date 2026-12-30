@@ -709,7 +709,15 @@ extension QuickGenerationTests {
         needsInput.inputs.append(.init("requiredSource", "source", kinds: [.image], required: true))
         #expect(!needsInput.acceptsPromptAlone)
         let routes = DeclaredModel.routes.filter { $0.task == .image && $0.schema.inputs["prompt"] != nil }
-        try #require(routes.contains { $0.model.offered })
+        // A reduced checkout can remove an engine. Every installed declaration
+        // outside the frozen catalog must still have its offered prompt route.
+        let frozen = Set(try FrozenModelCatalog.entries().map(\.id))
+        for model in try DeclaredModel.catalog.get().models
+        where model.offered && model.commandOnly != true && !frozen.contains(model.id) {
+            for task in model.tasks where task.task == .image && task.inputs["prompt"] != nil {
+                #expect(routes.contains { $0.model.id == model.id && $0.schema == task })
+            }
+        }
         for route in routes {
             var definition = try route.operation().definition
             let field = try #require(definition.quickPromptFieldID)

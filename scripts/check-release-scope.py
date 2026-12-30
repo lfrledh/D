@@ -133,7 +133,9 @@ def verify(bundle, *, store_commit=None):
             binaries.append(binary)
     for path in binaries:
         data = path.read_bytes()
-        compiled.update(name for name in required if name.encode() in data)
+        # Swift emits standalone, NUL-delimited module and type names.
+        # A bare substring would accept FooEngine inside DAdapterFooEngine.
+        compiled.update(name for name in required if b"\0" + name.encode() + b"\0" in data)
         found.update(name for name in EXTENSION_PROGRAMS if name.encode() in data)
         hits = [word for word in forbidden if word.encode() in data]
         if hits:

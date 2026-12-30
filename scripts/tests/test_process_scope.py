@@ -20,12 +20,12 @@ class ProcessScopeTests(unittest.TestCase):
             binary = contents / "MacOS/App"
             programs = " ".join(sorted(SCOPE["EXTENSION_PROGRAMS"]))
             index = dict(engines=[], models=[])
-            programs += " DAdapterLive LiveFactory"
+            programs += "\0DAdapterLiveFactory\0LiveFactory\0"
             for name in ["One", "Two", "Live"]:
                 engine = name.lower()
                 place = root / "Engines" / engine / "Sources"
                 place.mkdir(parents=True)
-                (place / (name + "Deployment.swift")).write_text(
+                (place / ((name + "Factory" if name == "Live" else name) + "Deployment.swift")).write_text(
                     "extension " + name + "Factory: EngineFactory {\n}")
                 index["engines"].append(dict(id=engine, developmentOnly=(name != "Live"), mode="native"))
             index["models"].append(dict(id="enabled", engine=dict(id="one"),
@@ -52,9 +52,9 @@ class ProcessScopeTests(unittest.TestCase):
                 binary.write_text(programs)
                 with self.assertRaisesRegex(ValueError, "missing selected trial"):
                     verify(root)
-                binary.write_text(programs + " OneFactory")
+                binary.write_text(programs + "\0OneFactory\0")
                 verify(root)
-                binary.write_text(programs + " OneFactory TwoFactory")
+                binary.write_text(programs + "\0OneFactory\0TwoFactory\0")
                 with self.assertRaisesRegex(ValueError, "TwoFactory"):
                     verify(root)
                 binary.write_text("OneFactory")
@@ -76,14 +76,14 @@ class ProcessScopeTests(unittest.TestCase):
                     plist.write_bytes(plistlib.dumps(info))
                     binary.write_text(programs)
                     verify(root, **options)
-                    for symbol in ("DAdapterLive", "LiveFactory"):
-                        binary.write_text(programs.replace(symbol, ""))
+                    for symbol in ("LiveFactory", "DAdapterLiveFactory"):
+                        binary.write_text(programs.replace("\0" + symbol + "\0", "\0"))
                         with self.assertRaisesRegex(ValueError, symbol):
                             verify(root, **options)
                     binary.write_text(programs.replace("d.image.layer", ""))
                     with self.assertRaisesRegex(ValueError, "missing extension operations"):
                         verify(root, **options)
-                    binary.write_text(programs + " OneFactory")
+                    binary.write_text(programs + "\0OneFactory\0")
                     with self.assertRaisesRegex(ValueError, "OneFactory"):
                         verify(root, **options)
             finally:
