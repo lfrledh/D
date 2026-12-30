@@ -7,8 +7,12 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
     private let base: any InferenceEngine
     private let library: ModelLibrary
     public init(base: any InferenceEngine, library: ModelLibrary) { self.base = base; self.library = library }
+    private func selectedConfiguration(_ request: InferenceRequest) -> String? {
+        if case .declared(let invocation) = request.input { return invocation.modelID }
+        return nil
+    }
     public func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        guard let lease = try await library.acquireKnownResource(request.model) else {
+        guard let lease = try await library.acquireKnownResource(request.model, catalogID: selectedConfiguration(request)) else {
             return try await base.submit(request, backendID: backendID)
         }
         do {
@@ -47,7 +51,7 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
                     strategyVersion: sealed.plan.strategyVersion, modelIdentityToken: sealed.plan.modelIdentityToken)
                 return InferencePressureRetry(plan: plan) {
                     try Task.checkCancellation()
-                    guard let renewed = try await library.acquireKnownResource(original.model) else {
+                    guard let renewed = try await library.acquireKnownResource(original.model, catalogID: self.selectedConfiguration(original)) else {
                         throw ModelLibraryError.unavailable("The model installation record has changed or been removed.",
                             presentationCode: "state.failure.modelInstallationChangedOrRemoved")
                     }

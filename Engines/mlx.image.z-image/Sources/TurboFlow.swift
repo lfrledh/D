@@ -16,6 +16,63 @@ struct TurboFlow {
     let weights: [String: MLXArray]
     let shape: Shape
     var blocks: Flux2PinnedWeightSelection? = nil
+    var packed: [String: Packed] = [:]
+
+    struct Packed {
+        let words, scales, biases: MLXArray
+        var bytes: Int { words.nbytes + scales.nbytes + biases.nbytes }
+
+        init(_ source: MLXArray) throws {
+            guard source.dtype == .float32, source.ndim == 2, source.dim(0) > 0,
+                  source.dim(1) > 0, source.dim(1) % 64 == 0 else { throw malformed }
+            let p = MLX.quantized(source, groupSize: 64, bits: 4)
+            guard let offsets = p.biases else { throw malformed }
+            words = p.wq
+            scales = p.scales
+            biases = offsets
+            guard words.dtype == .uint32, scales.dtype == .float32, biases.dtype == .float32,
+                  words.shape == [source.dim(0), source.dim(1) / 8],
+                  scales.shape == [source.dim(0), source.dim(1) / 64],
+                  biases.shape == scales.shape else { throw malformed }
+            MLX.eval(words, scales, biases)
+        }
+
+        func project(_ x: MLXArray) throws -> MLXArray {
+            guard x.ndim >= 2, x.dim(-1) == words.dim(1) * 8, x.dtype == .float32 else { throw malformed }
+            return MLX.quantizedMM(x, words, scales: scales, biases: biases,
+                                   transpose: true, groupSize: 64, bits: 4)
+        }
+    }
+
+    // A separate user-selected precision. Read, evaluate and release one matrix
+    // at a time. Do not persist derived files or retain a per-step layer reader.
+    static func residentQ4(from url: URL, files: Flux2FileSet) throws -> Self {
+        let source = try Flux2PinnedWeightSelection(snapshot: url, component: .transformer,
+                                                    fileSet: files) { _, type in type == .float32 }
+        var fixed: [String: MLXArray] = [:]
+        var matrices: [String: Packed] = [:]
+        var total = 0
+        for key in source.tensorNames.sorted() {
+            try Task.checkCancellation()
+            guard let value = try source.load(where: { $0 == key })[key],
+                  value.nbytes <= 157_286_400 else { throw malformed }
+            if value.ndim == 2 && key.hasSuffix(".weight") &&
+                ["layers.", "noise_refiner.", "context_refiner."].contains(where: { key.hasPrefix($0) }) {
+                try Task.checkCancellation()
+                let q = try Packed(value)
+                total += q.bytes
+                matrices[key] = q
+            } else {
+                MLX.eval(value)
+                total += value.nbytes
+                fixed[key] = value
+            }
+            guard total <= 3_890_270_464 else { throw malformed }
+        }
+        try source.verifyFileIdentities()
+        guard matrices.count == 270, total == 3_890_270_464 else { throw malformed }
+        return Self(weights: fixed, shape: .release, packed: matrices)
+    }
 
     static func layered(from url: URL, files: Flux2FileSet, shape: Shape) throws -> Self {
         let source = try Flux2PinnedWeightSelection(snapshot: url, component: .transformer,
@@ -71,12 +128,17 @@ struct TurboFlow {
     }
 
     private func linear(_ x: MLXArray, _ name: String, bias: Bool = false) throws -> MLXArray {
-        let w = try weight(name + ".weight")
-        guard w.ndim == 2, w.dim(1) == x.dim(-1) else { throw Self.malformed }
-        let y = matmul(x, w.T)
+        let y: MLXArray
+        if let q = packed[name + ".weight"] {
+            y = try q.project(x)
+        } else {
+            let w = try weight(name + ".weight")
+            guard w.ndim == 2, w.dim(1) == x.dim(-1) else { throw Self.malformed }
+            y = matmul(x, w.T)
+        }
         guard bias else { return y }
         let b = try weight(name + ".bias")
-        guard b.shape == [w.dim(0)] else { throw Self.malformed }
+        guard b.shape == [y.dim(-1)] else { throw Self.malformed }
         return y + b
     }
 

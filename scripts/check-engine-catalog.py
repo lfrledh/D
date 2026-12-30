@@ -271,11 +271,16 @@ def factory_source(root, catalog):
         if "extensionTrial" not in model:
             continue
         engine = next((e for e in catalog["engines"] if e["id"] == model["engine"]["id"]), None)
-        if (not engine or engine.get("developmentOnly") is not True or (engine.get("mode") != "native" and engine["id"] not in private)
+        shared = engine and engine.get("mode") == "native" and any(
+            sibling["engine"]["id"] == engine["id"] and sibling.get("offered") is True and
+            sibling.get("id") != model.get("id") for sibling in catalog["models"])
+        if (not engine or (engine.get("developmentOnly") is not True and not shared)
+                or (engine.get("mode") != "native" and engine["id"] not in private)
                 or model.get("extensionTrial") is not True or model.get("offered") is not False
                 or model.get("commandOnly") or model.get("preparation") != []):
             raise ValueError("invalid trial registration")
-        selected.add(engine["id"])
+        if engine.get("developmentOnly"):
+            selected.add(engine["id"])
     for engine, module, name in zip(catalog["engines"], modules, names):
         if engine["id"] in selected:
             trials.append((module, name))

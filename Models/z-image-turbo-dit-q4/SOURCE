@@ -1,0 +1,12 @@
+[
+  {
+    "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/tree/f332072aa78be7aecdf3ee76d5c247082da564a6",
+    "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+    "evidence": "Model card license: apache-2.0. Blobs and file sizes from pinned Hub metadata. No weights redistributed."
+  },
+  {
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "evidence": "Apache License, Version 2.0"
+  }
+]

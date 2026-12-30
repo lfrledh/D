@@ -259,7 +259,7 @@ extension ModelLibrary {
 
     /// Old URL caches must obey revocation too. Locate the exact known copy first;
     /// a missing/stale revision is never an escape from that copy's registration.
-    public func acquireKnownResource(_ reference: ModelReference) throws -> ModelUsageLease? {
+    public func acquireKnownResource(_ reference: ModelReference, catalogID: String? = nil) throws -> ModelUsageLease? {
         try requireAdmission()
         guard reference.directory.isFileURL, reference.directory.path.hasPrefix("/") else {
             throw ModelLibraryError.unsafePath("A local model folder is required.", presentationCode: "model.failure.absoluteDirectoryRequired")
@@ -276,6 +276,12 @@ extension ModelLibrary {
                 throw ModelLibraryError.unsafePath("Select the source library.", presentationCode: "modelManagement.local.chooseLibraryRoot")
             }
             return nil
+        }
+        // Distinct declared configurations may use the same files at the
+        // same revision. The chosen installation must still match the request.
+        if let catalogID, catalogID != value.record.catalogID {
+            throw ModelLibraryError.unavailable("Installation belongs to another configuration.",
+                presentationCode: "state.failure.modelInstallationChangedOrRemoved")
         }
         guard try matchesRevision(reference, value) else {
             try requireAttachmentRecovery(for: value.record.id, allowingFinalization: true)

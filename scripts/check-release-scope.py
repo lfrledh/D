@@ -37,7 +37,7 @@ def verify(bundle, *, store_commit=None):
     if index != json.loads(workbench.read_bytes()):
         raise ValueError("inconsistent bundled indexes")
     excluded = {e["id"] for e in index["engines"] if e.get("developmentOnly")}
-    models = {m["id"] for m in index["models"] if m["engine"]["id"] in excluded}
+    models = {m["id"] for m in index["models"] if m["engine"]["id"] in excluded or m.get("extensionTrial")}
     frozen, = resources.rglob("release-model-catalog.json")
     if {m["id"] for m in json.loads(frozen.read_bytes())["entries"]} & models:
         raise ValueError("experimental entry in frozen release catalog")
@@ -65,7 +65,10 @@ def verify(bundle, *, store_commit=None):
         if "extensionTrial" not in model:
             continue
         engine = model["engine"]["id"]
-        if (engine not in excluded or model["extensionTrial"] is not True or model.get("offered") is not False
+        shared = engines[engine].get("mode") == "native" and any(
+            sibling["engine"]["id"] == engine and sibling.get("offered") is True and
+            sibling.get("id") != model.get("id") for sibling in index["models"])
+        if ((engine not in excluded and not shared) or model["extensionTrial"] is not True or model.get("offered") is not False
                 or model.get("commandOnly") or model.get("preparation") != []
                 or (engines[engine].get("mode") != "native" and engine not in signed)):
             raise ValueError("ineligible trial declaration")

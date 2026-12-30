@@ -47,13 +47,17 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
     // Keep unaccepted siblings invisible even if a different model from the
     // same adapter is being exercised. Do not change the signed source data.
     var forExtensionTrial: Self {
-        let allowed = Set(engines.filter { $0.permitsTrial }.map(\.id))
+        let allowed = Set(engines.filter { $0.permitsTrial || ($0.mode == .native && $0.developmentOnly != true) }.map(\.id))
         let trials = models.filter { $0.extensionTrial == true && !$0.offered && $0.commandOnly != true
             && allowed.contains($0.engine.id) && $0.preparation.isEmpty }
         let selected = Set(trials.map(\.engine.id))
         let release = projection(includingDevelopment: false)
+        let present = Set(release.models.map(\.id))
+        let chosen = Set(trials.map(\.id))
+        let existing = release.models.map { chosen.contains($0.id) ? $0.enablingTrial() : $0 }
+        let additional = trials.filter { !present.contains($0.id) }.map { $0.enablingTrial() }
         return .init(engines: engines.filter { $0.developmentOnly != true || selected.contains($0.id) },
-                     models: release.models + trials.map { $0.enablingTrial() })
+                     models: existing + additional)
     }
     #endif
 
@@ -98,9 +102,12 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
                              "missing or unexpected tensor layout")
             let internalEngine = implementations[spec.engine.id]?.developmentOnly == true
             try requireModel(!internalEngine || !spec.offered, "development-only engine cannot be offered")
-            try requireModel(spec.extensionTrial == nil || (spec.extensionTrial == true && internalEngine &&
-                implementations[spec.engine.id]?.permitsTrial == true && spec.commandOnly != true &&
-                spec.preparation.isEmpty), "ineligible engine trial")
+            if let trial = spec.extensionTrial {
+                let shared = !internalEngine && implementations[spec.engine.id]?.mode == .native &&
+                    models.contains { $0.engine.id == spec.engine.id && $0.id != spec.id && $0.offered }
+                try requireModel(trial && !spec.offered && spec.commandOnly != true && spec.preparation.isEmpty &&
+                    (shared || implementations[spec.engine.id]?.permitsTrial == true), "ineligible engine trial")
+            }
             try requireModel(internalEngine || !spec.preparation.contains {
                 implementations[$0.engine]?.developmentOnly == true
             }, "shipping model depends on a development converter")

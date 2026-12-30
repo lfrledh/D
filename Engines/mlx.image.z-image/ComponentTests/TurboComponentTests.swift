@@ -28,12 +28,18 @@ struct TurboComponentTests {
     @Test func offeredExactlyOnceInBothApplicationCatalogs() throws {
         let catalog = try SignedEngineIndex.catalog.get()
         let models = catalog.models.filter { $0.engine.id == TurboEngine.engineID }
-        let spec = try #require(models.first)
-        #expect(models.count == 1)
+        let spec = try #require(models.first { $0.id == "z-image-turbo" })
+        let packed = try #require(models.first { $0.id == "z-image-turbo-dit-q4" })
+        #expect(models.count == 2)
+        #expect(packed.files == spec.files && packed.revision == spec.revision)
+        #expect(packed.workflowRevision != spec.workflowRevision)
+        #expect(packed.residency == [.full] && packed.manualLowMemoryMethod == nil && !packed.allowsCommand)
         #expect(spec.offered && spec.extensionTrial == nil && !spec.allowsCommand)
         #if DEBUG
         let trials = catalog.forExtensionTrial
         #expect(trials.models.filter { $0.id == spec.id && $0.offered }.count == 1)
+        #expect(trials.models.filter { $0.id == packed.id && $0.offered }.count == 1)
+        #expect(trials.engines.filter { $0.id == spec.engine.id }.count == 1)
         #endif
         #expect(spec.preparation.isEmpty && spec.manualLowMemoryMethod == .layered)
         let release = catalog.projection(includingDevelopment: false)
@@ -83,21 +89,38 @@ struct TurboComponentTests {
         let destination = URL(fileURLWithPath: try #require(env["D_TEST_TURBO_OUTPUT"]), isDirectory: true)
         let catalog = try SignedEngineIndex.catalog.get()
         let release = catalog.projection(includingDevelopment: false)
-        let spec = try #require(release.models.first { $0.engine.id == TurboEngine.engineID && $0.offered })
+        let precision = env["D_TEST_TURBO_PRECISION"] ?? "original"
+        try #require(["original", "dit-q4"].contains(precision))
+        let packed = precision == "dit-q4"
+        let side = try #require(Int(env["D_TEST_TURBO_SIDE"] ?? "512"))
+        try #require([512, 1024].contains(side))
+        let variant = packed ? "z-image-turbo-dit-q4" : "z-image-turbo"
+        #if DEBUG
+        let available = packed ? catalog.forExtensionTrial : release
+        #else
+        let available = release
+        #endif
+        let spec = try #require(available.models.first { $0.id == variant && $0.offered })
         let engine = TurboEngine(root: destination)
         let model = ModelReference(directory: source, revision: spec.executionRevision, installationID: UUID())
         let requestID = UUID()
         let call = try spec.invocation(for: .image, inputs: ["prompt": [.text(try #require(env["D_TEST_TURBO_PROMPT"]))]],
-            parameters: ["seed": .number(42), "width": .number(512), "height": .number(512)],
-            method: .layered, outputDirectory: destination)
+            parameters: ["seed": .number(42), "width": .number(Decimal(side)), "height": .number(Decimal(side))],
+            method: packed ? nil : .layered, outputDirectory: destination)
         let budget: UInt64 = 12 << 30
         let request = try InferenceRequest.freeze(id: requestID, model: model, input: .declared(call), memoryBudgetBytes: budget)
-        let snapshot = try await engine.inspect(model, residency: .low, declaration: spec)
+        let snapshot = try await engine.inspect(model, residency: packed ? .full : .low, declaration: spec)
         let job = try EngineJob(request: request, declaration: spec, seal: snapshot.seal)
         let estimates = try await engine.estimate(job, declaration: spec)
-        let layered = try #require(estimates.first(where: { $0.method == .layered }))
-        try #require(layered.resources.peakBytes <= budget)
-        try #require(try #require(estimates.first(where: { $0.method == nil })).resources.peakBytes > budget)
+        let resident = try #require(estimates.first(where: { $0.method == nil }))
+        if packed {
+            try #require(estimates.count == 1 && resident.resources.peakBytes == 12_794_777_856)
+            try #require(resident.resources.peakBytes <= budget)
+        } else {
+            let layered = try #require(estimates.first(where: { $0.method == .layered }))
+            try #require(layered.resources.peakBytes <= budget)
+            try #require(resident.resources.peakBytes > budget)
+        }
         let start = ContinuousClock.now
         let result: InferenceResult
         do {
@@ -108,6 +131,7 @@ struct TurboComponentTests {
             await engine.release()
             throw error
         }
+        try #require(result.metadata["modelID"] == variant)
         let url = try #require(result.artifacts.first?.url)
         print("artifact", url.lastPathComponent)
         let data = try Data(contentsOf: url)
@@ -115,8 +139,31 @@ struct TurboComponentTests {
         let sourceImage = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(sourceImage, 0,
             [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
-        #expect(image.width == 512 && image.height == 512)
+        #expect(image.width == side && image.height == side)
         #expect(CGImageSourceGetStatusAtIndex(sourceImage, 0) == .statusComplete)
+    }
+
+    @Test func packedDiffusionProjectionMatchesIndependentAffineExpansion() throws {
+        try loadMetalLibrary()
+        let values = (0..<(64 * 256)).map { i in Float(i % 31 - 15) / 21 }
+        let w = MLXArray(values, [64, 256])
+        let packed = try TurboFlow.Packed(w)
+        let ints = packed.words.asArray(UInt32.self)
+        let scales = packed.scales.asArray(Float.self), biases = packed.biases.asArray(Float.self)
+        let expanded = values.indices.map { i -> Float in
+            let q = (ints[i / 8] >> ((i % 8) * 4)) & 15
+            return Float(q) * scales[i / 64] + biases[i / 64]
+        }
+        for count in [1, 64] {
+            let x = MLXArray((0..<(count * 256)).map { Float($0 % 5 - 2) / 5 }, [count, 256])
+            let ref = matmul(x, MLXArray(expanded, w.shape).T)
+            let y = try packed.project(x)
+            #expect(y.shape == [count, 64] && all(isFinite(y)).item(Bool.self))
+            #expect(abs(y - ref).max().item(Float.self) < 0.0001)
+        }
+        #expect(packed.bytes == 64 * 256 * 5 / 8)
+        #expect(throws: InferenceFailure.self) { try packed.project(MLXArray.zeros([1, 128])) }
+        #expect(throws: InferenceFailure.self) { try TurboFlow.Packed(MLXArray.zeros([1, 63])) }
     }
 
     @Test func scheduleAndMalformedRequests() throws {

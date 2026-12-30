@@ -7,6 +7,38 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    @Test func declaredAdmissionRequiresExactConfigurationEvenForIdenticalFiles() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let other = ModelCatalogEntry(id: "sibling", title: "Sibling", repository: f.entry.repository,
+            revision: f.entry.revision, files: f.entry.files, imageProfile: f.entry.imageProfile)
+        let entries = [f.entry, other]
+        func addBoth() async throws -> (ModelID, ModelID) {
+            let library = try await ModelLibrary(stateDirectory: f.state, catalog: entries)
+            let first = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+            let second = try await library.registerExisting(at: f.source, catalogID: other.id)
+            #expect(first != second)
+            try await library.shutdown()
+            return (first, second)
+        }
+        let (first, second) = try await addBoth()
+        let reopened = try await ModelLibrary(stateDirectory: f.state, catalog: entries)
+        for (key, exact, wrong) in [(first, f.entry.id, other.id), (second, other.id, f.entry.id)] {
+            let reference = try await reopened.resolve(key)
+            await #expect(throws: ModelLibraryError.self) {
+                _ = try await reopened.acquireKnownResource(reference, catalogID: wrong)
+            }
+            let allowed = try await reopened.acquireKnownResource(reference, catalogID: exact)
+            let lease = try #require(allowed)
+            #expect(lease.modelID == key)
+            await reopened.release(lease)
+        }
+        let ambiguous = ModelReference(directory: f.source, revision: f.entry.revision)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await reopened.acquireKnownResource(ambiguous)
+        }
+        try await reopened.shutdown()
+    }
+
     @Test(arguments: ["owner.json", "library.lock"])
     func detachedAuthorityCannotDeleteManagedContents(file: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }

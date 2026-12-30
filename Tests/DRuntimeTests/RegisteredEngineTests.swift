@@ -108,6 +108,25 @@ private struct Fixture {
 
 @Suite struct RegisteredEngineTests {
     #if DEBUG
+    @Test func oneTrialConfigurationReusesAnExistingNativeEngine() throws {
+        let shared = try JSONDecoder().decode(EngineRegistration.self, from: Data(#"""
+            {"id":"probe","version":2,"mode":"native","tasks":["image.generate"],"converters":{}}
+            """#.utf8))
+        let live = try definition(.image, model: "regular", engine: "probe")
+        let trial = try definition(.image, model: "alternate", engine: "probe") {
+            $0.replacingOccurrences(of: #""offered":true"#, with: #""offered":false,"extensionTrial":true,"workflowNamespace":"alternate""#)
+        }
+        #expect(throws: (any Error).self) {
+            try EngineCatalog(engines: [shared], models: [trial], languageKeys: keys)
+        }
+        let catalog = try EngineCatalog(engines: [shared], models: [live, trial], languageKeys: keys)
+        #expect(catalog.projection(includingDevelopment: false).models.filter(\.offered) == [live])
+        #expect(catalog.forExtensionTrial.engines == [shared])
+        #expect(catalog.forExtensionTrial.models.map(\.id) == ["regular", "alternate"])
+        #expect(catalog.forExtensionTrial.models.allSatisfy { $0.offered })
+        #expect(catalog.models == [live, trial])
+    }
+
     @Test func extensionBuildExposesOnlySelectedDeclarationsWithoutMutatingSource() throws {
         let native = try JSONDecoder().decode(EngineRegistration.self, from: Data(#"""
             {"id":"probe","version":2,"developmentOnly":true,"mode":"native","tasks":["image.generate"],"converters":{}}

@@ -33,6 +33,14 @@ class TrialRegistrationTests(unittest.TestCase):
                             dict(extensionTrial=False)):
                 with self.assertRaisesRegex(ValueError, "trial"):
                     project({**model, **invalid})
+            engines[0]["developmentOnly"] = False
+            with self.assertRaisesRegex(ValueError, "trial"):
+                project(model)
+            pair = [dict(model, id="alternate"), dict(engine={"id":"Open"}, id="regular", offered=True)]
+            joint = GATE["factory_source"](root, dict(engines=engines, models=pair))
+            self.assertEqual(joint.count("OpenFactory.self"), 1)
+            self.assertEqual(joint.count("import DAdapterOpen"), 1)
+            engines[0]["developmentOnly"] = True
             engines[0]["mode"] = "subprocess"
             with self.assertRaisesRegex(ValueError, "trial"):
                 project(model)

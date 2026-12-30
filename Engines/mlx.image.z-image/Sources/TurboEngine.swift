@@ -20,14 +20,25 @@ public actor TurboEngine: ModelEngine {
                         declaration spec: EngineDeclaration) throws -> EngineInspection {
         try Task.checkCancellation()
         try ImageArtifactTransaction.validateRoot(root, model: model.directory)
-        guard spec.residency.contains(residency), spec.residency == [.full, .low], spec.engine.id == Self.descriptor.id,
-              spec.executionRevision == model.revision, spec.files.count == 19,
+        guard spec.residency.contains(residency), spec.engine.id == Self.descriptor.id,
+              spec.executionRevision == model.revision, spec.files.count == 19 else { throw Self.changed }
+        if spec.engine.config["diffusionBits"] != nil {
+            guard spec.residency == [.full], spec.manualLowMemoryMethod == nil,
+                  spec.engine.config == ["maximumTextTokens": .int(512), "shift": .int(3),
+                                         "diffusionBits": .int(4), "groupSize": .int(64)],
+                  spec.memory == ["baseBytes": 4_204_843_264, "workspaceBytes": 8_589_934_592,
+                                  "encoderResident": 777_917_440, "encoderLayer": 201_861_632,
+                                  "denoiserResident": 3_890_270_464, "maximumMatrix": 157_286_400,
+                                  "decoder": 167_639_366] else { throw Self.changed }
+        } else {
+            guard spec.residency == [.full, .low],
               spec.engine.config == ["maximumTextTokens": .int(512), "shift": .int(3)],
               spec.memory == ["baseBytes": 32_848_305_533, "workspaceBytes": 8_589_934_592,
                               "encoderResident": 777_917_440, "encoderLayer": 201_861_632,
                               "denoiserResident": 47_409_408, "denoiserLayer": 723_641_344,
                               "decoder": 167_639_366] else {
-            throw Self.changed
+                throw Self.changed
+            }
         }
         let seal = try ModelExecutionSeal.capture(model, backend: Self.descriptor, names: spec.files.map(\.path))
         return EngineInspection(seal: seal.token, retainedBytes: spec.files.reduce(0) { $0 + $1.size },
@@ -67,21 +78,28 @@ public actor TurboEngine: ModelEngine {
         // Largest live stage, allowing both an input buffer and the MLX array
         // for the layer being read. Keep the original full workspace allowance.
         let encoder: UInt64 = 777_917_440 + 2 * 201_861_632
+        if spec.engine.config["diffusionBits"] != nil {
+            guard job.invocation.method == nil else { throw Self.changed }
+            let resident: UInt64 = 3_890_270_464 + 2 * 157_286_400
+            return [.init(method: nil, version: 1, resources: .init(peakBytes: max(encoder, resident, 167_639_366) + 8_589_934_592))]
+        }
         let denoiser: UInt64 = 47_409_408 + 2 * 723_641_344
         let largest = max(encoder, denoiser, 167_639_366)
         return [.init(method: nil, version: 1, resources: .init(peakBytes: 32_848_305_533 + 8_589_934_592)),
                 .init(method: .layered, version: 1, resources: .init(peakBytes: largest + 8_589_934_592))]
     }
 
-    private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet, layered: Bool) throws -> Data {
-        let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16, layered: layered).1
-        if layered { Memory.clearCache() }
+    private func generate(_ settings: Settings, at source: URL, files: Flux2FileSet, layered: Bool, q4: Bool) throws -> Data {
+        let text = try TurboFlow.encode(settings.prompt, from: source, files: files, limit: 512, dtype: .bfloat16, layered: layered || q4).1
+        if layered || q4 { Memory.clearCache() }
         let state = MLXRandom.RandomState(seed: settings.seed)
         var x = MLXRandom.normal([1, 16, settings.height / 8, settings.width / 8], key: state)
         let sigmas = try TurboFlow.sigmas(steps: 9)
         do {
             let flow: TurboFlow
-            if layered {
+            if q4 {
+                flow = try .residentQ4(from: source, files: files)
+            } else if layered {
                 flow = try .layered(from: source, files: files, shape: .release)
             } else {
                 var tensors: [String: MLXArray] = [:]
@@ -101,7 +119,7 @@ public actor TurboEngine: ModelEngine {
             }
         }
         try Task.checkCancellation()
-        if layered { Memory.clearCache() }
+        if layered || q4 { Memory.clearCache() }
         let rgb = try TurboFlow.decode(x, from: source, files: files, dtype: .bfloat16)
         guard rgb.shape == [1, 3, settings.height, settings.width], all(isFinite(rgb)).item(Bool.self) else {
             throw Self.changed
@@ -126,7 +144,8 @@ public actor TurboEngine: ModelEngine {
         token = lease
         Memory.peakMemory = 0
         let originalLimit = Memory.cacheLimit
-        if job.invocation.method == .layered { Memory.cacheLimit = min(originalLimit, 256 << 20) }
+        let q4 = spec.engine.config["diffusionBits"] != nil
+        if q4 || job.invocation.method == .layered { Memory.cacheLimit = min(originalLimit, 256 << 20) }
         defer {
             Stream.gpu.synchronize()
             Stream.cpu.synchronize()
@@ -135,14 +154,14 @@ public actor TurboEngine: ModelEngine {
         for file in spec.files { try EngineFileVerifier.verify(file, in: job.model.directory) }
         guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
         let files = try Flux2FileSet(paths: Set(spec.files.map(\.path)))
-        let data = try generate(settings, at: job.model.directory, files: files, layered: job.invocation.method == .layered)
+        let data = try generate(settings, at: job.model.directory, files: files, layered: job.invocation.method == .layered, q4: q4)
         guard try inspect(job.model, residency: job.invocation.residency, declaration: spec).seal == job.seal else { throw Self.changed }
         try Task.checkCancellation()
         let transaction = try ImageArtifactTransaction(root: root, requestID: job.id, invocation: job.invocation)
         let artifact = try publications.publish(transaction, data: data, width: settings.width, height: settings.height)
         try await emit(.artifact(artifact))
         try Task.checkCancellation()
-        return InferenceResult(artifacts: [artifact], metadata: ["modelRevision": spec.revision,
+        return InferenceResult(artifacts: [artifact], metadata: ["modelID": spec.id, "mlxPeakBytes": String(Memory.peakMemory), "modelRevision": spec.revision,
             "modelRepository": spec.repository, "seed": String(settings.seed), "steps": "9",
             "width": String(settings.width), "height": String(settings.height), "guidanceScale": "0"])
     }
