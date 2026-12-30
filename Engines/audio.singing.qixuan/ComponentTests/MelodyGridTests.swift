@@ -4,6 +4,19 @@ import XCTest
 @testable import DAdapterSingingEngine
 
 final class MelodyGridTests: XCTestCase {
+    func testChangingLyricsPreservesInnerRestsAndDropsTrailingRests() {
+        var grid = MelodyGrid(rows: [.init(lyric: "A"), .pause,
+            .init(lyric: "B", pitch: "D4", seconds: "1.25"), .pause, .init(lyric: "C"), .pause])
+        grid.updateLyrics("XY")
+        XCTAssertEqual(grid.rows.map(\.rest), [false, true, false])
+        XCTAssertEqual(grid.rows.last?.pitch, "D4")
+        XCTAssertEqual(grid.rows.last?.seconds, "1.25")
+        grid.updateLyrics("XYZ")
+        XCTAssertEqual(grid.rows.map(\.rest), [false, true, false, false])
+        grid.updateLyrics("")
+        XCTAssertTrue(grid.rows.isEmpty)
+    }
+
     func testEditMaintainsExistingNotesAndResetsStaleReadings() throws {
         var grid = MelodyGrid(rows: [.init(lyric: "潮", pitch: "D4", seconds: "1.125", pinyin: "chao"), .pause,
                                      .init(lyric: "云", pitch: "66", seconds: "1", pinyin: "yun")])
