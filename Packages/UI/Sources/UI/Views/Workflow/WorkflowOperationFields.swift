@@ -32,6 +32,8 @@ struct WorkflowFieldEditor: View {
     let readOnly: Bool
     let modelName: String?
     var automaticKind: WorkflowDataKind? = nil
+    var promptIssue: String? = nil
+    @State private var editedPrompt: UUID?
     let onChange: (WorkflowScalar) -> Void
     @Environment(\.dLanguageStore) private var languageStore
 
@@ -57,6 +59,9 @@ struct WorkflowFieldEditor: View {
                 }
             } else {
                 editor
+                if let promptIssue, editedPrompt == nodeID || promptIssue == "workflow.input.descriptionTooLong" {
+                    Text(workflowText(languageStore, promptIssue)).foregroundStyle(.workbenchDetail)
+                }
             }
         }
         .help(WorkflowCanvasPresentation.fieldHelp(operationID: operationID, field: field, language: languageStore) ?? "")
@@ -68,7 +73,7 @@ struct WorkflowFieldEditor: View {
         switch field.kind {
         case .text(let multiline):
             if DeclaredFieldRules.editsMelody(field.id, operation: operationID) {
-                WorkflowMelodyEditor(source: textBinding, language: languageStore).disabled(readOnly)
+                WorkflowMelodyEditor(source: textBinding, language: languageStore).id(nodeID).disabled(readOnly)
             } else if multiline {
                 WorkbenchMultilineField(text: textBinding, identifier: "workflow-field-\(field.id)", label: title, focusRequest: request)
                     .onChange(of: pendingTextFocus, initial: true) { _, id in
@@ -134,7 +139,10 @@ struct WorkflowFieldEditor: View {
     }
 
     private var textBinding: Binding<String> {
-        Binding(get: { value.string ?? "" }, set: { onChange(.text($0)) })
+        Binding(get: { value.string ?? "" }, set: {
+            if field.id == "promptText" || field.id == "task" { editedPrompt = nodeID }
+            onChange(.text($0))
+        })
     }
     private var integerBinding: Binding<Int> {
         Binding(get: { value.integer ?? 0 }, set: { onChange(.integer($0)) })

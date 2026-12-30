@@ -36,8 +36,11 @@ struct QuickBackgroundStatus: View {
 }
 
 enum QuickStartPresentation {
+    static func missingPrompt(_ code: String?) -> Bool {
+        code == "workflow.input.promptRequired" || code == "workflow.input.musicRequired"
+    }
     static func hideMissingPrompt(_ code: String?, attempted: Bool) -> Bool {
-        code == "workflow.input.promptRequired" && !attempted
+        missingPrompt(code) && !attempted
     }
 
     static func numberedCopy(_ first: String, number: Int) -> String {

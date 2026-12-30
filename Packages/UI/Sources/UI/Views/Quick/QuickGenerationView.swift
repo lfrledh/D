@@ -213,7 +213,7 @@ struct QuickGenerationView: View {
             }
         }
         .onChange(of: quick.inputIssueCode) { _, code in
-            if code != "workflow.input.promptRequired" { triedEmpty = false }
+            if !QuickStartPresentation.missingPrompt(code) { triedEmpty = false }
         }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
             draftArchiveTicket = nil
@@ -620,7 +620,7 @@ struct QuickGenerationView: View {
 
     @ViewBuilder private var promptFields: some View {
         if quick.category == .audio {
-            QuickAudioPromptFields(quick: quick, onSubmit: submitDraft)
+            QuickAudioPromptFields(quick: quick, onSubmit: submitDraft, editedPrompt: { triedEmpty = true })
         } else if let draft = quick.draft, let definition {
             let fields = definition.fields.filter { ["task", "promptText"].contains($0.id) }
             let hasReferenceText = definition.inputs.contains { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }
@@ -629,7 +629,10 @@ struct QuickGenerationView: View {
                 QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
                     id: "quick-field-" + field.id, label: CommonText.prompt.text(language),
                     placeholder: quick.category == .image || quick.category == .video
-                        ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
+                        ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: {
+                            if $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { triedEmpty = true }
+                            quick.setParameter(field.id, value: .text($0), draftID: draft.id)
+                        },
                     onSubmit: submitDraft, focusRequest: promptFocusRequest, editorCount: editorCount).id([draft.id, field.id])
             }
             if hasReferenceText {
@@ -645,7 +648,7 @@ struct QuickGenerationView: View {
 
     private func submitDraft() {
         guard contentVisible else { return }
-        if quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true; return }
+        if QuickStartPresentation.missingPrompt(quick.inputIssueCode) { triedEmpty = true; return }
         guard quick.canStart, !quick.isRunning, quick.saveIssue == nil, quick.pendingSaveRunID == nil else { return }
         quick.start()
     }
@@ -667,7 +670,10 @@ struct QuickGenerationView: View {
                     exportStatus(feedback)
                 } else if let issue = visibleIssue(suppressComplexAudio: true) {
                     HStack {
-                        if quick.saveIssue == issue.reason, let failure = ModelLibraryModel.failure(issue, context: .save) {
+                        if let code = issue.code, QuickStartPresentation.missingPrompt(code) || code == "workflow.input.descriptionTooLong" {
+                            Text(workflowText(language, code)).foregroundStyle(.workbenchDetail)
+                                .accessibilityIdentifier("quick-prompt-hint")
+                        } else if quick.saveIssue == issue.reason, let failure = ModelLibraryModel.failure(issue, context: .save) {
                             ModelFailureText(failure: failure).foregroundStyle(.red)
                                 .help(workbenchIssueSummary(issue, language: language))
                         } else {
@@ -732,7 +738,7 @@ struct QuickGenerationView: View {
                 } else {
                     plate.opacity(WorkbenchDesign.Ink.disabled)
                         .contentShape(Rectangle())
-                        .onTapGesture { if !quick.isRunning && quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true } }
+                        .onTapGesture { if !quick.isRunning && QuickStartPresentation.missingPrompt(quick.inputIssueCode) { triedEmpty = true } }
                         .accessibilityRepresentation { Button(actionName) {}.disabled(true) }
                 }
             }

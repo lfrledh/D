@@ -67,6 +67,12 @@ struct QuickAudioTests {
     @Test func descriptionSeedAndUnexpectedOutputAreNotSilentlyAccepted() throws {
         var value = try draft()
         value.node.parameters["promptText"] = .text("")
+        #expect(QuickGenerationController.validationIssue(value)?.code == "workflow.input.musicRequired")
+        value.node.parameters["promptText"] = .text(String(repeating: "a", count: 4096))
+        #expect(QuickGenerationController.validationIssue(value) == nil)
+        value.node.parameters["promptText"] = .text(String(repeating: "a", count: 4097))
+        #expect(QuickGenerationController.validationIssue(value)?.code == "workflow.input.descriptionTooLong")
+        value.node.parameters["promptText"] = .text("a\0")
         #expect(QuickGenerationController.validationIssue(value)?.code == "quick.audio.descriptionInvalid")
         value.node.parameters["promptText"] = .text("piano")
         value.node.parameters["seed"] = .text("4294967295"); value.attempts = 2
@@ -86,6 +92,9 @@ struct QuickAudioTests {
     }
     @Test func aceModesLyricsAndInactiveDefaults() throws {
         var value = try draft(WorkflowModelRoutes.ace)
+        value.node.parameters["promptText"] = .text(" ")
+        #expect(QuickGenerationController.validationIssue(value)?.code == "workflow.input.musicRequired")
+        value.node.parameters["promptText"] = .text("piano")
         let spec = try #require(QuickAudioPresentation.choice("vocal", in: value))
         #expect(spec.options == ["instrumental", "lyrics"])
         #expect(spec.initial == "instrumental")

@@ -1109,6 +1109,10 @@ struct WorkflowNodeInspector: View {
                 let kinds = controller.registry.inferredContainerKinds(in: graph, tools: controller.tools)[node.id]
                 return kinds?.count == 1 ? kinds?.first : nil
             } : nil,
+            promptIssue: ["promptText", "task"].contains(field.id) ? controller.graph.flatMap { graph in
+                WorkflowPromptCheck.issue(for: node, definition: definition,
+                    connected: Set(graph.connections.filter { $0.targetNode == node.id }.map(\.targetPort)))?.code
+            } : nil,
             onChange: samplingFocus.guardingNumericEdit(field.id) {
                 controller.setParameter(nodeID: node.id, key: field.id, value: $0)
             })

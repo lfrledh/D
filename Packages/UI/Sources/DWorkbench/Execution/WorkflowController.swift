@@ -1370,9 +1370,10 @@ import Observation
             if step.effect == .externalExport, services.destination == nil {
                 return DIssue("Missing export destination", nodeID: owner, code: "workflow.issue.exportGrantRequired")
             }
-            if WorkflowModelRoutes.isImage(node.operationID), !ports.contains("prompt"),
-               node.parameters["promptText"]?.string?.isEmpty != false {
-                return DIssue("Missing prompt", nodeID: owner, port: "prompt", code: "workflow.input.promptRequired")
+            if let definition = registry.definition(for: node),
+               var issue = WorkflowPromptCheck.issue(for: node, definition: definition, connected: Set(ports)) {
+                issue.nodeID = owner
+                return issue
             }
         }
         for (step, owner) in pending {

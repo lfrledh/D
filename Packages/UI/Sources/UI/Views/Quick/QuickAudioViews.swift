@@ -193,6 +193,7 @@ private struct QuickAudioParameterInput: View {
 struct QuickAudioPromptFields: View {
     @Bindable var quick: QuickGenerationController
     let onSubmit: () -> Void
+    var editedPrompt: () -> Void = {}
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -228,7 +229,10 @@ struct QuickAudioPromptFields: View {
     private func editor(_ key: String, label: String, placeholder: String, draft: QuickDraft) -> some View {
         QuickPromptEditor(value: draft.node.parameters[key]?.string ?? "", id: "quick-audio-" + key,
             label: label, placeholder: placeholder, maxLines: WorkbenchDesign.Audio.promptMaximumLines,
-            onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) }, onSubmit: onSubmit,
+            onEdit: {
+                if key == "promptText", $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editedPrompt() }
+                quick.setParameter(key, value: .text($0), draftID: draft.id)
+            }, onSubmit: onSubmit,
             editorCount: QuickAudioPresentation.form(for: draft) == .vocalTrack && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
             .id([draft.id, key])
     }
