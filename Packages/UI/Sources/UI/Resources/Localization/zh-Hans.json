@@ -8254,6 +8254,7 @@
     "workflow.input.musicRequired": "先写一句你想要的音乐。",
     "workflow.input.descriptionTooLong": "描述太长了，请删短一些。",
     "library.filter.found": "找到 {count} 个",
-    "modelNode.family.DiffSinger": "绮萱"
+    "modelNode.family.DiffSinger": "绮萱",
+    "modelManagement.local.components": "需要配套文件的模型"
   }
 }

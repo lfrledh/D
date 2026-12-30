@@ -25,6 +25,7 @@ struct ModelLocalFilesForm: View {
     @State private var spaceContext: CopySpaceContext?
     @State private var spaceIssue: ModelLibraryModel.Recovery?
     @State private var spaceCheck = UUID()
+    @State private var storageChanged = false
     @State private var storage: ModelStorageKind
     private struct CopySpaceContext: Equatable {
         let selection: ModelLocalFileSelection
@@ -70,6 +71,7 @@ struct ModelLocalFilesForm: View {
         let added = model.addedFromFolder(item)
         let catalogItem = model.catalog.first { $0.id == item.catalogID && $0.revision == item.revision }
         return Button {
+            storageChanged = false
             storage = item.supportsOriginal ? .external : .managed
             model.selectLocalCandidate(option.id)
         } label: {
@@ -91,7 +93,7 @@ struct ModelLocalFilesForm: View {
                 } else {
                     Text(t("local.originalUnsupported"))
                 }
-            }.contentShape(Rectangle())
+            }.padding(.vertical, 10).contentShape(Rectangle())
         }
         .accessibilityIdentifier("model-folder-item-" + option.id)
         .disabled(model.globalOperation != nil || model.isChoosingLocation)
@@ -194,14 +196,15 @@ struct ModelLocalFilesForm: View {
             if choosing && dropGeneration != nil { cancelManualInspection() }
         }
         .onChange(of: surfaceActive) { _, active in if !active { cancelManualInspection() } }
+        .onChange(of: model.localFileSelection?.directory) { _, _ in storageChanged = false }
         .onChange(of: model.folderInspectionID, initial: true) { _, id in
-            if surfaceActive { folderInspection = id }
+            if surfaceActive { folderInspection = id; storageChanged = false }
         }
         .onDisappear {
             appeared = false; initialInspectionID = nil; cancelManualInspection()
             model.endFolderInspection(folderInspection)
         }
-        .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
+        .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection?.componentDirectory != nil || model.localFileSelection?.textEncoderDirectory != nil || (model.localFileSelection != nil && storage == .managed && (copyingModelID != nil || knownSource != nil || storageChanged))))
     }
     private var localContent: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -209,15 +212,6 @@ struct ModelLocalFilesForm: View {
                 if model.localFileSelection == nil {
                     Text(t("local.intro")).foregroundStyle(.workbenchDetail)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(model.catalog.filter {
-                    !$0.componentPages.isEmpty && (entry == nil || $0.id == entry?.id)
-                }) { item in
-                    DisclosureGroup(item.displayTitle) {
-                        ForEach(Array(item.componentPages.enumerated()), id: \.offset) { i, url in
-                            Link(t(i == 0 ? "local.primaryPage" : "local.secondaryPage"), destination: url)
-                        }
-                    }
                 }
                 WorkbenchActionRow(t("chooseFolder"), icon: "folder") { startManualInspection() }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
@@ -250,7 +244,8 @@ struct ModelLocalFilesForm: View {
                     WorkbenchActionRow(t(selection.requiresComponent ? "local.chooseComponent" : "local.chooseTextEncoder"), icon: "folder") { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
-                ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
+                ModelFileUseChoices(storage: Binding(get: { storage }, set: { storageChanged = true; storage = $0 }),
+                    supportsOriginal: selection.supportsOriginal,
                     reasonKey: selection.requiresComponent ? "modelManagement.local.assembleComponents" : selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
                         (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"),
                     foreignInstallation: selection.isForeignInstallation)
@@ -325,6 +320,22 @@ struct ModelLocalFilesForm: View {
                 HStack { ProgressView(); Text(t("local.checking")) }
             }
             if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
+            if !reuseOnly && knownSource == nil && copyingModelID == nil {
+                let companions = model.catalog.filter {
+                    !$0.componentPages.isEmpty && (entry == nil || $0.id == entry?.id)
+                }
+                if !companions.isEmpty {
+                    DisclosureGroup(t("local.components")) {
+                        ForEach(companions) { item in
+                            Text(item.displayTitle)
+                            ForEach(Array(item.componentPages.enumerated()), id: \.offset) { i, url in
+                                Link(t(i == 0 ? "local.primaryPage" : "local.secondaryPage"), destination: url)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("model-local-components")
+                }
+            }
         }.workbenchSheetTextPadding().frame(maxWidth: .infinity, alignment: .topLeading)
     }
 

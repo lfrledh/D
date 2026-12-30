@@ -8254,6 +8254,7 @@
     "workflow.input.musicRequired": "Describe the music you want.",
     "workflow.input.descriptionTooLong": "That’s too long. Try a shorter description.",
     "library.filter.found": "{count} found",
-    "modelNode.family.DiffSinger": "Qixuan"
+    "modelNode.family.DiffSinger": "Qixuan",
+    "modelManagement.local.components": "Models Requiring Additional Files"
   }
 }
