@@ -835,11 +835,12 @@ import Observation
     }
     public func addPreviewContainer(after nodeID: UUID, port: String, target: WorkflowCanvasInsertionTarget) throws {
         guard isCurrent(target), let graph, let source = graph.nodes.first(where: { $0.id == nodeID }),
-              let output = registry.definition(for: source, tools: tools)?.outputs.first(where: { $0.id == port }), output.kinds.count == 1,
+              let output = registry.definition(for: source, tools: tools,
+                inferred: registry.inferredContainerKinds(in: graph, tools: tools))?.outputs.first(where: { $0.id == port }),
+              output.kinds.count == 1,
               let kind = output.kinds.first, kind != .receipt else { throw DIssue("Choose a concrete output for the preview container.", code: "workflow.validation.previewOutputRequired") }
         guard let definition = registry.operation(WorkflowAssetContainer.previewID)?.definition else { throw DIssue("Preview container operation is unavailable.", code: "workflow.validation.previewOperationUnavailable") }
-        var preview = makeNewNode(definition)
-        preview.parameters["kind"] = .text(kind.rawValue)
+        let preview = makeNewNode(definition)
         let origin = graph.layout.first { $0.nodeID == nodeID }
         guard edit({ graph in
             graph.nodes.append(preview); graph.layout.append(.init(nodeID: preview.id, x: (origin?.x ?? 100) + 420, y: origin?.y ?? 100))
@@ -1164,6 +1165,24 @@ import Observation
     public func connect(source: UUID, sourcePort: String, target: UUID, targetPort: String) {
         edit { $0.connections.append(.init(sourceNode: source, sourcePort: sourcePort, targetNode: target, targetPort: targetPort)) }
     }
+    /// One guarded edit so changing the type and attaching the wire share undo,
+    /// graph validation, and the running-graph copy boundary.
+    public func acceptContainerConnection(_ edge: WorkflowConnection, kind: WorkflowDataKind) {
+        edit { graph in
+            guard let index = graph.nodes.firstIndex(where: { $0.id == edge.targetNode }),
+                  WorkflowAssetContainer.hasSelectableInput(graph.nodes[index].operationID),
+                  graph.nodes[index].parameters["kind"] != .text("auto"), edge.targetPort == "input",
+                  !graph.connections.contains(where: { $0.targetNode == edge.targetNode }),
+                  let source = graph.nodes.first(where: { $0.id == edge.sourceNode }),
+                  kind != .receipt,
+                  registry.definition(for: source, tools: tools,
+                    inferred: registry.inferredContainerKinds(in: graph, tools: tools))?
+                    .outputs.first(where: { $0.id == edge.sourcePort })?.kinds == [kind] else { return }
+            graph.nodes[index].parameters["kind"] = .text(kind.rawValue)
+            graph.connections.append(edge)
+        }
+    }
+
     public func disconnect(_ connectionID: UUID) { edit { $0.connections.removeAll { $0.id == connectionID } } }
     public func undo() { guard canUndo, let value = undoStack.popLast() else { return }; redoStack.append(editSnapshot); applyHistory(value) }
     public func redo() { guard canRedo, let value = redoStack.popLast() else { return }; undoStack.append(editSnapshot); applyHistory(value) }
@@ -1380,9 +1399,10 @@ import Observation
             if step.effect == .externalExport, services.destination == nil {
                 return DIssue("Missing export destination", nodeID: owner, code: "workflow.issue.exportGrantRequired")
             }
-            if WorkflowModelRoutes.isImage(node.operationID), !ports.contains("prompt"),
-               node.parameters["promptText"]?.string?.isEmpty != false {
-                return DIssue("Missing prompt", nodeID: owner, port: "prompt", code: "workflow.input.promptRequired")
+            if let definition = registry.definition(for: node),
+               var issue = WorkflowPromptCheck.issue(for: node, definition: definition, connected: Set(ports)) {
+                issue.nodeID = owner
+                return issue
             }
         }
         for (step, owner) in pending {

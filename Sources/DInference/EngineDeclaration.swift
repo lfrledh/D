@@ -92,6 +92,48 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
     /// Source revision is a download pin. Some installed formats instead
     /// use the content digest of a particular required file at execution.
     public let executionArtifact: String?
+    public let tensorLayout: TensorLayout?
+
+    /// Signed dimensions and file organization, independent of model naming.
+    public struct TensorLayout: Codable, Equatable, Sendable {
+        public let textShards, diffusionShards: Int
+        public let nestedText: Bool
+        public let hidden, width, layers, doubleBlocks, singleBlocks: Int
+        public let vaeType: String
+        public let packed8: Bool
+        public let archivedProfile: String?
+        public let matchArchivedRevision: Bool
+
+        private func shards(_ stem: String, count: Int) -> [String] {
+            guard (1...128).contains(count) else { return [] }
+            if count == 1 { return [stem + ".safetensors"] }
+            return (1...count).map { stem + String(format: "-%05d-of-%05d.safetensors", $0, count) }
+        }
+        public var textFiles: [String] { shards("text_encoder/model", count: textShards) }
+        public var diffusionFiles: [String] {
+            shards("transformer/diffusion_pytorch_model", count: diffusionShards)
+        }
+        public var decoderFile: String { "vae/diffusion_pytorch_model.safetensors" }
+
+        func accepts(_ files: Set<String>) -> Bool {
+            guard bounded else { return false }
+            let required: Set<String> = ["text_encoder/config.json", "transformer/config.json", "vae/config.json"]
+            return required.isSubset(of: files)
+                && files.filter { $0.hasSuffix(".safetensors") } == Set(textFiles + diffusionFiles + [decoderFile])
+                && files.contains("text_encoder/model.safetensors.index.json") == !packed8
+                && files.contains("quantization.json") == packed8
+                && (diffusionShards == 1 || files.contains("transformer/diffusion_pytorch_model.safetensors.index.json"))
+        }
+
+        public var bounded: Bool {
+            (1...128).contains(textShards) && (1...128).contains(diffusionShards)
+                && [hidden, width].allSatisfy { (1...131072).contains($0) } && width.isMultiple(of: 128)
+                && [layers, doubleBlocks, singleBlocks].allSatisfy { (1...4096).contains($0) }
+                && ["BF16", "F32"].contains(vaeType)
+                && archivedProfile.map(EngineDeclaration.identifier) != false
+        }
+    }
+
     /// Optional signed namespace for prepared packages that identify one
     /// particular execution recipe at the same upstream revision.
     public let executionNamespace: String?
@@ -187,6 +229,11 @@ public struct EngineDeclaration: Codable, Equatable, Sendable {
         if supportsScoring == true {
             try requireModel(tasks.contains { $0.task == .music && $0.inputs["prompt"] != nil &&
                 $0.inputs.allSatisfy { $0.key == "prompt" || !$0.value.required } }, "background music inputs")
+        }
+
+        if let layout = tensorLayout {
+            try requireModel(layout.accepts(Set(files.map(\.path))) && tasks.contains { $0.task == .image }
+                && engine.config["quantized"] == .bool(layout.packed8), "tensor layout")
         }
         if let initialMelody {
             try requireModel(!initialMelody.rows.isEmpty && initialMelody.rows.count <= 4096
@@ -367,6 +414,15 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
     public let maxProduct: [Product]?
     public let conditions: [Condition]?
 
+    /// Optional editing advice. Never part of a frozen inference payload.
+    public struct Sampling: Codable, Sendable, Equatable {
+        public static let keys = ["temperature", "topP", "topK", "minP", "presencePenalty", "repetitionPenalty"]
+        public let thinking, ordinary: [String: EngineScalar]
+    }
+    public enum ZeroBudget: String, Codable, Sendable { case reserveAnswerQuarter }
+    public let recommendedSampling: Sampling?
+    public let zeroThinkingBudget: ZeroBudget?
+
     func validate(keys: Set<String>) throws {
         try requireModel(!inputs.isEmpty && !output.isEmpty && Set(inputs.keys).isSubset(of: task.ports)
             && inputs.values.allSatisfy { ($0.maximum ?? 1) > 0 }, "ports")
@@ -397,6 +453,31 @@ public struct EngineTaskSchema: Codable, Sendable, Equatable {
         for limit in maxProduct ?? [] {
             try requireModel(limit.limit > 0 && limit.factors.count >= 2
                 && Set(limit.factors).isSubset(of: ids), "product")
+        }
+        if recommendedSampling != nil || zeroThinkingBudget != nil {
+            try requireModel(task == .text && parameters.contains { $0.id == "thinking" && $0.type == .boolean },
+                             "missing thinking switch")
+        }
+        if zeroThinkingBudget != nil {
+            for id in ["maximumOutput", "thinkingBudget"] {
+                try requireModel(parameters.contains { $0.id == id && $0.type == .integer }, id)
+            }
+        }
+        if let profile = recommendedSampling {
+            for (thinking, row) in [(true, profile.thinking), (false, profile.ordinary)] {
+                try requireModel(Set(row.keys) == Set(Sampling.keys), "incomplete sampling advice")
+                for (key, scalar) in row {
+                    let field = parameters.first { $0.id == key }
+                    guard case .number(let n) = scalar, field?.type == (key == "topK" ? .integer : .decimal),
+                          n >= 0 || key == "presencePenalty",
+                          (key != "topP" && key != "repetitionPenalty") || n > 0,
+                          (key != "topP" && key != "minP") || n <= 1 else {
+                        throw InferenceFailure.invalidRequest("Invalid sampling recommendation: " + key)
+                    }
+                }
+                let values = row.merging(["thinking": .flag(thinking)]) { _, right in right }
+                _ = try resolve(values, counts: [:], checkingDefaults: true)
+            }
         }
         _ = try resolve([:], counts: [:], checkingDefaults: true)
     }

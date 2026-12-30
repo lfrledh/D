@@ -126,6 +126,21 @@ package struct LocalTokenizer: MLXLMCommon.Tokenizer {
     package let config: Config
     package let sourceTemplate: String
     package let chatTemplateOverride: String?
+
+    // Python Jinja's default keep_trailing_newline=false removes one source line
+    // ending before evaluation. Preserve explicit output in expressions, template
+    // identity, custom edits and message content (including trailing whitespace).
+    static func installedSourceForRendering(_ raw: String) -> String {
+        switch raw.last {
+        case "\n", "\r", "\r\n": return String(raw.dropLast())
+        default: return raw
+        }
+    }
+
+    private var renderingSource: String {
+        if let chatTemplateOverride, chatTemplateOverride != sourceTemplate { return chatTemplateOverride }
+        return Self.installedSourceForRendering(sourceTemplate)
+    }
     package func encode(text: String, addSpecialTokens: Bool) -> [Int] {
         base.encode(text: text, addSpecialTokens: addSpecialTokens)
     }
@@ -152,8 +167,10 @@ package struct LocalTokenizer: MLXLMCommon.Tokenizer {
                         additionalContext: additionalContext)
                     try ChatTemplateOverride.validateOutput(rendered, messages: messages, tools: tools)
                 }
+            }
+            if chatTemplateOverride != nil || renderingSource != sourceTemplate {
                 return try base.applyChatTemplate(messages: messages,
-                    chatTemplate: .literal(chatTemplateOverride), addGenerationPrompt: true,
+                    chatTemplate: .literal(renderingSource), addGenerationPrompt: true,
                     truncation: false, maxLength: nil, tools: tools,
                     additionalContext: ChatTemplateOverride.renderingContext(additionalContext, messages: messages, tools: tools))
             }
@@ -171,7 +188,7 @@ package struct LocalTokenizer: MLXLMCommon.Tokenizer {
             try ChatTemplateOverride.validate(source, source: sourceTemplate, messages: messages,
                                               tools: tools, additionalContext: additionalContext)
         }
-        let rendered = try ChatTemplateOverride.render(source, config: config, messages: messages,
+        let rendered = try ChatTemplateOverride.render(renderingSource, config: config, messages: messages,
                                                        tools: tools, additionalContext: additionalContext)
         let ids = try applyChatTemplate(messages: messages, tools: tools,
                                         additionalContext: additionalContext)

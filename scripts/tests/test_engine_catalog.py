@@ -232,6 +232,33 @@ class EngineCatalogTests(unittest.TestCase):
         display["attribution"] = dict(text="Studio")
         self.reject(payload)
 
+    def test_tensor_layout_bound_to_engine_and_files_before_packaging(self):
+        payload = GATE["collect"](GATE["ROOT"])
+        rows = [row for row in payload["catalog"]["models"] if row.get("tensorLayout")]
+        self.assertTrue(rows)
+        GATE["validate"](payload, self.compiler)
+        for row in rows:
+            current = row.pop("tensorLayout")
+            self.reject(payload)
+            row["tensorLayout"] = current
+            for changes in [dict(width=0), dict(layers=-1),
+                            dict(vaeType="F16"), dict(packed8=not current["packed8"]),
+                            dict(textShards=current["textShards"] + 1)]:
+                row["tensorLayout"] = dict(current, **changes)
+                self.reject(payload)
+            row["tensorLayout"] = dict(current, textShards=current["diffusionShards"],
+                                         diffusionShards=current["textShards"])
+            self.reject(payload)
+            row["tensorLayout"] = current
+            for f in row["files"]:
+                if f["path"].endswith(("config.json", ".index.json", "quantization.json")):
+                    name = f["path"]
+                    if name.startswith(("vae/", "transformer/", "text_encoder/")) or name == "quantization.json":
+                        if not name.endswith("generation_config.json"):
+                            f["path"] = name + ".other"
+                            self.reject(payload)
+                            f["path"] = name
+
     def test_real_validator_not_just_json(self):
         payload = GATE["collect"](self.root)
         GATE["validate"](payload, self.compiler)

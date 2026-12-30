@@ -10,6 +10,8 @@ struct WorkflowLibraryPreview: View {
     let load: @MainActor @Sendable () async throws -> ProjectReadOnlyContent
     var exactVersion: String? = nil
     var imageMode: ContentMode = .fit
+    var waveformTint: Color = .accentColor
+    var waveformHeight: CGFloat? = nil
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
@@ -45,9 +47,9 @@ struct WorkflowLibraryPreview: View {
                             context.stroke(Path { path in
                                 path.move(to: CGPoint(x: x, y: size.height * (0.5 - CGFloat(peak.maximum) * 0.45)))
                                 path.addLine(to: CGPoint(x: x, y: size.height * (0.5 - CGFloat(peak.minimum) * 0.45)))
-                            }, with: .color(.accentColor), lineWidth: max(1, width * 0.5))
+                            }, with: .color(waveformTint), lineWidth: max(1, width * 0.8))
                         }
-                    }
+                    }.frame(maxWidth: .infinity).frame(height: waveformHeight)
                     if let duration = preview?.duration { Text(WorkbenchDisplayFormat.seconds(duration, decimals: 1, language: language)).workbenchSheetFont(WorkbenchDesign.Font.caption).monospacedDigit() }
                 }
             } else if let excerpt = preview?.excerpt {

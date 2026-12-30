@@ -32,25 +32,4 @@ public struct VideoExecutionCapability: Sendable, Equatable {
             throw InferenceFailure.invalidRequest("当前视频模型要求宽高为16的倍数、帧数为4n+1、步数1…1000、Seed为0…4294967295；引导值大于0，潜在轴不超过1024。输入不会自动调整。")
         }
     }
-
-    /// Resident T5/DiT still require their original full-weight allowance.
-    public func estimatedPeakBytes(for value: VideoRequest) throws -> UInt64 {
-        max(13 * 1024 * 1024 * 1024, try estimatedDecoderPeakBytes(for: value))
-    }
-
-    /// FP32 native 3-D convolution with materialized temporal caches. The
-    /// 832x480 and 512x512 representatives were measured through all five
-    /// temporal chunks; other resolutions and longer requests stay conservative.
-    /// This is an admission estimate, not the process RSS or an allocation cap.
-    public func estimatedDecoderPeakBytes(for value: VideoRequest) throws -> UInt64 {
-        try validate(value)
-        let pixels = UInt64(value.width) * UInt64(value.height)
-        let calibrated = ((value.width == 832 && value.height == 480) ||
-                          (value.width == 512 && value.height == 512)) && value.frameCount <= 17
-        let bytesPerPixel: UInt64 = calibrated ? 28 * 1024 : 4 * 384 * 4 * 8
-        let (workspace, overflow) = pixels.multipliedReportingOverflow(by: bytesPerPixel)
-        let (decoder, extraOverflow) = workspace.addingReportingOverflow(1024 * 1024 * 1024)
-        guard !overflow, !extraOverflow else { throw InferenceFailure.invalidResourceEstimate }
-        return decoder
-    }
 }

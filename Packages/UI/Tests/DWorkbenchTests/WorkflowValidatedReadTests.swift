@@ -652,6 +652,54 @@ struct WorkflowValidatedReadTests {
         try await store.close()
     }
 
+    @Test func stableAssetIndexAcrossReopensPreservesActualUnicodeEdits() async throws {
+        let (store, prior) = try await fixture()
+        let root = store.rootURL
+        var manifest = await store.snapshot()
+        let pointer = try #require(manifest.workflowSnapshot)
+        try await store.close()
+        let file = root.appendingPathComponent(pointer.relativePath)
+        let state = root.appendingPathComponent("project.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var graphs = try #require(json["graphs"] as? [[String: Any]])
+        graphs[0]["name"] = "e\u{301}"
+        json["graphs"] = graphs
+        json["version"] = 4
+        let keys = ["value:" + String(repeating: "b", count: 64), "value:" + String(repeating: "a", count: 64)]
+        json["assetCollection"] = ["legacyRuntimeKeys": keys, "legacyAssetIDs": [], "excluded": [],
+                                   "retained": [String: String](), "included": [String: String]()] as [String: Any]
+        // Legal noncanonical serialization makes this deterministic regardless of Set iteration order.
+        let original = try Data([0x20]) + JSONSerialization.data(withJSONObject: json, options: .sortedKeys)
+        try original.write(to: file)
+        manifest.workflowSnapshot = .init(generation: pointer.generation, byteCount: original.count,
+            sha256: SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined())
+        let header = try JSONEncoder().encode(manifest)
+        try header.write(to: state)
+        for _ in 0..<2 {
+            let owner = try await ProjectStore.open(at: root)
+            let old = try #require(try await owner.workflowState().archive)
+            #expect(old.assetCollection?.legacyRuntimeKeys == Set(keys))
+            let saved = try await owner.saveWorkflow(graphs: old.graphs, runs: old.runs, expectedRevision: old.revision)
+            #expect(saved.revision == prior.revision)
+            try await owner.close()
+            #expect(try Data(contentsOf: state) == header)
+            #expect(try Data(contentsOf: file) == original)
+        }
+        let owner = try await ProjectStore.open(at: root)
+        let old = try #require(try await owner.workflowState().archive)
+        var changed = old.graphs
+        changed[0].name = "\u{e9}"
+        #expect(changed == old.graphs)
+        let edited = try await owner.saveWorkflow(graphs: changed, runs: old.runs, expectedRevision: old.revision)
+        #expect(edited.revision != old.revision)
+        try await owner.close()
+        let check = try await ProjectStore.open(at: root)
+        let loaded = try #require(try await check.workflowState().archive)
+        #expect(Array(loaded.graphs[0].name.utf8) == [0xc3, 0xa9])
+        #expect(loaded.assetCollection?.legacyRuntimeKeys == Set(keys))
+        try await check.close()
+    }
+
     @Test func warmReadStillRejectsExternalManifestChangeAndClosedStore() async throws {
         let (store, _) = try await fixture()
         var manifest = await store.snapshot()

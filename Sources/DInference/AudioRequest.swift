@@ -37,7 +37,7 @@ public struct AudioEditRegion: Codable, Sendable, Equatable {
     }
 }
 
-public struct AudioRequest: Codable, Sendable, Equatable {
+public struct AudioRequest: Encodable, Sendable, Equatable {
     public static let mrt2MaximumSeed = UInt64(UInt32.max)
     public static let aceMaximumSeed = UInt64(UInt32.max)
     public let operation: AudioOperation
@@ -82,29 +82,8 @@ public struct AudioRequest: Codable, Sendable, Equatable {
     }
     public var outputSampleRate: Int { diffusion == nil ? 48_000 : 44_100 }
 
-    private enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey {
         case operation, prompt, durationSeconds, seed, steps, guidanceScale, strength, source, editRegion, parameters, loadingStrategy
-    }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        operation = try c.decode(AudioOperation.self, forKey: .operation)
-        prompt = try c.decode(String.self, forKey: .prompt)
-        durationSeconds = try c.decode(Double.self, forKey: .durationSeconds)
-        seed = try c.decode(UInt64.self, forKey: .seed)
-        source = try c.decodeIfPresent(AudioSourceReference.self, forKey: .source)
-        editRegion = try c.decodeIfPresent(AudioEditRegion.self, forKey: .editRegion)
-        if c.contains(.parameters) {
-            try requireAudioKeys(decoder, allowed: ["operation", "prompt", "durationSeconds", "seed", "source", "editRegion", "parameters"])
-            parameters = try c.decode(AudioSynthesisParameters.self, forKey: .parameters)
-        } else {
-            // Old project snapshots retain their exact flat diffusion representation.
-            try requireAudioKeys(decoder, allowed: ["operation", "prompt", "durationSeconds", "seed", "source", "editRegion", "steps", "guidanceScale", "strength", "loadingStrategy"])
-            parameters = .diffusion(.init(steps: try c.decode(Int.self, forKey: .steps),
-                guidanceScale: try c.decode(Float.self, forKey: .guidanceScale),
-                strength: try c.decode(Float.self, forKey: .strength),
-                loadingStrategy: try c.decodeIfPresent(AudioDiffusionLoadingStrategy.self, forKey: .loadingStrategy)))
-        }
-        try validate()
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)

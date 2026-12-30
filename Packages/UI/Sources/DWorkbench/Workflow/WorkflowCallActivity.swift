@@ -1,3 +1,4 @@
+import DInference
 import Foundation
 import Observation
 
@@ -85,15 +86,56 @@ public struct WorkflowCallActivity: Equatable, Sendable {
 /// model leases or per-card clocks. Lifetime and clearing follow the service.
 @MainActor @Observable public final class WorkflowCallActivityState {
     public private(set) var current: WorkflowCallActivity?
-    @ObservationIgnored private var started: ContinuousClock.Instant?
-    func begin(_ context: WorkflowExecutionContext) {
-        started = .now
+    @ObservationIgnored private var started: TimeInterval?
+    @ObservationIgnored private var accumulated: TimeInterval = 0
+    @ObservationIgnored private var settled = false
+    private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func admitted(_ timestamp: TimeInterval, requestID: UUID) {
+        guard current?.requestID == requestID, current?.finished == false, !settled, started == nil,
+              timestamp.isFinite, (0...uptime).contains(timestamp) else { return }
+        started = timestamp
+        update()
+    }
+    func settle(requestID: UUID, outcome: RunOutcome) {
+        // Short requests can finish between successive runtime snapshots.
+        if case .completed(let result) = outcome {
+            settle(requestID: requestID, result: result)
+        } else if case .failed(.executionBusy) = outcome {
+            settle(requestID: requestID, rejected: true)
+        } else {
+            settle(requestID: requestID)
+        }
+    }
+
+    /// Freeze the clock at the end of this attempt. Retry approval and
+    /// persistence may take arbitrarily long and do not run the engine.
+    func settle(requestID: UUID, result: InferenceResult? = nil, rejected: Bool = false) {
+        guard current?.requestID == requestID, current?.finished == false, !settled else { return }
+        if let raw = result?.metadata["runtime.admittedUptime"], let start = Double(raw) {
+            admitted(start, requestID: requestID)
+        }
+        if !rejected, let started { accumulated += max(0, uptime - started) }
+        started = nil
+        settled = true
+        update()
+    }
+    func begin(_ context: WorkflowExecutionContext, waitsForAdmission: Bool = false) {
+        settled = false
+        accumulated = 0
+        started = waitsForAdmission ? nil : uptime
         current = .init(graphID: context.graphID, address: context.address, stepID: context.stepID,
             nodeID: context.node.id, modelIdentity: context.node.parameters["modelID"]?.string,
             phase: "preparing", elapsedSeconds: 0, finished: false)
     }
     func beginRequest(_ id: UUID, cancelling: Bool = false) {
         guard var value = current, !value.finished else { return }
+        if value.requestID != nil || value.candidateIndex != nil, let started {
+            accumulated += max(0, uptime - started)
+        }
+        started = nil
+        settled = false
+        value.elapsedSeconds = accumulated
         // A pressure retry can reuse the same ID. Start a fresh display even then.
         value.requestID = id
         value.phase = cancelling ? "cancelling" : "preparing"
@@ -122,14 +164,14 @@ public struct WorkflowCallActivity: Equatable, Sendable {
         if let phase { value.phase = phase }
         if message?.code == "savingResult" { value.phase = "saving" }
         if let progress { value.progress = progress; value.message = message }
-        if let started {
-            let elapsed = started.duration(to: .now).components
-            value.elapsedSeconds = (Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18) * 10
-            value.elapsedSeconds = value.elapsedSeconds.rounded(.down) / 10
-        }
+        let elapsed = accumulated + (started.map { max(0, uptime - $0) } ?? 0)
+        value.elapsedSeconds = (elapsed * 10).rounded(.down) / 10
         if value != current { current = value }
     }
     func observe(_ status: WorkbenchRuntimeStatus, requestID: UUID) {
+        if status.activeRunID == requestID, let start = status.admittedUptime {
+            admitted(start, requestID: requestID)
+        }
         guard var value = current, !value.finished, value.requestID == requestID,
               !["releasing", "cancelling"].contains(value.phase) else { return }
         let queued = status.queuedRunIDs.contains(requestID) && status.activeRunID != requestID

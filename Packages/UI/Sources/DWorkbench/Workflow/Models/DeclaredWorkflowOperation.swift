@@ -101,6 +101,12 @@ extension DeclaredModel {
         let omitted = Set(rules.flatMap { $0.forbid ?? [] })
         var values = [String: EngineScalar]()
         for parameter in schema.parameters where !omitted.contains(parameter.id) {
+            let thinkingSetting = (parameter.id == "thinkingBudget" && schema.zeroThinkingBudget != nil)
+                || (parameter.id == "thinking" && (schema.zeroThinkingBudget != nil || schema.recommendedSampling != nil))
+            // Omission and an explicit zero/false are different execution inputs.
+            // Keep missing optional fields absent on older editor snapshots.
+            if thinkingSetting, parameter.optional == true, node.parameters[parameter.id] == nil,
+               !required.contains(parameter.id), !rules.contains(where: { $0.fixed?[parameter.id] != nil }) { continue }
             let value = try parameter.scalar(node.parameters[parameter.id])
             // Preserve dormant defaults on the editor, never supply a forbidden argument.
             let fixed = rules.compactMap { $0.fixed?[parameter.id] }.first
@@ -109,7 +115,7 @@ extension DeclaredModel {
                 try WorkflowLimits.positiveUnit(p, field: parameter.id, node: node)
                 try WorkflowLimits.positiveUnit(Double(Float(p)), field: parameter.id, node: node)
             }
-            if fixed != nil || value != parameter.default || required.contains(parameter.id) {
+            if thinkingSetting || fixed != nil || value != parameter.default || required.contains(parameter.id) {
                 values[parameter.id] = fixed ?? value
             }
         }

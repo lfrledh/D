@@ -1,6 +1,7 @@
 {
   "id": "mlx.image.flux2-dev",
   "version": 1,
+  "requiresTensorLayout": true,
   "mode": "native",
   "tasks": [
     "image.generate"

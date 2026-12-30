@@ -1068,7 +1068,7 @@ import Observation
                   let owner = chat.state.sessions.first(where: { $0.id == sessionID }),
                   let attempt = owner.attempts.last(where: { $0.id == attemptID }) else { return false }
             return attempt.sessionID == sessionID && attempt.assistantMessageID == assistantID &&
-                attempt.status == .running && !attempt.node.thinkingDisabled
+                attempt.status == .running && WorkflowTextSampling.usesThinking(attempt.node.parameters)
         }
         service.languageThoughtPreviewChanged = { [weak self] requestID, value in
             guard let self, ownsThought(self, requestID) else { return }

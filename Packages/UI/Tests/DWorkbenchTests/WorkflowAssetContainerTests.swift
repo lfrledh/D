@@ -3,6 +3,52 @@ import Testing
 @testable import DWorkbench
 
 struct WorkflowAssetContainerTests {
+    @Test @MainActor func newContainersForwardEverySupportedKindWithoutChangingManualTypes() async throws {
+        for id in [WorkflowAssetContainer.previewID, WorkflowAssetContainer.filterID] {
+            let operation = try #require(WorkflowRegistry.standard.operation(id))
+            var node = operation.definition.makeNode()
+            #expect(node.parameters["kind"] == .text("auto"))
+            let value = WorkflowValue.data(.text("original"))
+            let output = try await operation.execute(.init(node: node, stepID: UUID(), inputs: ["input": value]), PreviewOnlyServices())
+            #expect(output == (id == WorkflowAssetContainer.previewID ? .outputs(["output": value]) : .reviewValue(value)))
+            node.parameters["kind"] = .text("audio")
+            let restored = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+            #expect(WorkflowRegistry.standard.definition(for: restored)?.inputs.first?.kinds == [.audio])
+            await #expect(throws: (any Error).self) {
+                try await operation.execute(.init(node: restored, stepID: UUID(), inputs: ["input": value]), PreviewOnlyServices())
+            }
+        }
+    }
+
+    @Test func containersFollowOnlyLiveWiresAndDoNotPersistInferredTypes() throws {
+        let registry = WorkflowRegistry.standard
+        for kind: WorkflowDataKind in [.text, .image, .images, .audio, .video, .notes, .pitch, .document] {
+            var source = try #require(registry.operation(WorkflowAssetContainer.previewID)).definition.makeNode()
+            source.parameters["kind"] = .text(kind.rawValue)
+            let preview = try #require(registry.operation(WorkflowAssetContainer.previewID)).definition.makeNode()
+            let filter = try #require(registry.operation(WorkflowAssetContainer.filterID)).definition.makeNode()
+            let original = WorkflowGraph(nodes: [filter, preview, source], connections: [
+                .init(sourceNode: preview.id, targetNode: filter.id),
+                .init(sourceNode: source.id, targetNode: preview.id)
+            ])
+            var graph = try JSONDecoder().decode(WorkflowGraph.self, from: JSONEncoder().encode(original))
+            let projection = registry.inferredContainerKinds(in: graph)
+            #expect(projection[filter.id] == [kind])
+            #expect(projection[preview.id] == [kind])
+            #expect(registry.definition(for: filter, inferred: projection)?.outputs.first?.kinds == [kind])
+            #expect(graph.nodes.first?.parameters["kind"] == .text("auto"))
+            try registry.validate(graph)
+            var target = try #require(registry.operation(WorkflowAssetContainer.filterID)).definition.makeNode()
+            target.parameters["kind"] = .text(kind == .text ? "video" : "text")
+            var incompatible = graph
+            incompatible.nodes.append(target)
+            incompatible.connections.append(.init(sourceNode: filter.id, targetNode: target.id))
+            #expect(throws: (any Error).self) { try registry.validate(incompatible) }
+            graph.connections.removeLast()
+            #expect(registry.inferredContainerKinds(in: graph).isEmpty)
+        }
+    }
+
     @Test func failurePresentationPreservesCandidateIdentityAndLegacyDecode() throws {
         var candidate = WorkflowCandidate(error: "old raw bytes", seed: "42", errorCode: "workflow.issue.fieldMissing", errorArguments: ["part": "x"])
         let projected = try #require(WorkflowAssetContainer.items(in: .collection([candidate])).first)

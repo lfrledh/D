@@ -581,13 +581,31 @@ class ReleaseResourceTests(unittest.TestCase):
         with self.assertRaises(mod.BuildError):
             mod._nul_paths(b"one\0\0", "stage")
 
+    def test_stats_modules_remain_executable_and_any_inventory_change_disables_pruning(self):
+        mod = _load_coordinator(TARGET, "statistics")
+        engine = "SingingEngine.dengine"
+        files = ["scipy/stats/_bws_test.py", "scipy/stats/_page_trend_test.py",
+                 "scipy/tests/test_fixture.py", "torch/_inductor/test_operators.py"]
+        rows = [{"path": mod._SITE + "/" + part, "sha256": "b" * 64} for part in files]
+        inventory = {"files": rows}
+        manifest = {"engines": {engine: inventory}}
+        mod._REVIEWED_TESTS[engine] = mod._test_digest(inventory)
+        self.assertEqual(mod._release_exclusions(manifest), {engine: {r["path"] for r in rows[2:]}})
+        for row in rows:
+            row["sha256"] = "a" * 64
+            self.assertEqual(mod._release_exclusions(manifest), {})
+            row["sha256"] = "b" * 64
+
     def test_reviewed_consumers_are_rewritten_only_in_staging_and_reject_drift(self):
         mod = _load_coordinator(TARGET, "release_consumers")
         for name, drops in mod._REVIEWED_DROPS.items():
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve() / "engines" / name
                 rows = {rel: {} for rel in drops}
-                edits = mod._TORCH_EDITS if name == "VideoEngine.dengine" else mod._ACE_EDITS
+                by_engine = {"VideoEngine.dengine": mod._TORCH_EDITS,
+                             "SingingEngine.dengine": mod._TORCH_EDITS,
+                             "ACEMusicEngine.dengine": mod._ACE_EDITS}
+                edits = by_engine[name]
                 for key, changes in edits.items():
                     rel = mod._SITE + "/" + key
                     path = root / rel

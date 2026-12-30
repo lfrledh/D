@@ -35,6 +35,15 @@ public struct WorkflowAssetCollection: Codable, Sendable, Equatable {
     public init(legacyAssetIDs: Set<UUID>, legacyRuntimeKeys: Set<String>) {
         self.legacyAssetIDs = legacyAssetIDs; self.legacyRuntimeKeys = legacyRuntimeKeys
     }
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(legacyAssetIDs.sorted { $0.uuidString < $1.uuidString }, forKey: .legacyAssetIDs)
+        try values.encode(legacyRuntimeKeys.sorted(), forKey: .legacyRuntimeKeys)
+        try values.encode(included, forKey: .included)
+        try values.encode(excluded.sorted(), forKey: .excluded)
+        try values.encode(retained, forKey: .retained)
+    }
+
     public func contains(_ source: WorkflowLibrarySource) -> Bool {
         // One exact key per lookup. Runtime keys encode and hash the full source;
         // reuse it only within this call, never as a stale write-validation cache.

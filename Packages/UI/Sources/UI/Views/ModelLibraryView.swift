@@ -581,7 +581,9 @@ public struct ModelLibraryView: View {
             ModelSpecificationSummary(descriptor: descriptor(entry))
             if let entry { ModelLicenseInformation(entry: entry) }
             if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.workbenchDetail) }
-            Text(entry.map { catalogText($0, field: "memory") } ?? "").workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            if let entry, let note = ModelAcquisitionInformation.memoryNote(entry, language: language) {
+                Text(note).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            }
             WorkbenchSheetRows {
                 field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
                 field("ownership", "文件控制", record.storage == .foreignLibrary ? text("foreignOwnership") :

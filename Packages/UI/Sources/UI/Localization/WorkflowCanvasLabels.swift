@@ -97,46 +97,63 @@ enum WorkflowCanvasPresentation {
 }
 
 extension WorkflowCanvasPresentation {
-    @MainActor static func choiceTitle(
-        operationID: String? = nil, fieldID: String, value: String, language: UILanguageStore?
-    ) -> String {
-        let fallback = sharedChoiceTitle(fieldID: fieldID, value: value, language: language)
-        guard let operationID, !value.isEmpty else { return fallback }
-        return workflowText(language, "workflow.operation.\(operationID).field.\(fieldID).choice.\(value)", fallback: fallback)
-    }
-
-    @MainActor private static func sharedChoiceTitle(fieldID: String, value: String, language: UILanguageStore?) -> String {
-        if ["thinking", "preserveThinking", "reasoningEffort"].contains(fieldID),
-           ["model", "on", "off", "low", "medium", "high", "xhigh"].contains(value) {
-            return workflowText(language, "chat.configurationValue." + value)
+    static func sharedChoiceKey(fieldID: String, value: String) -> String {
+        if fieldID == "kind", WorkflowDataKind(rawValue: value) != nil { return "workflow.kind." + value }
+        if ["thinking", "preserveThinking", "reasoningEffort"].contains(fieldID) {
+            return "chat.configurationValue." + value
         }
-        if fieldID == "memoryStrategySelection" {
-            return workflowText(language, value == "automatic" ? "memory.automatic" : "memory.fixed")
+        if fieldID == "loadingStrategy" || fieldID == "memoryStrategySelection" {
+            if value == "staged" { return "workflow.loading.staged" }
+            switch value {
+            case "automatic": return "memory.automatic"
+            case "fixed": return "memory.fixed"
+            case "resident": return "memory.resident"
+            case "ssdLayered": return "memory.layered"
+            case "streaming": return "memory.streaming"
+            default: break
+            }
         }
         if fieldID == "mode" {
             switch value {
-            case "generate": return workflowText(language, "workflow.audioMode.generate")
-            case "variation": return workflowText(language, "workflow.audioMode.variation")
-            case "inpaint": return workflowText(language, "workflow.audioMode.inpaint")
-            default: return value
+            case "generate": return "workflow.audioMode.generate"
+            case "variation": return "workflow.audioMode.variation"
+            case "inpaint": return "workflow.audioMode.inpaint"
+            default: break
             }
         }
         switch (fieldID, value) {
-        case ("alignment", "left"): return workflowText(language, "creative.choice.alignment.left")
-        case ("alignment", "center"): return workflowText(language, "creative.choice.alignment.center")
-        case ("alignment", "right"): return workflowText(language, "creative.choice.alignment.right")
-        case ("shortMusic", "once"): return workflowText(language, "creative.choice.shortMusic.once")
-        case ("shortMusic", "loop"): return workflowText(language, "creative.choice.shortMusic.loop")
-        case ("locale", "en-US"): return workflowText(language, "creative.choice.locale.en-US")
-        case ("locale", "zh-CN"): return workflowText(language, "creative.choice.locale.zh-CN")
+        case ("alignment", "left"): return "creative.choice.alignment.left"
+        case ("alignment", "center"): return "creative.choice.alignment.center"
+        case ("alignment", "right"): return "creative.choice.alignment.right"
+        case ("shortMusic", "once"): return "creative.choice.shortMusic.once"
+        case ("shortMusic", "loop"): return "creative.choice.shortMusic.loop"
+        case ("locale", "en-US"): return "creative.choice.locale.en-US"
+        case ("locale", "zh-CN"): return "creative.choice.locale.zh-CN"
         default: break
         }
-        guard fieldID == "loadingStrategy" else { return value }
-        if value == "automatic" { return workflowText(language, "memory.automatic") }
-        if value == "resident" { return workflowText(language, "memory.resident") }
-        if value == "ssdLayered" { return workflowText(language, "memory.layered") }
-        guard value == "staged" else { return value }
-        return workflowText(language, "workflow.loading.staged")
+        if fieldID == "vocal" {
+            if value == "instrumental" { return "quick.audio.instrumental" }
+            if value == "lyrics" { return "quick.audio.lyricsMode" }
+        }
+        if value == "auto" { return "workflow.choice.auto" }
+        return "workflow.choice.\(fieldID).\(value)"
+    }
+
+    @MainActor static func recordedChoiceTitle(
+        operationID: String, field: WorkflowFieldDefinition?, value: WorkflowScalar, language: UILanguageStore?
+    ) -> String? {
+        guard let field, case .choice(let options) = field.kind,
+              let raw = value.string, options.contains(raw) else { return nil }
+        return choiceTitle(operationID: operationID, fieldID: field.id, value: raw, language: language)
+    }
+
+    @MainActor static func choiceTitle(
+        operationID: String? = nil, fieldID: String, value: String, language: UILanguageStore?
+    ) -> String {
+        guard !value.isEmpty else { return value }
+        let fallback = workflowText(language, sharedChoiceKey(fieldID: fieldID, value: value), fallback: value)
+        guard let operationID else { return fallback }
+        return workflowText(language, "workflow.operation.\(operationID).field.\(fieldID).choice.\(value)", fallback: fallback)
     }
 
     @MainActor static func fieldTitle(

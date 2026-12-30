@@ -5,6 +5,21 @@ import Testing
 
 @MainActor
 struct VideoDurationDescriptionTests {
+    @Test func frameEditsUseTheDeclaredStepAndBounds() {
+        for profile in ExternalVideoExecutionProfile.allCases {
+            let id = WorkflowVideoRecipe(profile: profile).operationID
+            let h = profile == .h3BF16Full
+            #expect(DeclaredFieldRules.snappedFrames("24", operation: id) == (h ? 22 : 25))
+            #expect(DeclaredFieldRules.snappedFrames("5", operation: id) == (h ? 22 : 1))
+            if h { #expect(DeclaredFieldRules.snappedFrames("360", operation: id) == 362) }
+        }
+        let id = wan(frames: 1, rate: 24).operationID
+        #expect(DeclaredFieldRules.snappedFrames("4096", operation: id) == 4093)
+        #expect(DeclaredFieldRules.snappedFrames("19", operation: id) == 17)
+        #expect(DeclaredFieldRules.snappedFrames("", operation: id) == nil)
+        #expect(DeclaredFieldRules.snappedFrames(String(UInt64.max), operation: id) == nil)
+    }
+
     private func wan(frames: Int, rate: Int) -> WorkflowNode {
         WorkflowNode(operationID: "d.video.generate", title: "Wan",
                      parameters: ["frameCount": .integer(frames), "frameRate": .integer(rate)])

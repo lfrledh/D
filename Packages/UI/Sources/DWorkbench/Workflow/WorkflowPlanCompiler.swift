@@ -195,11 +195,12 @@ private struct CompilerState {
         guard layoutIDs.isSubset(of: nodeIDs) else { throw DIssue(code: "workflow.issue.layoutNodeMissing") }
 
         let nodes = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) })
+        let inferred = registry.inferredContainerKinds(in: graph, tools: Array(tools.values))
         var ports: [UUID: EffectivePorts] = [:]
         for node in graph.nodes {
             try registry.validate(node)
             try Self.validateControlShape(node)
-            ports[node.id] = try effectivePorts(for: node)
+            ports[node.id] = try effectivePorts(for: node, inferred: inferred)
         }
 
         var occupied = Set<TargetPort>()
@@ -227,7 +228,7 @@ private struct CompilerState {
         return GraphValidation(nodes: nodes, ports: ports, order: order)
     }
 
-    private func effectivePorts(for node: WorkflowNode) throws -> EffectivePorts {
+    private func effectivePorts(for node: WorkflowNode, inferred: [UUID: [WorkflowDataKind]]) throws -> EffectivePorts {
         if case .invoke(let reference) = node.control {
             let key = WorkflowToolKey(id: reference.id, version: reference.version)
             guard let tool = tools[key] else {
@@ -252,7 +253,7 @@ private struct CompilerState {
                 })
             )
         }
-        guard let definition = registry.definition(for: node) else {
+        guard let definition = registry.definition(for: node, inferred: inferred) else {
             throw DIssue(nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
         }
         return EffectivePorts(

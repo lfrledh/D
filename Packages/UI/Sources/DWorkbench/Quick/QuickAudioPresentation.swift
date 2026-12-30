@@ -7,6 +7,10 @@ extension QuickAudioPresentation {
         return route.task == .music && route.output == .audio && route.model.offered
     }
 
+    static func requiresSource(_ node: WorkflowNode) -> Bool {
+        ["cover", "repaint"].contains(node.parameters["mode"]?.string ?? "")
+    }
+
     public static func form(for draft: QuickDraft) -> Self? {
         WorkflowRegistry.standard.definition(for: draft.node)?.quickAudio
     }
@@ -86,6 +90,9 @@ extension QuickAudioPresentation {
             guard let seed = UInt64(draft.node.parameters["seed"]?.string ?? ""), seed <= AudioRequest.mrt2MaximumSeed else {
                 return .init("Enter a seed from 0 to 4294967295.", code: "quick.audio.seedInvalid")
             }
+            if let definition = WorkflowRegistry.standard.definition(for: draft.node),
+               let issue = WorkflowPromptCheck.issue(for: draft.node, definition: definition,
+                                                      connected: Set(draft.inputs.keys)) { return issue }
             do {
                 let condition = try WorkflowMRT2Condition.make(notes: nil, chords: nil, durationFrames: frames)
                 try AudioRequest(prompt: draft.node.parameters["promptText"]?.string ?? "", seed: seed, noteSequence: condition).validate()
@@ -99,6 +106,11 @@ extension QuickAudioPresentation {
             }
             if p["vocal"]?.string == "instrumental", !lyrics.isEmpty {
                 return .init("Lyrics are preserved. Choose With lyrics, or explicitly clear the lyrics before generating instrumental audio.", code: "quick.audio.lyricsConflict")
+            }
+            if p["mode"]?.string == "generate",
+               (p["promptText"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return .init(code: "workflow.input.musicRequired")
             }
             do {
                 _ = try WorkflowACEOperation.request(node: draft.node, prompt: p["promptText"]?.string ?? "",

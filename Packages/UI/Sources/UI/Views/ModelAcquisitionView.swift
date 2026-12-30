@@ -380,6 +380,11 @@ struct ModelAcquisitionInformation: View {
     let entry: ModelCatalogEntry
     var showsSummary = true
     @Environment(\.dLanguageStore) private var language
+    static func memoryNote(_ entry: ModelCatalogEntry, language: UILanguageStore?) -> String? {
+        let key = "modelManagement.catalog." + entry.id + ".memory"
+        let note = language?.text(key, fallback: entry.memoryGuidance) ?? entry.memoryGuidance
+        return note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
+    }
     static func descriptor(_ entry: ModelCatalogEntry) -> ModelNodeDescriptor? {
         if entry.workflowProfileID != nil || entry.workflowIdentity != nil {
             guard let operation = entry.workflowProfileID, let identity = entry.workflowIdentity,
@@ -403,7 +408,9 @@ struct ModelAcquisitionInformation: View {
             ModelSpecificationFields(descriptor: Self.descriptor(entry))
             if showsSummary, let descriptor = Self.descriptor(entry) { Text(ModelNodeUILocalization.display(descriptor, language: language).summary).font(.callout) }
             field("access", "access." + disclosure.access.rawValue)
-            Text(workflowText(language, "modelManagement.catalog." + entry.id + ".memory", fallback: entry.memoryGuidance)).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            if let note = Self.memoryNote(entry, language: language) {
+                Text(note).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
+            }
             if entry.preparation != .none { Text(workflowText(language, "modelManagement.needsPreparation")).workbenchSheetFont(WorkbenchDesign.Font.caption) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

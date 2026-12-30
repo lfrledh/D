@@ -61,16 +61,15 @@ public struct MelodyGrid: Sendable, Codable, Equatable {
         var characters = text.makeIterator(), next: [Row] = []
         for var row in rows {
             if row.rest { next.append(row); continue }
-            guard let c = characters.next() else { continue }
+            guard let c = characters.next() else { break }
             if row.lyric != String(c) { row.lyric = String(c); row.pinyin = ""; row.phonemes = nil; row.vowel = nil }
             next.append(row)
         }
         var tail = next.endIndex
         while tail > 0 && next[tail - 1].rest { tail -= 1 }
-        let padding = Array(next[tail...])
         next.removeSubrange(tail...)
         while let c = characters.next() { next.append(Row(lyric: String(c))) }
-        rows = next + padding
+        rows = next
     }
 
     public static func key(_ raw: String) -> String {

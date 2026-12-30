@@ -107,8 +107,8 @@ extension ChatPresentationTests {
                 $0.isEditable && $0.stringValue == "0.31"
             })
             let beforeModel = try #require(chat.selectedSession?.configuration)
-            let row = try #require(WorkflowQwenSampling.recommended(operationID: config.operationID,
-                thinking: WorkflowQwenSampling.usesThinking(config.parameters)))
+            let row = try #require(WorkflowTextSampling.recommended(operationID: config.operationID,
+                thinking: WorkflowTextSampling.usesThinking(config.parameters)))
             @MainActor func editTemperature() throws -> NSTextView {
                 var textEditor: NSTextView?
                 let loop = CFRunLoopGetCurrent()

@@ -493,16 +493,10 @@ struct ChatComparisonPanel: View {
                     !["modelID", "seed", "messagesJSON", "task", "outputMode"].contains($0)
                 }, id: \.self) { key in
                     if let value = attempt.node.parameters[key] {
-                        let definition = WorkflowRegistry.standard.operation(attempt.node.operationID)?.definition
-                        let field = definition?.fields.first { $0.id == key }
+                        let field = WorkflowRegistry.standard.definition(for: attempt.node)?.fields.first { $0.id == key }
                         let title = field.map { WorkflowCanvasPresentation.fieldTitle(operationID: attempt.node.operationID, field: $0, language: language) } ?? key
-                        let choice = field.flatMap { field -> String? in
-                            guard case .choice(let options) = field.kind, let raw = value.string, options.contains(raw) else { return nil }
-                            return attempt.node.operationID
-                        }
-                        let display = value.string.map {
-                            WorkflowCanvasPresentation.choiceTitle(operationID: choice, fieldID: key, value: $0, language: language)
-                        } ?? scalar(value)
+                        let display = WorkflowCanvasPresentation.recordedChoiceTitle(operationID: attempt.node.operationID,
+                            field: field, value: value, language: language) ?? scalar(value)
                         Text(title + ": " + display).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                     }
                 }

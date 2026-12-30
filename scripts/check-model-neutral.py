@@ -5,6 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts/model-neutral-baseline.json"
@@ -121,14 +122,27 @@ def regressions(actual, before):
             yield f"{key}: {before.get(key, 0)} -> {count}"
 
 
+def reviewed_scans(root):
+    """Only two exact outputs of the reviewed compiler may own model names."""
+    raw = (list(scan(root)), list(scan(root, indirect=True)))
+    generator = runpy.run_path(str(Path(__file__).with_name("generate-text-nodes.py")))
+    outputs = generator["generate"](root, require_review=True)
+    indexes = generator["INDEX"], generator["BACKEND"]
+    for rel in (*indexes, generator["CATALOG"]):
+        file = root / rel
+        if (not file.is_file() or file.resolve(strict=True) != root.resolve() / rel
+                or file.read_bytes() != outputs[rel].encode("utf-8")):
+            raise ValueError(f"Stale or linked generated file: {rel}")
+    return tuple([row for row in rows if Path(row[0]) not in indexes] for rows in raw)
+
+
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--details", action="store_true")
     cli.add_argument("--lower-baseline", action="store_true")
     args = cli.parse_args()
     before = json.loads(BASELINE.read_text())
-    hits = list(scan(ROOT))
-    secondary = list(scan(ROOT, indirect=True))
+    hits, secondary = reviewed_scans(ROOT)
     supplemental = Counter("identity:" + p for p, _, _ in secondary)
     counts = Counter(p for p, _, _ in hits)
     print(f"Union: {len({(p, n) for p, n, _ in hits + secondary})} source lines")

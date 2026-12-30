@@ -80,7 +80,8 @@ def inventory(root):
     manifest = re.sub(r"\s+", "", re.sub(r"//[^\n]*", "", package))
     required = ['.library(name:"DMLXBackend",targets:["DMLXBackend","DCompiledEngines"])',
                 '.target(name:"DCompiledEngines",dependencies:[',
-                ']+adapters,path:"Registry")', ']+engineTargets+componentTests',
+                ']+adapters,path:"Registry")', ']+sharedTargets+engineTargets+componentTests',
+                'letsharedTargets:[Target]=trysharedLibraries.map', 'trysharedDependencies(for:$0.path)',
                 'letadapters:[Target.Dependency]=engines.map{.target(name:$0.name)}']
     if not all(edge in manifest for edge in required):
         raise ValueError("missing compiled adapters")

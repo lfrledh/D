@@ -88,8 +88,6 @@ public final class ProjectSession {
     public internal(set) var videoPreviewIdentity = UUID()
     public var videoCapability: VideoExecutionCapability { session?.videoCapability ?? .wan21 }
     public var defaultMemoryBudgetBytes: UInt64 { session?.defaultMemoryBudgetBytes ?? 12 * 1024 * 1024 * 1024 }
-    @ObservationIgnored private(set) var videoModelLease: LocationAccess.Lease?
-    @ObservationIgnored private(set) var videoReference: ModelReference?
     public private(set) var musicModelStatusCode: String? = "state.status.chooseMRT"
     private var stableAudioModelStatus = "选择已安装的本地声音模型" { didSet { stableAudioModelStatusCode = nil } }
     public private(set) var stableAudioModelStatusCode: String? = "state.status.chooseAudio"
@@ -100,10 +98,6 @@ public final class ProjectSession {
     public var chatRecordingSessionID: UUID? { recordings.chatRecordingSessionID }
     public internal(set) var workflowPreviewReference: WorkflowAssetReference?
     @ObservationIgnored var workflowPreviewRequestID: UUID?
-    @ObservationIgnored private var audioModelLease: LocationAccess.Lease?
-    @ObservationIgnored private var audioReference: ModelReference?
-    @ObservationIgnored private(set) var musicModelLease: LocationAccess.Lease?
-    @ObservationIgnored private(set) var musicReference: ModelReference?
     public internal(set) var textModelState: TextModelProfiles.Status = .choose
     public var textModelStatus: String { textModelState.description }
     var isTextWorking: Bool { text?.editor.isRunning == true || text?.isRecordingRewrite == true }
@@ -116,8 +110,6 @@ public final class ProjectSession {
     public var recentProjects: [RecentProject] { recents.recentProjects }
     public var hasLegacyRecentProject: Bool { recents.lastBookmark != nil }
     var isInternalWorkspace = false
-    @ObservationIgnored var textReference: ModelReference?
-    @ObservationIgnored var textModelLease: LocationAccess.Lease?
     @ObservationIgnored private let factory: @Sendable (URL) async throws -> WorkbenchSession
     @ObservationIgnored let closeDecision: @MainActor @Sendable () async -> ProjectCloseDecision
     @ObservationIgnored public let modelLibrary: ModelLibrary?
@@ -128,7 +120,8 @@ public final class ProjectSession {
     @ObservationIgnored let access = LocationAccess()
     @ObservationIgnored private var workflowDestinationLease: LocationAccess.Lease?
     @ObservationIgnored var projectLease: LocationAccess.Lease?
-    @ObservationIgnored private(set) var modelLease: LocationAccess.Lease?
+    @ObservationIgnored var heldDirectories: [DirectorySlot: HeldDirectory] = [:]
+    var modelLease: LocationAccess.Lease? { heldDirectories[.image]?.lease }
     @ObservationIgnored var usageLeases: [UUID: ModelUsageLease] = [:]
     @ObservationIgnored var store: ProjectStore?
     @ObservationIgnored private(set) var session: WorkbenchSession?
@@ -281,8 +274,7 @@ public final class ProjectSession {
         explicitModelReadiness = [:]
         explicitModelIssues = [:]; explicitModelIssueCodes = [:]; explicitModelIssueArguments = [:]
         explicitModelChecking = []
-        modelAvailabilityObservations = [:]
-        unboundModelAvailabilityObservations = [:]
+        modelObservations = .init()
         store = candidate
         session = createdSession
         projectLease = lease
@@ -332,27 +324,17 @@ public final class ProjectSession {
             return
         }
         await restoreModelSelection(using: createdSession)
-        if let bookmark = settings.data(forKey: "workbench.textModelBookmark.v1"), createdSession.validateTextModel != nil {
+        if let bookmark = settings.data(forKey: "workbench.textModelBookmark.v1"), let validate = createdSession.validateTextModel {
             do {
-                let lease = try await access.restore(bookmark)
-                do {
-                    textReference = try await createdSession.validateTextModel?(lease.url)
-                    textModelLease = lease
-                    settings.set(lease.bookmark, forKey: "workbench.textModelBookmark.v1")
-                    textModelState = (try? TextModelProfiles.modelStatus(for: textReference)) ?? .unregistered
-                } catch { await access.release(lease); throw error }
+                let reference = try await restoreDirectory(.text, bookmark: bookmark, validate: validate)
+                textModelState = (try? TextModelProfiles.modelStatus(for: reference)) ?? .unregistered
             } catch { textModelState = .unavailable }
         }
         if let bookmark = settings.data(forKey: "workbench.audioModelBookmark.v1"),
            let validate = createdSession.validateAudioModel {
             do {
-                let lease = try await access.restore(bookmark)
-                do {
-                    audioReference = try await validate(lease.url)
-                    audioModelLease = lease
-                    settings.set(lease.bookmark, forKey: "workbench.audioModelBookmark.v1")
-                    stableAudioModelStatus = "本地声音模型已恢复并校验"; stableAudioModelStatusCode = "state.status.audioRestored"
-                } catch { await access.release(lease); throw error }
+                _ = try await restoreDirectory(.audio, bookmark: bookmark, validate: validate)
+                stableAudioModelStatus = "本地声音模型已恢复并校验"; stableAudioModelStatusCode = "state.status.audioRestored"
             } catch { stableAudioModelStatus = "声音模型暂不可用，请重新选择原模型文件夹"; stableAudioModelStatusCode = "state.status.audioUnavailable" }
         } else if createdSession.audioBackendID == nil {
             stableAudioModelStatus = "本地声音引擎尚未配置；已有作品仍可查看和导出"; stableAudioModelStatusCode = "state.status.audioEngineMissing"
@@ -360,13 +342,8 @@ public final class ProjectSession {
         if let bookmark = settings.data(forKey: "workbench.musicModelBookmark.v1"),
            let validate = createdSession.validateMusicModel {
             do {
-                let lease = try await access.restore(bookmark)
-                do {
-                    musicReference = try await validate(lease.url)
-                    musicModelLease = lease
-                    settings.set(lease.bookmark, forKey: "workbench.musicModelBookmark.v1")
-                    musicModelStatusCode = "state.status.musicRestored"
-                } catch { await access.release(lease); throw error }
+                _ = try await restoreDirectory(.music, bookmark: bookmark, validate: validate)
+                musicModelStatusCode = "state.status.musicRestored"
             } catch { musicModelStatusCode = "state.status.musicUnavailable" }
         } else if createdSession.musicBackendID == nil {
             musicModelStatusCode = "state.status.musicEngineMissing"
@@ -374,13 +351,8 @@ public final class ProjectSession {
         if let bookmark = settings.data(forKey: "workbench.videoModelBookmark.v1"),
            let validate = createdSession.validateVideoModel {
             do {
-                let lease = try await access.restore(bookmark)
-                do {
-                    videoReference = try await validate(lease.url)
-                    videoModelLease = lease
-                    settings.set(lease.bookmark, forKey: "workbench.videoModelBookmark.v1")
-                    videoModelStatus = "Wan2.1 视频模型已恢复并校验 · BF16/FP32 · 无音轨"; videoModelStatusCode = "state.status.wanRestored"
-                } catch { await access.release(lease); throw error }
+                _ = try await restoreDirectory(.video, bookmark: bookmark, validate: validate)
+                videoModelStatus = "Wan2.1 视频模型已恢复并校验 · BF16/FP32 · 无音轨"; videoModelStatusCode = "state.status.wanRestored"
             } catch { videoModelStatus = "视频模型暂不可用，请重新选择原模型文件夹"; videoModelStatusCode = "state.status.videoUnavailable" }
         } else if createdSession.videoBackendID == nil {
             videoModelStatus = "本地视频引擎尚未配置；已有视频仍可预览和导出"; videoModelStatusCode = "state.status.videoEngineMissing"
@@ -987,29 +959,7 @@ public final class ProjectSession {
     @ObservationIgnored var modelReadinessGeneration = UUID()
     @ObservationIgnored var modelReadinessRequests: [String: UUID] = [:]
     @ObservationIgnored var modelAvailabilityRevision: UInt64 = 0
-    /// One memory-only observation per current explicit installation binding.
-    /// Pruned with that binding set and cleared on project changes; no file I/O,
-    /// progress, lease counters or last-access timestamps participate.
-    struct ModelAvailabilityObservation: Equatable {
-        let installation: ModelID
-        let catalogID: String?, revision: String?, directory: URL?
-        let storage: ModelStorageKind?, registration: ModelRegistrationState?
-        let state: ModelInstallationState?, availability: ModelAvailability?
-        let fileState: ModelResourceFileState?, verifiedAt: Date?, role: ModelResourceRole?
-        let parent: ModelResourceID?, executionRevision: String?, recipe: String?
-        let requiredPaths: [String]?
-        init(installation: ModelID, record: ModelRecord?, control: ModelResourceControl?) {
-            self.installation = installation
-            catalogID = record?.catalogID; revision = record?.revision; directory = record?.directory
-            storage = record?.storage; registration = record?.registrationState
-            state = record?.state; availability = record?.availability
-            fileState = control?.fileState; verifiedAt = control?.lastVerified; role = control?.role
-            parent = control?.parentResourceID; executionRevision = control?.executionRevision
-            recipe = control?.preparationRecipe; requiredPaths = control?.requiredPaths
-        }
-    }
-    @ObservationIgnored var modelAvailabilityObservations: [String: ModelAvailabilityObservation] = [:]
-    @ObservationIgnored var unboundModelAvailabilityObservations: [String: [ModelAvailabilityObservation]] = [:]
+    @ObservationIgnored var modelObservations = InstallationObservations()
     /// Canvas transfers have no connected inputs. Check the injected recipe on
     /// a bound copy before leasing or validating any model directory.
     func supportsQuickSettings(_ source: WorkflowNode, entry: ModelCatalogEntry,
@@ -1139,7 +1089,7 @@ public final class ProjectSession {
                 let model = try await access.restore(bookmark)
                 do {
                     try await runtime.validateModel(model.url)
-                    modelLease = model
+                    await setDirectory(.image, .init(reference: .init(directory: model.url), lease: model))
                     modelName = model.url.lastPathComponent
                     settings.set(model.bookmark, forKey: Self.modelBookmarkKey)
                     modelStatus = "本地模型已登记；生成前会检查全部权重。"; modelStatusCode = "state.status.localModelAdded"
@@ -1162,8 +1112,7 @@ public final class ProjectSession {
         let reference = try await library.resolve(id)
         let profile = try await library.profile(for: id)
         let snapshot = await library.snapshot()
-        await access.release(modelLease)
-        modelLease = nil
+        await setDirectory(.image, nil)
         selectedModelID = id
         selectedModelRevision = reference.revision
         selectedModelReady = true
@@ -1219,8 +1168,7 @@ public final class ProjectSession {
             let candidate = try await access.acquire(selected: url)
             do { try await session.validateModel(candidate.url) }
             catch { await access.release(candidate); throw error }
-            await access.release(modelLease)
-            modelLease = candidate
+            await setDirectory(.image, .init(reference: .init(directory: candidate.url), lease: candidate))
             selectedModelID = nil
             selectedModelRevision = nil
             selectedModelReady = false
@@ -1247,7 +1195,7 @@ public final class ProjectSession {
         imageDraft.cancelDelay()
         let selectedID = selectedModelID
         let imageProfile = imageCapability
-        let legacyReference = modelLease.map { ModelReference(directory: $0.url) }
+        let legacyReference = heldDirectories[.image]?.reference
         activeJobIDs.insert(id)
         liveStates[id] = .queued
         phases[id] = "正在保存任务"; phaseCodes[id] = "savingTask"
@@ -1397,16 +1345,11 @@ public final class ProjectSession {
             recordings.detachAfterDrain()
             workflowPreviewReference = nil; workflowPreviewRequestID = nil
             stopVideoPreview()
-            await access.release(videoModelLease)
-            videoModelLease = nil; videoReference = nil
+            await setDirectory(.video, nil)
             videoModelStatus = "选择已准备的 Wan2.1 T2V-1.3B 模型"; videoModelStatusCode = "state.status.chooseWan"
             audioCreationTransport.shutdown()
-            await access.release(audioModelLease)
-            audioModelLease = nil
-            audioReference = nil
-            await access.release(musicModelLease)
-            musicModelLease = nil
-            musicReference = nil
+            await setDirectory(.audio, nil)
+            await setDirectory(.music, nil)
             musicModelStatusCode = "state.status.chooseMRT"
             playbackDocumentID = nil
             stableAudioModelStatus = "选择已安装的本地声音模型"; stableAudioModelStatusCode = "state.status.chooseAudio"
@@ -1420,8 +1363,7 @@ public final class ProjectSession {
             explicitModelReadiness = [:]
             explicitModelIssues = [:]; explicitModelIssueCodes = [:]; explicitModelIssueArguments = [:]
             explicitModelChecking = []
-            modelAvailabilityObservations = [:]
-            unboundModelAvailabilityObservations = [:]
+            modelObservations = .init()
             workflow?.deactivateAfterClose()
             workflow = nil
             workflowOpenTask?.task.cancel()
@@ -1429,13 +1371,11 @@ public final class ProjectSession {
             advanceWorkflowOpening()
             isOpeningWorkflow = false
             session = nil
-            await access.release(textModelLease)
-            textModelLease = nil
-            textReference = nil
+            await setDirectory(.text, nil)
             textBinding.detach()
             imageDraft.detachAfterDrain()
             textModelState = .choose
-            await access.release(modelLease)
+            await setDirectory(.image, nil)
             destinationIntent = UUID()
             invalidExportReason = nil
             exportLocation = .unset
@@ -1444,7 +1384,6 @@ public final class ProjectSession {
             workflowDestinationLease = nil
             await access.release(projectLease)
             projectLease = nil
-            modelLease = nil
             modelName = nil
             selectedModelID = nil
             selectedModelRevision = nil
@@ -1485,8 +1424,9 @@ extension ProjectSession {
             let fingerprint = DChecksum.sha256(entry.bookmark)
             result.append(.init(id: "bookmark:" + entry.identity + ":" + fingerprint, title: entry.name, identity: entry.identity, location: nil, selectable: true))
         }
-        for (kind, reference) in [("text", textReference), ("audio", audioReference), ("music", musicReference), ("video", videoReference)] {
-            if let reference {
+        for slot in DirectorySlot.allCases where slot != .image {
+            if let reference = heldDirectories[slot]?.reference {
+                let kind = slot.rawValue
                 let identity = kind + ":" + (reference.revision ?? reference.directory.lastPathComponent)
                 guard try bookmarks.installation(for: identity) == nil else { continue }
                 guard !result.contains(where: { $0.identity == identity }) else { continue }

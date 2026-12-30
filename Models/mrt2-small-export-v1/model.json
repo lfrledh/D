@@ -91,7 +91,7 @@
           "type": "integer",
           "min": 1,
           "max": 400,
-          "default": 100,
+          "default": 250,
           "group": "basic",
           "helpKey": "workflow.operation.d.music.generate.field.durationFrames"
         },

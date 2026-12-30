@@ -23,12 +23,38 @@ public enum DeclaredFieldRules {
         }
     }
 
+    /// Snap a user edit, never a stored request. Different constraints on a shared
+    /// operation must be resolved by its model before any correction is safe.
+    public static func snappedFrames(_ text: String, operation: String) -> Int? {
+        let rows = WorkflowModelRoutes.catalogEntries.filter { $0.workflowProfileID == operation }
+        let fields = rows.compactMap { $0.installationDeclaration?.tasks.first { $0.task == .video }?.parameters.first { $0.id == "frameCount" } }
+        guard let field = fields.first, fields.count == rows.count, fields.allSatisfy({ $0 == field }),
+              field.type == .integer, field.fixed == nil, field.oneOf == nil, field.multipleOf == nil,
+              let n = Int64(text), let step = field.step, step.every > 0, step.base >= 0,
+              let minRaw = field.min, let lo = Int64(minRaw.description),
+              let hi = Int64(field.max?.description ?? String(Int64.max)), hi >= max(step.base, lo) else { return nil }
+        let d = step.every, a = step.base, lower = max(a, lo) - a
+        let first = lower / d + (lower % d == 0 ? 0 : 1), last = (hi - a) / d
+        guard first <= last else { return nil }
+        let x = min(hi, max(a, n)) - a
+        let k = x / d + (x % d > d / 2 ? 1 : 0)
+        return Int(exactly: a + min(last, max(first, k)) * d)
+    }
+
+    public static func usesSourceDuration(_ node: WorkflowNode) -> Bool {
+        if let route = DeclaredModel.route(node.operationID) {
+            return route.schema.activeRules(for: node).contains { $0.require?.contains("sourceAudio") == true }
+        }
+        return WorkflowRegistry.standard.definition(for: node)?.quickAudio == .vocalTrack
+            && QuickAudioPresentation.requiresSource(node)
+    }
+
     public static func hides(_ id: String, on node: WorkflowNode) -> Bool {
+        if id == "duration", usesSourceDuration(node) { return true }
         guard let route = DeclaredModel.route(node.operationID) else { return false }
         let rules = route.schema.activeRules(for: node)
         return rules.contains { rule in
-            rule.hide?.contains(id) == true || rule.forbid?.contains(id) == true ||
-            (id == "duration" && rule.require?.contains("sourceAudio") == true)
+            rule.hide?.contains(id) == true || rule.forbid?.contains(id) == true
         } || id == "recordedLoading"
     }
 

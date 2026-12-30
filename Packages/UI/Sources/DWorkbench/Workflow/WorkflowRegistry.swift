@@ -75,7 +75,8 @@ public struct WorkflowRegistry: Sendable {
     }
 
     /// Project the instance's typed interface; display strings never define validation.
-    public func definition(for node: WorkflowNode, tools: [WorkflowToolDefinition] = []) -> WorkflowOperationDefinition? {
+    public func definition(for node: WorkflowNode, tools: [WorkflowToolDefinition] = [],
+                           inferred: [UUID: [WorkflowDataKind]] = [:]) -> WorkflowOperationDefinition? {
         guard var result = operation(node.operationID)?.definition else { return nil }
         if CreativeControl.role(for: node, field: "x") == .position, node.parameters["verticalAnchor"] == nil {
             result.fields.removeAll { $0.id == "verticalAnchor" }
@@ -131,10 +132,12 @@ public struct WorkflowRegistry: Sendable {
                 .init($0.name, $0.name, kinds: $0.type.portKinds, required: $0.required)
             }
         }
-        if [WorkflowAssetContainer.previewID, WorkflowAssetContainer.filterID].contains(node.operationID),
-           let kind = node.parameters["kind"]?.string.flatMap(WorkflowDataKind.init(rawValue:)) {
-            result.inputs = [.init("input", "资产", kinds: [kind])]
-            result.outputs = [.init("output", "资产", kinds: [kind])]
+        if WorkflowAssetContainer.hasSelectableInput(node.operationID) {
+            let raw = node.parameters["kind"]?.string
+            if let kinds = raw == "auto" ? inferred[node.id] : raw.flatMap(WorkflowDataKind.init(rawValue:)).map({ [$0] }) {
+                result.inputs = [.init("input", "资产", kinds: kinds)]
+                result.outputs = [.init("output", "资产", kinds: kinds)]
+            }
         }
         if node.operationID == WorkflowAssetContainer.sourceID {
             if node.librarySources != nil {
@@ -286,6 +289,7 @@ public struct WorkflowRegistry: Sendable {
         var outgoing: [UUID: [UUID]] = [:]
         var indegree = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, 0) })
 
+        let inferred = inferredContainerKinds(in: graph, tools: tools)
         for connection in graph.connections {
             guard let source = nodes[connection.sourceNode] else {
                 throw DIssue(code: "workflow.issue.connectionSourceMissing")
@@ -293,11 +297,11 @@ public struct WorkflowRegistry: Sendable {
             guard let target = nodes[connection.targetNode] else {
                 throw DIssue(code: "workflow.issue.connectionTargetMissing")
             }
-            guard let sourceDefinition = definition(for: source, tools: tools),
+            guard let sourceDefinition = definition(for: source, tools: tools, inferred: inferred),
                   let output = sourceDefinition.outputs.first(where: { $0.id == connection.sourcePort }) else {
                 throw DIssue(nodeID: source.id, port: connection.sourcePort, code: "workflow.validation.sourcePortMissing")
             }
-            guard let targetDefinition = definition(for: target, tools: tools),
+            guard let targetDefinition = definition(for: target, tools: tools, inferred: inferred),
                   let input = targetDefinition.inputs.first(where: { $0.id == connection.targetPort }) else {
                 throw DIssue(nodeID: target.id, port: connection.targetPort, code: "workflow.validation.targetPortMissing")
             }

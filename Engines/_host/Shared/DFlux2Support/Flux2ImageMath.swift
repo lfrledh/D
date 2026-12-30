@@ -3,6 +3,7 @@
 // See Vendor/flux2-swift/LICENSE and Vendor/flux2-swift.provenance.json.
 import DInference
 import Flux2
+import DMLXBackend
 import Foundation
 import MLX
 import MLXNN

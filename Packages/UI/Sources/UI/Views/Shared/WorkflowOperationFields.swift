@@ -31,8 +31,24 @@ struct WorkflowFieldEditor: View {
     let value: WorkflowScalar
     let readOnly: Bool
     let modelName: String?
+    var automaticKind: WorkflowDataKind? = nil
+    var promptIssue: String? = nil
+    @State private var editedPrompt: UUID?
     let onChange: (WorkflowScalar) -> Void
     @Environment(\.dLanguageStore) private var languageStore
+
+    private func choiceLabel(_ option: String) -> String {
+        let label = WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: languageStore)
+        guard field.id == "kind", option == "auto", let automaticKind else { return label }
+        return label + " · " + WorkflowCanvasPresentation.kind(automaticKind, language: languageStore)
+    }
+
+    private func timingNumber(_ text: String) -> Int? {
+        if field.id == "frameCount", let frames = DeclaredFieldRules.snappedFrames(text, operation: operationID) {
+            return frames
+        }
+        return Int(text)
+    }
 
     private var title: String {
         WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: languageStore)
@@ -50,6 +66,9 @@ struct WorkflowFieldEditor: View {
                 }
             } else {
                 editor
+                if let promptIssue, editedPrompt == nodeID || promptIssue == "workflow.input.descriptionTooLong" {
+                    Text(workflowText(languageStore, promptIssue)).foregroundStyle(.workbenchDetail)
+                }
             }
         }
         .help(WorkflowCanvasPresentation.fieldHelp(operationID: operationID, field: field, language: languageStore) ?? "")
@@ -61,7 +80,7 @@ struct WorkflowFieldEditor: View {
         switch field.kind {
         case .text(let multiline):
             if DeclaredFieldRules.editsMelody(field.id, operation: operationID) {
-                WorkflowMelodyEditor(source: textBinding, language: languageStore).disabled(readOnly)
+                WorkflowMelodyEditor(source: textBinding, language: languageStore).id(nodeID).disabled(readOnly)
             } else if multiline {
                 WorkbenchMultilineField(text: textBinding, identifier: "workflow-field-\(field.id)", label: title, focusRequest: request)
                     .onChange(of: pendingTextFocus, initial: true) { _, id in
@@ -84,7 +103,7 @@ struct WorkflowFieldEditor: View {
                     get: { timingText.wrappedValue ?? value.integer.map { String($0) } ?? "" },
                     set: { text in
                         timingText.wrappedValue = text
-                        if let number = Int(text) { onChange(.integer(number)) }
+                        if let number = timingNumber(text), number != value.integer { onChange(.integer(number)) }
                     }
                 ))
                 .disabled(readOnly)
@@ -94,7 +113,7 @@ struct WorkflowFieldEditor: View {
                     if !focused { timingText.wrappedValue = nil }
                 }
                 .onChange(of: value) { _, updated in
-                    if let text = timingText.wrappedValue, Int(text) != updated.integer {
+                    if let text = timingText.wrappedValue, timingNumber(text) != updated.integer {
                         timingText.wrappedValue = nil
                     }
                 }
@@ -109,7 +128,7 @@ struct WorkflowFieldEditor: View {
         case .choice(let choices):
             WorkbenchPicker(title, selection: textBinding) {
                 WorkbenchChoiceForEach(choices, id: \.self) { option in
-                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: languageStore), value: option)
+                    WorkbenchChoice(choiceLabel(option), value: option)
                         .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
                 }
             }
@@ -127,7 +146,10 @@ struct WorkflowFieldEditor: View {
     }
 
     private var textBinding: Binding<String> {
-        Binding(get: { value.string ?? "" }, set: { onChange(.text($0)) })
+        Binding(get: { value.string ?? "" }, set: {
+            if field.id == "promptText" || field.id == "task" { editedPrompt = nodeID }
+            onChange(.text($0))
+        })
     }
     private var integerBinding: Binding<Int> {
         Binding(get: { value.integer ?? 0 }, set: { onChange(.integer($0)) })

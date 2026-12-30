@@ -277,7 +277,6 @@ struct SharedModelVariantCard: View {
         let precision = SharedModelLibraryCard.descriptor(entry).map {
             ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
         }
-        let caption = ModelNodeUILocalization.caption(entry.item.title, precision: precision)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             if functions.isEmpty {
                 Button(action: info) {
@@ -294,8 +293,9 @@ struct SharedModelVariantCard: View {
                 let issue = insertionIssue(definition.id)
                 HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     Button { choose(); add(definition.id) } label: {
-                        WorkflowMiniNodeLabel(symbol: "cube", title: title, detail: caption)
-                            .help(caption)
+                        let detail = ModelNodeUILocalization.variant(entry.item.title, precision: precision, below: title)
+                        WorkflowMiniNodeLabel(symbol: "cube", title: title, detail: detail)
+                            .help(detail)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))

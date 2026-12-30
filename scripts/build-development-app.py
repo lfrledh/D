@@ -1529,6 +1529,7 @@ _SITE = "python/lib/python3.12/site-packages"
 _REVIEWED_DROPS = {
     "ACEMusicEngine.dengine": {_SITE + path for path in _RUNTIME_IMPORTS},
     "VideoEngine.dengine": {_SITE + _RUNTIME_IMPORTS[0]},
+    "SingingEngine.dengine": {_SITE + _RUNTIME_IMPORTS[0]},
 }
 _TORCH_EDITS = {
     "torch/_dynamo/trace_rules.py": [
@@ -1668,6 +1669,7 @@ def _test_digest(inventory):
 
 
 _REVIEWED_TESTS = {
+    "SingingEngine.dengine": "f0965cd0a727e123a99b831158e776dcc0c3794dc355f6edfe9ced773dd93528",
     "ACEMusicEngine.dengine": "fb0d05d6007f480478030ab3e3397af89ed147afe7cd48ade70d05eaa20ec161",
     "AudioEngine.dengine": "beb55940aa395f05f8bd36d20ee9e59bcb8a0dce4454283bff9ce5bd96ec2a63",
     "ExternalVideoEngine.dengine": "b07249ff1d36d9f9a675443bec3ae14dbfca94e2f282f6072605186b8ff4270a",
@@ -1755,8 +1757,12 @@ def _release_exclusions(manifest):
     for name, review in _REVIEWED_TESTS.items():
         if name in manifest["engines"]:
             items = _test_resources(manifest["engines"][name])
-            if items and _test_digest(manifest["engines"][name]) == review:
-                excluded[name] = {path for path, _ in items} | _REVIEWED_DROPS.get(name, set())
+            drop = {path for path, _ in items} | _REVIEWED_DROPS.get(name, set())
+            if drop and _test_digest(manifest["engines"][name]) == review:
+                # Statistical tests are part of scipy.stats, imported from its __init__.
+                if name == "SingingEngine.dengine":
+                    drop.difference_update({_SITE + "/scipy/stats/_bws_test.py", _SITE + "/scipy/stats/_page_trend_test.py"})
+                excluded[name] = drop
     return excluded
 
 

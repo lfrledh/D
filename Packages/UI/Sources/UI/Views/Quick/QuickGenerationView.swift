@@ -25,7 +25,7 @@ struct QuickGenerationView: View {
     @State var exportFeedback: ExportFeedback?
     @State private var exportTicket: UUID?
     @State private var runningSince = Date()
-    @State private var samplingFocus = QwenSamplingFocus()
+    @State private var samplingFocus = TextSamplingFocus()
     @State private var draftArchiveTicket: UUID?
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
@@ -213,7 +213,7 @@ struct QuickGenerationView: View {
             }
         }
         .onChange(of: quick.inputIssueCode) { _, code in
-            if code != "workflow.input.promptRequired" { triedEmpty = false }
+            if !QuickStartPresentation.missingPrompt(code) { triedEmpty = false }
         }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
             draftArchiveTicket = nil
@@ -437,7 +437,7 @@ struct QuickGenerationView: View {
                     }) { field in
                         parameterField(field, draft: draft)
                     }
-                    QwenSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
+                    TextSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
                         applySampling(row, draft: draft, undo: undo)
                     }
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
@@ -462,13 +462,13 @@ struct QuickGenerationView: View {
                   value.node.parameters["modelID"] == draft.node.parameters["modelID"] else { return nil }
             return value
         }
-        func read(_ owner: QuickGenerationController) -> QwenSamplingEdit.Snapshot? {
+        func read(_ owner: QuickGenerationController) -> TextSamplingEdit.Snapshot? {
             guard let value = current(owner) else { return nil }
             return .init(values: value.node.parameters.filter { keys.contains($0.key) },
                          raw: value.fieldText.filter { keys.contains($0.key) })
         }
         guard current(quick) == draft, let before = read(quick) else { return }
-        QwenSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
+        TextSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
             before: before, after: .init(values: row), read: read,
             write: { owner, snapshot in
                 guard current(owner) != nil,
@@ -488,8 +488,9 @@ struct QuickGenerationView: View {
                 quick.setFieldText(field.id, text: $0, draftID: draft.id)
             },
             samplingFocus: samplingFocus, sidebarField: true)
-            .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
-        QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
+            .id(draft.id)
+            .textSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
+        TextBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
         if field.id == "frameCount" {
             VideoDurationDescription(node: draft.node, raw: draft.fieldText)
                 .padding(.leading, WorkbenchDesign.Space.contentInset)
@@ -621,7 +622,7 @@ struct QuickGenerationView: View {
 
     @ViewBuilder private var promptFields: some View {
         if quick.category == .audio {
-            QuickAudioPromptFields(quick: quick, onSubmit: submitDraft)
+            QuickAudioPromptFields(quick: quick, onSubmit: submitDraft, editedPrompt: { triedEmpty = true })
         } else if let draft = quick.draft, let definition {
             let fields = definition.fields.filter { $0.id == definition.quickPromptFieldID }
             let hasReferenceText = definition.inputs.contains { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }
@@ -630,7 +631,10 @@ struct QuickGenerationView: View {
                 QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
                     id: "quick-field-" + field.id, label: CommonText.prompt.text(language),
                     placeholder: quick.category == .image || quick.category == .video
-                        ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
+                        ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: {
+                            if $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { triedEmpty = true }
+                            quick.setParameter(field.id, value: .text($0), draftID: draft.id)
+                        },
                     onSubmit: submitDraft, focusRequest: promptFocusRequest, editorCount: editorCount).id([draft.id, field.id])
             }
             if hasReferenceText {
@@ -646,7 +650,7 @@ struct QuickGenerationView: View {
 
     private func submitDraft() {
         guard contentVisible else { return }
-        if quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true; return }
+        if QuickStartPresentation.missingPrompt(quick.inputIssueCode) { triedEmpty = true; return }
         guard quick.canStart, !quick.isRunning, quick.saveIssue == nil, quick.pendingSaveRunID == nil else { return }
         quick.start()
     }
@@ -668,7 +672,10 @@ struct QuickGenerationView: View {
                     exportStatus(feedback)
                 } else if let issue = visibleIssue(suppressComplexAudio: true) {
                     HStack {
-                        if quick.saveIssue == issue.reason, let failure = ModelLibraryModel.failure(issue, context: .save) {
+                        if let code = issue.code, QuickStartPresentation.missingPrompt(code) || code == "workflow.input.descriptionTooLong" {
+                            Text(workflowText(language, code)).foregroundStyle(.workbenchDetail)
+                                .accessibilityIdentifier("quick-prompt-hint")
+                        } else if quick.saveIssue == issue.reason, let failure = ModelLibraryModel.failure(issue, context: .save) {
                             ModelFailureText(failure: failure).foregroundStyle(.red)
                                 .help(workbenchIssueSummary(issue, language: language))
                         } else {
@@ -733,7 +740,7 @@ struct QuickGenerationView: View {
                 } else {
                     plate.opacity(WorkbenchDesign.Ink.disabled)
                         .contentShape(Rectangle())
-                        .onTapGesture { if !quick.isRunning && quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true } }
+                        .onTapGesture { if !quick.isRunning && QuickStartPresentation.missingPrompt(quick.inputIssueCode) { triedEmpty = true } }
                         .accessibilityRepresentation { Button(actionName) {}.disabled(true) }
                 }
             }
@@ -983,7 +990,7 @@ struct QuickParameterField: View {
     let onChange: (WorkflowScalar) -> Void
     let raw: String?
     let onRaw: (String) -> Void
-    var samplingFocus: QwenSamplingFocus? = nil
+    var samplingFocus: TextSamplingFocus? = nil
     var titleOverride: String? = nil
     var hidesTitle = false
     var sidebarField = false
@@ -997,40 +1004,52 @@ struct QuickParameterField: View {
     var body: some View {
         if sidebarField {
             let palette = preferences.resolvedAppearance.palette(for: scheme)
-            HStack {
-                Text(title).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: WorkbenchDesign.Space.compactInset)
-                switch field.kind {
-                case .integer, .decimal:
-                    TextField(title, text: numericBinding)
-                        .textFieldStyle(.plain).focused($numberFocused)
-                        .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                        .frame(width: WorkbenchDesign.Control.numberFieldWidth).frame(minHeight: WorkbenchDesign.Height.control)
-                        .background(palette.ink(numberFocused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
-                        .accessibilityIdentifier("quick-field-" + field.id)
-                case .choice(let options):
-                    WorkbenchPicker(title, selection: stringBinding) {
-                        WorkbenchChoiceForEach(options, id: \.self) { option in
-                            WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
-                                .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
+            Group {
+                if field.id == "negativePrompt" {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+                        Text(title)
+                        regularField
+                    }.padding(.vertical, WorkbenchDesign.Space.compactInset)
+                } else {
+                    HStack {
+                        Text(title).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: WorkbenchDesign.Space.compactInset)
+                        switch field.kind {
+                        case .integer, .decimal:
+                            TextField(title, text: numericBinding)
+                                .textFieldStyle(.plain).focused($numberFocused)
+                                .onSubmit { commitNumber() }
+                                .onChange(of: numberFocused) { _, focused in if !focused { commitNumber() } }
+                                .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                                .frame(width: WorkbenchDesign.Control.numberFieldWidth).frame(minHeight: WorkbenchDesign.Height.control)
+                                .background(palette.ink(numberFocused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
+                                .accessibilityIdentifier("quick-field-" + field.id)
+                        case .choice(let options):
+                            WorkbenchPicker(title, selection: stringBinding) {
+                                WorkbenchChoiceForEach(options, id: \.self) { option in
+                                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(operationID: operationID, fieldID: field.id, value: option, language: language), value: option)
+                                        .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
+                                }
+                            }.labelsHidden().accessibilityLabel(title)
+                        case .flag:
+                            Toggle(title, isOn: Binding(get: { value.flag ?? false }, set: { onChange(.flag($0)) }))
+                                .labelsHidden().toggleStyle(.switch).tint(palette.accentColor)
+                        case .text(let multiline):
+                            if multiline { regularField }
+                            else {
+                                TextField(title, text: stringBinding).textFieldStyle(.plain)
+                                    .multilineTextAlignment(.trailing).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                                    .frame(maxWidth: WorkbenchDesign.Control.textFieldMaxWidth, minHeight: WorkbenchDesign.Height.control)
+                                    .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
+                            }
                         }
-                    }.labelsHidden().accessibilityLabel(title)
-                case .flag:
-                    Toggle(title, isOn: Binding(get: { value.flag ?? false }, set: { onChange(.flag($0)) }))
-                        .labelsHidden().toggleStyle(.switch).tint(palette.accentColor)
-                case .text(let multiline):
-                    if multiline { regularField }
-                    else {
-                        TextField(title, text: stringBinding).textFieldStyle(.plain)
-                            .multilineTextAlignment(.trailing).padding(.horizontal, WorkbenchDesign.Space.labelInset)
-                            .frame(maxWidth: WorkbenchDesign.Control.textFieldMaxWidth, minHeight: WorkbenchDesign.Height.control)
-                            .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
                     }
                 }
             }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.row)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("quick-row-" + field.id)
                 .help(fieldHelp)
+                .onChange(of: ownerID) { _, _ in frameEdit = nil }
         } else { regularField }
     }
     private var fieldHelp: String {
@@ -1082,6 +1101,8 @@ struct QuickParameterField: View {
                 TextField(title, text: numericBinding)
                     .textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .focused($numberFocused)
+                    .onSubmit { commitNumber() }
+                    .onChange(of: numberFocused) { _, focused in if !focused { commitNumber() } }
                     .accessibilityIdentifier("quick-field-" + field.id)
                     .task(id: focusRequest) {
                         guard let request = focusRequest else { return }
@@ -1094,10 +1115,20 @@ struct QuickParameterField: View {
         }
     }
     private var stringBinding: Binding<String> { .init(get: { value.string ?? "" }, set: { onChange(.text($0)) }) }
+    @State private var frameEdit: String?
+    private func commitNumber() {
+        frameEdit = nil
+    }
     private var numericBinding: Binding<String> {
-        Binding(get: { raw ?? numberString }, set: { text in
+        Binding(get: { frameEdit ?? raw ?? numberString }, set: { text in
+            if field.id == "frameCount", let frames = DeclaredFieldRules.snappedFrames(text, operation: operationID) {
+                frameEdit = text
+                onRaw(String(frames))
+                return
+            }
+            frameEdit = nil
             if let samplingFocus,
-               operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38,
+               WorkflowTextSampling.supportsSamplingPanel(operationID),
                samplingFocus.ignoresDisplayEcho(fieldID: field.id, raw: raw, new: text,
                                                  displayed: numberString, editing: numberFocused) {
                 return

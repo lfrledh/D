@@ -21,6 +21,12 @@ struct WorkflowBaseline02Tests {
         id: "d.test.model", title: "模型操作", detail: "", inputs: [], outputs: [], modelKind: .text
     )
 
+    @Test func variantNamesKeepDistinctSuffixes() {
+        #expect(ModelNodeUILocalization.remainder("Stable Audio 3 · Small Music", below: "Stable Audio 3 · Small Music").isEmpty)
+        #expect(ModelNodeUILocalization.remainder("LTX 2.3 dev · 8-bit / Gemma", below: "LTX 2.3 dev") == "8-bit / Gemma")
+        #expect(ModelNodeUILocalization.remainder("A2 · 4-bit", below: "A") == "A2 · 4-bit")
+    }
+
     @Test func exactModelNamesKeepSeparateNodeInstancesAndAnnotations() {
         let choices = [WorkflowModelChoice(id: "text:A", kind: .text, displayName: "模型 A")]
         let first = WorkflowNode(operationID: modelDefinition.id, title: "写一首诗",
@@ -972,6 +978,31 @@ struct WorkflowBaseline02Tests {
         #expect(cache.builds == initial + 2)
         controls.removeAll(); compare()
         #expect(cache.builds == initial + 3)
+    }
+
+    @Test func mismatchNamesBothEndsAndRejectsInvalidRepairs() throws {
+        let registry = WorkflowRegistry.standard
+        func preview(_ kind: String) throws -> WorkflowNode {
+            var node = try #require(registry.operation(WorkflowAssetContainer.previewID)).definition.makeNode()
+            node.parameters["kind"] = .text(kind)
+            return node
+        }
+        let source = try preview("audio"), target = try preview("text"), last = try preview("text")
+        let edge = WorkflowConnection(sourceNode: source.id, targetNode: target.id)
+        var graph = WorkflowGraph(nodes: [source, target, last])
+        let scope = WorkflowCanvasScope(rootGraphID: graph.id, rootRevision: graph.revision, graphID: graph.id, bodyPath: [])
+        func conflict() throws -> WorkflowWireMismatch {
+            try #require(WorkflowWireMismatch(graph: graph, registry: registry, tools: [], scope: scope, edge: edge))
+        }
+        let offer = try conflict()
+        #expect(offer.adjustment == .audio)
+        #expect(offer.message(nil) == "这个容器现在只收文字，接进来的是音频。")
+        #expect(offer.message(UILanguageStore(preferredLanguages: ["en"])) == "This container only accepts text. You connected audio.")
+        graph.connections.append(.init(sourceNode: target.id, targetNode: last.id))
+        #expect(try conflict().adjustment == nil)
+        graph.nodes[1].parameters["kind"] = .text("auto")
+        #expect(WorkflowCanvasConnectionPolicy.issue(graph: graph, registry: registry, tools: [],
+            sourceNodeID: source.id, sourcePort: "output", targetNodeID: target.id, targetPort: "input") == .incompatibleKind)
     }
 
     @Test func connectionFailureNamesIncompatibleAndOccupiedInputs() throws {

@@ -137,6 +137,36 @@ private struct Fixture {
     }
     #endif
 
+    @Test func validateIndependentTextSamplingBeforeRegistration() throws {
+        let probe = try definition(.text, model: "sample-test", engine: "engine")
+        let raw = try JSONEncoder().encode(probe)
+        let base = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        let advice: [String: Any] = ["temperature": 0.6, "topP": 0.85, "topK": 33,
+                                     "minP": 0.12, "repetitionPenalty": 1, "presencePenalty": -0.1]
+        func validate(_ row: [String: Any]) throws {
+            var object = base
+            var task = try #require((base["tasks"] as? [[String: Any]])?.first)
+            var params = try #require(task["parameters"] as? [[String: Any]])
+            for (key, value) in advice {
+                params.append(["id": key, "type": key == "topK" ? "integer" : "decimal",
+                               "default": value, "group": "advanced", "helpKey": "option"])
+            }
+            params.append(["id": "thinking", "type": "boolean", "default": true, "group": "basic", "helpKey": "option"])
+            task["parameters"] = params
+            task["recommendedSampling"] = ["thinking": row, "ordinary": advice]
+            object["tasks"] = [task]
+            let model = try JSONDecoder().decode(EngineDeclaration.self, from: JSONSerialization.data(withJSONObject: object))
+            try model.validate(engines: ["engine": 2], keys: keys)
+        }
+        try validate(advice)
+        for (key, value) in [("topK", 0.25), ("topP", 1.1), ("temperature", -1), ("repetitionPenalty", 0)] {
+            var invalid = advice
+            invalid[key] = value
+            #expect(throws: InferenceFailure.self) { try validate(invalid) }
+        }
+        #expect(throws: InferenceFailure.self) { try validate([:]) }
+    }
+
     @Test func invalidPreparationBudgetsAndLayoutsFailBeforeAdmission() throws {
         func validate(_ metadata: String) throws {
             let model = try definition(.image, model: "example", engine: "engine") { raw in
@@ -180,6 +210,25 @@ private struct Fixture {
             memoryBudgetBytes: 136, priority: .background, loadingSelection: .automatic)
         let copy = ModelReference(directory: fixture.model.directory.appendingPathComponent("copy"),
                                   revision: revision, installationID: UUID())
+        let backend = BackendDescriptor(id: fixture.spec.engine.id, version: "1", capabilities: [task.capability])
+        for method in [LowMemoryMethod.layered, .streaming] {
+            let selected = try original.lowMemoryRequest(method: method)
+            let call = try fixture.spec.invocation(for: task, inputs: fixture.input, parameters: [:],
+                method: method, outputDirectory: FileManager.default.temporaryDirectory)
+            #expect(selected.input == .declared(call))
+            #expect(selected.loadingSelection == nil && original.explicitLowMemoryMethod == nil)
+            #expect(selected.id == original.id && selected.model == original.model)
+            #expect(selected.memoryBudgetBytes == 136 && selected.priority == .background)
+            let log = InferenceExecutionRecord(request: selected, backend: backend, budget: 136)
+            #expect(log.preferredMode == method.rawValue && log.method == method && log.explicitlySelected)
+            #expect(throws: InferenceFailure.self) {
+                try InferenceRequest.freeze(model: selected.model, input: selected.input, loadingSelection: .automatic)
+            }
+            #expect(throws: InferenceFailure.self) {
+                try InferenceExecutionPlan(request: selected, method: method == .layered ? .streaming : .layered,
+                    strategyVersion: 1, modelIdentityToken: "seal").validateSemantics(original: original)
+            }
+        }
         let prepared = try original.bindingExecutionFiles(copy)
         #expect(prepared.model == copy && original.model == fixture.model)
         #expect(prepared.input == original.input && prepared.id == original.id)

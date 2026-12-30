@@ -726,9 +726,7 @@ extension ProjectSession {
                 try WorkflowModelBookmarks(settings: settings).remember(
                     identity: "text:" + (reference.revision ?? reference.directory.lastPathComponent),
                     kind: .text, name: reference.directory.lastPathComponent, bookmark: lease.bookmark)
-                await access.release(textModelLease)
-                textModelLease = lease
-                textReference = reference
+                await setDirectory(.text, .init(reference: reference, lease: lease))
                 settings.set(lease.bookmark, forKey: "workbench.textModelBookmark.v1")
                 textModelState = (try? TextModelProfiles.modelStatus(for: reference)) ?? .unregistered
             } catch { await access.release(lease); throw error }

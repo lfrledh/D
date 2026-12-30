@@ -2,7 +2,7 @@ import Foundation
 
 public enum AudioDiffusionLoadingStrategy: String, Codable, Sendable { case resident, ssdLayered }
 
-public struct AudioDiffusionParameters: Codable, Sendable, Equatable {
+public struct AudioDiffusionParameters: Encodable, Sendable, Equatable {
     public let steps: Int
     public let guidanceScale: Float
     public let strength: Float
@@ -10,15 +10,7 @@ public struct AudioDiffusionParameters: Codable, Sendable, Equatable {
     public init(steps: Int, guidanceScale: Float = 1, strength: Float = 1, loadingStrategy: AudioDiffusionLoadingStrategy? = nil) {
         self.steps = steps; self.guidanceScale = guidanceScale; self.strength = strength; self.loadingStrategy = loadingStrategy
     }
-    private enum CodingKeys: String, CodingKey { case steps, guidanceScale, strength, loadingStrategy }
-    public init(from decoder: Decoder) throws {
-        try requireAudioKeys(decoder, allowed: ["steps", "guidanceScale", "strength", "loadingStrategy"])
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        steps = try c.decode(Int.self, forKey: .steps)
-        guidanceScale = try c.decode(Float.self, forKey: .guidanceScale)
-        strength = try c.decode(Float.self, forKey: .strength)
-        loadingStrategy = try c.decodeIfPresent(AudioDiffusionLoadingStrategy.self, forKey: .loadingStrategy)
-    }
+    enum CodingKeys: String, CodingKey { case steps, guidanceScale, strength, loadingStrategy }
 }
 
 /// A note uses the condition clock, never the waveform's sample clock.
@@ -41,7 +33,7 @@ public struct AudioNoteEvent: Codable, Sendable, Equatable {
 
 /// Fixed MRT2-small exported-profile conditioning. Limits belong to this profile,
 /// not to all audio models or the memory capacity of the current Mac.
-public struct AudioNoteSequence: Codable, Sendable, Equatable {
+public struct AudioNoteSequence: Encodable, Sendable, Equatable {
     public let schemaVersion: Int
     public let frameRate: Int
     public let durationFrames: Int
@@ -75,40 +67,16 @@ public struct AudioNoteSequence: Codable, Sendable, Equatable {
             ends[note.pitch] = note.endFrame
         }
     }
-    private enum CodingKeys: String, CodingKey { case schemaVersion, frameRate, durationFrames, notes }
-    public init(from decoder: Decoder) throws {
-        try requireAudioKeys(decoder, allowed: ["schemaVersion", "frameRate", "durationFrames", "notes"])
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
-        frameRate = try c.decode(Int.self, forKey: .frameRate)
-        durationFrames = try c.decode(Int.self, forKey: .durationFrames)
-        notes = c.contains(.notes) ? try c.decode([AudioNoteEvent].self, forKey: .notes) : nil
-        try validate()
-    }
+    enum CodingKeys: String, CodingKey { case schemaVersion, frameRate, durationFrames, notes }
 }
 
 /// A typed parameter family prevents diffusion-only fields from silently reaching MRT2.
-public enum AudioSynthesisParameters: Codable, Sendable, Equatable {
+public enum AudioSynthesisParameters: Encodable, Sendable, Equatable {
     case diffusion(AudioDiffusionParameters)
     case mrt2FixedV1(AudioNoteSequence)
     case aceStep15(ACERequest)
 
-    private enum CodingKeys: String, CodingKey { case kind, diffusion, sequence, ace }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        switch try c.decode(String.self, forKey: .kind) {
-        case "diffusion":
-            try requireAudioKeys(decoder, allowed: ["kind", "diffusion"])
-            self = .diffusion(try c.decode(AudioDiffusionParameters.self, forKey: .diffusion))
-        case "mrt2FixedV1":
-            try requireAudioKeys(decoder, allowed: ["kind", "sequence"])
-            self = .mrt2FixedV1(try c.decode(AudioNoteSequence.self, forKey: .sequence))
-        case "aceStep15":
-            try requireAudioKeys(decoder, allowed: ["kind", "ace"])
-            self = .aceStep15(try c.decode(ACERequest.self, forKey: .ace))
-        default: throw InferenceFailure.invalidRequest("Unsupported audio parameter family.")
-        }
-    }
+    enum CodingKeys: String, CodingKey { case kind, diffusion, sequence, ace }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {

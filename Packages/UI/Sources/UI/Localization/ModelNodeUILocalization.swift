@@ -11,6 +11,32 @@ import Foundation
 
     private static let displayNames = Set((try? ModelCatalog.entries())?.map(\.displayTitle) ?? [])
 
+    /// Keep variant information without repeating the title. Only remove whole
+    /// shared segments or a delimited prefix, never substrings in model IDs.
+    static func remainder(_ caption: String, below title: String) -> String {
+        let trim = CharacterSet.whitespacesAndNewlines
+        let heading = title.trimmingCharacters(in: trim)
+        var seen = Set(heading.components(separatedBy: " · ").map { $0.lowercased() })
+        return caption.components(separatedBy: " · ").compactMap { piece -> String? in
+            var part = piece.trimmingCharacters(in: trim)
+            if !heading.isEmpty && part.lowercased().hasPrefix(heading.lowercased() + " ") {
+                part = String(part.dropFirst(heading.count)).trimmingCharacters(in: trim)
+            }
+            guard !part.isEmpty, part.caseInsensitiveCompare(heading) != .orderedSame,
+                  !heading.lowercased().hasPrefix(part.lowercased() + " "),
+                  seen.insert(part.lowercased()).inserted else { return nil }
+            return part
+        }.joined(separator: " · ")
+    }
+
+    static func variant(_ name: String, precision: String?, below title: String) -> String {
+        let compact = precision?.components(separatedBy: " · ").first ?? ""
+        let includesPrecision = compact.components(separatedBy: " / ").allSatisfy {
+            name.localizedCaseInsensitiveContains($0) || title.localizedCaseInsensitiveContains($0)
+        }
+        return remainder(includesPrecision || compact.isEmpty ? name : name + " · " + compact, below: title)
+    }
+
     static func caption(_ name: String, precision: String?) -> String {
         // The declaration already owns this complete title. A descriptor's
         // precision can also include long deployment notes meant for Details.

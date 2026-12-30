@@ -1,54 +1,14 @@
+import DInference
 import Foundation
 
-// Keep generic catalog and digest verification independent of image formats.
-// These calls run in the same verification jobs as the full hashes. Only the
-// three FLUX.2 layouts need an additional bounded read of their metadata.
-extension ModelDirectory {
-    func verifyInstallation(_ entry: ModelCatalogEntry, files: [ModelFile]) throws -> [String: ModelFileIdentity] {
-        let verified = try verify(files)
-        if let layout = FluxInstallationLayout(entry) {
-            try layout.check(in: self, verified: verified)
-            try Task.checkCancellation()
-            guard try entries(expectedPaths: Set(verified.keys)) == verified else {
-                throw ModelLibraryError.integrity("Model files changed during FLUX.2 verification.",
-                    presentationCode: "model.failure.modelDirectoryChangedDuringValidation")
-            }
-        }
-        return verified
-    }
-
-    func verifyRequiredInstallation(_ entry: ModelCatalogEntry) throws -> ModelRequiredTree {
-        let verified = try verifyRequired(entry.files)
-        if let layout = FluxInstallationLayout(entry) {
-            try layout.check(in: self, verified: verified.files)
-            try Task.checkCancellation()
-            guard try requiredTree(paths: Set(verified.files.keys)) == verified else {
-                throw ModelLibraryError.integrity("Model files changed during FLUX.2 verification.",
-                    presentationCode: "model.failure.requiredFilesChangedDuringValidation")
-            }
-        }
-        return verified
-    }
+public struct TensorLayoutFailure: Error {
+    public let path: String
+    public static let presentationCode = "model.failure.fluxWeightLayout"
 }
 
-private enum FluxInstallationLayout {
-    case kleinQ8, kleinBF16, dev
-
-    init?(_ entry: ModelCatalogEntry) {
-        // A profile or operation alone does not imply this on-disk format.
-        // Independent CPU modules and injected single-file UI fixtures share them.
-        let hasLayout = entry.files.contains { $0.path.hasSuffix(".safetensors") || $0.path == "model_index.json" }
-        if let row = KleinRegistration.all.first(where: { $0.id == entry.id || $0.revision == entry.revision }) {
-            guard hasLayout || entry.repository == row.repository else { return nil }
-            self = row.q8 ? .kleinQ8 : .kleinBF16
-        } else if entry.id == "flux2-dev-bf16" || entry.workflowProfileID == "d.image.flux2-dev" {
-            guard hasLayout || entry.repository == "black-forest-labs/FLUX.2-dev" else { return nil }
-            self = .dev
-        } else {
-            return nil
-        }
-    }
-
+/// Pure format checks shared by the two diffusion engines. The caller owns
+/// access, file identities, bounded reads, and the final tree revalidation.
+extension EngineDeclaration.TensorLayout {
     private struct Tensor: Decodable {
         let dtype: String
         let shape: [Int]
@@ -85,26 +45,12 @@ private enum FluxInstallationLayout {
     }
     private struct VAE: Decodable { let latent_channels: Int }
 
-    private func invalid(_ path: String) -> ModelLibraryError {
-        .integrity("Invalid FLUX.2 weight layout: \(path)", presentationCode: "model.failure.fluxWeightLayout",
-                   arguments: ["path": path])
-    }
+    private func invalid(_ path: String) -> TensorLayoutFailure { .init(path: path) }
 
-    // DWorkbench cannot import the MLX reader. Read the length and JSON only,
-    // through the existing no-follow descriptors. Offsets must tile the file.
-    private func tensors(_ path: String, in directory: ModelDirectory,
-                         identity: ModelFileIdentity) throws -> [String: Tensor] {
-        let fd = try directory.openFile(path)
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        guard try ModelDirectory.identity(fd, regular: true) == identity,
-              let prefix = try handle.read(upToCount: 8), prefix.count == 8 else { throw invalid(path) }
-        let length = prefix.enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * $1.offset) }
-        guard length > 0, length <= 4 * 1024 * 1024, identity.size > 8 + Int64(length),
-              let data = try handle.read(upToCount: Int(length)), data.count == Int(length),
+    private func tensors(_ path: String, header data: Data, payload: Int) throws -> [String: Tensor] {
+        guard data.count <= 4 * 1024 * 1024, payload > 0,
               let header = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               header.count <= 8192 else { throw invalid(path) }
-        let payload = Int(identity.size) - 8 - Int(length)
         var result: [String: Tensor] = [:]
         let decoder = JSONDecoder()
         for (name, value) in header where name != "__metadata__" {
@@ -120,27 +66,23 @@ private enum FluxInstallationLayout {
             guard tensor.data_offsets[0] == cursor else { throw invalid(path) }
             cursor = tensor.data_offsets[1]
         }
-        guard cursor == payload, try ModelDirectory.identity(fd, regular: true) == identity else { throw invalid(path) }
+        guard cursor == payload else { throw invalid(path) }
         return result
     }
 
-    func check(in directory: ModelDirectory, verified: [String: ModelFileIdentity]) throws {
+    public func verify(paths verified: Set<String>, metadata read: (String) throws -> Data,
+                       readHeader: (String) throws -> (Data, Int)) throws {
+        guard bounded else { throw invalid("model_index.json") }
         func metadata<T: Decodable>(_ type: T.Type, _ path: String) throws -> T {
             try Task.checkCancellation()
-            guard verified[path] != nil else { throw invalid(path) }
-            let bytes = try directory.read(path, maximum: 4 * 1024 * 1024)
+            guard verified.contains(path) else { throw invalid(path) }
+            let bytes = try read(path)
             guard let value = try? JSONDecoder().decode(type, from: bytes) else { throw invalid(path) }
             return value
         }
-        func shards(_ stem: String, count: Int) -> [String] {
-            if count == 1 { return [stem + ".safetensors"] }
-            return (1...count).map { stem + String(format: "-%05d-of-%05d.safetensors", $0, count) }
-        }
-        let text = shards("text_encoder/model", count: self == .dev ? 10 : 2)
-        let dit = shards("transformer/diffusion_pytorch_model", count: self == .dev ? 7 : 1)
-        let vae = "vae/diffusion_pytorch_model.safetensors"
+        let text = textFiles, dit = diffusionFiles, vae = decoderFile
         let paths = text + dit + [vae]
-        guard Set(verified.keys.filter { $0.hasSuffix(".safetensors") }) == Set(paths) else {
+        guard Set(verified.filter { $0.hasSuffix(".safetensors") }) == Set(paths) else {
             throw invalid("model_index.json")
         }
 
@@ -148,8 +90,9 @@ private enum FluxInstallationLayout {
         var owners: [String: String] = [:]
         for path in paths {
             try Task.checkCancellation()
-            guard let identity = verified[path] else { throw invalid(path) }
-            let header = try tensors(path, in: directory, identity: identity)
+            guard verified.contains(path) else { throw invalid(path) }
+            let (data, payload) = try readHeader(path)
+            let header = try tensors(path, header: data, payload: payload)
             let component = String(path.prefix { $0 != "/" })
             for (name, tensor) in header {
                 let key = component + "." + name
@@ -169,17 +112,13 @@ private enum FluxInstallationLayout {
             else { throw invalid(path) }
         }
 
-        let encoder = self == .dev ? "text_encoder.language_model.model." : "text_encoder.model."
-        let hidden = self == .dev ? 5120 : 2560
-        let width = self == .dev ? 6144 : 3072
-        let layers = self == .dev ? 40 : 36
-        let double = self == .dev ? 8 : 5
-        let single = self == .dev ? 48 : 20
+        let encoder = nestedText ? "text_encoder.language_model.model." : "text_encoder.model."
+        let double = doubleBlocks, single = singleBlocks
         guard weights[encoder + "norm.weight"]?.shape == [hidden],
               weights[encoder + "embed_tokens.weight"]?.shape.last == hidden else { throw invalid(text[0]) }
         let textPath = "text_encoder/config.json"
         let config: Text
-        if self == .dev { config = try metadata(Mistral.self, textPath).text_config }
+        if nestedText { config = try metadata(Mistral.self, textPath).text_config }
         else { config = try metadata(Text.self, textPath) }
         guard config.hidden_size == hidden, config.num_hidden_layers == layers else { throw invalid(textPath) }
         let transformer = try metadata(Transformer.self, "transformer/config.json")
@@ -189,18 +128,18 @@ private enum FluxInstallationLayout {
         guard try metadata(VAE.self, "vae/config.json").latent_channels == 32 else { throw invalid("vae/config.json") }
 
         let textIndex = "text_encoder/model.safetensors.index.json"
-        if self != .kleinQ8 {
+        if !packed8 {
             try checkIndex(textIndex, component: "text_encoder", shards: text)
-            guard verified["quantization.json"] == nil else { throw invalid("quantization.json") }
+            guard !verified.contains("quantization.json") else { throw invalid("quantization.json") }
         } else {
-            guard verified[textIndex] == nil else { throw invalid(textIndex) }
+            guard !verified.contains(textIndex) else { throw invalid(textIndex) }
         }
-        if self == .dev {
+        if diffusionShards > 1 {
             try checkIndex("transformer/diffusion_pytorch_model.safetensors.index.json", component: "transformer", shards: dit)
         }
 
         var packed = Set<String>()
-        if self == .kleinQ8 {
+        if packed8 {
             let path = "quantization.json"
             let q = try metadata(Quantization.self, path)
             guard q.bits == 8, q.group_size == 64, q.mode == "affine" else { throw invalid(path) }
@@ -224,14 +163,14 @@ private enum FluxInstallationLayout {
         }
 
         guard weights["transformer.context_embedder.weight"]?.shape ==
-                [width, transformer.joint_attention_dim / (self == .kleinQ8 ? 4 : 1)] else { throw invalid(dit[0]) }
+                [width, transformer.joint_attention_dim / (packed8 ? 4 : 1)] else { throw invalid(dit[0]) }
         let counter = "vae.bn.num_batches_tracked"
         guard weights.keys.filter({ $0.hasPrefix("vae.") }).count == 251,
               weights[counter]?.dtype == "I64", weights[counter]?.shape == [],
               weights["vae.encoder.conv_in.weight"]?.shape.count == 4,
               weights["vae.decoder.conv_out.weight"]?.shape.count == 4 else { throw invalid(vae) }
         for (key, tensor) in weights where key != counter && !packed.contains(key) {
-            let expected = key.hasPrefix("vae.") && self == .dev ? "F32" : "BF16"
+            let expected = key.hasPrefix("vae.") ? vaeType : "BF16"
             guard tensor.dtype == expected else { throw invalid(owners[key] ?? key) }
         }
         // Check each block separately. Packed matrices store four 8-bit values
@@ -244,7 +183,7 @@ private enum FluxInstallationLayout {
                 guard let index = Int(part), String(index) == part, (0..<count).contains(index) else { throw invalid(path) }
                 counts[index] += 1
                 if name.hasSuffix(".weight"), tensor.shape.count == 2,
-                   self != .kleinQ8 || tensor.dtype == "U32",
+                   !packed8 || tensor.dtype == "U32",
                    tensor.shape[0] >= width, tensor.shape[1] >= width / (tensor.dtype == "U32" ? 4 : 1) {
                     matrices.insert(index)
                 }

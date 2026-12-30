@@ -145,7 +145,13 @@ struct WorkflowNodeCard: View {
     @State private var resizeTarget: WorkflowCanvasInsertionTarget?
     private var isContainer: Bool { WorkflowAssetContainer.isContainer(node.operationID) }
     private var cardWidth: CGFloat { WorkflowCanvasLayoutPolicy.width(node.id, in: graph) }
-    private var cardHeight: CGFloat { WorkflowCanvasLayoutPolicy.containerHeight(node.id, in: graph) }
+    private var cardHeight: CGFloat {
+        if graph.layout.first(where: { $0.nodeID == node.id })?.height == nil,
+           containerPresentation.rows.count == 1, containerPresentation.rows.first?.value?.kind == .audio {
+            return node.operationID == WorkflowAssetContainer.filterID ? 320 : 300
+        }
+        return WorkflowCanvasLayoutPolicy.containerHeight(node.id, in: graph)
+    }
     @Environment(\.workbenchModelReadiness) private var modelReadiness
     @Environment(\.workflowPrepareNode) private var prepareNode
     @Environment(\.workflowPreparingModels) private var preparingModels
@@ -261,14 +267,17 @@ struct WorkflowNodeCard: View {
                         let precision = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore).precisionValue
                         ViewThatFits(in: .vertical) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(modelName).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1)
-                                Text(function).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor).lineLimit(1)
+                                let detail = ModelNodeUILocalization.remainder(function, below: modelName)
+                                Text(modelName).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(detail.isEmpty ? 2 : 1)
+                                if !detail.isEmpty {
+                                    Text(detail).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor).lineLimit(1)
+                                }
                             }.fixedSize(horizontal: false, vertical: true)
                             Text(modelName).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1)
                         }
                         .help([function, modelName, precision].filter { !$0.isEmpty }.joined(separator: " · "))
                     } else {
-                        Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
+                        Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(2).help(title)
                     }
                     if definition?.modelKind != nil && modelIdentity.isEmpty {
                         Button {
@@ -276,8 +285,11 @@ struct WorkflowNodeCard: View {
                         } label: { Text(workflowText(languageStore, "workflow.start.noModel")) }.buttonStyle(.link).font(nodeFont(WorkbenchDesign.Font.caption))
                             .disabled(!controller.canEditCanvas).workflowNodeControl(node.id)
                     } else if !collapsed {
-                        Text(subtitle).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
-                            .lineLimit(1).help(subtitle)
+                        let detail = definition?.modelKind == nil ? subtitle : ModelNodeUILocalization.remainder(subtitle, below: title)
+                        if !detail.isEmpty {
+                            Text(detail).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
+                                .lineLimit(2).help(subtitle)
+                        }
                     }
                 }.allowsHitTesting(collapsedModelTitle != nil || (definition?.modelKind != nil && modelIdentity.isEmpty))
                 Spacer(minLength: 0)

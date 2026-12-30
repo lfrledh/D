@@ -38,7 +38,7 @@ enum WorkflowACEOperation {
                   let duration = p["duration"]?.decimal, duration.isFinite, duration > 0,
                   ["generate", "cover", "repaint"].contains(p["mode"]?.string ?? "") else { throw DIssue(code: "workflow.issue.aceParametersInvalid") }
         }, validateResolvedInputs: { node, inputs in
-            if ["cover", "repaint"].contains(node.parameters["mode"]?.string ?? ""), inputs["source"] == nil {
+            if QuickAudioPresentation.requiresSource(node), inputs["source"] == nil {
                 throw DIssue("Cover / repaint requires source audio.", nodeID: node.id, port: "source", code: "workflow.input.aceSourceRequired")
             }
         }, execute: { c, s in .outputs(["output": .asset(try await s.generateACE(context: c))]) })

@@ -822,8 +822,13 @@ public struct SharedLibraryBrowser: View {
         }
     }
 
+    func visibleModels(in entries: [SharedLibraryBrowserEntry]) -> [SharedLibraryBrowserEntry] {
+        entries.filter { $0.item.kind == .model && (state.modelModality == nil
+            || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
+    }
+
     var modelGroups: some View {
-        let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
+        let models = visibleModels(in: visible)
         let modes = state.modelGroupsCache.tree(models, language: language, inventory: pickerInventory)
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
             if selectingQuickModel {

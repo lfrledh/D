@@ -624,7 +624,7 @@ struct WorkflowInspectorModel {
 }
 
 struct WorkflowNodeInspector: View {
-    @State private var samplingFocus = QwenSamplingFocus()
+    @State private var samplingFocus = TextSamplingFocus()
     @State private var videoFieldText: [String: String] = [:]
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
@@ -869,7 +869,7 @@ struct WorkflowNodeInspector: View {
                     } else { inspectorMenuButton(menu.rows()) }
                 }
             }
-            if let detail = resolved.detail {
+            if let detail = resolved.detail, controller.registry.operation(node.operationID)?.definition.modelKind == nil {
                 Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.workbenchDetail).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -981,7 +981,8 @@ struct WorkflowNodeInspector: View {
                     change: target.flatMap { modelPicker(for: $0) },
                     canChange: !readOnly && controller.canEditCanvas,
                     changeUnavailableReason: canvasHelpReason(controller, readOnly: readOnly, language: languageStore),
-                    usingDefault: model.automatic)
+                    usingDefault: model.automatic,
+                    heading: WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
                 if let target, let selection = model.selection, selection.isAutomatic {
                     WorkbenchActionRow(workflowText(languageStore, "modelManagement.selectResource"), icon: "pin", opens: false) {
                         guard !readOnly else { return }
@@ -1061,7 +1062,9 @@ struct WorkflowNodeInspector: View {
                     }.disabled(readOnly || !controller.canEditCanvas)
                 }
                 let visible = definition.fields.filter {
-                    WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
+                    ($0.id == "duration" && DeclaredFieldRules.usesSourceDuration(node)) ||
+                    !(definition.modelKind != nil && $0.id == "modelID")
+                    && WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences, selection: model.identity)
                 }
                 ForEach(visible.filter { !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
                     fieldEditor(field, node: node, definition: definition, model: model)
@@ -1071,7 +1074,7 @@ struct WorkflowNodeInspector: View {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
                         ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition, model: model) }
                         if let graphID = controller.graph?.id {
-                            QwenSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
+                            TextSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
                                 guard !readOnly, controller.canEditCanvas, controller.graph?.id == graphID,
                                       controller.graph?.nodes.first(where: { $0.id == node.id }) == node else { return }
                                 var edited = node
@@ -1100,6 +1103,9 @@ struct WorkflowNodeInspector: View {
         if CreativeControl.role(for: node, field: field.id) != nil {
             CreativeFieldEditor(node: node, field: field, controller: controller, readOnly: readOnly)
                 .accessibilityIdentifier("workflow-field-" + field.id)
+        } else if field.id == "duration", DeclaredFieldRules.usesSourceDuration(node) {
+            Text(workflowText(languageStore, "workflow.parameter.sourceDuration"))
+                .font(.callout).foregroundStyle(.workbenchDetail)
         } else {
             WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
                 timingText: WorkflowVideoRecipe.isTimingField(field.id, operationID: node.operationID)
@@ -1109,16 +1115,24 @@ struct WorkflowNodeInspector: View {
                 readOnly: readOnly || !controller.canEditCanvas,
                 modelName: field.id == "modelID" ? model.fieldName(definition: definition,
                     choices: controller.modelChoices, language: languageStore) : nil,
+                automaticKind: field.id == "kind" ? controller.graph.flatMap { graph in
+                    let kinds = controller.registry.inferredContainerKinds(in: graph, tools: controller.tools)[node.id]
+                    return kinds?.count == 1 ? kinds?.first : nil
+                } : nil,
+                promptIssue: ["promptText", "task"].contains(field.id) ? controller.graph.flatMap { graph in
+                    WorkflowPromptCheck.issue(for: node, definition: definition,
+                        connected: Set(graph.connections.filter { $0.targetNode == node.id }.map(\.targetPort)))?.code
+                } : nil,
                 onChange: samplingFocus.guardingNumericEdit(field.id) {
                     controller.setParameter(nodeID: node.id, key: field.id, value: $0)
                 })
                 .id(node.id)
-                .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
-            QwenBudgetDescription(node: node, field: field)
-        }
-        // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
-        if field.id == "frameCount", videoFieldText.allSatisfy({ Int($0.value) == node.parameters[$0.key]?.integer }) {
-            VideoDurationDescription(node: node, raw: videoFieldText)
+                .textSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
+            TextBudgetDescription(node: node, field: field)
+            // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
+            if field.id == "frameCount", videoFieldText.allSatisfy({ Int($0.value) == node.parameters[$0.key]?.integer }) {
+                VideoDurationDescription(node: node, raw: videoFieldText)
+            }
         }
     }
 

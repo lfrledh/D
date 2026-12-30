@@ -202,6 +202,32 @@ class TextNodes(unittest.TestCase):
         self.assertEqual(len(current), len(previous) + 1)
         self.assertEqual(current[:-1], previous)
 
+    def test_only_reviewed_indexes_are_neutral(self):
+        ReviewedCatalog(self)
+        gate = runpy.run_path(str(ROOT / "scripts/check-model-neutral.py"))
+        for part in gate["PUBLIC"]:
+            (self.root / part).mkdir(parents=True, exist_ok=True)
+        copy = self.root / "D" / TOOLS["INDEX"].name
+        copy.write_bytes((self.root / TOOLS["INDEX"]).read_bytes())
+        for hits in gate["reviewed_scans"](self.root):
+            paths = {path for path, _, _ in hits}
+            self.assertIn(copy.relative_to(self.root).as_posix(), paths)
+            for key in ("INDEX", "BACKEND"):
+                self.assertNotIn(TOOLS[key].as_posix(), paths)
+        for key in ("INDEX", "BACKEND"):
+            p = self.root / TOOLS[key]
+            raw = p.read_bytes()
+            for bad in (raw + b"func hidden() {}\n", raw.replace(b"//", b"/*", 1)):
+                p.write_bytes(bad)
+                with self.assertRaisesRegex(ValueError, "Stale or linked"):
+                    gate["reviewed_scans"](self.root)
+            p.unlink()
+            p.symlink_to(copy)
+            with self.assertRaises(ValueError):
+                gate["reviewed_scans"](self.root)
+            p.unlink()
+            p.write_bytes(raw)
+
     def test_r3_observations_have_explicit_outcomes(self):
         # R3 first, freeze and append. Persist the intermediate catalog and pin
         # so the next generation actually checks the newly recorded identity.

@@ -45,7 +45,7 @@ let package = Package(
         .target(name: "DLanguageResources", path: languages, exclude: ["WorkbenchFeatureHelp.json"],
                 resources: packs.map { .process($0) }),
         .target(name: "DCore", dependencies: ["DLanguageResources"]),
-        .target(name: "DInstallation", dependencies: ["DCore"] + inspectors.map { .target(name: $0.name) },
+        .target(name: "DInstallation", dependencies: ["DCore", "DInference"] + inspectors.map { .target(name: $0.name) },
                 path: "Engines/_host/InspectionIndex"),
         .target(name: "DInference"),
         .target(name: "DRuntime", dependencies: ["DInference"]),

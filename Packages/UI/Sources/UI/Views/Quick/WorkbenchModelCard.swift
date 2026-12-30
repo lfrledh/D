@@ -47,6 +47,7 @@ struct WorkbenchModelCard: View {
     var canChange = true
     var changeUnavailableReason: String? = nil
     var usingDefault = false
+    var heading: String? = nil
     var compact = false
     var blockSymbol: String? = nil
     var extraRows = WorkbenchMenuRows(items: [])
@@ -70,7 +71,8 @@ struct WorkbenchModelCard: View {
         Group {
             if let blockSymbol {
                 let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)
-                let prefix = ModelNodeUILocalization.caption(name, precision: descriptor?.precision) + " · "
+                let variant = ModelNodeUILocalization.variant(name, precision: descriptor?.precision, below: function)
+                let prefix = variant.isEmpty ? "" : variant + " · "
                 WorkbenchMenu(function) {
                     WorkbenchMenuAction(workflowText(language, "partial.details") + "…") { details = true }
                     if let change {
@@ -121,7 +123,10 @@ struct WorkbenchModelCard: View {
     }
     private var originalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(name).workbenchHelp("MODEL-CARD").workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            let remaining = heading.map { ModelNodeUILocalization.remainder(name, below: $0) } ?? name
+            if !remaining.isEmpty {
+                Text(remaining).workbenchHelp("MODEL-CARD").workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
             if definition.modelKind != nil { ModelSpecificationSummary(descriptor: descriptor) }
             if !compact {
             Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).workbenchHelp("MODEL-PURPOSE")

@@ -417,27 +417,27 @@ struct ChatMessageClarityTests {
     @Test func reasoningAllocationTracksActualFieldsAndKeepsLegacyBudgetAbsent() {
         var node = WorkflowNode(operationID: WorkflowModelRoutes.qwen35, title: "model",
             parameters: ["maximumOutputTokens": .integer(4096), "thinking": .text("model")])
-        #expect(QwenBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.unlimited")
+        #expect(TextBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.unlimited")
         #expect(node.parameters["thinkingBudgetTokens"] == nil)
         node.parameters["thinkingBudgetTokens"] = .integer(0)
         for (limit, reserve) in [(4096, 1024), (64, 16), (1, 1)] {
-            let value = QwenBudgetDescription.allocation(node: node, raw: ["maximumOutputTokens": String(limit)])
+            let value = TextBudgetDescription.allocation(node: node, raw: ["maximumOutputTokens": String(limit)])
             #expect(value.arguments == ["reasoning": String(limit - reserve), "answer": String(reserve)])
         }
-        #expect(QwenBudgetDescription.allocation(node: node, raw: ["thinkingBudgetTokens": "4097"]).key == "workflow.issue.thinkingBudgetRange")
+        #expect(TextBudgetDescription.allocation(node: node, raw: ["thinkingBudgetTokens": "4097"]).key == "workflow.issue.thinkingBudgetRange")
         node.parameters["thinking"] = .text("off")
-        #expect(QwenBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.thinkingOff")
+        #expect(TextBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.thinkingOff")
     }
 
     @Test func recommendedSamplingIsOneReversibleChange() throws {
-        final class Owner { var values: QwenSamplingEdit.Values = ["topP": .decimal(0.75)] }
+        final class Owner { var values: TextSamplingEdit.Values = ["topP": .decimal(0.75)] }
         let owner = Owner(), manager = UndoManager()
         manager.groupsByEvent = false
         let previous = owner.values
-        let recommended = try #require(WorkflowQwenSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
+        let recommended = try #require(WorkflowTextSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
         #expect(recommended.count == 6)
         manager.beginUndoGrouping()
-        QwenSamplingEdit.apply(to: owner, undo: manager, name: "Sampling", before: previous, after: recommended,
+        TextSamplingEdit.apply(to: owner, undo: manager, name: "Sampling", before: previous, after: recommended,
             read: { $0.values }, write: { $0.values = $1; return true })
         manager.endUndoGrouping()
         #expect(owner.values == recommended)
@@ -448,7 +448,7 @@ struct ChatMessageClarityTests {
     }
 
     @Test func samplingButtonCommitsFieldAndRoutesOneWindowUndo() async throws {
-        final class Owner { var values: QwenSamplingEdit.Values = [
+        final class Owner { var values: TextSamplingEdit.Values = [
             "temperature": .decimal(0.31), "topP": .decimal(0.58), "topK": .integer(8),
             "minP": .decimal(0.06), "presencePenalty": .decimal(0.4), "repetitionPenalty": .decimal(1.08)
         ] }
@@ -473,7 +473,7 @@ struct ChatMessageClarityTests {
         button.frame = .init(x: 20, y: 40, width: 150, height: 28)
         host.addSubview(input)
         host.addSubview(button)
-        let focus = QwenSamplingFocus()
+        let focus = TextSamplingFocus()
         focus.registerField(input)
         focus.registerButton(button)
         HostingControlClick.presentKeyWindow(window)
@@ -485,7 +485,7 @@ struct ChatMessageClarityTests {
 
         let owner = Owner()
         let before = owner.values
-        let row = try #require(WorkflowQwenSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
+        let row = try #require(WorkflowTextSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
         try #require(row.count == 6 && row.allSatisfy { before[$0.key] != $0.value })
         let manager = try #require(window.undoManager)
         let otherManager = try #require(other.undoManager)
@@ -493,7 +493,7 @@ struct ChatMessageClarityTests {
         let otherHadUndo = otherManager.canUndo
         let applied = focus.perform { actual in
             #expect(actual === manager)
-            QwenSamplingEdit.apply(to: owner, undo: actual, name: "Sampling", before: before, after: row,
+            TextSamplingEdit.apply(to: owner, undo: actual, name: "Sampling", before: before, after: row,
                 read: { $0.values }, write: { $0.values = $1; return true })
         }
         try #require(applied && owner.values == row)

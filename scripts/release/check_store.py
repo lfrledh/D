@@ -144,6 +144,17 @@ def fingerprint(path, info):
     return digest.hexdigest(), head, sorted(markers)
 
 
+# Two functions in SciPy's public statistics API. Importing scipy.stats
+# requires both modules. Any other path, bytes or marker remains a failure.
+STATISTICAL_METHODS = {
+    ENGINES + "SingingEngine.dengine/python/lib/python3.12/site-packages/scipy/stats/" + name: digest
+    for name, digest in (
+        ("_bws_test.py", "db27eaa71f6d95ba2d8d3049b01778a8e00addfa6150337727a39ed404be7fe8"),
+        ("_page_trend_test.py", "a3917f599e87d9ca6424939296485ef6814e3c550b1dbcaf4d2f013cbaa060d8"),
+    )
+}
+
+
 def inventory(app):
     entries, native, tests = {}, {}, {}
     unsafe = []
@@ -170,6 +181,8 @@ def inventory(app):
         elif stat.S_ISREG(mode):
             digest, head, markers = fingerprint(path, info)
             row.update(kind="file", size=info.st_size, sha256=digest)
+            if STATISTICAL_METHODS.get(rel) == digest:
+                tests.pop(rel, None)
             if head[:4] in MACH:
                 native[rel] = head
             if markers:

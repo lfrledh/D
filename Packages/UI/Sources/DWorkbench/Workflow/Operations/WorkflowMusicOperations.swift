@@ -71,7 +71,7 @@ enum WorkflowMusicOperations {
             .init("chords", "和声", kinds: [.record, .chords], required: false)], outputs: [.init("output", "音乐", kinds: [.audio])],
         fields: [.init("loadingStrategy", "加载方式（精度不变）", .choice(["automatic", "resident"]), .text("automatic")),
             .init("promptText", "意图", .text(multiline: true), .text("Solo piano, clear melody.")),
-            .init("durationFrames", "时长（25Hz帧）", .integer, .integer(100)),
+            .init("durationFrames", "时长（25Hz帧）", .integer, .integer(250)),
             .init("seed", "种子", .text(multiline: false), .text("42")), WorkflowLanguageOperations.modelField], modelKind: .music, quickCategory: .audio, quickAudio: .timedPrompt), execute: { c, s in
             let prompt = try await WorkflowLanguageOperations.text(c.inputs["prompt"], fallback: c.node.parameters["promptText"]?.string ?? "", services: s)
             let notes: WorkflowNoteSequence?

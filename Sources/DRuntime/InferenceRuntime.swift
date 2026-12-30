@@ -19,6 +19,7 @@ public actor InferenceRuntime: InferenceEngine {
     private struct Entry {
         let token: UUID
         let submittedUptime: TimeInterval
+        var admittedUptime: TimeInterval? = nil
         let request: InferenceRequest
         let backend: any InferenceBackend
         let events: BoundedInferenceEvents
@@ -116,7 +117,8 @@ public actor InferenceRuntime: InferenceEngine {
 
     public func snapshot() -> RuntimeSnapshot {
         RuntimeSnapshot(activeRunID: activeRunID, phase: phase,
-                        queuedRunIDs: queue, reservedBytes: reservedBytes, lowMemoryMethod: lowMemoryMethod)
+                        queuedRunIDs: queue, reservedBytes: reservedBytes, lowMemoryMethod: lowMemoryMethod,
+                        admittedUptime: activeRunID.flatMap { entries[$0]?.admittedUptime })
     }
 
     /// Requests cancellation. The active slot remains occupied until the backend actually drains.
@@ -366,6 +368,7 @@ public actor InferenceRuntime: InferenceEngine {
             }
             let result: InferenceResult
             let admittedUptime = ProcessInfo.processInfo.systemUptime
+            entries[id]?.admittedUptime = admittedUptime
             record?.executionStarted = true
             if let chosenPlan, let planner = entry.backend as? any InferenceExecutionPlanning {
                 result = try await planner.execute(chosenPlan, for: executionRequest, emit: emit)
@@ -397,7 +400,10 @@ public actor InferenceRuntime: InferenceEngine {
         } catch let failure as InferenceFailure {
             // Entering execute() precedes taking the process-wide MLX lease.
             // A rejected acquisition has not started the selected computation.
-            if case .executionBusy = failure { record?.executionStarted = false }
+            if case .executionBusy = failure {
+                record?.executionStarted = false
+                entries[id]?.admittedUptime = nil
+            }
             outcome = .failed(failure)
         } catch {
             outcome = .failed(.backendFailed(error.localizedDescription))

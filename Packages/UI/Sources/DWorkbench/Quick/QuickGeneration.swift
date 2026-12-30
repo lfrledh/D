@@ -335,10 +335,10 @@ import Observation
     /// Missing values stay absent on undo of a legacy draft.
     @discardableResult public func replaceSampling(_ values: [String: WorkflowScalar], fieldText: [String: String],
                                                   draftID: String, nodeID: UUID) -> Bool {
-        let keys = WorkflowQwenSampling.keys
+        let keys = WorkflowTextSampling.keys
         guard isLoaded, state.selectedDraftID == draftID,
               let index = state.drafts.firstIndex(where: { $0.id == draftID && $0.node.id == nodeID }),
-              WorkflowQwenSampling.recommended(operationID: state.drafts[index].node.operationID, thinking: true) != nil,
+              WorkflowTextSampling.recommended(operationID: state.drafts[index].node.operationID, thinking: true) != nil,
               values.keys.allSatisfy(keys.contains), fieldText.keys.allSatisfy(keys.contains) else { return false }
         for key in keys {
             state.drafts[index].node.parameters[key] = values[key]

@@ -53,7 +53,7 @@ struct QuickAudioSettings: View {
                         QuickAudioParameterInput(title: title, id: "quick-audio-duration", width: WorkbenchDesign.Control.numberFieldWidth,
                             value: Binding(get: {
                                 draft.fieldText["quickDurationSeconds"] ?? QuickAudioPresentation.seconds(
-                                    frames: draft.node.parameters["durationFrames"]?.integer ?? 100)
+                                    frames: draft.node.parameters["durationFrames"]?.integer ?? 250)
                             }, set: { quick.setAudioDurationSeconds($0, draftID: draft.id) }))
                             .help(audioText(language, "durationGrid"))
                     }
@@ -116,11 +116,8 @@ struct QuickAudioSettings: View {
             row(title) {
                 WorkbenchGlassSegments(title: title, selection: vocal,
                     choices: spec.options.map { value in
-                        switch value {
-                        case "instrumental": return (value, audioText(language, "instrumental"))
-                        case "lyrics": return (value, audioText(language, "lyricsMode"))
-                        default: return (value, audioText(language, value))
-                        }
+                        (value, WorkflowCanvasPresentation.choiceTitle(operationID: draft.node.operationID,
+                            fieldID: "vocal", value: value, language: language))
                     },
                     owner: AnyHashable(draft.id))
             }
@@ -222,6 +219,7 @@ private struct QuickAudioParameterInput: View {
 struct QuickAudioPromptFields: View {
     @Bindable var quick: QuickGenerationController
     let onSubmit: () -> Void
+    var editedPrompt: () -> Void = {}
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -261,7 +259,10 @@ struct QuickAudioPromptFields: View {
     private func editor(_ key: String, label: String, placeholder: String, draft: QuickDraft) -> some View {
         QuickPromptEditor(value: draft.node.parameters[key]?.string ?? "", id: "quick-audio-" + key,
             label: label, placeholder: placeholder, maxLines: WorkbenchDesign.Audio.promptMaximumLines,
-            onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) }, onSubmit: onSubmit,
+            onEdit: {
+                if key == "promptText", $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editedPrompt() }
+                quick.setParameter(key, value: .text($0), draftID: draft.id)
+            }, onSubmit: onSubmit,
             editorCount: QuickAudioPresentation.form(for: draft) == .vocalTrack && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
             .id([draft.id, key])
     }

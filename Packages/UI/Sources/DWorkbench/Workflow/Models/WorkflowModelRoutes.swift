@@ -66,7 +66,7 @@ public enum WorkflowModelRoutes {
     public static func exposesThinking(_ identity: String?) -> Bool {
         guard let identity else { return false }
         let matching = DeclaredModel.supplied.filter {
-            $0.offered && identity == WorkflowModelKind.text.rawValue + ":" + $0.workflowRevision
+            $0.offered && $0.tasks.contains { $0.task == .text } && identity == WorkflowModelKind.text.rawValue + ":" + $0.workflowRevision
         }
         guard matching.count == 1, let task = matching[0].tasks.first(where: { $0.task == .text }) else { return false }
         return task.parameters.contains { $0.id == "thinking" && $0.type == .boolean }
@@ -156,7 +156,8 @@ public enum WorkflowModelRoutes {
         if supportsGenericPrompt(spec) {
             return spec.additionalOperations.union(["d.model.language"])
         }
-        return spec.factory == .qwen2 ? legacyTextOperations(identity: identity) : spec.additionalOperations
+        let legacy = legacyTextOperations(identity: identity)
+        return legacy.isEmpty ? spec.additionalOperations : legacy
     }
     private static func supportsGenericPrompt(_ spec: TextModelProfiles.ExpectedSpecification) -> Bool {
         spec.factory == .qwenVLM && spec.profile.operationID == qwen35
@@ -181,7 +182,7 @@ public enum WorkflowModelRoutes {
     /// The original image inventory predates workflowIdentity. Require the
     /// exact legacy installation and revision; never infer an adapter for an unknown model.
     static func usesPrimaryImageBackend(_ entry: ModelCatalogEntry, identity: String) -> Bool {
-        guard entry.id == ModelCatalog.flux2ID, WorkbenchModelAvailability.offers(catalogID: entry.id),
+        guard entry.imageProfile != nil, WorkbenchModelAvailability.offers(catalogID: entry.id),
               entry.workflowProfileID == "d.image.generate", identity == "image:" + entry.revision,
               entry.workflowIdentity == nil || entry.workflowIdentity == identity else { return false }
         return catalogEntries.contains { $0.id == entry.id && $0.revision == entry.revision &&
@@ -196,7 +197,8 @@ public enum WorkflowModelRoutes {
         }
         if id == "d.text.rewrite" || CompiledTextRegistration.operation(id) != nil {
             if id == "d.text.rewrite", TextModelProfiles.definitions.contains(where: {
-                $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains(id))
+                $0.offered && ($0.additionalOperations.contains(id) ||
+                    legacyTextOperations(identity: "text:" + $0.profile.revision).contains(id))
             }) { return true }
             // The representative contract can belong to a withdrawn sibling.
             return CompiledTextRegistration.all.contains { module in

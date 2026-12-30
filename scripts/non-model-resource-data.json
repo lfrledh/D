@@ -133,5 +133,20 @@
     "sha256": "3156b5ca5172ec350f81404afa821e292755978518122377019ec6dec773cdac",
     "purpose": "NumPy data serialization/RNG compatibility fixtures, not identified trained weights",
     "sourceExample": "VideoEngine.dengine/python/lib/python3.12/site-packages/numpy/random/tests/data/sfc64_np126.pkl.gz"
+  },
+  {
+    "sha256": "97c8ed74d091fcfd23498029bb819c29d096c3dcb1326edee5dfb0591ade2e4b",
+    "purpose": "CPython parser grammar table; not model inference weight",
+    "sourceExample": "SingingEngine.dengine/python/lib/python3.12/lib2to3/Grammar3.12.14.final.0.pickle"
+  },
+  {
+    "sha256": "36ee934395b9209737b13893ddaff05fad8e239c2fdfac29d401d3fceeb30768",
+    "purpose": "CPython parser grammar table; not model inference weight",
+    "sourceExample": "SingingEngine.dengine/python/lib/python3.12/lib2to3/PatternGrammar3.12.14.final.0.pickle"
+  },
+  {
+    "sha256": "73fc416df0164923607751cb759f4ae81deb5f6550bf25be59c86de3b747e41d",
+    "purpose": "Graph dataset/test pickle or graph atlas text, not identified model weights",
+    "sourceExample": "SingingEngine.dengine/python/lib/python3.12/site-packages/networkx/generators/atlas.dat.gz"
   }
 ]

@@ -61,7 +61,7 @@ struct WorkflowOperationTree: Identifiable {
                 }
                 let family = ModelNodeCatalog.declaredFamily(for: descriptor.id, operationID: descriptor.operations.first?.id)
                     ?? entry.item.title
-                return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, family)]
+                return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, workflowText(language, "modelNode.family.\(family)", fallback: family))]
             }
             if entry.item.kind == .tool { return [("custom", workspaceText(language, "custom"))] }
             guard case .operation(let id,_) = entry.selection, let definition = WorkflowRegistry.standard.operation(id)?.definition else {

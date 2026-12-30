@@ -803,7 +803,8 @@ extension WorkflowLifecycleTests {
         }
         let flow = try graph(node)
         #expect(flow.nodes.map(\.operationID) == ["d.text.input", operation, "d.asset.preview"])
-        #expect(flow.nodes[1].parameters == p && flow.nodes[2].parameters["kind"] == .text(kind.rawValue))
+        #expect(flow.nodes[1].parameters == p && flow.nodes[2].parameters["kind"] == .text("auto"))
+        #expect(WorkflowRegistry.standard.inferredContainerKinds(in: flow)[flow.nodes[2].id] == [kind])
         #expect(flow.connections.last?.sourcePort == "output")
         node.parameters.removeValue(forKey: key)
         #expect(throws: QuickRecipeFailure.incompleteParameters) { try graph(node) }

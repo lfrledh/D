@@ -96,7 +96,7 @@ struct ChatMessageContent: View {
     }
 
     var recordedReasoning: String? {
-        guard attempt?.status != .running, attempt?.node.thinkingDisabled != true else { return nil }
+        guard attempt?.status != .running, WorkflowTextSampling.usesThinking(attempt?.node.parameters ?? [:]) else { return nil }
         return ChatThoughtPreview.visibleReasoning(attempt?.response?.reasoningText)
     }
 
