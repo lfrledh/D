@@ -31,8 +31,15 @@ struct WorkflowFieldEditor: View {
     let value: WorkflowScalar
     let readOnly: Bool
     let modelName: String?
+    var automaticKind: WorkflowDataKind? = nil
     let onChange: (WorkflowScalar) -> Void
     @Environment(\.dLanguageStore) private var languageStore
+
+    private func choiceLabel(_ option: String) -> String {
+        let label = WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: languageStore)
+        guard field.id == "kind", option == "auto", let automaticKind else { return label }
+        return label + " · " + WorkflowCanvasPresentation.kind(automaticKind, language: languageStore)
+    }
 
     private var title: String {
         WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: languageStore)
@@ -109,7 +116,7 @@ struct WorkflowFieldEditor: View {
         case .choice(let choices):
             WorkbenchPicker(title, selection: textBinding) {
                 WorkbenchChoiceForEach(choices, id: \.self) { option in
-                    WorkbenchChoice(WorkflowCanvasPresentation.choiceTitle(fieldID: field.id, value: option, language: languageStore), value: option)
+                    WorkbenchChoice(choiceLabel(option), value: option)
                         .disabled(field.id == "loadingStrategy" && WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: option))
                 }
             }

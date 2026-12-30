@@ -72,6 +72,7 @@ struct WorkflowGraphSurface: View {
     @State private var pendingConnectionScope: WorkflowCanvasScope?
     @State private var connectionDrag = WorkflowConnectionDragPresentation()
     @State private var measuredPortCenters: [WorkflowPortIdentity: CGPoint] = [:]
+    @State private var mismatch: WorkflowWireMismatch?
     @State private var connectionIssue: WorkflowCanvasConnectionIssue?
     @State private var handPointer = WorkflowCanvasPointerPresentation()
     @State private var scrollTracking = WorkflowCanvasScrollTracking()
@@ -90,6 +91,7 @@ struct WorkflowGraphSurface: View {
         let _ = WorkflowCanvasUpdateProbe.surfaceBody?()
         #endif
         let graph = self.graph ?? Self.emptyGraph
+        let inferred = controller.registry.inferredContainerKinds(in: graph, tools: controller.tools)
         let selectedIDs = Set(WorkflowObjectSelection.nodes(in: self.graph, single: controller.selectedNodeID,
             multiple: controller.selectedNodeIDs, connection: selectedConnectionID).map(\.id))
         let soleSelectedID = selectedIDs.count == 1 ? selectedIDs.first : nil
@@ -150,7 +152,7 @@ struct WorkflowGraphSurface: View {
                                 graph: graph,
                                 scope: scope,
                                 node: node,
-                                definition: controller.registry.definition(for: node, tools: controller.tools),
+                                definition: controller.registry.definition(for: node, tools: controller.tools, inferred: inferred),
                                 pendingConnection: $pendingConnection,
                                 tool: tool,
                                 pointerPresentation: handPointer,
@@ -518,9 +520,7 @@ struct WorkflowGraphSurface: View {
                             .workbenchPanel(cornerRadius: 8)
                         }
                         if let connectionIssue {
-                            Text(connectionIssue.message(language: languageStore))
-                                .workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.orange)
-                                .padding(8).workbenchPanel(cornerRadius: 8)
+                            connectionNotice(connectionIssue, scope: scope)
                         }
                     }
                     .padding(10)
@@ -594,6 +594,29 @@ struct WorkflowGraphSurface: View {
         }
     }
 
+    private func connectionNotice(_ issue: WorkflowCanvasConnectionIssue, scope: WorkflowCanvasScope) -> some View {
+        HStack {
+            if issue == .incompatibleKind, let mismatch, mismatch.scope == scope {
+                Text(mismatch.message(languageStore)).foregroundStyle(.orange)
+                if let kind = mismatch.adjustment {
+                    Button(workflowText(languageStore, "canvas.connection.accept", arguments: [
+                        "kind": WorkflowCanvasPresentation.kind(kind, language: languageStore)
+                    ])) {
+                        guard canConnect(in: mismatch.scope) else { return }
+                        controller.acceptContainerConnection(mismatch.edge, kind: kind)
+                        connectionIssue = nil
+                    }
+                    .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                    .workflowNodeControl()
+                }
+            } else {
+                Text(issue.message(language: languageStore)).foregroundStyle(.orange)
+            }
+        }
+        .workbenchSheetFont(WorkbenchDesign.Font.caption)
+        .padding(8).workbenchPanel(cornerRadius: 8)
+    }
+
     private func finishConnection(to target: WorkflowPortIdentity?, scope: WorkflowCanvasScope) {
         let start = pendingConnection
         let current = pendingConnectionScope == scope && canConnect(in: scope)
@@ -604,6 +627,10 @@ struct WorkflowGraphSurface: View {
         if let issue = WorkflowCanvasConnectionPolicy.issue(graph: graph, registry: controller.registry,
             tools: controller.tools, sourceNodeID: ends.output.nodeID, sourcePort: ends.output.port,
             targetNodeID: ends.input.nodeID, targetPort: ends.input.port) {
+            mismatch = issue == .incompatibleKind ? WorkflowWireMismatch(
+                graph: graph, registry: controller.registry, tools: controller.tools, scope: scope,
+                edge: .init(sourceNode: ends.output.nodeID, sourcePort: ends.output.port,
+                            targetNode: ends.input.nodeID, targetPort: ends.input.port)) : nil
             connectionIssue = issue; return
         }
         controller.connect(source: ends.output.nodeID, sourcePort: ends.output.port,

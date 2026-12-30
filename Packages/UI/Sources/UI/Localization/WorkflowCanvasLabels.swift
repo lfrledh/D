@@ -102,6 +102,7 @@ extension WorkflowCanvasPresentation {
            ["model", "on", "off", "low", "medium", "high", "xhigh"].contains(value) {
             return workflowText(language, "chat.configurationValue." + value)
         }
+        if fieldID == "kind", value == "auto" { return workflowText(language, "workflow.choice.auto") }
         if fieldID == "memoryStrategySelection" {
             return workflowText(language, value == "automatic" ? "memory.automatic" : "memory.fixed")
         }

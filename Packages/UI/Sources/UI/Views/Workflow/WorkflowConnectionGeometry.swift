@@ -154,7 +154,63 @@ enum WorkflowCanvasConnectionIssue: Equatable {
     }
 }
 
+struct WorkflowWireMismatch {
+    let scope: WorkflowCanvasScope
+    let edge: WorkflowConnection
+    let expected: [WorkflowDataKind]
+    let supplied: [WorkflowDataKind]
+    let manual: Bool
+    let adjustment: WorkflowDataKind?
+
+    init?(graph: WorkflowGraph, registry: WorkflowRegistry, tools: [WorkflowToolDefinition],
+          scope: WorkflowCanvasScope, edge: WorkflowConnection) {
+        var proposed = graph
+        proposed.connections.append(edge)
+        guard let conflict = WorkflowCanvasConnectionPolicy.conflict(proposed, registry, tools),
+              let index = graph.nodes.firstIndex(where: { $0.id == conflict.0.targetNode }) else { return nil }
+        let target = graph.nodes[index]
+        self.scope = scope
+        self.edge = edge
+        expected = conflict.1
+        supplied = conflict.2
+        manual = WorkflowAssetContainer.hasSelectableInput(target.operationID)
+            && target.parameters["kind"] != .text("auto")
+        if conflict.0.id == edge.id, manual, supplied.count == 1, let kind = supplied.first, kind != .receipt {
+            proposed.nodes[index].parameters["kind"] = .text(kind.rawValue)
+            adjustment = (try? registry.validate(proposed, tools: tools)) != nil ? kind : nil
+        } else {
+            adjustment = nil
+        }
+    }
+
+    @MainActor func message(_ language: UILanguageStore?) -> String {
+        func label(_ kinds: [WorkflowDataKind]) -> String {
+            kinds.map { kind in
+                workflowText(language, "canvas.connection.kind." + kind.rawValue,
+                             fallback: WorkflowCanvasPresentation.kind(kind, language: language))
+            }.joined(separator: " / ")
+        }
+        return workflowText(language, manual ? "canvas.connection.manual" : "canvas.connection.needs",
+                            arguments: ["expected": label(expected), "actual": label(supplied)])
+    }
+}
+
 enum WorkflowCanvasConnectionPolicy {
+    static func conflict(_ graph: WorkflowGraph, _ registry: WorkflowRegistry, _ tools: [WorkflowToolDefinition])
+        -> (WorkflowConnection, [WorkflowDataKind], [WorkflowDataKind])? {
+        let inferred = registry.inferredContainerKinds(in: graph, tools: tools)
+        let nodes = Dictionary(graph.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for edge in graph.connections.reversed() {
+            guard let source = nodes[edge.sourceNode], let target = nodes[edge.targetNode],
+                  let output = registry.definition(for: source, tools: tools, inferred: inferred)?
+                    .outputs.first(where: { $0.id == edge.sourcePort }),
+                  let input = registry.definition(for: target, tools: tools, inferred: inferred)?
+                    .inputs.first(where: { $0.id == edge.targetPort }) else { continue }
+            if Set(input.kinds).isDisjoint(with: output.kinds) { return (edge, input.kinds, output.kinds) }
+        }
+        return nil
+    }
+
     static func directedPorts(_ start: WorkflowPortIdentity, _ end: WorkflowPortIdentity)
         -> (output: WorkflowPortIdentity, input: WorkflowPortIdentity)? {
         guard start.input != end.input else { return nil }
@@ -185,12 +241,13 @@ enum WorkflowCanvasConnectionPolicy {
         targetPort: String
     ) -> WorkflowCanvasConnectionIssue? {
         if sourceNodeID == targetNodeID { return .sameNode }
+        let inferred = registry.inferredContainerKinds(in: graph, tools: tools)
         guard let sourceNode = graph.nodes.first(where: { $0.id == sourceNodeID }),
               let targetNode = graph.nodes.first(where: { $0.id == targetNodeID }),
-              let source = registry.definition(for: sourceNode, tools: tools)?.outputs.first(where: {
+              let source = registry.definition(for: sourceNode, tools: tools, inferred: inferred)?.outputs.first(where: {
                   $0.id == sourcePort
               }),
-              let target = registry.definition(for: targetNode, tools: tools)?.inputs.first(where: {
+              let target = registry.definition(for: targetNode, tools: tools, inferred: inferred)?.inputs.first(where: {
                   $0.id == targetPort
               }) else { return .unknownPort }
         if Set(source.kinds).isDisjoint(with: target.kinds) { return .incompatibleKind }
@@ -202,6 +259,13 @@ enum WorkflowCanvasConnectionPolicy {
             $0.targetNode == targetNodeID && $0.targetPort == targetPort
         }) { return .occupiedInput }
         if wouldCreateCycle(graph: graph, source: sourceNodeID, target: targetNodeID) { return .cycle }
+        if WorkflowAssetContainer.hasSelectableInput(targetNode.operationID), targetNode.parameters["kind"] == .text("auto"),
+           graph.connections.contains(where: { $0.sourceNode == targetNodeID }) {
+            var proposed = graph
+            proposed.connections.append(.init(sourceNode: sourceNodeID, sourcePort: sourcePort,
+                                              targetNode: targetNodeID, targetPort: targetPort))
+            if conflict(proposed, registry, tools) != nil { return .incompatibleKind }
+        }
         return nil
     }
 

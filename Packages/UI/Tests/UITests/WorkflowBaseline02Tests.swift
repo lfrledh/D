@@ -974,6 +974,31 @@ struct WorkflowBaseline02Tests {
         #expect(cache.builds == initial + 3)
     }
 
+    @Test func mismatchNamesBothEndsAndRejectsInvalidRepairs() throws {
+        let registry = WorkflowRegistry.standard
+        func preview(_ kind: String) throws -> WorkflowNode {
+            var node = try #require(registry.operation(WorkflowAssetContainer.previewID)).definition.makeNode()
+            node.parameters["kind"] = .text(kind)
+            return node
+        }
+        let source = try preview("audio"), target = try preview("text"), last = try preview("text")
+        let edge = WorkflowConnection(sourceNode: source.id, targetNode: target.id)
+        var graph = WorkflowGraph(nodes: [source, target, last])
+        let scope = WorkflowCanvasScope(rootGraphID: graph.id, rootRevision: graph.revision, graphID: graph.id, bodyPath: [])
+        func conflict() throws -> WorkflowWireMismatch {
+            try #require(WorkflowWireMismatch(graph: graph, registry: registry, tools: [], scope: scope, edge: edge))
+        }
+        let offer = try conflict()
+        #expect(offer.adjustment == .audio)
+        #expect(offer.message(nil) == "这个容器现在只收文字，接进来的是音频。")
+        #expect(offer.message(UILanguageStore(preferredLanguages: ["en"])) == "This container only accepts text. You connected audio.")
+        graph.connections.append(.init(sourceNode: target.id, targetNode: last.id))
+        #expect(try conflict().adjustment == nil)
+        graph.nodes[1].parameters["kind"] = .text("auto")
+        #expect(WorkflowCanvasConnectionPolicy.issue(graph: graph, registry: registry, tools: [],
+            sourceNodeID: source.id, sourcePort: "output", targetNodeID: target.id, targetPort: "input") == .incompatibleKind)
+    }
+
     @Test func connectionFailureNamesIncompatibleAndOccupiedInputs() throws {
         let source = WorkflowOperationDefinition(id: "fixture.source", title: "source", detail: "",
             inputs: [], outputs: [.init("text", "text", kinds: [.text]),

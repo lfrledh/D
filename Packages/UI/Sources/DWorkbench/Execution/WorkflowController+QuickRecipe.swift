@@ -226,12 +226,12 @@ extension WorkflowController {
             graph.layout.append(.init(nodeID: list.id, x: 560, y: 0))
             tail = list.id
         }
-        var preview = try make(WorkflowAssetContainer.previewID)
-        preview.parameters["kind"] = .text(output.rawValue)
+        let preview = try make(WorkflowAssetContainer.previewID)
         graph.nodes.append(preview)
         graph.layout.append(.init(nodeID: preview.id, x: candidates ? 870 : 620, y: 0, width: 300))
         graph.connections.append(.init(sourceNode: tail, sourcePort: candidates ? "successful" : "output",
                                        targetNode: preview.id))
+        guard registry.inferredContainerKinds(in: graph)[preview.id]?.contains(output) == true else { throw bad }
         try registry.validate(graph)
         _ = try WorkflowPlanCompiler(registry: registry).compile(graph)
         return graph

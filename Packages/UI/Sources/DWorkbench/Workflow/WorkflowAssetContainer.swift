@@ -16,6 +16,8 @@ public enum WorkflowAssetContainer {
     public static let previewID = "d.asset.preview"
     public static let filterID = "d.asset.filter"
     public static let sourceID = "d.asset.group"
+    public static func hasSelectableInput(_ id: String) -> Bool { id == previewID || id == filterID }
+
     public static func isContainer(_ id: String) -> Bool {
         [previewID, filterID, sourceID, "d.asset.reference"].contains(id)
     }
@@ -159,10 +161,12 @@ enum WorkflowContainerOperations {
         .init(definition: .init(id: review ? WorkflowAssetContainer.filterID : WorkflowAssetContainer.previewID,
             title: review ? "资产容器" : "预览容器", detail: review ? "查看并明确选择，再继续下游。" : "只读预览，原值继续传递。",
             inputs: [.init("input", "资产", kinds: kinds)], outputs: [.init("output", "资产", kinds: kinds)],
-            fields: [.init("kind", "数据类型", .choice(kinds.map(\.rawValue)), .text("text"))],
+            fields: [.init("kind", "数据类型", .choice(["auto"] + kinds.map(\.rawValue)), .text("auto"))],
             interaction: review ? .containerReview : .none),
             execute: { context, services in
-                guard let input = context.inputs["input"], input.kind.rawValue == context.node.parameters["kind"]?.string else {
+                guard let input = context.inputs["input"], kinds.contains(input.kind),
+                      let kind = context.node.parameters["kind"]?.string,
+                      kind == "auto" || input.kind.rawValue == kind else {
                     throw DIssue("Container input does not match its declared type.", code: "container.issue.inputType")
                 }
                 try input.datum?.validate(as: context.node.dataConfiguration?.schema)

@@ -1105,6 +1105,10 @@ struct WorkflowNodeInspector: View {
             readOnly: readOnly || !controller.canEditCanvas,
             modelName: field.id == "modelID" ? model.fieldName(definition: definition,
                 choices: controller.modelChoices, language: languageStore) : nil,
+            automaticKind: field.id == "kind" ? controller.graph.flatMap { graph in
+                let kinds = controller.registry.inferredContainerKinds(in: graph, tools: controller.tools)[node.id]
+                return kinds?.count == 1 ? kinds?.first : nil
+            } : nil,
             onChange: samplingFocus.guardingNumericEdit(field.id) {
                 controller.setParameter(nodeID: node.id, key: field.id, value: $0)
             })
