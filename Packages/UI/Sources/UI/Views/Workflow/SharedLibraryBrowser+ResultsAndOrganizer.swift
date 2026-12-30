@@ -6,10 +6,22 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension SharedLibraryBrowser {
+    private var showsModelGroups: Bool {
+        (canvasMode == .nodes && scope != .kind(.component)) || (canvasMode == nil && scope == .kind(.model))
+    }
+
+    private var hasNodeFilter: Bool {
+        if query != .init() || (showsModelGroups && !selectingQuickModel && state.modelModality != nil) { return true }
+        switch scope {
+        case .folder, .tag, .saved: return true
+        default: return false
+        }
+    }
+
     var results: some View {
         VStack(alignment: .leading, spacing: 12) {
             searchControls
-            if (canvasMode == .nodes && scope != .kind(.component)) || (canvasMode == nil && scope == .kind(.model)) {
+            if showsModelGroups {
                 WorkbenchScrollView { modelGroups.padding(.bottom, 16) }.scrollPosition(navigationScroll)
             } else if canvasMode == .programs, query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 WorkbenchScrollView { operationNavigation.padding(.bottom, 16) }.scrollPosition(navigationScroll)
@@ -252,7 +264,14 @@ extension SharedLibraryBrowser {
             case .success(let matches):
                 let total = eligibleEntries.count
                 let hidden = total - matches.count
-                if hidden > 0 {
+                if canvasNodeList || showsModelGroups || canvasMode == .programs {
+                    if hasNodeFilter {
+                        let count = showsModelGroups ? visibleModels(in: matches).count : matches.count
+                        Text(workflowText(language, "library.filter.found", arguments: ["count": String(count)]))
+                        Button(workflowText(language, "close04.library.showAll"), action: showAll)
+                            .accessibilityIdentifier("shared-library-show-all")
+                    }
+                } else if hidden > 0 {
                     Text(workflowText(language, "close04.library.hiddenByFilters", arguments: ["count": String(hidden)]))
                         .fixedSize(horizontal: false, vertical: true)
                     Button(workflowText(language, "close04.library.showAll"), action: showAll)

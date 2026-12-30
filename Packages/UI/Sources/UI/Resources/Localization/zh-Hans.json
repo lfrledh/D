@@ -8252,6 +8252,7 @@
     "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker.choice.uncle_fu": "Uncle Fu",
     "workflow.operation.d.engine.speech.generate.qwen3-tts-12hz-0.6b-customvoice.field.speaker.choice.vivian": "Vivian",
     "workflow.input.musicRequired": "先写一句你想要的音乐。",
-    "workflow.input.descriptionTooLong": "描述太长了，请删短一些。"
+    "workflow.input.descriptionTooLong": "描述太长了，请删短一些。",
+    "library.filter.found": "找到 {count} 个"
   }
 }
