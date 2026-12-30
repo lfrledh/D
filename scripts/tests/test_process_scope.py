@@ -20,13 +20,14 @@ class ProcessScopeTests(unittest.TestCase):
             binary = contents / "MacOS/App"
             programs = " ".join(sorted(SCOPE["EXTENSION_PROGRAMS"]))
             index = dict(engines=[], models=[])
-            for name in ["One", "Two"]:
+            programs += " DAdapterLive LiveFactory"
+            for name in ["One", "Two", "Live"]:
                 engine = name.lower()
                 place = root / "Engines" / engine / "Sources"
                 place.mkdir(parents=True)
                 (place / (name + "Deployment.swift")).write_text(
                     "extension " + name + "Factory: EngineFactory {\n}")
-                index["engines"].append(dict(id=engine, developmentOnly=True, mode="native"))
+                index["engines"].append(dict(id=engine, developmentOnly=(name != "Live"), mode="native"))
             index["models"].append(dict(id="enabled", engine=dict(id="one"),
                 extensionTrial=True, offered=False, preparation=[]))
             index["models"].append(dict(id="hidden", engine=dict(id="two"), offered=False))
@@ -75,6 +76,10 @@ class ProcessScopeTests(unittest.TestCase):
                     plist.write_bytes(plistlib.dumps(info))
                     binary.write_text(programs)
                     verify(root, **options)
+                    for symbol in ("DAdapterLive", "LiveFactory"):
+                        binary.write_text(programs.replace(symbol, ""))
+                        with self.assertRaisesRegex(ValueError, symbol):
+                            verify(root, **options)
                     binary.write_text(programs.replace("d.image.layer", ""))
                     with self.assertRaisesRegex(ValueError, "missing extension operations"):
                         verify(root, **options)

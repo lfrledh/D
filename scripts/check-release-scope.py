@@ -82,11 +82,18 @@ def verify(bundle, *, store_commit=None):
         raise ValueError("trial process without eligible model")
     claimed = set()
     installed = list(contents.rglob("*.dengine"))
-    for engine in excluded:
+    for engine in engines:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", engine):
+            raise ValueError("invalid engine identifier")
         sources = ROOT / "Engines" / engine / "Sources"
         deployment, = sources.glob("*Deployment.swift")
         source = deployment.read_text()
         name, = re.findall(r"^extension (\w+): EngineFactory \{", source, re.M)
+        if engine not in excluded:
+            # A sibling engine can contain the same factory name as a suffix.
+            # Check its generated module too. Runtime registration has its own test.
+            required.update((name, "DAdapter" + deployment.name.removesuffix("Deployment.swift")))
+            continue
         if engine in selected:
             required.add(name)
         else:
@@ -132,7 +139,7 @@ def verify(bundle, *, store_commit=None):
         if hits:
             raise ValueError(f"{path.name}: development operation or type in binary: {hits}")
     if compiled != required:
-        raise ValueError(f"missing selected trial factories: {sorted(required - compiled)}")
+        raise ValueError(f"missing selected trial or shipping factories: {sorted(required - compiled)}")
     if found != EXTENSION_PROGRAMS:
         raise ValueError(f"missing extension operations: {sorted(EXTENSION_PROGRAMS - found)}")
     print("Release scope", store_commit or info["DSourceCommit"], len(binaries), "binaries checked",

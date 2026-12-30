@@ -708,11 +708,8 @@ extension QuickGenerationTests {
         var needsInput = legacy
         needsInput.inputs.append(.init("requiredSource", "source", kinds: [.image], required: true))
         #expect(!needsInput.acceptsPromptAlone)
-        // Use the signed debug schema without admitting that installation for production.
         let routes = DeclaredModel.routes.filter { $0.task == .image && $0.schema.inputs["prompt"] != nil }
-        #if DEBUG
-        try #require(!routes.isEmpty)
-        #endif
+        try #require(routes.contains { $0.model.offered })
         for route in routes {
             var definition = try route.operation().definition
             let field = try #require(definition.quickPromptFieldID)
@@ -726,9 +723,8 @@ extension QuickGenerationTests {
             #expect(copy == draft && copy.promptSummary == "A blue bicycle")
             definition.inputs.removeAll { $0.id == field }
             #expect(definition.quickPromptFieldID == nil)
-            if !route.model.offered {
-                #expect(!WorkflowModelRoutes.permitsSelection(operationID: route.id, modelID: route.identity))
-            }
+            let allowed = WorkflowModelRoutes.permitsSelection(operationID: route.id, modelID: route.identity)
+            #expect(allowed == route.model.offered)
         }
     }
 
