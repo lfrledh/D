@@ -504,6 +504,7 @@ public extension ModelLibrary {
             retainedBytes: try addingBytes(entry.totalBytes, derived), additionalBytes: addition,
             requiredFreeBytes: try localRequiredFreeBytes(addition), availableBytes: available,
             alreadyAuthorized: (managed && known?.control?.weightPreparationConsent == identity) || reusable?.control?.weightPreparationConsent == identity,
+            retainedFilesDescriptionKey: attachment.retainedFilesDescriptionKey,
             conversionReceipt: identity, sourceRoot: directory.identity, sourceTree: tree)
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) throws -> ModelFileSpace? {
@@ -686,7 +687,8 @@ public extension ModelLibrary {
             destination: root.url.appendingPathComponent("Installations"), retainedBytes: proposal.retainedBytes,
             additionalBytes: proposal.additionalBytes, requiredFreeBytes: proposal.requiredFreeBytes,
             availableBytes: availableBytesOverride ?? UInt64(status.f_bavail) * UInt64(status.f_frsize),
-            alreadyAuthorized: proposal.alreadyAuthorized, conversionReceipt: proposal.conversionReceipt,
+            alreadyAuthorized: proposal.alreadyAuthorized, retainedFilesDescriptionKey: proposal.retainedFilesDescriptionKey,
+            conversionReceipt: proposal.conversionReceipt,
             sourceRoot: proposal.sourceRoot, sourceTree: proposal.sourceTree)
     }
     /// The caller invokes this only after explicit confirmation or saved consent

@@ -6,6 +6,7 @@ import Foundation
 public enum DecoderInspection: AttachmentInspection {
     public static let engine = "mlx.audio.ace15xl"
     public static let converter = "decoder-layers-f32"
+    public static var retainedFilesDescriptionKey: String? { "modelManagement.local.aceDerived" }
     public static let version = 1
     public static let directory = "D-ACE-F32-v1"
     public static let recipe = "ace-xl-f32-ssd-v1"

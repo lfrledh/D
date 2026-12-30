@@ -181,9 +181,12 @@ struct ModelAcquisitionView: View {
                                 ModelAcquisitionInformation(entry: entry, showsSummary: false)
                             }
                             if let extra = entry.additionalPreparationBytes {
-                                let kind = entry.preparation == .none ? "aceDerived"
-                                    : entry.id == "wan21-t2v-1.3b-bf16" ? "conversionHelp" : "packagingHelp"
-                                Text(workflowText(language, "modelManagement.local." + kind)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                if let key = entry.retainedFilesDescriptionKey {
+                                    Text(workflowText(language, key)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                } else if entry.preparation != .none {
+                                    let key = entry.requiresFormatConversion ? "modelManagement.local.conversionHelp" : "modelManagement.local.packagingHelp"
+                                    Text(workflowText(language, key)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                                }
                                 Text(workflowText(language, "modelManagement.local.copyHelp")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                                 LabeledContent(workflowText(language, "modelManagement.local.retainedBytes"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra))
                                 let download = ModelLibraryModel.additionalDownloadBytes(entry, resource: resource(entry))

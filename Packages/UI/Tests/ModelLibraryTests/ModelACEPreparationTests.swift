@@ -149,9 +149,19 @@ import Synchronization
         let library = try await f.library(); try await library.configureRoot(at: f.destination)
         let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         let lease = try await library.prepareModelFiles(proposal)
+        let prepared = try #require(await library.snapshot().resources.first { $0.record.id == lease.modelID })
+        #expect(prepared.showsAttachmentCleanup(for: f.entry))
+        #expect(prepared.showsAttachmentCleanup(for: nil))
+        var unknown = prepared.control
+        unknown.preparationRecipe = "complete-package"
+        let unrelated = ModelResource(record: prepared.record, control: unknown)
+        #expect(!unrelated.showsAttachmentCleanup(for: f.entry))
+        #expect(!unrelated.showsAttachmentCleanup(for: nil))
         await #expect(throws: ModelLibraryError.self) { try await library.clearRebuildableModelFiles(.init(rawValue: lease.modelID.rawValue)) }
         await library.release(lease)
         try await library.clearRebuildableModelFiles(.init(rawValue: lease.modelID.rawValue))
+        let cleared = try #require(await library.snapshot().resources.first { $0.record.id == lease.modelID })
+        #expect(!cleared.showsAttachmentCleanup(for: f.entry))
         #expect(!FileManager.default.fileExists(atPath: lease.reference.directory.appendingPathComponent("D-ACE-F32-v1").path))
         _ = try ModelDirectory(lease.reference.directory).verifyRequired(f.entry.files)
         let request = InferenceRequest(model: lease.reference, input: f.request.input)

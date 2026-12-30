@@ -39,6 +39,7 @@ struct ModelAttachment: Sendable {
     private let entry: ModelCatalogEntry
     var accounting: any ConversionInspection.Type { inspector }
     var recipe: String { inspector.recipe }
+    var retainedFilesDescriptionKey: String? { inspector.retainedFilesDescriptionKey }
     func matches(_ value: String?) -> Bool { value == recipe }
     var directory: String { inspector.directory }
     var completionLeaf: String { inspector.completionLeaf }
@@ -105,5 +106,24 @@ struct ModelAttachment: Sendable {
             throw Self.invalid()
         }
         return files.map { .init(path: $0.path, size: $0.size, sha256: $0.sha256) }
+    }
+}
+
+public extension ModelResource {
+    /// Visibility only. Cleanup rechecks the exact installation, lease and
+    /// rebuild source on disk. A complete converted package is never an attachment.
+    func showsAttachmentCleanup(for entry: ModelCatalogEntry?) -> Bool {
+        guard record.storage == .managed, let recipe = control.preparationRecipe else { return false }
+        if let entry {
+            guard entry.id == record.catalogID, entry.revision == record.revision,
+                  let attachment = try? ModelAttachment(entry) else { return false }
+            return attachment.matches(recipe)
+        }
+        // Withdrawn catalogs can lack a display entry. Preserve access to the
+        // existing cleanup action for known attachment receipts only.
+        return SignedInspections.all.contains { id, type in
+            guard id == type.engine, let attachment = type as? any AttachmentInspection.Type else { return false }
+            return attachment.recipe == recipe
+        }
     }
 }

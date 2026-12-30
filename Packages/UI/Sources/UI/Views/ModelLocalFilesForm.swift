@@ -253,8 +253,8 @@ struct ModelLocalFilesForm: View {
                 if selection.isForeignInstallation {
                     Text(workflowText(language, storage == .managed || selection.requiresIndependentCopy ?
                         "modelRecovery.copy" : "modelManagement.local.foreignHelp"))
-                } else {
-                    Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
+                } else if let selected = ModelFileUseChoices.selected(storage, supportsOriginal: selection.supportsOriginal) {
+                    Text(t(selected == .external ? "local.originalHelp" : "local.copyHelp"))
                 }
                 if storage == .managed {
                     Text(model.rootURL?.path ?? t("noRoot")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
@@ -264,8 +264,8 @@ struct ModelLocalFilesForm: View {
                             await model.chooseRoot { surfaceActive && model.localFileSelection == selection }
                         }
                     }.disabled(!model.canChooseRoot)
-                    if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
-                    if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).workbenchSheetFont(WorkbenchDesign.Font.caption) }
+                    if !selection.prepared && entry.preparation != .none { Text(t(entry.requiresFormatConversion ? "local.conversionHelp" : "local.packagingHelp")) }
+                    if !selection.needsTextEncoder, !selection.needsComponent, let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).workbenchSheetFont(WorkbenchDesign.Font.caption) }
                     if let space = currentCopySpace {
                         Text(space.destination?.path ?? t("noRoot")).workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
                         LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
@@ -303,8 +303,10 @@ struct ModelLocalFilesForm: View {
                         }
                     }
                 }
-                if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
-                    Text(t(storage == .managed ? "local.aceDerived" : "local.originalPreparationNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                if storage == .managed, let key = entry.retainedFilesDescriptionKey {
+                    Text(workflowText(language, key)).workbenchSheetFont(WorkbenchDesign.Font.caption)
+                } else if storage == .external, selection.supportsOriginal, entry.preparesAdditionalFiles {
+                    Text(t("local.originalPreparationNotice")).workbenchSheetFont(WorkbenchDesign.Font.caption)
                 }
                 let preparationBlock = model.preparationBlock(for: selection)
                 if let preparationBlock, let failure = ModelLibraryModel.failure(preparationBlock) {
@@ -349,6 +351,15 @@ struct ModelLocalFilesForm: View {
 
 /// Shared two-choice file-use presentation. Selecting copy is not confirmation.
 struct ModelFileUseChoices: View {
+    // An unavailable default is neither an actionable choice nor copy consent.
+    nonisolated static func selected(_ storage: ModelStorageKind, supportsOriginal: Bool) -> ModelStorageKind? {
+        switch storage {
+        case .managed: .managed
+        case .external where supportsOriginal: .external
+        default: nil
+        }
+    }
+
     @Binding var storage: ModelStorageKind
     let supportsOriginal: Bool
     let reasonKey: String?
@@ -438,8 +449,9 @@ struct ModelFileUseChoices: View {
             original?.isEnabled = parent.isEnabled && parent.supportsOriginal
             copy?.isEnabled = parent.isEnabled
             // Do not turn an unsupported original default into copy consent.
-            original?.state = parent.supportsOriginal && parent.selection == .external ? .on : .off
-            copy?.state = parent.selection == .managed ? .on : .off
+            let selected = ModelFileUseChoices.selected(parent.selection, supportsOriginal: parent.supportsOriginal)
+            original?.state = selected == .external ? .on : .off
+            copy?.state = selected == .managed ? .on : .off
         }
         @objc func select(_ sender: NSButton) {
             defer { refresh() }

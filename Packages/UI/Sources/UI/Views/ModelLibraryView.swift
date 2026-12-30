@@ -551,7 +551,7 @@ public struct ModelLibraryView: View {
                 WorkbenchMenu(consistencyText(language, "copy.more"), keyboardFocusable: true) {
                     WorkbenchMenuAction(CommonText.showInFinder.text(language)) { model.reveal(resource) }.featureHelp("MENU-MODEL-LOCATE", language: language).disabled(record.directory == nil || record.availability != .available)
                     WorkbenchMenuDivider()
-                    if record.storage == .managed, resource.control.preparationRecipe == "ace-xl-f32-ssd-v1" {
+                    if resource.showsAttachmentCleanup(for: entry) {
                         WorkbenchMenuAction(text("clearPrepared")) { confirmation = .clearPrepared(resource) }
                             .disabled(record.activeLeaseCount > 0 || model.hasActiveWork)
                         WorkbenchMenuDivider()
