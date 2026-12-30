@@ -734,6 +734,41 @@ extension ProjectSession {
         }
     }
 
+    /// Replace only in a new document. Leave the source asset and every run immutable.
+    package func createRewrittenDocument(name: String, source: TextDraftDocument,
+        selection: TextRewriteSelection, replacement: String, expected: ProjectStore,
+        epoch: UInt64, current: @MainActor () -> Bool) async throws -> ProjectTextController {
+        guard navigationReady(), let store, store === expected, navigationEpoch == epoch, current(),
+              !isChangingProject, !closePending, session?.textBackendID != nil else {
+            throw DIssue(code: "container.issue.targetChanged")
+        }
+        let body = try selection.replacing(in: source, with: replacement)
+        isChangingProject = true
+        defer { isChangingProject = false }
+        do {
+            try await prepareAudioNavigation()
+            try await flushDraft(to: store)
+            try Task.checkCancellation()
+            guard self.store === store, navigationEpoch == epoch, current(), !closePending else {
+                throw DIssue(code: "container.issue.targetChanged")
+            }
+            let saved = try await store.createTextDocument(name: name, text: body)
+            guard self.store === store else { throw DIssue(code: "container.issue.targetChanged") }
+            applyManifest(saved)
+            showingAllArtworks = false
+            loadActiveDocument()
+            guard let text, text.editor.document.id == saved.activeDocumentID,
+                  text.editor.document.text.utf8.elementsEqual(body.utf8) else {
+                throw DIssue(code: "container.issue.targetChanged")
+            }
+            text.rememberPrior(source)
+            return text
+        } catch {
+            audio?.resumeAdmissions()
+            throw error
+        }
+    }
+
     public func createTextDocument(name: String = "新文稿") async {
         guard navigationReady(), let store, !isChangingProject, !closePending,
               session?.textBackendID != nil else { return }

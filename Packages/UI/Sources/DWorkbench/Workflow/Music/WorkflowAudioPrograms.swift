@@ -9,6 +9,17 @@ public enum WorkflowAudioPrograms {
     public static func transform(at source: URL, registered: AudioAssetMetadata,
                                  range: AudioFrameRange?, sampleRate: Int?,
                                  channels: Int?) throws -> Data {
+        let policy: AudioInspectionPolicy
+        switch registered.origin {
+        case .modelGenerated, .programGenerated: policy = .generated
+        case .importedFile, .microphone: policy = .original
+        }
+        return try transform(at: source, registered: registered, range: range,
+                             sampleRate: sampleRate, channels: channels, policy: policy)
+    }
+
+    static func transform(at source: URL, registered: AudioAssetMetadata, range: AudioFrameRange?,
+                          sampleRate: Int?, channels: Int?, policy: AudioInspectionPolicy) throws -> Data {
         try Task.checkCancellation()
         if let sampleRate, ![16_000, 44_100, 48_000].contains(sampleRate) {
             throw AudioMediaError.unsupportedFormat
@@ -17,11 +28,6 @@ public enum WorkflowAudioPrograms {
             throw AudioMediaError.unsupportedFormat
         }
 
-        let policy: AudioInspectionPolicy
-        switch registered.origin {
-        case .modelGenerated, .programGenerated: policy = .generated
-        case .importedFile, .microphone: policy = .original
-        }
         let before = try AudioMediaInspector.inspect(at: source, policy: policy)
         guard before.format == registered.format,
               before.contentSHA256 == registered.contentSHA256 else {

@@ -15,6 +15,7 @@ struct QuickAudioSettings: View {
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     @State private var advanced = false
+    @State private var phrase: MelodyPhraseSheet.NoteTarget?
 
     private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
 
@@ -56,6 +57,22 @@ struct QuickAudioSettings: View {
                                     frames: draft.node.parameters["durationFrames"]?.integer ?? 250)
                             }, set: { quick.setAudioDurationSeconds($0, draftID: draft.id) }))
                             .help(audioText(language, "durationGrid"))
+                    }
+                    if let edit = QuickAudioPresentation.noteEditor(draft) {
+                        Button(workflowText(language, "melody.edit"), systemImage: "music.note.list") {
+                            phrase = .init(quick: quick, source: draft, edit: edit,
+                                           seconds: draft.fieldText["quickDurationSeconds"] ??
+                                            QuickAudioPresentation.seconds(frames: draft.node.parameters["durationFrames"]?.integer ?? 250),
+                                           generation: quick.modelSelectionGeneration)
+                        }
+                        .disabled(quick.isRunning)
+                        .accessibilityIdentifier("quick-audio-phrase")
+                        .workbenchSheet(isPresented: Binding(get: { phrase != nil }, set: { if !$0 { phrase = nil } }),
+                                        title: workflowText(language, "melody.edit"), size: .browse) {
+                            if let phrase {
+                                MelodyPhraseSheet(source: .constant(""), language: language, target: phrase) { self.phrase = nil }
+                            }
+                        }
                     }
                 } else {
                     parameter("duration", draft: draft, title: "duration")

@@ -24,13 +24,13 @@ struct ChatQuoteSheet: View {
                 Text(workflowText(language, "chat.quoteSheet.appliedSelectionInstruction") + presetInstruction)
                     .workbenchSheetFont(WorkbenchDesign.Font.caption).textSelection(.enabled)
             }
-            ChatQuoteSelectionView(source: source) { selection, action in
+            ChatQuoteSelectionView(source: source, permitsKnowledge: !chat.isTemporary) { selection, action in
                 guard task == nil else { return }
                 let defaultInstruction: String = switch action {
                 case .ask: workflowText(language, "chat.quoteSheet.myQuestionAboutThisQuotation")
                 case .explain: workflowText(language, "chat.quoteSheet.explainThisQuotation")
                 case .translate: workflowText(language, "chat.quoteSheet.translateThisQuotationInto")
-                case .save, .workflow: ""
+                case .save, .workflow, .knowledge: ""
                 case .rewrite: workflowText(language, "chat.quoteSheet.rewriteThisQuotationAsFollows")
                 }
                 let instruction = presetInstruction ?? defaultInstruction
@@ -39,7 +39,9 @@ struct ChatQuoteSheet: View {
                     defer { task = nil }
                     do {
                         let activity = try chat.beginExternalActivity(); defer { chat.endExternalActivity(activity) }
-                        if action == .save || action == .workflow {
+                        if action == .knowledge {
+                            try await chat.saveKnowledgeQuote(selection, sessionID: sessionID, assetID: publicationID)
+                        } else if action == .save || action == .workflow {
                             let reference = try await chat.saveQuote(selection, sessionID: sessionID, assetID: publicationID)
                             try Task.checkCancellation()
                             if let onKeep { try await onKeep(reference, action == .workflow, activity) }

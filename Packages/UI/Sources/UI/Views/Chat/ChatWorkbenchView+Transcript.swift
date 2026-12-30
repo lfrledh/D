@@ -776,6 +776,7 @@ extension ChatWorkbenchView {
         case .knowledgeDirectory: workflowText(language, "chat.knowledgeDirectorySheet.chooseDocumentsToCopy")
         case .artifact: workflowText(language, "chat.artifactEditor.artifact")
         case .fields: workflowText(language, "chat.answerFieldSheet.structuredAnswerFields")
+        case .citation: workflowText(language, "chat.quote.locate")
         case .quote: workflowText(language, "chat.quoteSheet.selectTextToQuote")
         case .comparison: workflowText(language, "chat.config.comparison")
         case .presetImport: newLabel("importPresetsTitle")

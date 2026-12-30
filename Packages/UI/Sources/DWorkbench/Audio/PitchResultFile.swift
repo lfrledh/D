@@ -41,3 +41,26 @@ public struct PitchSourceNote: Codable, Sendable, Equatable {
         }
     }
 }
+
+
+package struct WorkflowPitchSummary: Sendable {
+    package let voiced, total, noteCount, tail: Int
+    package let first, last: Double?
+
+    package init(_ data: Data, original: WorkflowAssetReference? = nil) throws {
+        let result = try PitchResultFile.decode(data)
+        if let original {
+            guard original.kind == .audio, original.assetID == result.source.assetID,
+                  original.sha256 == result.source.contentSHA256 else {
+                throw DIssue(code: "container.issue.targetChanged")
+            }
+        }
+        let notes = try PitchSourceNote.map(result)
+        voiced = result.frames.filter(\.voiced).count
+        total = result.frames.count
+        noteCount = notes.count
+        tail = result.sampleCount - total * 256
+        first = notes.first.map { $0.startFramePosition / result.source.sampleRate }
+        last = notes.last.map { $0.endFramePosition / result.source.sampleRate }
+    }
+}

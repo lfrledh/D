@@ -53,6 +53,38 @@ extension QuickAudioPresentation {
             + controls.filter(fieldIDs.contains)
     }
 
+    /// Inline notes only. A referenced asset, connected chord track, different clock
+    /// or timing we cannot round-trip belongs to the workflow, never a lossy edit.
+    public static func noteEditor(_ draft: QuickDraft) -> MusicCreationDraft? {
+        guard form(for: draft) == .timedPrompt, draft.node.dataConfiguration == nil,
+              WorkflowRegistry.standard.definition(for: draft.node)?.inputs.contains(where: {
+                  $0.id == "notes" && $0.kinds.contains(.record)
+              }) == true else { return nil }
+        if draft.inputs.isEmpty { return MusicCreationDraft() }
+        guard draft.inputs.count == 1, case .data(let data) = draft.inputs["notes"],
+              let s = try? WorkflowNoteSequence(datum: data), s.clock == .seconds,
+              s.tempo == nil, s.sources.isEmpty, s.notes.count <= 512,
+              let frames = exactFrame(s.duration), frames > 0,
+              frames == draft.node.parameters["durationFrames"]?.integer else { return nil }
+        var draftNotes = [MusicNoteDraft]()
+        for note in s.notes {
+            guard note.velocity == 1, let id = UUID(uuidString: note.id), id.uuidString == note.id,
+                  let a = exactFrame(note.start), let b = exactFrame(note.end), a < b else { return nil }
+            draftNotes.append(.init(id: id, pitchText: String(note.pitch),
+                startText: seconds(frames: a), durationText: seconds(frames: b - a)))
+        }
+        guard Set(draftNotes.map(\.id)).count == draftNotes.count else { return nil }
+        let edit = MusicCreationDraft(notes: draftNotes, hasNoteCondition: true)
+        guard let check = try? edit.quickSequence(seconds: seconds(frames: frames)), check == s else { return nil }
+        return edit
+    }
+
+    private static func exactFrame(_ x: Double) -> Int? {
+        guard x.isFinite, (0...16).contains(x) else { return nil }
+        let frame = Int((x * 25).rounded())
+        return Double(frame) / 25 == x ? frame : nil
+    }
+
     public static func requiresWorkflow(_ draft: QuickDraft) -> Bool {
         guard QuickCategory.category(for: draft.node.operationID) == .audio else { return false }
         if let route = DeclaredModel.route(draft.node.operationID) {
@@ -62,6 +94,9 @@ extension QuickAudioPresentation {
         guard let form = form(for: draft) else { return true }
         // Explicit ports retain their provenance and precedence. The compact form
         // edits parameter text only; never silently discard even an empty condition.
+        if form == .timedPrompt && draft.node.dataConfiguration == nil && !draft.inputs.isEmpty {
+            return noteEditor(draft) == nil
+        }
         guard draft.inputs.isEmpty, draft.node.dataConfiguration == nil else { return true }
         return form == .vocalTrack && draft.node.parameters["mode"]?.string != "generate"
     }
@@ -90,11 +125,19 @@ extension QuickAudioPresentation {
             if let definition = WorkflowRegistry.standard.definition(for: draft.node),
                let issue = WorkflowPromptCheck.issue(for: draft.node, definition: definition,
                                                       connected: Set(draft.inputs.keys)) { return issue }
+            if draft.node.parameters["promptText"]?.string?.contains("\0") == true {
+                return .init(code: "quick.audio.descriptionInvalid")
+            }
+            if let seconds = draft.fieldText["quickDurationSeconds"], Self.frames(seconds: seconds) != frames {
+                return .init(code: "melody.invalidNotes")
+            }
             do {
-                let condition = try WorkflowMRT2Condition.make(notes: nil, chords: nil, durationFrames: frames)
+                let notes = try draft.inputs["notes"]?.datum.map { try WorkflowNoteSequence(datum: $0) }
+                let condition = try WorkflowMRT2Condition.make(notes: notes, chords: nil, durationFrames: frames)
                 try AudioRequest(prompt: draft.node.parameters["promptText"]?.string ?? "", seed: seed, noteSequence: condition).validate()
             } catch {
-                return .init(error.localizedDescription, code: "quick.audio.descriptionInvalid")
+                return DIssue.presentation(for: error)
+                    ?? .init(error.localizedDescription, code: draft.inputs["notes"] == nil ? "quick.audio.descriptionInvalid" : "melody.invalidNotes")
             }
         case .vocalTrack:
             let p = draft.node.parameters, lyrics = p["lyricsText"]?.string ?? ""

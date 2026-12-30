@@ -352,6 +352,17 @@ import Observation
               QuickAudioPresentation.form(for: state.drafts[index]) == .timedPrompt else { return }
         state.drafts[index].fieldText["quickDurationSeconds"] = text
         if let frames = QuickAudioPresentation.frames(seconds: text) {
+            // Invalid intermediate typing must not strand the notes on the canvas
+            // or silently remove a note outside the requested time range.
+            if state.drafts[index].inputs["notes"] != nil {
+                guard let editor = QuickAudioPresentation.noteEditor(state.drafts[index]),
+                      let sequence = try? editor.quickSequence(seconds: text),
+                      let datum = try? sequence.datum() else {
+                    scheduleSave(edited: draftID)
+                    return
+                }
+                state.drafts[index].inputs["notes"] = .data(datum)
+            }
             state.drafts[index].node.parameters["durationFrames"] = .integer(frames)
         }
         scheduleSave(edited: draftID)
@@ -482,6 +493,16 @@ import Observation
               WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) else { return nil }
         if let verifiedInstallations { return verifiedInstallations[id] == installation ? id : nil }
         return choice.source == .unique ? id : nil
+    }
+
+    public static func canUseRecipe(_ inspection: PNGRecipeInspection) -> Bool {
+        (try? QuickProjectDraftTransfer.recipeNode(inspection)) != nil
+    }
+
+    /// Treat the source model as a label only. Never bind an installation from a file.
+    @discardableResult public func importRecipe(_ inspection: PNGRecipeInspection) throws -> Bool {
+        let node = try QuickProjectDraftTransfer.recipeNode(inspection)
+        return useSettings(node, verifiedInstallations: [:])
     }
 
     @discardableResult public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:],
@@ -671,6 +692,22 @@ import Observation
     }
 
     @ObservationIgnored private var editedDrafts: [String: UInt64] = [:]
+    public func applyNotes(_ edit: MusicCreationDraft, seconds: String, expected: QuickDraft,
+                           generation: UInt64) throws -> Bool {
+        guard acceptsSettings, !isArchivingDraft, generation == modelSelectionGeneration,
+              state.selectedDraftID == expected.id, let i = state.drafts.firstIndex(of: expected),
+              QuickAudioPresentation.noteEditor(expected) != nil else { return false }
+        let s = try edit.makeSequence(durationText: seconds)
+        var next = expected
+        next.node.parameters["durationFrames"] = .integer(s.durationFrames)
+        next.fieldText["quickDurationSeconds"] = seconds
+        next.inputs["notes"] = try edit.quickSequence(seconds: seconds).map { .data(try $0.datum()) }
+        guard !QuickAudioPresentation.requiresWorkflow(next) else { return false }
+        state.drafts[i] = next
+        scheduleSave(edited: next.id)
+        return true
+    }
+
     private func scheduleSave(edited: String? = nil) {
         editGeneration &+= 1
         if let edited { editedDrafts[edited] = editGeneration }
@@ -897,8 +934,27 @@ import Observation
         progressPresentation = .init("quick.savingInputs")
         phase = "正在保存输入…"
     }
+    /// A viewer can own an independent run, never the user's editable Quick draft.
+    package func startPassage(_ selection: TextRewriteSelection, instruction: String,
+                              identity: String, installation: ModelID) throws -> UUID {
+        let op = "d.text.rewrite"
+        guard acceptsSettings, !isArchivingDraft,
+              !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let def = WorkflowRegistry.standard.operation(op)?.definition,
+              WorkflowModelRoutes.permitsSelection(operationID: op, modelID: identity) else {
+            throw DIssue(code: "workflow.issue.modelIdentityMismatch")
+        }
+        var draft = blankDraft(def, modelID: identity, id: UUID().uuidString)
+        draft.node.parameters["fallbackText"] = .text(selection.selectedText)
+        draft.node.parameters["instruction"] = .text(instruction)
+        if let issue = Self.validationIssue(draft) { throw issue }
+        launch([draft], requiredInstallation: installation.rawValue)
+        guard let id = activeRunID else { throw DIssue(code: "workflow.issue.modelIdentityMismatch") }
+        return id
+    }
+
     private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil, originalInstallation: UUID? = nil,
-                        originals: [ModelReference] = []) {
+                        originals: [ModelReference] = [], requiredInstallation: UUID? = nil) {
         guard !attempts.isEmpty else { return }
         if let issue = attempts.compactMap({ Self.validationIssue($0, replay: retryOf != nil) }).first { report(issue); return }
         // Freeze once per explicit batch, before the first asynchronous save.
@@ -907,6 +963,10 @@ import Observation
         let installationID = retryOf == nil
             ? (try? firstService.get().capturedInstallation(for: attempts[0].node)?.rawValue)
             : originalInstallation
+        if let requiredInstallation, installationID != requiredInstallation {
+            report(DIssue(code: "workflow.issue.modelIdentityMismatch"))
+            return
+        }
         let batch = UUID(), firstID = UUID()
         isRunning = true; streamingText = ""
         prepareAttempt(firstID)

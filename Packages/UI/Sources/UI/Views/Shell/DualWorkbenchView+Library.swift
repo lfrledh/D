@@ -64,7 +64,7 @@ extension DualWorkbenchView {
                 }
             }
             let collectAction: (([SharedLibraryBrowserEntry], Bool) -> Void)? = !forCanvas || canvasMode?.resourceCategory == nil ? nil : { values, collect in collectLibraryEntries(values, collect) }
-            SharedLibraryBrowser(entries: headerOnly ? [] : sourceEntries(), store: metadata, compact: compact, allowsImport: canvasMode?.resourceCategory != nil, canvasMode:canvasMode,
+            SharedLibraryBrowser(entries: headerOnly ? [] : sourceEntries(), store: metadata, compact: compact, allowsImport: canvasMode?.resourceCategory != nil || (canvasMode == nil && modelPickerCategory == nil), canvasMode:canvasMode,
                 scopeDescription: ([!forCanvas ? modelPickerCategory.map { workflowText(language, "quick.requiredTask." + $0.rawValue) } : nil, model.manifest?.name ?? layoutText(language, "independent")].compactMap { $0 }).joined(separator: " · "),
                 importTargetDescription: forCanvas ? canvasModel.manifest?.name ?? "—" : quickImportTitle,
                 state: !forCanvas && modelPickerCategory != nil ? pickerState : (canvasMode.flatMap { canvasLibraryStates[$0] } ?? (compact ? compactLibraryState : fullLibraryState)),
@@ -81,7 +81,7 @@ extension DualWorkbenchView {
                 onImport: { beginLibraryImport(forCanvas: forCanvas) }, onClose: { if let onBack { onBack() } else { libraryVisible = false } }, tagValidation: libraryTagValidation,
                 queryContext: libraryQueryContext(forCanvas: forCanvas),
                 annotationSave: libraryAnnotationSave)
-                .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
+                .importingFiles { canvasMode?.resourceCategory != nil || (canvasMode == nil && modelPickerCategory == nil) ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
                     inventory: canvasMode == .nodes || modelPickerCategory != nil ? library.snapshot : nil,
                     owner: libraryOwner(forCanvas: forCanvas).projectSession, reason: pickerReason,
@@ -801,9 +801,22 @@ extension DualWorkbenchView {
                 && owner.manifest?.effectiveInstanceID == instance && session.navigationEpoch == epoch && !owner.isChangingProject
                 && (forCanvas ? session.workflow === controller && controller?.canEditCanvas == true : quick === originalQuick)
         }
+        let edit = originalQuick.modelSelectionGeneration, intent = navigationIntent, shown = libraryVisible
         return WorkbenchAssetImportCommand(store: store, controller: controller,
             staleMessage: layoutText(language, "staleImport"), staleCode: "layoutInteraction.staleImport", isCurrent: current,
-            didImport: { await refreshLibrary(checkModels: false) })
+            didImport: { await refreshLibrary(checkModels: false) }, inspectRecipe: { recipe in
+                let usable = {
+                    current() && libraryVisible == shown && !quickOwnerIsChanging && quick === originalQuick && quick.store === store &&
+                    quick.modelSelectionGeneration == edit && navigationIntent == intent
+                }
+                guard usable() else { return }
+                PNGRecipeOffer.confirm(recipe, language: language) {
+                    guard usable(), try originalQuick.importRecipe(recipe) else { return false }
+                    libraryVisible = false
+                    navigate(to: .quick)
+                    return true
+                }
+            })
     }
 
     private func beginAddingLibraryEntry(_ value: SharedLibraryBrowserEntry, at point: CGPoint) {

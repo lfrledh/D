@@ -75,6 +75,7 @@ public final class WorkbenchModel {
     }
     var didOfferLastProjectRecovery = false
     public let projectSession: ProjectSession
+    @ObservationIgnored public weak var workspaceQuick: QuickGenerationController?
     public let audioRecordingEnabled: Bool
     private let audioPanels: any AudioWorkbenchPanelProviding
     private var isChoosingLocation = false

@@ -519,6 +519,13 @@ public struct SharedLibraryBrowser: View {
             if workflowContext != nil, eligibleEntries.isEmpty {
                 Text(workspaceText(language, "locationEmpty")).workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail).padding(8)
             }
+            if !selectingQuickModel, validSelection.count == 2, let readPreview {
+                let pair = visible.filter { validSelection.contains($0.id) }
+                if pair.count == 2, pair.allSatisfy({ $0.item.contentKind == .image }) {
+                    WorkflowImagePairButton { index in try await readPreview(pair[index]) }
+                        .id(pair.map(\.id))
+                }
+            }
             if compact {
                 compactBody
             } else {

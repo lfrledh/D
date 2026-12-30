@@ -2,6 +2,28 @@ import Foundation
 import Observation
 
 extension WorkflowController {
+    public func saveAudioSelection(_ source: ProjectReadOnlyAsset, range: AudioFrameRange,
+                                   name: String, id: UUID, isCurrent: () -> Bool) async throws {
+        guard let owner = assetLibraryOwner, owner.projectID == source.projectID, owner.instanceID == source.instanceID,
+              !collectionWriting, canEditLibraryMetadata, readOnlyReason == nil, let baseline = assetCollection,
+              !copyingCollection, isCurrent() else { throw DIssue(code: "container.issue.targetChanged") }
+        copyingCollection = true
+        collectionWriting = true
+        defer { copyingCollection = false; collectionWriting = false }
+        try Task.checkCancellation()
+        let clip = try await services.store.publishAudioSelection(source, range: range, name: name, id: id, expected: baseline)
+        // Once the manifest is durable, closing the originating viewer cannot undo the write.
+        guard assetLibraryOwner == owner, assetCollection == baseline else { throw DIssue(code: "container.issue.targetChanged") }
+        var next = baseline
+        try next.set([.asset(clip)], collected: true)
+        if next != baseline {
+            collectionUndo.append(baseline); if collectionUndo.count > 50 { collectionUndo.removeFirst() }
+            collectionRedo.removeAll(); assetCollection = next
+        }
+        await refreshAssets()
+        await onChange()
+    }
+
     public func collectResult(_ request: CollectionTarget, from source: ProjectStore,
                               isCurrent: () -> Bool) async -> CollectionReceipt {
         let target = services.store

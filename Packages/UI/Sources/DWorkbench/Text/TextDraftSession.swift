@@ -229,6 +229,10 @@ public final class TextDraftSession {
         partialText = ""
     }
 
+    func rememberPrior(_ previousText: String) {
+        undoRecord = UndoRecord(acceptedDocument: document, previousText: previousText)
+    }
+
     public func undoAcceptedRewrite() throws {
         guard let undoRecord, undoRecord.acceptedDocument.revision == document.revision else {
             throw TextDraftError.noUndoAvailable

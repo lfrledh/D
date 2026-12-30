@@ -219,6 +219,15 @@ struct PitchWorkflowTests {
         let mapped = try #require(PitchSourceNote.map(value).first)
         #expect(mapped.startFramePosition == 100)
         #expect(mapped.endFramePosition == 1379)
+        let summary = try WorkflowPitchSummary(data)
+        #expect(summary.first == 100.0 / 16_000 && summary.last == 1_379.0 / 16_000)
+        #expect(summary.voiced == 5 && summary.tail == 0 && summary.noteCount == 1)
+        let silence = PitchAnalysisResult(runID: UUID(), source: source, inputSHA256: value.inputSHA256,
+            sampleCount: 1279, frames: Array(repeating: .init(pitchHz: nil, confidence: 0.01, voiced: false), count: 4))
+        let quiet = try WorkflowPitchSummary(JSONEncoder().encode(silence))
+        #expect(quiet.voiced == 0 && quiet.noteCount == 0 && quiet.tail == 255)
+        #expect(quiet.first == nil && quiet.last == nil)
+        #expect(throws: InferenceFailure.self) { _ = try WorkflowPitchSummary(duplicate) }
         let unvoiced = PitchFrame(pitchHz: nil, confidence: 0.1, voiced: false)
         let encoded = try JSONEncoder().encode(unvoiced)
         #expect(String(decoding: encoded, as: UTF8.self).contains("\"pitchHz\":null"))

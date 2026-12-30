@@ -20,7 +20,7 @@ private struct QuoteSelectionHarness: View {
     @Bindable var fixture: QuoteSelectionFixture
 
     var body: some View {
-        ChatQuoteSelectionView(source: fixture.source) { selection, action in
+        ChatQuoteSelectionView(source: fixture.source, permitsKnowledge: true) { selection, action in
             fixture.uses.append((selection, action))
         } actionFrameProbe: { action, frame in fixture.frames[action] = frame }
     }

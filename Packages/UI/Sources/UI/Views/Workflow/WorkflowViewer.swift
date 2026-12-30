@@ -1,6 +1,7 @@
 import AppKit
 import AVKit
 import ImageIO
+import UniformTypeIdentifiers
 import DWorkbench
 import Observation
 import SwiftUI
@@ -38,6 +39,11 @@ struct WorkflowViewerCallIdentity:Hashable {
     let controller: WorkflowController?
     private(set) var target: WorkflowViewerTarget
     private(set) var generation = UUID()
+    var pendingPassage: UUID?
+    var savingPassage: UUID?
+    var mayReplace: Bool { !busy && !editingAnnotations && !holdsPassage }
+    var holdsPassage: Bool { (pendingPassage == generation || savingPassage == generation) && ownerIsCurrent && !suspended }
+
     private(set) var text: String?
     private(set) var image: CGImage?
     private(set) var mediaURL: URL?
@@ -62,7 +68,7 @@ struct WorkflowViewerCallIdentity:Hashable {
     @ObservationIgnored private weak var editingModel: WorkbenchModel?
     @ObservationIgnored private var editingRuntimeTarget: WorkflowLibraryValue?
     func beginAnnotationEditing(model: WorkbenchModel) {
-        guard !editingAnnotations else { return }
+        guard !busy, !editingAnnotations else { return }
         editingRuntimeTarget = runtimeAnnotationTarget
         editingAnnotations = true; editingModel = model; model.beginEditing()
     }
@@ -125,11 +131,11 @@ struct WorkflowViewerCallIdentity:Hashable {
         ownerIsCurrent && owner?.canEditLibraryMetadata == true
     }
     func replace(_ target:WorkflowViewerTarget) {
-        guard !editingAnnotations else { return }
+        guard mayReplace else { return }
         stop();commandIssue=nil;self.target=target;load()
     }
     @discardableResult func load() -> Task<Void,Never>? {
-        guard !editingAnnotations else { return nil }
+        guard mayReplace else { return nil }
         guard canRead else { suspend();return nil }
         stop(); suspended=false;loading=true;text=nil;image=nil;mediaURL=nil;audioFormat=nil;metadata=nil;provenance=nil;failure=nil;failureCode=nil;failureArguments=[:]
         consumers = []; concept = nil; displayedValue = target.value
@@ -162,17 +168,15 @@ struct WorkflowViewerCallIdentity:Hashable {
                 let data=try await store.workflowData(reference);guard current(request) else { return }
                 let decoded = try await WorkflowReadOnlyImageDecoder.shared.decode(data)
                 guard current(request) else { return }; image = decoded
-            case .document:
+            case .document, .audio:
+                if reference.kind == .audio, snapshot.asset.metadata.audio?.format == nil {
+                    throw DIssue(code: "viewer.audioFormatUnavailable")
+                }
                 let content = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
                 guard current(request) else { return }
                 try await readContent(content, request: request)
             case .video:
                 let (url,_)=try await store.workflowMedia(reference);guard current(request) else { return };mediaURL=url
-            case .audio:
-                let (url,asset)=try await store.workflowMedia(reference)
-                let policy=try await store.workflowAudioPlaybackPolicy(reference);guard current(request) else { return }
-                guard let format=asset.metadata.audio?.format else { throw DIssue("Audio format is unavailable", code: "viewer.audioFormatUnavailable") }
-                try audio.preparePlayback(url:url,format:format,policy:policy);audioFormat=format
             default:
                 let bytes = try await store.workflowData(reference);guard current(request) else { return }
                 if [.notes, .chords, .tempo].contains(reference.kind) {
@@ -213,6 +217,14 @@ struct WorkflowViewerCallIdentity:Hashable {
                 let policy = try await store.readOnlyAudioPolicy(content.token)
                 guard current(request) else { return }
                 guard let format = content.metadata.asset.metadata.audio?.format else { throw DIssue(code: "workflow.viewer.audioFormatMissing") }
+                let info = try await WorkflowReadOnlyImageDecoder.shared.inspect(file, policy: policy)
+                guard current(request) else { return }
+                guard info.format == format, info.contentSHA256 == content.token.sha256 else {
+                    throw ProjectStoreError.externalModification
+                }
+                audioToken = content.token
+                audioPolicy = policy
+                peaks = info.waveform
                 try audio.preparePlayback(url: file, format: format, policy: policy); audioFormat = format
             }
         default:
@@ -260,13 +272,88 @@ struct WorkflowViewerCallIdentity:Hashable {
         guard canRead,!suspended else { suspend();return }
         do { try action() } catch { failure=error.localizedDescription;failureCode=DIssue.presentation(for:error)?.code ?? "workflow.stepStatus.failed";failureArguments=DIssue.presentation(for:error)?.arguments ?? [:] }
     }
+    private var audioToken: ProjectReadOnlyAsset?
+    private var audioPolicy: AudioInspectionPolicy = .original
+    private var auditioning: AudioFrameRange?
+    private(set) var peaks = [AudioPeak]()
+    private(set) var selection: AudioFrameRange?
+    private(set) var busy = false
+    @ObservationIgnored private var clipTask: Task<Void, Never>?
+    private var clipID = UUID()
+
+    func select(_ x: CGFloat, _ y: CGFloat, width: CGFloat) {
+        guard !busy, canRead, !suspended, width > 0, let n = audioFormat?.frameCount else { return }
+        func position(_ a: CGFloat) -> Double { Double(min(1, max(0, a / width))) * Double(n) }
+        let lo = Int64(position(min(x, y)).rounded(.down)), hi = Int64(position(max(x, y)).rounded(.up))
+        if auditioning != nil { audio.pause() }
+        selection = lo < hi ? .init(startFrame: lo, endFrame: hi) : nil
+        clipID = UUID()
+    }
+
+    func playback(_ range: AudioFrameRange?, seek: Int64? = nil) {
+        guard let file = temporaryMedia, let f = audioFormat else { return }
+        audioAction {
+            let resume = audio.state == .playing
+            let reset = auditioning != range
+            if reset {
+                try audio.preparePlayback(url: file, format: f, range: range, policy: audioPolicy)
+                auditioning = range
+            }
+            if let seek {
+                try audio.seek(toFrame: max(0, min(f.frameCount - 1, seek)))
+                if reset && resume { try audio.play() }
+            } else { try audio.play() }
+        }
+    }
+
+    func saveSelection(name: String, export: Bool) {
+        let g = generation, id = clipID
+        guard !busy, current(g), !editingAnnotations, let r = selection, let t = audioToken else { return }
+        busy = true
+        commandIssue = nil
+        clipTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if self.generation == g { self.busy = false; self.clipTask = nil } }
+            let valid = { self.current(g) && self.selection == r && self.audioToken == t && !self.editingAnnotations }
+            do {
+                guard valid() else { return }
+                if export {
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.wav]
+                    panel.nameFieldStringValue = name + ".wav"
+                    guard await panel.begin() == .OK, let url = panel.url, valid() else { return }
+                    try await self.store.exportAudioSelection(t, range: r, to: url)
+                } else {
+                    guard let owner = self.owner else { throw DIssue(code: "container.issue.targetChanged") }
+                    if owner.workflow == nil { await owner.openWorkflow() }
+                    guard valid(), let c = owner.workflow else { throw DIssue(code: "container.issue.targetChanged") }
+                    if c.assetCollection == nil { await c.initializeAssetCollection() }
+                    guard valid(), owner.workflow === c else { throw DIssue(code: "container.issue.targetChanged") }
+                    try await c.saveAudioSelection(t, range: r, name: name, id: id, isCurrent: valid)
+                    if self.generation == g { self.clipID = UUID() }
+                }
+            } catch {
+                if self.current(g) { self.commandIssue = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            }
+        }
+    }
+
     func stop() {
+        clipTask?.cancel()
+        clipTask = nil
+        busy = false
+        clipID = UUID()
+        selection = nil
+        auditioning = nil
+        audioToken = nil
+        peaks = []
+        pendingPassage = nil
         generation=UUID();task?.cancel();task=nil;video.stopAndClear();audio.shutdown();loading=false
         if let temporaryMedia { try? FileManager.default.removeItem(at: temporaryMedia.deletingLastPathComponent()); self.temporaryMedia = nil }
     }
     func suspend() { stop();suspended=true }
     func reconcile() {
-        if !canRead { suspend();failure="Source project is closed or unavailable.";failureCode="viewer.sourceUnavailable";failureArguments=[:] }
+        if !canRead && !holdsPassage { suspend();failure="Source project is closed or unavailable.";failureCode="viewer.sourceUnavailable";failureArguments=[:] }
     }
     var exactRecord: WorkflowPlanCallRecord? {
         guard canRead, !suspended, let controller, let call=target.call,
@@ -320,7 +407,7 @@ extension WorkbenchModel {
         guard owner.canEditLibraryMetadata,let store=owner.currentStore, let project=owner.manifest?.id,let instance=owner.manifest?.effectiveInstanceID else { throw DIssue("Source instance unavailable", code: "workflow.viewer.sourceUnavailable") }
         reconcile()
         if !newWindow,let primary,let existing=windows[primary],existing.session.owner === owner,existing.ownerWindow === ownerWindow,
-           existing.session.store === store,existing.session.canRead,!existing.session.editingAnnotations {
+           existing.session.store === store,existing.session.canRead,existing.session.mayReplace {
             existing.session.replace(target);existing.panel.setTitle(target.title);existing.panel.orderFront();return
         }
         guard windows.count < Self.limit else { throw DIssue("Close a viewer before opening another (limit 4)", code: "workflow.viewer.windowLimit") }
@@ -346,7 +433,7 @@ extension WorkbenchModel {
         session.load()
     }
     func navigate(_ target:WorkflowViewerTarget,in session:WorkflowViewerSession) {
-        guard session.canRead,!session.suspended,!session.editingAnnotations else { return }
+        guard session.canRead,!session.suspended,session.mayReplace else { return }
         session.replace(target)
         windows[session.id]?.panel.setTitle(target.title)
     }
@@ -388,9 +475,9 @@ extension EnvironmentValues {
                     .layoutPriority(1)
             }
             if let issue = session.commandIssue {
-                WorkbenchIssueText(raw: issue.reason, key: issue.code).foregroundStyle(.orange)
+                WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).foregroundStyle(.orange)
             }
-            if !session.canRead || session.suspended {
+            if (!session.canRead && !session.holdsPassage) || session.suspended {
                 ContentUnavailableView(text("sourceClosed"),systemImage:"externaldrive.badge.exclamationmark")
                 if session.canRead { Button(text("reload")) { session.load() } }
             } else if let error=session.failure { WorkbenchIssueText(raw: error, key: session.failureCode, arguments: session.failureArguments).foregroundStyle(.red).textSelection(.enabled) }
@@ -482,15 +569,16 @@ extension EnvironmentValues {
         else if let url=session.mediaURL { VideoPreview(url:url,identity:session.generation,session:session.video) }
         else if let format=session.audioFormat {
             VStack {
+                ViewerWaveform(session: session, format: format, language: language)
                 HStack {
-                    Button(text("play"),systemImage:"play.fill") { session.audioAction { try session.audio.play() } }
+                    Button(text("play"),systemImage:"play.fill") { session.playback(nil) }
                     Button(text("pause"),systemImage:"pause.fill") { session.audio.pause() }
                     Text(workflowText(language, "workflow.viewer.playbackTime", arguments: [
                         "position": String(format: "%.1f", Double(session.audio.positionFrame) / format.sampleRate),
                         "duration": String(format: "%.1f", Double(format.frameCount) / format.sampleRate)
                     ])).monospacedDigit()
                 }
-                Slider(value:Binding(get:{Double(session.audio.positionFrame)},set:{ value in session.audioAction { try session.audio.seek(toFrame:Int64(value)) } }),in:0...Double(max(1,format.frameCount-1)))
+                Slider(value:Binding(get:{Double(session.audio.positionFrame)},set:{ value in session.playback(nil, seek: Int64(value)) }),in:0...Double(max(1,format.frameCount-1)))
                     .accessibilityLabel(text("seek"))
                 if let error=session.audio.errorMessage { WorkbenchIssueText(raw: error, key: session.audio.errorCode, arguments: session.audio.errorArguments).foregroundStyle(.red) }
             }
@@ -516,12 +604,61 @@ extension EnvironmentValues {
                 TextField(text("find"),text:$search).workbenchInputSurface().onSubmit { findNext += 1 }
                 Button(text("findNext")) { findNext += 1 }.disabled(search.isEmpty)
             }
-            WorkflowViewerText(text:value,query:search,next:findNext)
+            PassageEditor(session: session, displayed: value, query: search, next: findNext)
+                .id(session.generation)
+        }
+    }
+}
+
+private struct ViewerWaveform: View {
+    let session: WorkflowViewerSession
+    let format: DDocuments.AudioFormatInfo
+    let language: UILanguageStore?
+
+    var body: some View {
+        let peaks = session.peaks, r = session.selection
+        let frame = session.audio.positionFrame, n = CGFloat(max(1, format.frameCount))
+        GeometryReader { box in
+            Canvas { ctx, size in
+                let scale = size.width / n, h = size.height
+                if let r {
+                    let rect = CGRect(x: CGFloat(r.startFrame) * scale, y: 0,
+                                      width: CGFloat(r.endFrame - r.startFrame) * scale, height: h)
+                    ctx.fill(Path(rect), with: .color(Color.accentColor.opacity(0.22)))
+                }
+                let w = size.width / CGFloat(max(1, peaks.count))
+                var path = Path()
+                for (i, p) in peaks.enumerated() {
+                    let x = (CGFloat(i) + 0.5) * w
+                    path.move(to: CGPoint(x: x, y: h * (0.5 - CGFloat(p.maximum) * 0.45)))
+                    path.addLine(to: CGPoint(x: x, y: h * (0.5 - CGFloat(p.minimum) * 0.45)))
+                }
+                ctx.stroke(path, with: .color(.primary), lineWidth: max(1, w * 0.8))
+                ctx.fill(Path(CGRect(x: CGFloat(frame) * scale, y: 0, width: 1, height: h)), with: .color(.accentColor))
+            }.clipped().contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 2).onChanged {
+                session.select($0.startLocation.x, $0.location.x, width: box.size.width)
+            })
+        }.frame(height: 96).accessibilityIdentifier("viewer-audio-waveform")
+        if let r {
+            let filename = workflowText(language, "workbench.native.audioRangeExport.filename", arguments: ["name": session.displayTitle(language)])
+            let name = (filename as NSString).deletingPathExtension
+            HStack {
+                Button(workflowText(language, "workflow.viewer.clip.play")) { session.playback(r) }
+                    .accessibilityIdentifier("viewer-audio-audition")
+                Button(workflowText(language, "workflow.viewer.clip.save")) { session.saveSelection(name: name, export: false) }
+                    .disabled(!session.canRead).accessibilityIdentifier("viewer-audio-clip")
+                Button(workflowText(language, "workflow.viewer.clip.export")) { session.saveSelection(name: name, export: true) }
+                    .accessibilityIdentifier("viewer-audio-export")
+            }.disabled(session.busy || session.editingAnnotations)
         }
     }
 }
 
 private actor WorkflowReadOnlyImageDecoder {
+    func inspect(_ url: URL, policy: AudioInspectionPolicy) throws -> AudioInspection {
+        try AudioMediaInspector.inspect(at: url, policy: policy)
+    }
+
     static let shared = WorkflowReadOnlyImageDecoder()
     func document(_ data: Data, name: String) async throws -> String {
         try Task.checkCancellation()

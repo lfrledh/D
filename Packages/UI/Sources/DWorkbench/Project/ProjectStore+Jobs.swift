@@ -389,6 +389,12 @@ extension ProjectStore {
     }
 
     /// Open only the explicitly selected regular file, with the same no-follow walk as projects.
+    public func importedRecipePNG(_ ref: WorkflowAssetReference) throws -> PNGRecipeInspection? {
+        guard ref.kind == .image, try workflowVersionAsset(ref).mediaType == "image/png" else { return nil }
+        let inspection = try Self.validateRecipePNG(workflowData(ref))
+        return inspection.recipe == nil ? nil : inspection
+    }
+
     public static func readRecipePNG(at url: URL) throws -> (Data, PNGRecipeInspection) {
         guard url.isFileURL else { throw ProjectStoreError.unsafePath(url.path) }
         let parent = try ProjectFiles.openDirectory(url.deletingLastPathComponent())

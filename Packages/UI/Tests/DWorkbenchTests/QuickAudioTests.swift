@@ -125,6 +125,31 @@ struct QuickAudioTests {
         value.node.parameters["seed"] = .text("4294967296")
         #expect(QuickGenerationController.validationIssue(value) != nil)
     }
+    @Test func simultaneousInlineNotesPreserveIDsWithoutSilentlyConvertingLinkedInputs() throws {
+        var d = try draft()
+        let original = MusicCreationDraft.example
+        d.node.parameters["durationFrames"] = .integer(100)
+        #expect(QuickAudioPresentation.noteEditor(d)?.hasNoteCondition == false)
+        let seq = try #require(try original.quickSequence(seconds: "4"))
+        d.inputs["notes"] = .data(try seq.datum())
+        #expect(!QuickAudioPresentation.requiresWorkflow(d))
+        let restored = try #require(QuickAudioPresentation.noteEditor(d))
+        #expect(try restored.quickSequence(seconds: "4") == seq)
+        #expect(seq.notes.count == 3 && seq.notes.allSatisfy { $0.start == 0 })
+        d.node.parameters["durationFrames"] = .integer(1)
+        #expect(QuickAudioPresentation.validationIssue(d) != nil)
+        #expect(QuickAudioPresentation.requiresWorkflow(d))
+        d.node.parameters["durationFrames"] = .integer(100)
+        var offGrid = seq
+        offGrid.notes[0].start = 0.017
+        d.inputs["notes"] = .data(try offGrid.datum())
+        #expect(QuickAudioPresentation.requiresWorkflow(d))
+        let empty = try #require(try MusicCreationDraft(hasNoteCondition: true).quickSequence(seconds: "4"))
+        d.inputs["notes"] = .data(try empty.datum())
+        #expect(QuickAudioPresentation.noteEditor(d)?.hasNoteCondition == true)
+        #expect(QuickAudioPresentation.noteEditor(d)?.notes == [])
+    }
+
     @Test func historicalPitchLoadsButNewSelectionAndRetryAreBlocked() async throws {
         let store = try await store(); let pitch = try draft("d.music.pitch")
         var state = try await store.quickCreationState()
@@ -156,6 +181,26 @@ struct QuickAudioTests {
         #expect(try await reopened.quickCreationState().runs == [run])
         try await reopened.close()
     }
+    @Test func inlineNotesKeepTheSameEventsAcrossDurationEdits() async throws {
+        let store = try await store()
+        let c = QuickGenerationController(store: store) { throw DIssue("must not execute") }
+        await c.load(); c.select(operationID: "d.music.generate", modelID: "fixture:mrt")
+        let d = try #require(c.draft)
+        let notes = MusicCreationDraft.example
+        let applied = try c.applyNotes(notes, seconds: "4", expected: d, generation: c.modelSelectionGeneration)
+        #expect(applied)
+        let before = try #require(c.draft)
+        c.setAudioDurationSeconds("0.04", draftID: d.id)
+        let short = try #require(c.draft)
+        #expect(short.inputs == before.inputs && !c.audioRequiresWorkflow)
+        #expect(QuickAudioPresentation.validationIssue(short) != nil)
+        c.setAudioDurationSeconds("5", draftID: d.id)
+        let result = try #require(c.draft)
+        #expect(!c.audioRequiresWorkflow)
+        #expect(result.node.parameters["durationFrames"] == .integer(125))
+        #expect(try result.inputs["notes"]?.datum == notes.quickSequence(seconds: "5")?.datum())
+        try await c.prepareForTermination(); try await store.close()
+    }
     @Test func modelSwitchKeepsSeparateDraftsAndNoHiddenDefaultPrompt() async throws {
         let store = try await store()
         let c = QuickGenerationController(store: store) { throw DIssue("must not execute") }
@@ -178,6 +223,36 @@ struct QuickAudioTests {
         try c.resumeMediaDraft(previous)
         #expect(c.draft == previous); #expect(c.state.runs.isEmpty)
         try await c.prepareForTermination(); try await store.close()
+    }
+    @Test func identicalAudioAtDifferentOffsetsCannotReuseAClipID() async throws {
+        let store = try await store()
+        let data = try WorkflowMusicPrograms.render(sequence: .init(clock: .seconds, notes: [], duration: 0.5), sampleRate: 16000)
+        let ref = try await store.publishWorkflowAsset(data: data, mediaType: "audio/wav",
+            name: "silence", operationID: "d.asset.import").record.reference
+        let source = try await store.readOnlyAsset(id: ref.assetID, reference: ref).token
+        let id = UUID()
+        let baseline = try await store.initializeAssetCollection()
+        let cut = AudioFrameRange(startFrame: 0, endFrame: 1000)
+        await #expect(throws: CancellationError.self) {
+            _ = try await store.publishAudioSelection(source, range: cut, name: "a", id: id, expected: baseline) {
+                if case .beforeManifest = $0 { throw CancellationError() }
+            }
+        }
+        #expect(try await store.initializeAssetCollection() == baseline)
+        #expect(!FileManager.default.fileExists(atPath: store.rootURL.appendingPathComponent("WorkflowAssets/\(id.uuidString)/content.wav").path))
+        let clip = try await store.publishAudioSelection(source, range: cut, name: "a", id: id, expected: baseline) {
+            if case .manifestPublished = $0 { throw CancellationError() }
+        }
+        let collected = try await store.initializeAssetCollection()
+        #expect(collected.contains(.asset(clip)))
+        let retry = try await store.publishAudioSelection(source, range: .init(startFrame: 0, endFrame: 1000), name: "a", id: id, expected: collected)
+        #expect(clip == retry)
+        await #expect(throws: (any Error).self) {
+            _ = try await store.publishAudioSelection(source, range: .init(startFrame: 1000, endFrame: 2000), name: "a", id: id, expected: collected)
+        }
+        let next = try await store.publishAudioSelection(source, range: .init(startFrame: 1000, endFrame: 2000), name: "b", id: UUID(), expected: collected)
+        #expect(next.assetID != clip.assetID && next.sha256 == clip.sha256)
+        try await store.close()
     }
     @Test func playbackIsExplicitSwitchStopsAndLateLoadCannotReturn() async throws {
         let store = try await store()

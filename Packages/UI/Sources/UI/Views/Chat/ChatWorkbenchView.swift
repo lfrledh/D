@@ -120,6 +120,7 @@ enum ChatDetail: Identifiable {
     case message(ChatSession, ChatMessage, ChatAttempt?), raw(UUID, String), searchHit(ChatSearchHit)
     case comparison(UUID, UUID), presetImport([ChatPromptPreset], Data)
     case conversationImport(Data, String)
+    case citation(ChatQuoteSource, ChatQuoteSelection)
     case quote(UUID, ChatQuoteSource), artifact(ChatArtifactContent), fields([ChatAnswerField])
     case knowledgeDirectory(UUID, URL, ChatKnowledgeDirectoryInventory, Bool)
 
@@ -145,6 +146,7 @@ enum ChatDetail: Identifiable {
         case .knowledgeDirectory(let owner, let url, _, _): "knowledge-directory-\(owner)-\(url.path)"
         case .artifact(let value): "artifact-\(value.id)-\(value.revision)"
         case .fields(let values): "fields-\(values.first?.answer.assetID.uuidString ?? "empty")"
+        case .citation(let source, let q): "citation-\(source.id)-\(source.version)-\(q.utf16Location)-\(q.utf16Length)"
         case .quote(let session, let source): "quote-\(session)-\(source.id)"
         }
     }

@@ -24,6 +24,13 @@ public struct ProjectReadOnlyContent: Sendable {
     public let data: Data
     // Private archival bytes stay available to explicit inspectors. Never hand
     // their JSON envelope or the hidden channels to another content consumer.
+    package func rewriteBody() throws -> String {
+        guard token.kind == .text, let text = String(data: try ordinaryData(requireComplete: true), encoding: .utf8) else {
+            throw DIssue(code: "workflow.preview.invalidText")
+        }
+        return text
+    }
+
     func ordinaryData(requireComplete: Bool) throws -> Data {
         guard token.kind == .text, metadata.isLanguageOutput else { return data }
         let content: WorkflowLanguageContent

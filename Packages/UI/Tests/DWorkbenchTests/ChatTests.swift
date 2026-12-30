@@ -149,6 +149,15 @@ struct ChatTests {
         let firstID = publication.id(for: first)
         _ = try await chat.saveQuote(first, sessionID: id, assetID: firstID)
         #expect(publication.id(for: first) == firstID)
+        try await chat.saveKnowledgeQuote(first, sessionID: id, assetID: firstID)
+        try await chat.saveKnowledgeQuote(first, sessionID: id, assetID: firstID)
+        #expect(chat.state.knowledgeDocuments?.map(\.id) == [firstID])
+        #expect(chat.state.knowledgeDocuments?.first?.material.textSnapshot == "foo")
+        await #expect(throws: (any Error).self) {
+            try await chat.saveKnowledgeQuote(second, sessionID: id, assetID: firstID)
+        }
+        #expect(chat.state.knowledgeDocuments?.map(\.id) == [firstID])
+
         let secondID = publication.id(for: second)
         #expect(secondID != firstID && publication.id(for: second) == secondID)
         try await chat.appendQuote(second, instruction: "Explain", sessionID: id, assetID: secondID)

@@ -653,6 +653,12 @@ extension WorkflowCanvasView {
                         }.accessibilityIdentifier("call-locate-results")
                         HStack { Text(record.step.node.title).font(.headline);Spacer();WorkflowStatusBadge(status:record.step.status,comparison:.matching) }
                         if let error=record.step.error { WorkbenchIssueText(raw: error, key: record.step.errorCode, arguments: record.step.errorArguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
+                        if let value = record.step.outputs["pitch"]?.asset, value.kind == .pitch,
+                           let source = record.step.inputs["input"]?.asset, source.kind == .audio,
+                           source.projectID == value.projectID {
+                            PitchResultCard(controller: controller, reference: value, source: source)
+                                .id(record.id)
+                        }
                         if WorkflowModelRoutes.isLanguage(record.step.node.operationID) {
                             WorkflowCallLanguageResultView(controller: controller, record: record)
                         }

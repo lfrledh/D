@@ -107,6 +107,18 @@ public struct TextRewriteSelection: Sendable, Equatable {
         self.selectedText = String(document.text[start..<end])
     }
 
+    package func replacing(in source: TextDraftDocument, with body: String) throws -> String {
+        guard source.id == documentID, source.revision == documentRevision, let span = range(in: source.text),
+              source.text[span].utf8.elementsEqual(selectedText.utf8),
+              !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TextDraftError.invalidSelection
+        }
+        var updated = source.text
+        updated.replaceSubrange(span, with: body)
+        try TextDraftDocument.validate(updated)
+        return updated
+    }
+
     func range(in text: String) -> Range<String.Index>? {
         guard utf16Location >= 0, utf16Length > 0,
               utf16Location <= text.utf16.count,

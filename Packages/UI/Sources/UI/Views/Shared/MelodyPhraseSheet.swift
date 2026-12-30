@@ -3,12 +3,22 @@ import AppKit
 import DInference
 import DWorkbench
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// All writes go through the field binding that opened this sheet. A stale editor
 /// must not apply an old drag, undo or render completion to another draft.
 struct MelodyPhraseSheet: View {
     @Binding var source: String
     let language: UILanguageStore?
+    struct NoteTarget {
+        let quick: QuickGenerationController
+        let source: QuickDraft
+        let edit: MusicCreationDraft
+        let seconds: String
+        let generation: UInt64
+    }
+    var target: NoteTarget? = nil
+    var didApply: (() -> Void)? = nil
     @State private var cursor: Int?
     @State private var preview: AVAudioPlayer?
     @State private var rendering: Task<Void, Never>?
@@ -43,6 +53,11 @@ struct MelodyPhraseSheet: View {
                   end: Double(n.end + melody.leadingPadding) / 1e6, velocity: 0.65)
         }
         let sequence = WorkflowNoteSequence(clock: .seconds, notes: notes, duration: Double(melody.duration) / 1e6)
+        play(sequence)
+    }
+    private func play(_ sequence: WorkflowNoteSequence) {
+        if rendering != nil { stop(); return }
+        failure = false
         rendering = Task {
             defer { if !Task.isCancelled { stop() } }
             do {
@@ -80,7 +95,11 @@ struct MelodyPhraseSheet: View {
     }
 
     var body: some View {
-        if let current {
+        if let target {
+            ConditionNoteEditor(target: target, language: language, playing: rendering != nil,
+                                failedPlayback: failure, play: play, stop: stop, done: { didApply?() })
+                .onDisappear { stop() }
+        } else if let current {
             let selected = ghost ?? current
             ScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
@@ -246,5 +265,160 @@ struct MelodyPhraseSheet: View {
             sizing = false
         })
         .offset(x: startX, y: CGFloat(top - n.midi) * dy)
+    }
+}
+
+/// Unlike a sung syllable, multiple condition notes may begin together.
+private struct ConditionNoteEditor: View {
+    let target: MelodyPhraseSheet.NoteTarget
+    let language: UILanguageStore?
+    let playing: Bool
+    let failedPlayback: Bool
+    let play: (WorkflowNoteSequence) -> Void
+    let stop: () -> Void
+    let done: () -> Void
+
+    struct Document: Equatable {
+        var edit: MusicCreationDraft
+        var seconds: String
+    }
+    @State private var document: Document
+    @State private var undo = [Document]()
+    @State private var redo = [Document]()
+    @State private var failure: DIssue?
+    @State private var waiting = false
+    @State private var open = false
+
+    init(target: MelodyPhraseSheet.NoteTarget, language: UILanguageStore?, playing: Bool,
+         failedPlayback: Bool, play: @escaping (WorkflowNoteSequence) -> Void,
+         stop: @escaping () -> Void, done: @escaping () -> Void) {
+        self.target = target
+        self.language = language
+        self.playing = playing
+        self.failedPlayback = failedPlayback
+        self.play = play
+        self.stop = stop
+        self.done = done
+        _document = State(initialValue: Document(edit: target.edit, seconds: target.seconds))
+    }
+
+    private func title(_ key: String) -> String { workflowText(language, key) }
+    private func set(_ next: Document) {
+        guard next != document else { return }
+        stop()
+        failure = nil
+        undo = Array(undo.suffix(63)) + [document]
+        redo.removeAll()
+        document = next
+    }
+
+    private var edit: Binding<Document> {
+        Binding(get: { document }, set: { set($0) })
+    }
+
+    private func file(_ reading: Bool) async {
+        guard !waiting else { return }
+        stop()
+        waiting = true
+        defer { waiting = false }
+        failure = nil
+        do {
+            let panel: NSSavePanel = reading ? NSOpenPanel() : NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            if !reading { panel.nameFieldStringValue = "notes.json" }
+            guard await panel.begin() == .OK, let url = panel.url, open else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if reading {
+                let input = try ProjectStore.readMusicCondition(at: url)
+                set(.init(edit: input.draft, seconds: input.durationText))
+            } else {
+                let bytes = try MusicConditionFile.encode(document.edit, durationText: document.seconds)
+                try ProjectStore.publishMusicCondition(bytes, to: url)
+            }
+        } catch { failure = DIssue(presenting: error, fallbackCode: "melody.invalidNotes") }
+    }
+
+    private func apply() {
+        stop()
+        do {
+            guard try target.quick.applyNotes(document.edit, seconds: document.seconds,
+                                              expected: target.source, generation: target.generation) else {
+                throw DIssue(code: "refinement.shell.targetChanged")
+            }
+            done()
+        } catch { failure = DIssue(presenting: error, fallbackCode: "melody.invalidNotes") }
+    }
+
+    @ViewBuilder private var toolbar: some View {
+        HStack {
+            Button(title(playing ? "common.action.stopGeneration" : "quick.audio.play")) {
+                if playing { stop() }
+                else if let seq = try? document.edit.quickSequence(seconds: document.seconds), !seq.notes.isEmpty {
+                    failure = nil
+                    play(seq)
+                } else { failure = DIssue(code: "melody.invalidNotes") }
+            }
+            Button(title("baseline02.library.undo")) {
+                guard let previous = undo.popLast() else { return }
+                stop(); redo.append(document); document = previous; failure = nil
+            }.disabled(undo.isEmpty)
+            Button(title("baseline02.library.redo")) {
+                guard let next = redo.popLast() else { return }
+                stop(); undo.append(document); document = next; failure = nil
+            }.disabled(redo.isEmpty)
+            Spacer()
+            Button(title("melody.importNotes")) { Task { await file(true) } }
+            Button(title("common.action.export")) { Task { await file(false) } }
+            Button(title("melody.useNotes"), action: apply)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            toolbar
+            HStack {
+                Text(title("quick.audio.duration"))
+                TextField(title("quick.audio.duration"), text: edit.seconds).frame(maxWidth: 90)
+                Toggle(title("melody.condition"), isOn: edit.edit.hasNoteCondition)
+                    .disabled(!document.edit.notes.isEmpty)
+                Spacer()
+                Button(title("melody.default")) { set(.init(edit: .example, seconds: document.seconds)) }
+                Button(title("melody.addNote")) {
+                    var next = document
+                    next.edit.hasNoteCondition = true
+                    next.edit.notes.append(.init(pitchText: "C4", startText: "0", durationText: "0.4"))
+                    set(next)
+                }.disabled(document.edit.notes.count >= 512)
+            }
+            Text(title("melody.noteGrid")).foregroundStyle(.secondary)
+            if let failure {
+                WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red)
+            } else if failedPlayback { Text(title("melody.previewFailed")) }
+            ScrollView {
+                LazyVStack(alignment: .leading) {
+                    HStack {
+                        Text(title("melody.noteName")).frame(maxWidth: .infinity)
+                        Text(title("melody.start")).frame(maxWidth: .infinity)
+                        Text(title("melody.noteLength")).frame(maxWidth: .infinity)
+                        Spacer().frame(width: 30)
+                    }
+                    ForEach(edit.edit.notes) { $note in
+                        HStack {
+                            TextField(title("melody.noteName"), text: $note.pitchText)
+                            TextField(title("melody.start"), text: $note.startText)
+                            TextField(title("melody.noteLength"), text: $note.durationText)
+                            Button(title("baseline02.ui.label.remove"), systemImage: "minus.circle") {
+                                var next = document
+                                next.edit.notes.removeAll { $0.id == note.id }
+                                set(next)
+                            }.labelStyle(.iconOnly).frame(width: 30)
+                        }
+                    }
+                }
+            }.disabled(!document.edit.hasNoteCondition)
+        }.disabled(waiting)
+        .onAppear { open = true }
+        .onDisappear { open = false; stop() }
     }
 }

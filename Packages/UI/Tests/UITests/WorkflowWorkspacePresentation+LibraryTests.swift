@@ -10,6 +10,64 @@ import UniformTypeIdentifiers
 @testable import UI
 
 extension WorkflowWorkspacePresentationTests {
+    @Test func imageComparisonKeepsModelIdentityEvenWithSameRevision() throws {
+        let spec = try #require(DeclaredModel.supplied.first { $0.id == "flux2-klein-4b-q8" })
+        let request = ImageRequest(prompt: "test", width: 512, height: 512, steps: 4, guidanceScale: 1, seed: 9)
+        let directory = FileManager.default.temporaryDirectory
+        let call = try spec.imageInvocation(request, resolved: ImageExecutionCapability.verified512.profile, directory: directory)
+        let location = ModelReference(directory: directory, revision: spec.executionRevision)
+        var encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(call)) as? [String: Any])
+        encoded["modelID"] = "fixture-second-engine"
+        let other = try JSONDecoder().decode(EngineInvocation.self, from: JSONSerialization.data(withJSONObject: encoded))
+        let a = RecordedImageOptions(.init(model: location, input: .declared(call)))
+        let b = RecordedImageOptions(.init(model: location, input: .declared(other)))
+        #expect(a.values["model"] == call.modelID)
+        #expect(a.differences(from: b) == ["model"])
+    }
+
+    @Test func passageReconcileOnlyKeepsExactOwnerAndRejectsReplay() async throws {
+        let f = try await RenderingWorkspaceFixture.make(textBackendID: "fixture.text")
+        let source = try TextDraftDocument(text: "前🙂后🙂")
+        let selection = try TextRewriteSelection(document: source, range: NSRange(location: 1, length: 2))
+        #expect(throws: TextDraftError.self) {
+            _ = try selection.replacing(in: TextDraftDocument(text: source.text), with: "no")
+        }
+        let v = f.viewer(.init(title: "v", subtitle: "", value: .data(.text(source.text))))
+        await v.load()?.value
+        let g = v.generation, epoch = f.owner.navigationEpoch
+        let before = await f.store.snapshot()
+        v.pendingPassage = g
+        let another = WorkflowViewerTarget(title: "other", subtitle: "", value: .data(.text("other")))
+        v.replace(another)
+        #expect(!v.mayReplace && v.generation == g && v.target.title == "v")
+        #expect(v.load() == nil)
+        v.pendingPassage = nil
+        #expect(v.mayReplace)
+        v.savingPassage = g
+        var observed = false
+        let editor = try await f.owner.createRewrittenDocument(name: "Copy", source: source,
+            selection: selection, replacement: "新", expected: f.store, epoch: epoch, current: {
+                if !v.canRead { observed = true; v.reconcile() }
+                return v.generation == g && !v.suspended && v.ownerIsCurrent
+            })
+        v.savingPassage = nil
+        #expect(observed && v.canRead && v.generation == g)
+        #expect(editor.editor.document.text == "前新后🙂" && editor.canUndo)
+        await #expect(throws: DIssue.self) {
+            _ = try await f.owner.createRewrittenDocument(name: "Stale", source: source,
+                selection: selection, replacement: "错", expected: f.store, epoch: epoch, current: { true })
+        }
+        editor.undo()
+        try await editor.flush()
+        let after = await f.store.snapshot()
+        #expect(after.documents.count == before.documents.count + 1)
+        #expect(after.documents.first { $0.id == editor.editor.document.id }?.textDraft?.text == source.text)
+        #expect(await f.engine.submissions == 0)
+        v.stop()
+        try await f.close()
+    }
+
+
     @Test(arguments: [false, true]) func retainedNativeHostsForwardMetadataCloseGateWithoutReplacingEditor(preserveSize: Bool) async throws {
         let state = MetadataHostProbeState()
         let lifecycle = MetadataEditorLifecycle(begin: { state.gateHits += 1 })

@@ -60,6 +60,7 @@ struct QuickGenerationView: View {
     @State var detailRun: QuickRunRecord?
     @State var detailPreview: WorkflowAssetReference?
     @State private var advanced = false
+    @State private var recipeTicket = UUID()
     @State private var audioPlayback = QuickAudioPlayback()
     @State var savingResult = false
     @State var collectionContext = UUID()
@@ -248,8 +249,8 @@ struct QuickGenerationView: View {
             }
         }
         .onChange(of: detailRun?.id) { _, _ in collectionContext = UUID(); collectionFeedback = nil }
-        .onChange(of: contentVisible) { _, visible in if !visible { draftArchiveTicket = nil; collectionContext = UUID(); audioPlayback.stop() } }
-        .onDisappear { draftArchiveTicket = nil; collectionContext = UUID(); inputAction?.feedbackValid = false; audioPlayback.stop() }
+        .onChange(of: contentVisible) { _, visible in if !visible { recipeTicket = UUID(); draftArchiveTicket = nil; collectionContext = UUID(); audioPlayback.stop() } }
+        .onDisappear { recipeTicket = UUID(); draftArchiveTicket = nil; collectionContext = UUID(); inputAction?.feedbackValid = false; audioPlayback.stop() }
     }
     private var modelHeader: some View {
             VStack(alignment: .leading, spacing: 10) {
@@ -524,6 +525,32 @@ struct QuickGenerationView: View {
                         .focusable(quick.category == .image || quick.category == .video)
                         .overlay { if quick.isRunning && selectedMedia != nil { ProgressView(runningStatus) } }
                         .accessibilityElement(children: .contain).accessibilityIdentifier("quick-fixed-preview")
+                        .mediaDrop { providers, _ in
+                            guard quick.category == .image, contentVisible, providers.count == 1,
+                                  let provider = providers.first,
+                                  provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else { return false }
+                            let read = WorkflowCanvasTransfer.beginDataRead(provider, type: .fileURL)
+                            let ticket = UUID(), controller = quick, generation = quick.modelSelectionGeneration
+                            let owner = model.projectSession, epoch = model.projectSession.navigationEpoch
+                            recipeTicket = ticket
+                            Task { @MainActor in
+                                let current = {
+                                    contentVisible && recipeTicket == ticket && controller === quick &&
+                                    controller.category == .image && controller.modelSelectionGeneration == generation &&
+                                    owner.currentStore === controller.store && owner.navigationEpoch == epoch
+                                }
+                                guard let data = try? await WorkflowCanvasTransfer.consumeDataRead(read),
+                                      let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL, current() else { return }
+                                let scope = url.startAccessingSecurityScopedResource()
+                                defer { if scope { url.stopAccessingSecurityScopedResource() } }
+                                guard let inspection = await PNGRecipeOffer.inspect(url), current() else { return }
+                                PNGRecipeOffer.confirm(inspection, language: language) {
+                                    guard current() else { return false }
+                                    return try controller.importRecipe(inspection)
+                                }
+                            }
+                            return true
+                        }
                     if let reference = selectedMedia, let run = run(containing: reference),
                        let index = mediaReferences.firstIndex(of: reference) {
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,

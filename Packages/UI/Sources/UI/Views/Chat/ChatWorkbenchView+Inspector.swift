@@ -75,6 +75,9 @@ extension ChatWorkbenchView {
                         if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
                     }
                 }, onClose: { sheets.detail = nil })
+        case .citation(let source, let q):
+            ChatQuoteSelectionView.NativeTextView(source: source, onSelection: { _ in }, initialRange: q.range)
+                .workbenchSheetTextPadding()
         case .quote(let sessionID, let source):
             ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
                 onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
@@ -510,6 +513,22 @@ extension ChatWorkbenchView {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(excerpt.name).font(.subheadline)
                                 Text(excerpt.text).textSelection(.enabled)
+                                Button(workflowText(language, "chat.quote.locate")) {
+                                    perform(sessionID: session.id) {
+                                        guard let now = chat.selectedSession, now.id == session.id,
+                                              sourceProjection(selection, in: now)?.question?.knowledgeExcerpts?.contains(excerpt) == true,
+                                              let doc = chat.state.knowledgeDocuments?.first(where: {
+                                                  $0.material.reference == excerpt.source
+                                              }) else { throw DIssue(code: "chat.error.quoteKnowledgeChanged") }
+                                        let src = try chat.quoteSource(kind: .document, id: doc.id, sessionID: session.id)
+                                        let q = try ChatQuoteSelection(source: src, range: NSRange(
+                                            location: excerpt.utf16Offset, length: excerpt.utf16Length))
+                                        guard q.text.utf8.elementsEqual(excerpt.text.utf8) else {
+                                            throw DIssue(code: "chat.error.quoteKnowledgeChanged")
+                                        }
+                                        present(.citation(src, q))
+                                    }
+                                }
                                 Button(newLabel("sourceOriginal")) { present(.preview(excerpt.source)) }
                             }
                         }

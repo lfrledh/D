@@ -936,10 +936,11 @@ import Observation
     }
     /// Shared commands must receive the failure, rather than reporting a successful
     /// import after this controller has only stored an error for its records panel.
-    public func importLibraryFileReportingFailure(_ url: URL, mode: AssetImportMode = .copy) async throws {
+    @discardableResult public func importLibraryFileReportingFailure(_ url: URL, mode: AssetImportMode = .copy) async throws -> WorkflowAssetReference {
         guard canEditCanvas else { throw DIssue(code: "workflow.issue.targetWorkflowChanged") }
-        _ = try await services.store.importWorkflowMediaFile(at: url, mode: mode)
+        let saved = try await services.store.importWorkflowMediaFile(at: url, mode: mode)
         await refreshAssets(); await onChange()
+        return saved.record.reference
     }
     /// Import and graph insertion have separate durability boundaries. A changed
     /// destination keeps the successfully imported asset, but never inserts into a new graph.

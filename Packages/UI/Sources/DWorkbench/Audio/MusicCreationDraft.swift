@@ -200,3 +200,21 @@ private enum MusicDraftValue {
         return pitch
     }
 }
+
+extension MusicCreationDraft {
+    public func quickSequence(seconds: String) throws -> WorkflowNoteSequence? {
+        let s = try makeSequence(durationText: seconds)
+        guard let rows = s.notes else { return nil }
+        guard rows.count == notes.count, Set(notes.map(\.id)).count == notes.count else {
+            throw DIssue(code: "melody.unreadable")
+        }
+        let hz = Double(s.frameRate)
+        let events: [WorkflowNoteEvent] = rows.enumerated().map { i, n in
+            .init(id: notes[i].id.uuidString, pitch: n.pitch, start: Double(n.startFrame) / hz,
+                  end: Double(n.endFrame) / hz, velocity: 1)
+        }
+        let seq = WorkflowNoteSequence(clock: .seconds, notes: events, duration: Double(s.durationFrames) / hz)
+        try seq.validate()
+        return seq
+    }
+}

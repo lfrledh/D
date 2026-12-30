@@ -4,6 +4,30 @@ import Foundation
 /// Lossless projection of the two retired project generation forms. The source
 /// document and its candidates stay in the project; this creates settings only.
 enum QuickProjectDraftTransfer {
+    static func recipeNode(_ inspection: PNGRecipeInspection) throws -> WorkflowNode {
+        guard let r = inspection.recipe, case .value(let prompt) = r.prompt,
+              !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              case .value(let seed) = r.seed, UInt64(seed) != nil,
+              case .value(let w) = r.width, w == inspection.width,
+              case .value(let h) = r.height, h == inspection.height,
+              case .value(let steps) = r.steps, steps > 0,
+              case .value(let guidance) = r.guidance, guidance >= 0, Float(guidance).isFinite,
+              case .value(let digest) = r.mediaPayloadSHA256, digest == inspection.mediaPayloadSHA256,
+              let def = WorkflowRegistry.standard.operation("d.image.generate")?.definition
+        else { throw PNGRecipeError.invalidRecipe }
+        var node = def.makeNode()
+        node.parameters["modelID"] = .text("")
+        node.parameters["promptText"] = .text(prompt)
+        node.parameters["width"] = .integer(w)
+        node.parameters["height"] = .integer(h)
+        node.parameters["steps"] = .integer(steps)
+        node.parameters["guidance"] = .decimal(guidance)
+        node.parameters["randomSeed"] = .flag(false)
+        node.parameters["seed"] = .text(seed)
+        node.parameters["count"] = .integer(1)
+        return node
+    }
+
     static func image(_ source: ProjectDraft, capability: ImageExecutionCapability,
                       modelID: String, title: String, reference: WorkflowAssetReference?) throws -> QuickDraft {
         guard let definition = WorkflowRegistry.standard.operation("d.image.generate")?.definition else {

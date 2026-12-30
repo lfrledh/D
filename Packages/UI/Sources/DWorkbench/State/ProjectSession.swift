@@ -375,12 +375,12 @@ public final class ProjectSession {
         }
         controller.creationText = { [weak self] key, fallback in self?.creationText(key, fallback) ?? fallback }
         await controller.load()
-        guard store === candidate, !isChangingProject, !closePending else { return }
+        guard projectQuick == nil, store === candidate, !isChangingProject, !closePending else { return }
         projectQuick = controller
         if chat == nil {
             let restored = makeChatController(store: candidate)
             await restored.load()
-            guard store === candidate, !isChangingProject, !closePending else { return }
+            guard chat == nil, store === candidate, !isChangingProject, !closePending else { return }
             chat = restored
         }
     }

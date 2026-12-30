@@ -205,13 +205,13 @@ struct MetadataHostProbe: NSViewRepresentable {
     let root:URL, suite:String, settings:UserDefaults, owner:ProjectSession
     let store:ProjectStore, controller:WorkflowController, manifest:ProjectManifest
     let engine: WorkspaceNoInference
-    static func make() async throws -> Self {
+    static func make(textBackendID: String? = nil) async throws -> Self {
         let root=URL(fileURLWithPath:ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("render-workspace-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let suite="D.RenderingWorkspace."+UUID().uuidString
         let settings=try #require(UserDefaults(suiteName:suite))
         let engine = WorkspaceNoInference()
-        let owner=ProjectSession(sessionFactory:{ _ in WorkbenchSession(engine:engine,backendID:"never",status:{ .init(activeRunID:nil,phase:nil,queuedRunIDs:[]) },shutdown:{},cleanup:{},validateModel:{ _ in }) },settings:settings)
+        let owner=ProjectSession(sessionFactory:{ _ in WorkbenchSession(engine:engine,backendID:"never",status:{ .init(activeRunID:nil,phase:nil,queuedRunIDs:[]) },shutdown:{},cleanup:{},validateModel:{ _ in },textBackendID:textBackendID) },settings:settings)
         await owner.createProject(at:root.appendingPathComponent("Fixture.dproject"));await owner.openWorkflow()
         return Self(root:root,suite:suite,settings:settings,owner:owner,store:try #require(owner.currentStore),controller:try #require(owner.workflow),manifest:try #require(owner.manifest),engine:engine)
     }

@@ -21,20 +21,21 @@ import SwiftUI
 
     private(set) var identity: Identity?
     private(set) var data: Data?
+    private(set) var pitch: WorkflowPitchSummary?
     private(set) var sourceMetadata: String?
     private(set) var failure: DIssue?
     private var request: UUID?
 
     func invalidate() {
         request = nil; identity = nil
-        data = nil; sourceMetadata = nil; failure = nil
+        data = nil; pitch = nil; sourceMetadata = nil; failure = nil
     }
 
     func load(identity: Identity, preview: () async throws -> Data?, metadata: () async throws -> String) async {
         guard !Task.isCancelled else { return }
         let request = UUID()
         self.request = request; self.identity = identity
-        data = nil; sourceMetadata = nil; failure = nil
+        data = nil; pitch = nil; sourceMetadata = nil; failure = nil
         func isCurrent() -> Bool {
             !Task.isCancelled && self.request == request && self.identity == identity
         }
@@ -43,10 +44,15 @@ import SwiftUI
             guard isCurrent() else { return }
             let source = try await metadata()
             guard isCurrent() else { return }
+            if identity.reference.kind == .pitch, let bytes {
+                let value = try await Task.detached(priority: .utility) { try WorkflowPitchSummary(bytes) }.value
+                guard isCurrent() else { return }
+                pitch = value
+            }
             data = bytes; sourceMetadata = source
         } catch {
             guard isCurrent() else { return }
-            data = nil; sourceMetadata = nil; failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            data = nil; pitch = nil; sourceMetadata = nil; failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }
@@ -134,6 +140,10 @@ struct WorkflowAssetPreview: View {
                         ))
                     }
                 } else if let failure { previewError(failure) } else { ProgressView() }
+            case .pitch:
+                if state.identity == identity, let summary = state.pitch {
+                    PitchResultReadout(summary: summary)
+                } else if let failure { previewError(failure) } else { ProgressView() }
             case .audio, .video:
                 Button(workflowText(languageStore, "workflow.preview.playMedia", fallback: "打开播放预览"), systemImage: "play.circle") {
                     if let openViewerAsset { openViewerAsset(reference) }
@@ -175,6 +185,58 @@ struct WorkflowAssetPreview: View {
 
     private func previewError(_ message: String) -> some View {
         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+    }
+}
+
+struct PitchResultCard: View {
+    let controller: WorkflowController
+    let reference, source: WorkflowAssetReference
+    @State private var summary: WorkflowPitchSummary?
+    @State private var failure: DIssue?
+
+    var body: some View {
+        Group {
+            if let summary { PitchResultReadout(summary: summary) }
+            else if let failure {
+                WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:])
+            } else { ProgressView() }
+        }.task(id: reference.assetID) {
+            summary = nil
+            failure = nil
+            do {
+                let bytes = try await controller.preview(reference)
+                let original = source
+                let result = try await Task.detached(priority: .utility) {
+                    try WorkflowPitchSummary(bytes, original: original)
+                }.value
+                try Task.checkCancellation()
+                summary = result
+            } catch {
+                if !Task.isCancelled { failure = DIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            }
+        }
+    }
+}
+
+struct PitchResultReadout: View {
+    let summary: WorkflowPitchSummary
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(workflowText(language, "workflow.pitch.summary", arguments: [
+                "voiced": String(summary.voiced), "frames": String(summary.total),
+                "notes": String(summary.noteCount)]))
+            if let start = summary.first, let end = summary.last {
+                Text(workflowText(language, "workflow.pitch.bounds", arguments: [
+                    "start": String(format: "%.3f", start), "end": String(format: "%.3f", end)]))
+            } else {
+                Text(workflowText(language, summary.voiced == 0 ? "workflow.pitch.silent" : "workflow.pitch.unstable"))
+            }
+            if summary.tail > 0 {
+                Text(workflowText(language, "workflow.pitch.tail", arguments: ["n": String(summary.tail)]))
+            }
+        }
     }
 }
 

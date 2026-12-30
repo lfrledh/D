@@ -365,6 +365,7 @@ final class WorkbenchBootstrap {
             }
             quick.creationText = { [weak quickModel] key, fallback in quickModel?.projectSession.creationText(key, fallback) ?? fallback }
             await quick.load()
+            quickModel.workspaceQuick = quick
             checkpoint("history")
             let model = WorkbenchModel(sessionFactory: { _ in borrowed }, settings: settings,
                 modelLibrary: library, displaySettingsOwner: quickModel, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)

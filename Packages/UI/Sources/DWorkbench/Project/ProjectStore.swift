@@ -698,7 +698,9 @@ extension ProjectStore {
         // Each retained source used to scan the whole library twice. These indexes
         // live only for validation of this exact immutable candidate.
         let refs = Set(archive.assets.map(\.reference))
-        let registered = Set(manifest.assets.map(\.id))
+        // A single commit may publish a result and collect it. Validate the
+        // proposed manifest, including additions and excluding removed assets.
+        let registered = Set(assets.map(\.id))
         let runs = Dictionary(uniqueKeysWithValues: archive.runs.map { ($0.id, $0) })
         func validateSource(_ source: WorkflowLibrarySource) throws {
             switch source {
@@ -909,7 +911,8 @@ extension ProjectStore {
                               copiesPinnedImage: Bool = false,
                               generatedPrompt: String? = nil,
                               stagedCollection: CollectionStaging? = nil,
-                              privateFiles: UnpublishedFiles? = nil) throws -> WorkflowPublishedAsset {
+                              privateFiles: UnpublishedFiles? = nil,
+                              collectingInto baseline: WorkflowAssetCollection? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
         let receipt: WorkflowMediaOutput?
@@ -1080,7 +1083,21 @@ extension ProjectStore {
         try checkpoint?(.assetDurable)
         if stagedCollection != nil { return .init(record: record, asset: asset) }
         archive.assets.append(record); archive.revision = UUID()
-        try commitWorkflow(archive, assets: manifest.assets + [asset], checkpoint: checkpoint)
+        if var collection = baseline {
+            guard archive.assetCollection == collection else { throw DIssue(code: "project.failure.assetLibraryChangedBeforeSave") }
+            try collection.set([.asset(ref)], collected: true)
+            archive.assetCollection = collection
+        }
+        do {
+            try commitWorkflow(archive, assets: manifest.assets + [asset],
+                               verifyingCollection: baseline == nil ? nil : ref, checkpoint: checkpoint)
+        } catch {
+            guard baseline != nil, pendingManifest != nil else { throw error }
+            let actual = try editableWorkflow()
+            guard actual.revision == archive.revision, actual.assetCollection == archive.assetCollection,
+                  actual.assetCollection?.contains(.asset(ref)) == true,
+                  actual.assets.contains(where: { $0.reference == ref }) else { throw error }
+        }
         return .init(record: record, asset: asset)
     }
 
@@ -1147,7 +1164,7 @@ extension ProjectStore {
         }
     }
 
-    private func discardUnpublishedCollection(_ staging: UnpublishedFiles) {
+    func discardUnpublishedCollection(_ staging: UnpublishedFiles) {
         guard !staging.files.isEmpty, pendingManifest == nil,
               (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
         for file in staging.files.reversed() {

@@ -11,19 +11,36 @@ struct WorkflowViewerText:NSViewRepresentable {
     let query:String
     let next:Int
     var readingIdentity: WorkflowDatum? = nil
+    var onSelection: ((NSRange) -> Void)? = nil
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
-    final class Coordinator { var query="";var next=0;var last=NSRange(location:0,length:0);var readingIdentity:WorkflowDatum? }
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var query = ""
+        var next = 0
+        var last = NSRange(location: 0, length: 0)
+        var readingIdentity: WorkflowDatum?
+        var selected: ((NSRange) -> Void)?
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView, let selected else { return }
+            let range = view.selectedRanges.count == 1 ? view.selectedRange() : NSRange(location: 0, length: 0)
+            Task { @MainActor [weak view] in
+                guard let view, view.selectedRanges.count != 1 || view.selectedRange() == range else { return }
+                selected(range)
+            }
+        }
+    }
     func makeCoordinator()->Coordinator { Coordinator() }
     func makeNSView(context:Context)->NSScrollView {
         let view=NSTextView();view.isEditable=false;view.isSelectable=true;view.isRichText=false;view.usesFindBar=true
         view.font = .preferredFont(forTextStyle:.body);view.isVerticallyResizable=true;view.isHorizontallyResizable=false
         view.autoresizingMask=[.width];view.textContainer?.widthTracksTextView=true;view.textContainerInset=CGSize(width:12,height:12)
         let scroll=NSScrollView();scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true;scroll.documentView=view
+        if onSelection != nil { view.delegate = context.coordinator }
         return scroll
     }
     func updateNSView(_ scroll:NSScrollView,context:Context) {
         guard let view=scroll.documentView as? NSTextView else { return }
+        context.coordinator.selected = onSelection
         WorkbenchNativeTextAppearance.apply(scroll,editor:view,color:NSColor(preferences.resolvedAppearance.palette(for:scheme).foregroundColor))
         let size = CGFloat(preferences.textPointSize)
         if view.font?.pointSize != size { view.font = .systemFont(ofSize: size) }

@@ -7,13 +7,14 @@ enum ChatQuoteSelectionAction: String, CaseIterable, Hashable, Sendable {
     case explain
     case translate
     case rewrite
-    case save, workflow
+    case save, workflow, knowledge
 }
 
 /// An optional raw-text source view; rich transcript rendering stays with ChatMessageView.
 @MainActor
 struct ChatQuoteSelectionView: View {
     let source: ChatQuoteSource
+    var permitsKnowledge = false
     let onUse: (ChatQuoteSelection, ChatQuoteSelectionAction) -> Void
     var actionFrameProbe: ((ChatQuoteSelectionAction, CGRect) -> Void)? = nil
 
@@ -44,7 +45,7 @@ struct ChatQuoteSelectionView: View {
         .onChange(of: source) { _, _ in selection = nil }
     }
     @ViewBuilder private var actionRow: some View {
-                ForEach(ChatQuoteSelectionAction.allCases, id: \.self) { action in
+                ForEach(ChatQuoteSelectionAction.allCases.filter { permitsKnowledge || $0 != .knowledge }, id: \.self) { action in
                     Button(title(for: action)) {
                         guard let selection = usableSelection else { return }
                         onUse(selection, action)
@@ -62,6 +63,7 @@ struct ChatQuoteSelectionView: View {
         case .ask: workflowText(language, "chat.quote.ask")
         case .explain: workflowText(language, "chat.quote.explain")
         case .translate: workflowText(language, "chat.quote.translate")
+        case .knowledge: workflowText(language, "chat.quote.knowledge")
         case .save: workflowText(language, "chat.quote.save")
         case .workflow: workflowText(language, "chat.quote.workflow")
         case .rewrite: workflowText(language, "chat.quote.rewrite")
@@ -73,6 +75,7 @@ struct ChatQuoteSelectionView: View {
         @Environment(\.colorScheme) private var scheme
         let source: ChatQuoteSource
         let onSelection: (ChatQuoteSelection?) -> Void
+        var initialRange: NSRange?
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -105,6 +108,10 @@ struct ChatQuoteSelectionView: View {
             WorkbenchNativeTextAppearance.apply(scroll, editor: textView,
                 color: NSColor(preferences.resolvedAppearance.palette(for: scheme).foregroundColor))
             context.coordinator.update(source: source, textView: textView, onSelection: onSelection)
+            if let range = initialRange {
+                textView.setSelectedRange(range)
+                textView.scrollRangeToVisible(range)
+            }
             return scroll
         }
 

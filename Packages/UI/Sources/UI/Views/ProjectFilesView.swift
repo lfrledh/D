@@ -105,15 +105,20 @@ enum ProjectFilesPresentation {
     var staleCode: String = "systemMenu.stale"
     let isCurrent: () -> Bool
     var didImport: @MainActor () async -> Void = {}
+    var inspectRecipe: (@MainActor (PNGRecipeInspection) -> Void)? = nil
     func perform(choose: () async throws -> (URL, AssetImportMode)?) async throws -> Bool {
         guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         guard let (url, mode) = try await choose() else { return false }
         guard isCurrent() else { throw DIssue(staleMessage, code: staleCode) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        if let controller { try await controller.importLibraryFileReportingFailure(url, mode: mode) }
-        else { _ = try await store.importWorkflowMediaFile(at: url, mode: mode) }
+        let imported: WorkflowAssetReference
+        if let controller { imported = try await controller.importLibraryFileReportingFailure(url, mode: mode) }
+        else { imported = try await store.importWorkflowMediaFile(at: url, mode: mode).record.reference }
         if isCurrent() { await didImport() }
+        if let inspectRecipe, isCurrent(), !Task.isCancelled,
+           let inspection = try? await store.importedRecipePNG(imported),
+           isCurrent(), !Task.isCancelled { inspectRecipe(inspection) }
         return true
     }
 }
@@ -978,5 +983,51 @@ struct ProjectFilesView: View {
                 if isActive() { pendingRestore = (backup, target) }
             } catch { if isActive() { message = .failure(error, operation: .restore) } }
         }
+    }
+}
+
+@MainActor enum PNGRecipeOffer {
+    static func inspect(_ url: URL) async -> PNGRecipeInspection? {
+        guard url.isFileURL, url.pathExtension.lowercased() == "png" else { return nil }
+        return await Task.detached(priority: .userInitiated) { () -> PNGRecipeInspection? in
+            guard let result = try? ProjectStore.readRecipePNG(at: url).1, result.recipe != nil else { return nil }
+            return result
+        }.value
+    }
+
+    static func confirm(_ inspection: PNGRecipeInspection, language: UILanguageStore?,
+                        apply: () throws -> Bool) {
+        guard let r = inspection.recipe else { return }
+        let panel = NSAlert()
+        let action = workflowText(language, "recipe.quick.again")
+        panel.messageText = action
+        guard QuickGenerationController.canUseRecipe(inspection), case .value(let prompt) = r.prompt, case .value(let seed) = r.seed,
+              case .value(let steps) = r.steps, case .value(let guidance) = r.guidance else {
+            panel.informativeText = workflowText(language, "recipe.quick.partial")
+            panel.addButton(withTitle: workflowText(language, "common.action.closePanel"))
+            panel.runModal()
+            return
+        }
+        let source: String
+        if case .value(let label) = r.modelSource { source = String(label.prefix(128)) } else { source = "—" }
+        panel.informativeText = workflowText(language, "recipe.quick.settings", arguments: [
+            "source": source, "width": String(inspection.width), "height": String(inspection.height),
+            "steps": String(steps), "guidance": String(guidance), "seed": seed
+        ])
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: 110))
+        let view = NSTextView(frame: scroll.bounds)
+        view.isEditable = false
+        view.isVerticallyResizable = true
+        view.string = prompt
+        scroll.hasVerticalScroller = true
+        scroll.documentView = view
+        panel.accessoryView = scroll
+        panel.addButton(withTitle: action)
+        panel.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
+        guard panel.runModal() == .alertFirstButtonReturn else { return }
+        guard (try? apply()) != true else { return }
+        let issue = NSAlert()
+        issue.messageText = workflowText(language, "recipe.quick.notApplied")
+        issue.runModal()
     }
 }

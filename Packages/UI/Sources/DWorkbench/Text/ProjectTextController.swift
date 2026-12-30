@@ -151,6 +151,11 @@ public final class ProjectTextController {
         pendingRewriteRecord = nil
     }
 
+    func rememberPrior(_ original: TextDraftDocument) {
+        editor.rememberPrior(original.text)
+        canUndo = true
+    }
+
     public func undo() {
         do {
             try editor.undoAcceptedRewrite()

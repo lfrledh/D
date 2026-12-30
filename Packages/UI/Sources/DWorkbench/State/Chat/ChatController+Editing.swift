@@ -97,13 +97,52 @@ extension ChatController {
         } else {
             parents = session.messages.first { $0.id == quote.sourceID }?.attemptID.flatMap { id in session.attempts.first { $0.id == id }?.output }.map { [$0] } ?? []
         }
-        return try await store.publishWorkflowAsset(data: Data(quote.text.utf8), mediaType: "text/plain", name: name ?? creationText("chat.creation.quote", "Quoted Selection"),
-            parents: parents, operationID: "d.chat.quote", stepID: assetID,
-            details: ["chatSessionID": sessionID.uuidString, "sourceKind": quote.sourceKind.rawValue,
+        let origin = ["chatSessionID": sessionID.uuidString, "sourceKind": quote.sourceKind.rawValue,
                       "sourceID": quote.sourceID.uuidString, "sourceVersion": quote.sourceVersion,
-                      "sourceSHA256": quote.sourceSHA256, "utf16Location": String(quote.utf16Location), "utf16Length": String(quote.utf16Length)],
-            assetID: assetID).record.reference
+                      "sourceSHA256": quote.sourceSHA256, "utf16Location": String(quote.utf16Location), "utf16Length": String(quote.utf16Length)]
+        let record = try await store.publishWorkflowAsset(data: Data(quote.text.utf8), mediaType: "text/plain", name: name ?? creationText("chat.creation.quote", "Quoted Selection"),
+            parents: parents, operationID: "d.chat.quote", stepID: assetID,
+            details: origin, assetID: assetID).record
+        guard record.operationID == "d.chat.quote", record.stepID == assetID,
+              record.parents == parents, origin.allSatisfy({ record.metadata[$0.key] == $0.value }) else {
+            throw DIssue(code: "chat.error.quoteKnowledgeChanged")
+        }
+        return record.reference
     }
+    public func saveKnowledgeQuote(_ q: ChatQuoteSelection, sessionID: UUID, assetID: UUID) async throws {
+        func check() throws {
+            try Task.checkCancellation()
+            try requireEditableAttachments(sessionID)
+            guard !isTemporary, state.selectedSessionID == sessionID else {
+                throw DIssue(code: "chat.error.knowledgeCollectionUnavailable")
+            }
+            try q.validate(against: quoteSource(kind: q.sourceKind, id: q.sourceID, sessionID: sessionID))
+        }
+        try check()
+        let name = creationText("chat.creation.quote", "Quoted Selection")
+        let ref = try await saveQuote(q, sessionID: sessionID, assetID: assetID, name: name)
+        try check()
+        let material = try await captureAttachment(ref, name: name, ocr: false)
+        try check()
+        guard let text = material.textSnapshot, text.utf8.elementsEqual(q.text.utf8) else {
+            throw DIssue(code: "chat.error.quoteKnowledgeChanged")
+        }
+        let doc = ChatKnowledgeDocument(material: material)
+        _ = try doc.extraction()
+        var next = state
+        var docs = next.knowledgeDocuments ?? []
+        if let old = docs.first(where: { $0.id == ref.assetID }) {
+            guard old.material.reference == ref else { throw DIssue(code: "chat.error.quoteKnowledgeChanged") }
+        } else {
+            docs.append(doc)
+            next.knowledgeDocuments = docs
+            try admit(next)
+            state = next
+            changed()
+        }
+        try await flush()
+    }
+
     /// Add an editable proposal to its captured conversation. Never send or replace the source.
     public func appendQuote(_ quote: ChatQuoteSelection, instruction: String, sessionID: UUID, assetID: UUID = UUID()) async throws {
         try requireLoaded(); let captured = state.sessions[try index(sessionID)]

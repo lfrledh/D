@@ -371,6 +371,65 @@ extension ProjectStore {
     }
 
     /// A regular independent file, atomically published without replacing another file.
+    private func audioSelection(_ token: ProjectReadOnlyAsset, range: AudioFrameRange) throws -> Data {
+        try Task.checkCancellation()
+        let source = try readOnlyAsset(token).metadata.asset
+        guard token.kind == .audio, let metadata = source.metadata.audio,
+              metadata.contentSHA256 == token.sha256 else { throw ProjectStoreError.externalModification }
+        try ProjectFiles.validateAudioRange(range, frameCount: metadata.format.frameCount)
+        let bytes = try WorkflowAudioPrograms.transform(at: assetURL(for: source), registered: metadata,
+            range: range, sampleRate: nil, channels: nil, policy: audioInspectionPolicy(for: source))
+        try Task.checkCancellation()
+        _ = try readOnlyAsset(token)
+        return bytes
+    }
+
+    func publishAudioSelection(_ token: ProjectReadOnlyAsset, range: AudioFrameRange, name: String,
+                               id: UUID, expected: WorkflowAssetCollection,
+                               checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)? = nil) throws -> WorkflowAssetReference {
+        try Task.checkCancellation()
+        guard try editableWorkflow().assetCollection == expected else { throw DIssue(code: "project.failure.assetLibraryChangedBeforeSave") }
+        let data = try audioSelection(token, range: range)
+        let parents = token.registeredReference.map { [$0] } ?? []
+        let details = ["sourceAsset": token.assetID.uuidString, "sourceSHA256": token.sha256,
+                       "startFrame": String(range.startFrame), "endFrame": String(range.endFrame)]
+        // Silence at two different positions may have byte-identical audio.
+        // Publish the clip and its library membership with the same manifest rename.
+        let staging = UnpublishedFiles()
+        defer { discardUnpublishedCollection(staging) }
+        let record = try publishWorkflowAsset(data: data, mediaType: "audio/wav", metadata: .init(), name: name,
+            parents: parents, operationID: "d.audio.trim", stepID: nil, request: nil,
+            details: details, assetID: id, checkpoint: checkpoint, privateFiles: staging, collectingInto: expected).record
+        guard try editableWorkflow().assetCollection?.contains(.asset(record.reference)) == true else {
+            throw DIssue(code: "project.failure.assetLibraryChangedBeforeSave")
+        }
+        guard record.parents == parents, details.allSatisfy({ record.metadata[$0.key] == $0.value }) else {
+            throw DIssue(code: "project.failure.duplicateAssetIdentityContentMismatch")
+        }
+        return record.reference
+    }
+
+    public func exportAudioSelection(_ token: ProjectReadOnlyAsset, range: AudioFrameRange,
+                                     to destination: URL) throws {
+        guard destination.isFileURL, destination.path.hasPrefix("/"),
+              destination.pathExtension.lowercased() == "wav" else {
+            throw ProjectStoreError.unsafePath(destination.path)
+        }
+        let parent = try ProjectFiles.openDirectory(destination.deletingLastPathComponent())
+        defer { Darwin.close(parent) }
+        try Self.requireExternalParent(parent, outside: borrowedRootDescriptor)
+        let bytes = try audioSelection(token, range: range)
+        let digest = DChecksum.sha256(bytes)
+        try ProjectFiles.publishExport(to: destination, parent: parent, checkpoint: nil, validate: { url in
+            let result = try AudioMediaInspector.inspect(at: url, policy: .generated)
+            guard result.format.frameCount == range.endFrame - range.startFrame,
+                  result.contentSHA256 == digest else { throw ProjectStoreError.externalModification }
+            try Task.checkCancellation()
+        }) { fd in
+            try bytes.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+        }
+    }
+
     public func exportReadOnlyCopy(_ token: ProjectReadOnlyAsset, to destination: URL) throws {
         let content = try readOnlyAsset(token)
         let bytes = try content.ordinaryData(requireComplete: false)

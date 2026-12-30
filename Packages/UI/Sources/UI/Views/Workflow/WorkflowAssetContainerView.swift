@@ -455,6 +455,16 @@ struct ContainerProjectionIdentity: Equatable {
                 } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
                 .allowsHitTesting(!compactNode || !rows.isEmpty)
+            if chosen.count == 2 {
+                let refs = chosen.compactMap { $0.failure == nil ? $0.value?.asset : nil }
+                if refs.count == 2, refs.allSatisfy({ $0.kind == .image }) {
+                    WorkflowImagePairButton { i in
+                        let item = refs[i]
+                        return try await controller.services.store.readOnlyAsset(id: item.assetID, reference: item)
+                    }
+                    .id(refs).workflowNodeControl(node.id)
+                }
+            }
             if compactNode && review {
                 HStack(spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                     Text(t("selected") + " \(chosen.count) / \(rows.count)")
@@ -946,11 +956,13 @@ private struct WorkflowContainerStructuredAssetInfo: View {
     @Environment(\.dLanguageStore) private var language
     @Environment(\.workbenchContentVisible) private var visible
     @State private var concept: String?
+    @State private var pitch: WorkflowPitchSummary?
     @State private var producerID: String?
     @State private var receivers: [WorkflowConsumerMatch] = []
     @State private var failure: DIssue?
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
+            if let pitch { PitchResultReadout(summary: pitch) }
             Text(concept.map { WorkflowValueCompatibility.conceptTitle($0, language: language) }
                  ?? WorkflowCanvasPresentation.kind(reference.kind, language: language))
             Text(workflowText(language, "workflow.compatibility.producer") + " · " +
@@ -963,13 +975,19 @@ private struct WorkflowContainerStructuredAssetInfo: View {
             if let failure { WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red) }
         }.workbenchSheetFont(WorkbenchDesign.Font.caption).foregroundStyle(.workbenchDetail)
         .task(id: Identity(reference: reference, instanceID: controller.projectInstanceID, visible: visible)) {
-            concept = nil; producerID = nil; receivers = []; failure = nil
+            pitch = nil; concept = nil; producerID = nil; receivers = []; failure = nil
             guard visible else { return }
             let owner = controller.assetLibraryOwner
             do {
                 let content = try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
                 try Task.checkCancellation()
                 guard controller.assetLibraryOwner == owner else { return }
+                if reference.kind == .pitch {
+                    let summary = try await Task.detached(priority: .utility) { try WorkflowPitchSummary(content.data) }.value
+                    try Task.checkCancellation()
+                    guard controller.assetLibraryOwner == owner else { return }
+                    pitch = summary
+                }
                 producerID = content.metadata.record?.operationID
                 let decoded = try? JSONDecoder().decode(WorkflowDatum.self, from: content.data)
                 if let decoded { try decoded.validate(); concept = WorkflowInputContract.concept(of: decoded) }
@@ -981,7 +999,7 @@ private struct WorkflowContainerStructuredAssetInfo: View {
             } catch is CancellationError { }
             catch { failure = .init(presenting: error, fallbackCode: "container.issue.sourceUnavailable") }
         }
-        .onDisappear { concept = nil; producerID = nil; receivers = []; failure = nil }
+        .onDisappear { pitch = nil; concept = nil; producerID = nil; receivers = []; failure = nil }
     }
 }
 
