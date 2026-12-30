@@ -147,7 +147,7 @@ struct WorkflowFieldEditor: View {
 
     private var textBinding: Binding<String> {
         Binding(get: { value.string ?? "" }, set: {
-            if field.id == "promptText" || field.id == "task" { editedPrompt = nodeID }
+            if ["task", "promptText", "prompt", "text"].contains(field.id) { editedPrompt = nodeID }
             onChange(.text($0))
         })
     }

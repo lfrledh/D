@@ -6,6 +6,42 @@ import Testing
 
 @Suite("Declared audio routing")
 struct DeclaredAudioRoutingTests {
+    @Test func declaredPromptsAcceptLiveConnectionsAndCheckTheCorrectField() throws {
+        var exercised = Set<String>()
+        for route in DeclaredModel.routes {
+            let definition = try route.operation().definition
+            var node = definition.makeNode()
+            let input = route.schema.inputs["text"] != nil ? "text" : "prompt"
+            guard let port = route.schema.inputs[input], port.required || route.task == .text else {
+                if route.acceptsScoreSources {
+                    #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: []) == nil)
+                }
+                continue
+            }
+            let key = route.task == .text ? "task" : input
+            #expect(definition.fields.contains { $0.id == key })
+            node.parameters[key] = .text("  \n ")
+            let missing = WorkflowPromptCheck.issue(for: node, definition: definition, connected: [])
+            #expect(missing != nil, "Missing guidance: \(route.id)")
+            node.parameters[key] = .text("")
+            #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: [input]) == nil)
+            #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: ["irrelevant"]) != nil)
+            node.parameters[key] = .text("A rainy night")
+            #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: []) == nil)
+            #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: [input])?.code == "workflow.validation.multipleInputSources")
+            if route.ordered {
+                node.parameters[key] = .text("")
+                node.parameters["messagesJSON"] = .text(#"[{"role":"user","content":"hello"}]"#)
+                #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: []) == nil)
+                #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: [input])?.code == "workflow.validation.multipleInputSources")
+                node.parameters[key] = .text("Second source")
+                #expect(WorkflowPromptCheck.issue(for: node, definition: definition, connected: [])?.code == "workflow.validation.multipleInputSources")
+            }
+            exercised.insert(route.model.id)
+        }
+        #expect(exercised.isSuperset(of: ["z-image-turbo", "stable-audio-small-sfx", "magenta-realtime-3"]))
+    }
+
     @Test func separateRevisionsAndOriginalFiles() throws {
         let entries = try ModelCatalog.entries().filter { $0.id.hasPrefix("stable-audio-") }
         #expect(entries.count == 3)

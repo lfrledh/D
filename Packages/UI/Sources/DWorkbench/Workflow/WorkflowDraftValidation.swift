@@ -10,18 +10,46 @@ public enum QuickAudioPresentation: Sendable, Equatable {
 /// Input guidance only for operations that require this particular local field.
 /// A connection or ordered message list supplies the input independently.
 public enum WorkflowPromptCheck {
+    /// A model's input port and its editable field can have different IDs.
+    /// Linked text and a frozen list of messages remain distinct input sources.
+    private static func input(_ definition: WorkflowOperationDefinition) -> (port: String, field: String)? {
+        if let model = DeclaredModel.route(definition.id) {
+            if model.task == .text, model.schema.inputs["prompt"] != nil {
+                return ("prompt", "task")
+            }
+            for key in ["prompt", "text"] where model.schema.inputs[key]?.required == true {
+                return (key, key)
+            }
+            return nil
+        }
+        switch definition.quickCategory {
+        case .text: return ("task", "task")
+        case .image, .video: return ("prompt", "promptText")
+        case .audio where definition.quickAudio == .timedPrompt: return ("prompt", "promptText")
+        default: return nil
+        }
+    }
+
+    public static func fieldID(for definition: WorkflowOperationDefinition) -> String? {
+        input(definition)?.field
+    }
+
     public static func issue(for node: WorkflowNode, definition: WorkflowOperationDefinition,
                              connected: Set<String>) -> DIssue? {
-        let port: String, field: String
-        switch definition.quickCategory {
-        case .text:
-            guard (node.parameters["messagesJSON"]?.string ?? "").isEmpty else { return nil }
-            port = "task"; field = "task"
-        case .image, .video:
-            port = "prompt"; field = "promptText"
-        case .audio where definition.quickAudio == .timedPrompt:
-            port = "prompt"; field = "promptText"
-        default: return nil
+        guard let (port, field) = input(definition) else { return nil }
+        if field == "task", !(node.parameters["messagesJSON"]?.string ?? "").isEmpty {
+            // A frozen message list can refer to linked media but cannot be combined
+            // with a second prompt. Historical forms keep their original precedence.
+            if DeclaredModel.route(definition.id)?.ordered == true,
+               connected.contains(port) || !(node.parameters[field]?.string ?? "").isEmpty {
+                return DIssue(nodeID: node.id, port: port, code: "workflow.validation.multipleInputSources")
+            }
+            return nil
+        }
+        if DeclaredFieldRules.hides(field, on: node) { return nil }
+        if connected.contains(port), DeclaredModel.route(definition.id) != nil,
+           let value = node.parameters[field]?.string, !value.isEmpty {
+            return DIssue(nodeID: node.id, port: port, code: "workflow.validation.multipleInputSources")
         }
         guard !connected.contains(port), definition.fields.contains(where: { $0.id == field }),
               let text = node.parameters[field]?.string, !text.contains("\0") else { return nil }
@@ -29,7 +57,7 @@ public enum WorkflowPromptCheck {
             return DIssue(nodeID: node.id, port: port, code: "workflow.input.descriptionTooLong")
         }
         guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return DIssue(nodeID: node.id, port: port, code: definition.quickCategory == .audio
+        return DIssue(nodeID: node.id, port: port, code: definition.quickAudio == .timedPrompt
             ? "workflow.input.musicRequired" : "workflow.input.promptRequired")
     }
 }

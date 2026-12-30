@@ -260,7 +260,7 @@ struct QuickAudioPromptFields: View {
         QuickPromptEditor(value: draft.node.parameters[key]?.string ?? "", id: "quick-audio-" + key,
             label: label, placeholder: placeholder, maxLines: WorkbenchDesign.Audio.promptMaximumLines,
             onEdit: {
-                if key == "promptText", $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editedPrompt() }
+                if ["promptText", "prompt"].contains(key), $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editedPrompt() }
                 quick.setParameter(key, value: .text($0), draftID: draft.id)
             }, onSubmit: onSubmit,
             editorCount: QuickAudioPresentation.form(for: draft) == .vocalTrack && draft.node.parameters["vocal"]?.string == "lyrics" ? 2 : 1)
